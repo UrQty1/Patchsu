@@ -687,10 +687,10 @@ index 0000000000..f288702d2f
 +<https://www.gnu.org/licenses/why-not-lgpl.html>.
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.AdvancedPatterns.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.AdvancedPatterns.cs
 new file mode 100644
-index 0000000000..9c899fa74d
+index 0000000000..b810a59c15
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.AdvancedPatterns.cs
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,277 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -698,6 +698,7 @@ index 0000000000..9c899fa74d
 +using System.Collections.Generic;
 +using System.Linq;
 +using osu.Framework.Bindables;
++using osu.Framework.Graphics;
 +using osu.Game.Configuration;
 +using osu.Game.Overlays.Settings;
 +using osu.Game.Rulesets.Objects;
@@ -711,32 +712,58 @@ index 0000000000..9c899fa74d
 +    {
 +        public int LatestTransformationVersion => 2;
 +
-+        public int DefaultTransformationVersion => CustomAngle.Value && (SeparatePatterns.Value || MirrorResponses.Value || ProgressiveSpacing.Value) ? 2 : 1;
++        public int DefaultTransformationVersion => CustomAngle.Value && (usesSeparatePatterns || MirrorResponses.Value || ProgressiveSpacing.Value || LiteralStreamPatterns.Value || spacesBurstsSeparately) ? 2 : 1;
 +
-+        [SettingSource("Pattern mode", "Use one pattern list for every note, or separate lists for jumps, streams (6+ fast notes) and bursts (3-5 fast notes).", 9, SettingControlType = typeof(PatternModeSetting))]
-+        public BindableBool SeparatePatterns { get; } = new BindableBool();
++        /// <summary>
++        /// Whether the per note type lists are used. "Per note type" is the default, but scores only save settings that differ from
++        /// their default, so a score made with "Same for all notes" (the old default) has its shared list and no per note type lists.
++        /// Those keep using the shared list, so they replay the same.
++        /// </summary>
++        private bool usesSeparatePatterns => SeparatePatterns.Value && (JumpPatterns.Value | StreamPatterns.Value | BurstPatterns.Value) != 0;
 +
-+        [SettingSource("Jump patterns", "Shapes for runs of 4 or more jump circles.", 11, SettingControlType = typeof(CategoryPatternSetting))]
++        [SettingSource("Pattern mode", "Use one pattern list for every note, or separate lists for jumps, streams (6+ fast notes) and bursts (3-5 fast notes).", 13, SettingControlType = typeof(PatternModeSetting))]
++        public BindableBool SeparatePatterns { get; } = new BindableBool(true);
++
++        [SettingSource("Jump patterns", "Shapes for runs of 4 or more jump circles.", 15, SettingControlType = typeof(CategoryPatternSetting))]
 +        public BindableInt JumpPatterns { get; } = new BindableInt();
 +
-+        [SettingSource("Stream patterns", "Shapes for runs of 6 or more fast notes.", 12, SettingControlType = typeof(CategoryPatternSetting))]
++        [SettingSource("Stream patterns", "Shapes for runs of 6 or more fast notes.", 16, SettingControlType = typeof(CategoryPatternSetting))]
 +        public BindableInt StreamPatterns { get; } = new BindableInt();
 +
-+        [SettingSource("Burst patterns", "Shapes for runs of 3 to 5 fast notes.", 13, SettingControlType = typeof(CategoryPatternSetting))]
++        [SettingSource("Literal shaped streams", "Instead of resembling patterns while trying to keep the original map flow, streams convert into the LITERAL shapes you've selected with increased spacing so they don't overlap.", 17, SettingControlType = typeof(LiteralStreamsToggle))]
++        public BindableBool LiteralStreamPatterns { get; } = new BindableBool();
++
++        [SettingSource("Burst patterns", "Shapes for runs of 3 to 5 fast notes.", 18, SettingControlType = typeof(CategoryPatternSetting))]
 +        public BindableInt BurstPatterns { get; } = new BindableInt();
 +
-+        [SettingSource("Mirrored responses", "Every pattern is followed by a mirrored copy of itself before the next pattern starts.", 14, SettingControlType = typeof(MirroredResponsesSetting))]
++        [SettingSource("Burst spacing", "How much further apart burst notes get. At 1x bursts are spaced like streams.", 4,
++            SettingControlType = typeof(BurstSpacingSetting))]
++        public BindableFloat BurstDistanceMultiplier { get; } = new BindableFloat(1)
++        {
++            MinValue = 1,
++            MaxValue = 4,
++            Precision = 0.1f,
++        };
++
++        [SettingSource("Equalize bursts", "Equal out the general spacing preserving original map distance.", 5,
++            SettingControlType = typeof(ExpoBurstsSetting))]
++        public BindableBool ExpoBursts { get; } = new BindableBool();
++
++        [SettingSource("Mirrored responses", "Every pattern is followed by a mirrored copy of itself before the next pattern starts.", 19, SettingControlType = typeof(MirroredResponsesSetting))]
 +        public BindableBool MirrorResponses { get; } = new BindableBool();
 +
-+        [SettingSource("Progressive spacing", "A pattern gets 4% wider every time it repeats, up to 12%. Resets after breaks.", 15, SettingControlType = typeof(AdvancedPatternToggle))]
++        [SettingSource("Progressive spacing", "A pattern gets 4% wider every time it repeats, up to 12%. Resets after breaks.", 20, SettingControlType = typeof(AdvancedPatternToggle))]
 +        public BindableBool ProgressiveSpacing { get; } = new BindableBool();
 +
 +        private void applyAdvancedPatterns(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos)
 +        {
-+            var jumps = new PatternCycle(SeparatePatterns.Value ? JumpPatterns.Value : PatternMask.Value);
-+            var streams = new PatternCycle(SeparatePatterns.Value ? StreamPatterns.Value : PatternMask.Value);
-+            var bursts = new PatternCycle(SeparatePatterns.Value ? BurstPatterns.Value : PatternMask.Value);
++            bool separate = usesSeparatePatterns;
++            var jumps = new PatternCycle(separate ? JumpPatterns.Value : PatternMask.Value);
++            var streams = new PatternCycle(separate ? StreamPatterns.Value : PatternMask.Value);
++            var bursts = new PatternCycle(separate ? BurstPatterns.Value : PatternMask.Value);
++            bool separateBursts = spacesBurstsSeparately;
 +            var objects = beatmap.HitObjects;
++            var timingCursor = new TimingPointCursor(beatmap.ControlPointInfo);
 +            int breakIndex = 0;
 +
 +            for (int start = 0; start < objects.Count;)
@@ -746,7 +773,7 @@ index 0000000000..9c899fa74d
 +                while (breakIndex < beatmap.Breaks.Count && beatmap.Breaks[breakIndex].EndTime <= time)
 +                    breakIndex++;
 +
-+                if (start > 0 && (afterBreak || time - objects[start - 1].GetEndTime() >= beatmap.ControlPointInfo.TimingPointAt(time).BeatLength * 4))
++                if (start > 0 && (afterBreak || time - objects[start - 1].GetEndTime() >= timingCursor.At(time).BeatLength * 4))
 +                {
 +                    jumps.ResetProgression();
 +                    streams.ResetProgression();
@@ -761,49 +788,63 @@ index 0000000000..9c899fa74d
 +
 +                int end = start + 1;
 +                PatternCycle cycle;
-+                if (startsRapidRun(beatmap, start))
++                if (startsRapidRun(beatmap, start, ref timingCursor))
 +                {
-+                    while (end < objects.Count && isPatternRapidPair(beatmap, end - 1, end))
++                    while (end < objects.Count && isPatternRapidPair(beatmap, end - 1, end, ref timingCursor))
 +                        end++;
 +                    cycle = end - start >= 6 ? streams : bursts;
 +                }
 +                else
 +                {
-+                    while (end < objects.Count && objects[end] is HitCircle && !isPatternBoundary(beatmap, start, end) && !startsRapidRun(beatmap, end))
++                    while (end < objects.Count && objects[end] is HitCircle && !isPatternBoundary(beatmap, start, end, ref timingCursor) && !startsRapidRun(beatmap, end, ref timingCursor))
 +                        end++;
 +                    cycle = jumps;
 +                }
 +
 +                if (cycle.Patterns.Length > 0 && end - start >= (cycle == jumps ? 4 : 3))
 +                {
-+                    var response = cycle.Response;
-+                    cycle.Response = null;
-+                    var pattern = response?.Pattern ?? cycle.Take(random);
-+                    int repeats = cycle.Repetitions.GetValueOrDefault(pattern);
-+                    float spacing = ProgressiveSpacing.Value ? 1 + 0.04f * Math.Min(3, repeats) : 1;
-+                    if (fitPattern(beatmap, positionInfos, start, end - 1, pattern, response?.Side, spacing) is int side)
++                    (Pattern Pattern, int? Side, float Spacing) takeChunk()
 +                    {
-+                        cycle.Repetitions[pattern] = Math.Min(3, repeats + 1);
-+                        if (MirrorResponses.Value && response == null)
-+                            cycle.Response = (pattern, -side);
++                        var response = cycle.Response;
++                        cycle.Response = null;
++                        var pat = response?.Pattern ?? cycle.Take(random);
++                        int repeats = cycle.Repetitions.GetValueOrDefault(pat);
++                        float sp = ProgressiveSpacing.Value ? 1 + 0.04f * Math.Min(3, repeats) : 1;
++                        return (pat, response?.Side, sp);
 +                    }
++
++                    void recordChunk(Pattern pat, int side, bool wasResponse)
++                    {
++                        cycle.Repetitions[pat] = Math.Min(3, cycle.Repetitions.GetValueOrDefault(pat) + 1);
++                        if (MirrorResponses.Value && !wasResponse)
++                            cycle.Response = (pat, -side);
++                    }
++
++                    var first = takeChunk();
++                    fitPattern(beatmap, positionInfos, start, end - 1, first.Pattern, ref timingCursor, first.Side, first.Spacing,
++                        cycle.Patterns.Length > 1 || MirrorResponses.Value || ProgressiveSpacing.Value ? takeChunk : null,
++                        recordChunk, cycle == bursts && separateBursts);
 +                }
 +
 +                start = end;
 +            }
 +        }
 +
-+        private static bool startsRapidRun(OsuBeatmap beatmap, int start) => start + 2 < beatmap.HitObjects.Count
-+                                                                            && isPatternRapidPair(beatmap, start, start + 1)
-+                                                                            && isPatternRapidPair(beatmap, start + 1, start + 2);
++        private bool startsRapidRun(OsuBeatmap beatmap, int start, ref TimingPointCursor timingCursor) => start + 2 < beatmap.HitObjects.Count
++                                                                                                         && isPatternRapidPair(beatmap, start, start + 1, ref timingCursor)
++                                                                                                         && isPatternRapidPair(beatmap, start + 1, start + 2, ref timingCursor);
 +
-+        private static bool isPatternRapidPair(OsuBeatmap beatmap, int left, int right)
++        private bool isPatternRapidPair(OsuBeatmap beatmap, int left, int right, ref TimingPointCursor timingCursor)
 +        {
 +            if (beatmap.HitObjects[left] is not HitCircle previous || beatmap.HitObjects[right] is not HitCircle current)
 +                return false;
 +
 +            double gap = current.StartTime - previous.StartTime;
-+            return gap > 0 && gap <= beatmap.ControlPointInfo.TimingPointAt(current.StartTime).BeatLength / 3 + 1;
++            double beatLength = timingCursor.At(current.StartTime).BeatLength;
++            if (ApplyThresholdToPatterns.Value)
++                return gap > 0 && gap + 1 < beatLength / Divisor.Value;
++
++            return gap > 0 && gap <= beatLength / 3 + 1;
 +        }
 +
 +        private sealed class PatternCycle
@@ -841,6 +882,64 @@ index 0000000000..9c899fa74d
 +        }
 +
 +        /// <summary>
++        /// Shows a setting only while a condition on the mod's pattern lists holds.
++        /// Watches the pattern mode and all four lists; dispose with the drawable.
++        /// </summary>
++        private sealed class PatternListVisibility : IDisposable
++        {
++            private readonly IBindable<bool> separate;
++            private readonly IBindable<int>[] masks;
++
++            public PatternListVisibility(OsuModRandomV2 mod, Drawable drawable, Func<bool, int, int, bool> visible)
++            {
++                separate = mod.SeparatePatterns.GetBoundCopy();
++                masks = new[] { mod.PatternMask.GetBoundCopy(), mod.StreamPatterns.GetBoundCopy(), mod.BurstPatterns.GetBoundCopy() };
++
++                void update()
++                {
++                    if (visible(separate.Value, separate.Value ? masks[1].Value : masks[0].Value, masks[2].Value))
++                        drawable.Show();
++                    else
++                        drawable.Hide();
++                }
++
++                foreach (var mask in masks)
++                    mask.BindValueChanged(_ => update());
++                separate.BindValueChanged(_ => update(), true);
++            }
++
++            public void Dispose()
++            {
++                separate.UnbindAll();
++                foreach (var mask in masks)
++                    mask.UnbindAll();
++            }
++        }
++
++        /// <summary>
++        /// Literal shapes only change streams, so the toggle only shows while streams have patterns
++        /// (the stream list with per note type lists, the shared list otherwise).
++        /// </summary>
++        public partial class LiteralStreamsToggle : SettingsCheckbox
++        {
++            private PatternListVisibility? visibility;
++
++            protected override void LoadComplete()
++            {
++                base.LoadComplete();
++
++                if (SettingSourceObject is OsuModRandomV2 mod)
++                    visibility = new PatternListVisibility(mod, this, (_, streams, _) => (streams & known_pattern_mask) != 0);
++            }
++
++            protected override void Dispose(bool isDisposing)
++            {
++                visibility?.Dispose();
++                base.Dispose(isDisposing);
++            }
++        }
++
++        /// <summary>
 +        /// Pattern options that only do something once a pattern is selected.
 +        /// </summary>
 +        public partial class AdvancedPatternToggle : SettingsCheckbox
@@ -871,14 +970,15 @@ index 0000000000..9c899fa74d
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.OriginalStateStore.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.OriginalStateStore.cs
 new file mode 100644
-index 0000000000..9a5f53888a
+index 0000000000..3b16352233
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.OriginalStateStore.cs
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,146 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
-+using System.Linq;
++using System;
++using System.Collections.Generic;
 +using System.Runtime.CompilerServices;
 +using osu.Game.Rulesets.Osu.Beatmaps;
 +using osu.Game.Rulesets.Osu.Objects;
@@ -900,8 +1000,7 @@ index 0000000000..9a5f53888a
 +        /// </summary>
 +        public class OriginalHitObjectStateStore
 +        {
-+            private readonly ConditionalWeakTable<OsuHitObject, object> originalPositions = new();
-+            private readonly ConditionalWeakTable<Slider, object> originalSliderPaths = new();
++            private readonly ConditionalWeakTable<OsuHitObject, BeatmapSnapshot> snapshots = new();
 +
 +            /// <summary>
 +            /// Restore every <see cref="OsuHitObject"/> in the beatmap to the position it had the first
@@ -909,26 +1008,113 @@ index 0000000000..9a5f53888a
 +            /// </summary>
 +            public void Restore(OsuBeatmap osuBeatmap)
 +            {
-+                foreach (var obj in osuBeatmap.HitObjects.OfType<OsuHitObject>())
++                var hitObjects = osuBeatmap.HitObjects;
++                int count = hitObjects.Count;
++                if (count == 0)
++                    return;
++
++                var first = hitObjects[0];
++
++                if (snapshots.TryGetValue(first, out var snapshot)
++                    && count == snapshot.Positions.Length
++                    && ReferenceEquals(hitObjects[count - 1], snapshot.LastObject)
++                    && tryRestore(hitObjects, snapshot))
 +                {
-+                    if (!originalPositions.TryGetValue(obj, out var pos))
-+                    {
-+                        pos = obj.Position;
-+                        originalPositions.Add(obj, pos);
-+                    }
-+                    obj.Position = (Vector2)pos;
++                    return;
++                }
++
++                snapshots.AddOrUpdate(first, capture(hitObjects));
++            }
++
++            /// <summary>
++            /// Snapshots initial object positions and flattened slider control points for a beatmap without boxing or LINQ.
++            /// </summary>
++            private static BeatmapSnapshot capture(IReadOnlyList<OsuHitObject> hitObjects)
++            {
++                int count = hitObjects.Count;
++                var positions = new Vector2[count];
++                int sliderCount = 0;
++                int totalControlPoints = 0;
++
++                for (int i = 0; i < count; i++)
++                {
++                    var obj = hitObjects[i];
++                    positions[i] = obj.Position;
 +
 +                    if (obj is Slider slider)
 +                    {
-+                        if (!originalSliderPaths.TryGetValue(slider, out var pathState))
-+                        {
-+                            pathState = slider.Path.ControlPoints.Select(p => p.Position).ToArray();
-+                            originalSliderPaths.Add(slider, pathState);
-+                        }
-+                        var pts = (Vector2[])pathState;
-+                        for (int j = 0; j < slider.Path.ControlPoints.Count && j < pts.Length; j++)
-+                            slider.Path.ControlPoints[j].Position = pts[j];
++                        sliderCount++;
++                        totalControlPoints += slider.Path.ControlPoints.Count;
 +                    }
++                }
++
++                Vector2[] sliderPoints = totalControlPoints > 0 ? new Vector2[totalControlPoints] : Array.Empty<Vector2>();
++                int[] sliderPointCounts = sliderCount > 0 ? new int[sliderCount] : Array.Empty<int>();
++                int sIdx = 0;
++                int cpIdx = 0;
++
++                for (int i = 0; i < count; i++)
++                {
++                    if (hitObjects[i] is not Slider slider)
++                        continue;
++
++                    var controlPoints = slider.Path.ControlPoints;
++                    int cpCount = controlPoints.Count;
++                    sliderPointCounts[sIdx++] = cpCount;
++
++                    for (int j = 0; j < cpCount; j++)
++                        sliderPoints[cpIdx++] = controlPoints[j].Position;
++                }
++
++                return new BeatmapSnapshot(hitObjects[count - 1], positions, sliderPoints, sliderPointCounts);
++            }
++
++            /// <summary>
++            /// Restores positions and slider control points from <paramref name="snapshot"/>.
++            /// </summary>
++            private static bool tryRestore(IReadOnlyList<OsuHitObject> hitObjects, BeatmapSnapshot snapshot)
++            {
++                int count = hitObjects.Count;
++                int sIdx = 0;
++                int cpIdx = 0;
++
++                for (int i = 0; i < count; i++)
++                {
++                    var obj = hitObjects[i];
++                    obj.Position = snapshot.Positions[i];
++
++                    if (obj is Slider slider)
++                    {
++                        if (sIdx >= snapshot.SliderPointCounts.Length)
++                            return false;
++
++                        var controlPoints = slider.Path.ControlPoints;
++                        int expectedCount = snapshot.SliderPointCounts[sIdx++];
++                        int restoreCount = Math.Min(controlPoints.Count, expectedCount);
++
++                        for (int j = 0; j < restoreCount; j++)
++                            controlPoints[j].Position = snapshot.SliderPoints[cpIdx + j];
++
++                        cpIdx += expectedCount;
++                    }
++                }
++
++                return true;
++            }
++
++            private sealed class BeatmapSnapshot
++            {
++                public readonly OsuHitObject LastObject;
++                public readonly Vector2[] Positions;
++                public readonly Vector2[] SliderPoints;
++                public readonly int[] SliderPointCounts;
++
++                public BeatmapSnapshot(OsuHitObject lastObject, Vector2[] positions, Vector2[] sliderPoints, int[] sliderPointCounts)
++                {
++                    LastObject = lastObject;
++                    Positions = positions;
++                    SliderPoints = sliderPoints;
++                    SliderPointCounts = sliderPointCounts;
 +                }
 +            }
 +        }
@@ -936,16 +1122,17 @@ index 0000000000..9a5f53888a
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Patterns.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Patterns.cs
 new file mode 100644
-index 0000000000..d6504eadc1
+index 0000000000..dc4de5e5f9
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Patterns.cs
-@@ -0,0 +1,624 @@
+@@ -0,0 +1,1584 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
++using osu.Framework.Allocation;
 +using osu.Framework.Bindables;
 +using osu.Framework.Graphics;
 +using osu.Framework.Graphics.Containers;
@@ -984,6 +1171,8 @@ index 0000000000..d6504eadc1
 +            new Pattern(1 << 13, "Hub and Spoke", new(0, 0), new(1, 0), new(0, 0), new(0, 1), new(0, 0), new(-1, 0), new(0, 0), new(0, -1)),
 +            new Pattern(1 << 14, "Octagon (45°)", new(1, 0), new(octagon_diagonal, octagon_diagonal), new(0, 1), new(-octagon_diagonal, octagon_diagonal),
 +                new(-1, 0), new(-octagon_diagonal, -octagon_diagonal), new(0, -1), new(octagon_diagonal, -octagon_diagonal)),
++            new Pattern(1 << 15, "Spiral", new(-0.42f, -1.02f), new(0.63f, -1.17f), new(1.43f, -0.5f), new(1.6f, 0.52f), new(1.13f, 1.44f),
++                new(0.25f, 1.95f), new(-0.77f, 1.95f), new(-1.67f, 1.46f), new(-2.25f, 0.63f), new(-2.41f, -0.38f)),
 +        };
 +
 +        private static readonly int known_pattern_mask = patterns.Aggregate(0, (mask, pattern) => mask | pattern.Mask);
@@ -995,29 +1184,50 @@ index 0000000000..d6504eadc1
 +                return;
 +
 +            var objects = beatmap.HitObjects;
++            var timingCursor = new TimingPointCursor(beatmap.ControlPointInfo);
 +            int nextPattern = selected.Length;
 +            Pattern? lastPattern = null;
++
++            Pattern takeNext()
++            {
++                if (nextPattern == selected.Length)
++                {
++                    random.Shuffle(selected.AsSpan());
++                    if (selected.Length > 1 && selected[0] == lastPattern)
++                        (selected[0], selected[1]) = (selected[1], selected[0]);
++                    nextPattern = 0;
++                }
++
++                return lastPattern = selected[nextPattern++];
++            }
 +
 +            for (int start = 0; start < objects.Count;)
 +            {
 +                int end = start + 1;
 +                if (objects[start] is HitCircle)
 +                {
-+                    while (end < objects.Count && objects[end] is HitCircle && !isPatternBoundary(beatmap, start, end))
-+                        end++;
-+
-+                    if (end - start >= 4)
++                    bool rapidRun = ApplyThresholdToPatterns.Value && startsRapidRun(beatmap, start, ref timingCursor);
++                    if (rapidRun)
 +                    {
-+                        if (nextPattern == selected.Length)
-+                        {
-+                            random.Shuffle(selected.AsSpan());
-+                            if (selected.Length > 1 && selected[0] == lastPattern)
-+                                (selected[0], selected[1]) = (selected[1], selected[0]);
-+                            nextPattern = 0;
-+                        }
++                        while (end < objects.Count && isPatternRapidPair(beatmap, end - 1, end, ref timingCursor))
++                            end++;
++                    }
++                    else if (ApplyThresholdToPatterns.Value)
++                    {
++                        while (end < objects.Count && objects[end] is HitCircle && !isPatternBoundary(beatmap, start, end, ref timingCursor) && !startsRapidRun(beatmap, end, ref timingCursor))
++                            end++;
++                    }
++                    else
++                    {
++                        while (end < objects.Count && objects[end] is HitCircle && !isPatternBoundary(beatmap, start, end, ref timingCursor))
++                            end++;
++                    }
 +
-+                        lastPattern = selected[nextPattern++];
-+                        fitPattern(beatmap, positionInfos, start, end - 1, lastPattern);
++                    if (end - start >= (rapidRun ? 3 : 4))
++                    {
++                        var first = takeNext();
++                        fitPattern(beatmap, positionInfos, start, end - 1, first, ref timingCursor,
++                            nextStreamChunk: selected.Length > 1 ? () => (takeNext(), null, 1f) : null);
 +                    }
 +                }
 +
@@ -1025,66 +1235,834 @@ index 0000000000..d6504eadc1
 +            }
 +        }
 +
-+        private static bool isPatternBoundary(OsuBeatmap beatmap, int start, int next)
++        private static bool isPatternBoundary(OsuBeatmap beatmap, int start, int next, ref TimingPointCursor timingCursor)
 +        {
 +            var current = beatmap.HitObjects[next];
-+            double beatLength = beatmap.ControlPointInfo.TimingPointAt(current.StartTime).BeatLength;
++            var timingPoint = timingCursor.At(current.StartTime);
++            double beatLength = timingPoint.BeatLength;
 +            double gap = current.StartTime - beatmap.HitObjects[next - 1].StartTime;
 +
 +            return gap >= beatLength * 1.25 || (next - start >= 8 && gap + 1 >= beatLength / 2 &&
-+                (current.NewCombo || OsuHitObjectGenerationUtils.IsHitObjectOnBeat(beatmap, current, true)));
++                (current.NewCombo || isHitObjectOnBeat(timingPoint, current, true)));
 +        }
 +
++        [ThreadStatic]
++        private static float[]? patternBaseDistancesBuffer;
++
++        [ThreadStatic]
++        private static float[]? patternMaxRapidDistancesBuffer;
++
++        [ThreadStatic]
++        private static Vector2[]? patternStepsBuffer;
++
++        [ThreadStatic]
++        private static Vector2[]? streamOrigPositionsBuffer;
++
++        [ThreadStatic]
++        private static Vector2[]? streamChunkStepsBuffer;
++
++        [ThreadStatic]
++        private static float[]? literalSortedDistancesBuffer;
++
++        [ThreadStatic]
++        private static Vector2[]? stepRelativeBuffer;
++
++        [ThreadStatic]
++        private static Vector2[]? stepCandidateBuffer;
++
++        [ThreadStatic]
++        private static Vector2[]? stepBestBuffer;
++
++        /// <summary>
++        /// Ensures a reusable grow-only scratch array has at least <paramref name="length"/> elements.
++        /// </summary>
++        private static T[] ensureArray<T>(ref T[]? buffer, int length)
++        {
++            if (buffer == null || buffer.Length < length)
++                buffer = new T[buffer == null ? Math.Max(length, 64) : Math.Max(length, buffer.Length * 2)];
++
++            return buffer;
++        }
++
++        /// <summary>
++        /// Returns an exact-length slice of a reusable scratch array.
++        /// </summary>
++        private static Span<T> rentSpan<T>(ref T[]? buffer, int length) => ensureArray(ref buffer, length).AsSpan(0, length);
++
 +        private int? fitPattern(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int start, int end,
-+                                Pattern pattern, int? requiredSide = null, float spacingMultiplier = 1)
++                                Pattern pattern, ref TimingPointCursor timingCursor, int? requiredSide = null, float spacingMultiplier = 1,
++                                Func<(Pattern Pattern, int? Side, float Spacing)>? nextStreamChunk = null,
++                                Action<Pattern, int, bool>? onChunkPlaced = null, bool spaceAsBurst = false)
 +        {
 +            var objects = beatmap.HitObjects;
-+            Vector2 entry = objects[start].Position;
-+            Vector2 oldExit = objects[end].Position;
-+            Vector2 incoming = start > 0 && objects[start - 1] is not Spinner ? entry - objects[start - 1].EndPosition : Vector2.Zero;
-+            bool hasNext = end + 1 < objects.Count && objects[end + 1] is not Spinner;
-+            Vector2 nextPosition = hasNext ? objects[end + 1].Position : Vector2.Zero;
-+            float originalNextDistance = hasNext ? Vector2.Distance(oldExit, nextPosition) : 0;
-+
 +            int count = end - start;
-+            var steps = new Vector2[count];
++            int rapidCount = 0;
++            var baseDistances = ensureArray(ref patternBaseDistancesBuffer, count);
++            var maxRapidDistances = ensureArray(ref patternMaxRapidDistancesBuffer, count);
++            var steps = ensureArray(ref patternStepsBuffer, count);
++
 +            for (int i = 0; i < count; i++)
 +            {
 +                int index = start + i + 1;
 +                Vector2 step = pattern.Steps[i % pattern.Steps.Length];
 +                float length = step.Length;
-+                bool rapid = isRapidStep(beatmap, index);
++                bool rapid = isRapidStep(beatmap, index, ref timingCursor);
++                if (rapid)
++                    rapidCount++;
 +                float strength = i == 0 || i == count - 1 ? 0.4f : 1;
 +                float spacing = 1 + strength * (Math.Clamp(length / pattern.AverageStep, 0.65f, rapid ? 1 : 1.25f) - 1);
-+                float distance = positionInfos[index].DistanceFromPrevious * spacingMultiplier;
++                float baseDistance = positionInfos[index].DistanceFromPrevious;
++                float maxRapid = Vector2.Distance(objects[index - 1].Position, objects[index].Position) * 1.08f + 1;
++                float distance = baseDistance * spacingMultiplier;
 +                if (rapid)
-+                    distance = Math.Min(distance, Vector2.Distance(objects[index - 1].Position, objects[index].Position) * 1.08f + 1);
++                    distance = Math.Min(distance, maxRapid);
 +
++                baseDistances[i] = baseDistance;
++                maxRapidDistances[i] = rapid ? maxRapid : float.PositiveInfinity;
 +                steps[i] = step * (spacing * distance / length);
 +            }
 +
-+            var relative = new Vector2[count];
-+            var candidate = new Vector2[count];
-+            var best = new Vector2[count];
++            // Only bursts get a burst spacing, and only above 1x (the default keeps old replays as they were).
++            if (spaceAsBurst && burstMapDistances != null)
++            {
++                for (int i = 0; i < count; i++)
++                    baseDistances[i] = burstMapDistances[start + i + 1];
++
++                return fitBurstPattern(beatmap, objects, start, end, pattern, requiredSide, spacingMultiplier, baseDistances.AsSpan(0, count), onChunkPlaced);
++            }
++
++            if (rapidCount >= 2 && rapidCount * 2 >= count)
++            {
++                ReadOnlySpan<float> baseSpan = baseDistances.AsSpan(0, count);
++                if (LiteralStreamPatterns.Value && count >= 5)
++                    return fitLiteralStreamPattern(beatmap, objects, start, end, pattern, requiredSide, spacingMultiplier, baseSpan, nextStreamChunk, onChunkPlaced);
++
++                return fitStreamPattern(objects, start, end, pattern, requiredSide, spacingMultiplier, baseSpan, maxRapidDistances.AsSpan(0, count), nextStreamChunk, onChunkPlaced);
++            }
++
++            int? nonStreamSide = fitStepSequence(objects, start, end, steps.AsSpan(0, count), requiredSide, allowShift: true, applyOutgoing: true, alignIncoming: false, avoidCenter: null, out _);
++            if (nonStreamSide.HasValue)
++                onChunkPlaced?.Invoke(pattern, nonStreamSide.Value, requiredSide.HasValue);
++            return nonStreamSide;
++        }
++
++        /// <summary>
++        /// A burst with <see cref="BurstDistanceMultiplier"/> above 1x: its notes go on the shape's corners at the map's spacing (not the stream spacing) times
++        /// the burst spacing (equalized with <see cref="ExpoBursts"/>). Closed shapes spread the notes around the outline and stop one short of the start (a 5 note
++        /// burst on a square is not a loop back onto its first note); hub returns and notes that fold back are moved apart.
++        /// Stacked bursts count as half a circle radius apart, so they get a shape too.
++        /// </summary>
++        private int? fitBurstPattern(OsuBeatmap beatmap, IList<OsuHitObject> objects, int start, int end, Pattern pattern, int? requiredSide,
++                                     float spacingMultiplier, ReadOnlySpan<float> baseDistances, Action<Pattern, int, bool>? onChunkPlaced)
++        {
++            int count = end - start;
++            float circleRadius = Math.Clamp(54.4f - 4.48f * beatmap.Difficulty.CircleSize, 18f, 55f);
++            float minDistance = 0.5f * circleRadius;
++            var edges = pattern.IsOpen ? pattern.EdgeVectors : pattern.Steps;
++
++            float burstDistance(float distance)
++            {
++                distance = MathF.Max(distance, minDistance);
++                return burstSpacingDistance(distance, burstAverage) * spacingMultiplier;
++            }
++            Span<Vector2> steps = rentSpan(ref streamChunkStepsBuffer, count);
++            float averageStep = 0;
++            float longestStep = 0;
++
++            if (pattern.IsOpen)
++            {
++                for (int i = 0; i < count; i++)
++                {
++                    Vector2 edge = edges[i % edges.Length];
++                    float scale = Math.Clamp(edge.Length / MathF.Max(1e-4f, pattern.AverageEdgeLength), 0.6f, 1.55f);
++                    steps[i] = edge.Normalized() * (burstDistance(baseDistances[i]) * scale);
++                }
++            }
++            else
++            {
++                Span<int> edgeNotes = stackalloc int[edges.Length];
++                pattern.AllocateEdgeSteps(count + 1, edgeNotes);
++
++                // Edges that get no notes (a short burst on an octagon) don't count towards the length of one step.
++                float tracedLength = 0;
++                for (int e = 0; e < edges.Length; e++)
++                    tracedLength += edgeNotes[e] > 0 ? edges[e].Length : 0;
++                float unit = MathF.Max(1e-4f, tracedLength / (count + 1));
++
++                for (int i = 0, e = 0, onEdge = 0; i < count; i++, onEdge++)
++                {
++                    while (onEdge >= edgeNotes[e])
++                    {
++                        e++;
++                        onEdge = 0;
++                    }
++
++                    Vector2 edge = edges[e];
++                    steps[i] = edge.Normalized() * (burstDistance(baseDistances[i]) * edge.Length / edgeNotes[e] / unit);
++                }
++            }
++
++            for (int i = 0; i < count; i++)
++            {
++                averageStep += steps[i].Length / count;
++                longestStep = MathF.Max(longestStep, steps[i].Length);
++            }
++
++            spreadLiteralStacks(steps, averageStep, circleRadius);
++
++            // Shapes whose every other corner is close (star) grow up to 1.5x instead of overlapping.
++            float grow = literalClearanceScale(steps, averageStep, circleRadius, 1.5f * averageStep);
++            for (int i = 0; i < count; i++)
++                steps[i] *= grow;
++
++            stretchLiteralClearance(steps, averageStep * grow, circleRadius, 1.5f * longestStep * grow, foldBacksOnly: false);
++
++            int? side = fitStepSequence(objects, start, end, steps, requiredSide, allowShift: true, applyOutgoing: true, alignIncoming: false, avoidCenter: null, out _);
++            if (side.HasValue)
++                onChunkPlaced?.Invoke(pattern, side.Value, requiredSide.HasValue);
++            return side;
++        }
++
++        private int? fitStreamPattern(IList<OsuHitObject> objects, int start, int end, Pattern firstPattern, int? requiredSide, float initialSpacing,
++                                      ReadOnlySpan<float> baseDistances, ReadOnlySpan<float> maxRapidDistances,
++                                      Func<(Pattern Pattern, int? Side, float Spacing)>? nextStreamChunk,
++                                      Action<Pattern, int, bool>? onChunkPlaced)
++        {
++            int count = end - start;
++            ReadOnlySpan<Vector2> origPositions = copyPositions(objects, start, count);
++
++            bool bounded = !InfinitePlayArea.Value || ExtendPlayArea.Value;
++            Vector2 bounds = OsuPlayfield.BASE_SIZE + (ExtendPlayArea.Value ? new Vector2(40, 30) : Vector2.Zero);
++            int? firstSide = null;
++            Vector2? prevCenter = null;
++
++            int offset = 0;
++            int chunkIndex = 0;
++            Span<int> edgeCountsBuffer = stackalloc int[64];
++
++            while (offset < count)
++            {
++                var (chunkPattern, chunkRequiredSide, chunkSpacing) = chunkIndex == 0 || nextStreamChunk == null
++                    ? (firstPattern, chunkIndex == 0 ? requiredSide : (int?)null, initialSpacing)
++                    : nextStreamChunk();
++
++                float baseTargetArc = Math.Clamp(200f * (chunkPattern.TotalPathLength / MathF.Max(0.5f, chunkPattern.MaxSpan)), 450f, 1050f);
++                int edges = chunkPattern.EdgeVectors.Length;
++                int minShapeSteps = Math.Max(6, edges * 2);
++                int minChunkSteps = minShapeSteps + 2;
++                int sampleLen = Math.Min(minChunkSteps, count - offset);
++                float sampleSum = 0f;
++                for (int i = 0; i < sampleLen; i++)
++                    sampleSum += Math.Min(baseDistances[offset + i] * chunkSpacing, maxRapidDistances[offset + i]);
++                float avgLocalStep = sampleSum / Math.Max(1, sampleLen);
++                float targetArc = Math.Max(baseTargetArc, avgLocalStep * (minShapeSteps + 3));
++
++                float acc = 0f;
++                int len = 0;
++                for (int i = offset; i < count; i++)
++                {
++                    float d = Math.Min(baseDistances[i] * chunkSpacing, maxRapidDistances[i]);
++                    acc += d;
++                    len = i - offset + 1;
++                    int remaining = count - (i + 1);
++                    if (acc >= targetArc && len >= minChunkSteps && remaining >= minChunkSteps)
++                        break;
++                }
++
++                bool isLastChunk = offset + len >= count;
++                int bridgeSteps = !isLastChunk && len >= minShapeSteps + 2
++                    ? Math.Clamp(len / 4, 2, 4)
++                    : 0;
++                int shapeLen = len - bridgeSteps;
++                if (!isLastChunk && !chunkPattern.IsOpen && shapeLen <= edges * 3)
++                {
++                    int rounded = (shapeLen / edges) * edges;
++                    if (rounded >= edges * 2)
++                    {
++                        bridgeSteps += shapeLen - rounded;
++                        shapeLen = rounded;
++                    }
++                }
++
++                Span<Vector2> chunkSteps = rentSpan(ref streamChunkStepsBuffer, shapeLen);
++                Span<int> edgeCounts = edges <= 64 ? edgeCountsBuffer.Slice(0, edges) : new int[edges];
++                chunkPattern.AllocateEdgeSteps(shapeLen, edgeCounts);
++                int stepIdx = 0;
++                for (int e = 0; e < edgeCounts.Length && stepIdx < shapeLen; e++)
++                {
++                    Vector2 edge = chunkPattern.EdgeVectors[e];
++                    Vector2 dir = edge.LengthSquared > 1e-6f ? edge.Normalized() : new Vector2(1, 0);
++                    for (int k = 0; k < edgeCounts[e] && stepIdx < shapeLen; k++)
++                    {
++                        float d = Math.Min(baseDistances[offset + stepIdx] * chunkSpacing, maxRapidDistances[offset + stepIdx]);
++                        chunkSteps[stepIdx] = dir * d;
++                        stepIdx++;
++                    }
++                }
++
++                int chunkObjStart = start + offset;
++                int shapeObjEnd = chunkObjStart + shapeLen;
++                int? side = fitStepSequence(objects, chunkObjStart, shapeObjEnd, chunkSteps, chunkRequiredSide,
++                    allowShift: chunkIndex == 0, applyOutgoing: isLastChunk && bridgeSteps == 0, alignIncoming: chunkIndex > 0, avoidCenter: prevCenter, out Vector2 center);
++
++                if (side == null)
++                    return firstSide;
++
++                onChunkPlaced?.Invoke(chunkPattern, side.Value, chunkRequiredSide.HasValue);
++
++                firstSide ??= side;
++                prevCenter = center;
++
++                if (bridgeSteps > 0)
++                {
++                    placeStreamBridge(objects, shapeObjEnd, offset + shapeLen, bridgeSteps,
++                        chunkSpacing, remapAnchor: 0f, remapCeiling: 0f, maxRapidDistances, baseDistances, bounded, bounds,
++                        origPositions[Math.Min(count, offset + len)], steerMargin: 0f);
++                }
++
++                offset += len;
++                chunkIndex++;
++            }
++
++            return firstSide;
++        }
++
++        private int? fitLiteralStreamPattern(OsuBeatmap beatmap, IList<OsuHitObject> objects, int start, int end,
++                                             Pattern firstPattern, int? requiredSide, float initialSpacing,
++                                             ReadOnlySpan<float> baseDistances,
++                                             Func<(Pattern Pattern, int? Side, float Spacing)>? nextStreamChunk,
++                                             Action<Pattern, int, bool>? onChunkPlaced)
++        {
++            int count = end - start;
++            ReadOnlySpan<Vector2> origPositions = copyPositions(objects, start, count);
++            bool bounded = !InfinitePlayArea.Value || ExtendPlayArea.Value;
++            Vector2 bounds = OsuPlayfield.BASE_SIZE + (ExtendPlayArea.Value ? new Vector2(40, 30) : Vector2.Zero);
++
++            float circleRadius = Math.Clamp(54.4f - 4.48f * beatmap.Difficulty.CircleSize, 18f, 55f);
++            float lowSpacingScale = MathF.Min(1f, StreamDistanceMultiplier.Value);
++            float baseMinAnchor = 1.35f * circleRadius * lowSpacingScale;
++            float baseRemapCeiling = 2.2f * circleRadius * lowSpacingScale;
++
++            float[] sorted = ensureArray(ref literalSortedDistancesBuffer, count);
++            baseDistances.CopyTo(sorted);
++            Array.Sort(sorted, 0, count);
++            float baselineStep = sorted[count / 4];
++            float baseJumpThreshold = MathF.Max(1.75f * circleRadius * lowSpacingScale * 1.65f, baselineStep * 1.65f);
++
++            int? firstSide = null;
++            Vector2? prevCenter = null;
++            bool afterBridge = false;
++            int offset = 0;
++            int chunkIndex = 0;
++            Span<int> edgeNotesBuffer = stackalloc int[16];
++
++            while (offset < count)
++            {
++                if (baseDistances[offset] >= baseJumpThreshold)
++                {
++                    Vector2 cur = objects[start + offset].Position;
++                    float jumpDist = baseDistances[offset];
++                    Vector2 target = getSafeInteriorTarget(origPositions[offset + 1], bounded, bounds,
++                        MathF.Min(120f, bounds.X * 0.25f), MathF.Min(100f, bounds.Y * 0.26f));
++                    Vector2 delta = target - cur;
++                    Vector2 dir = delta.LengthSquared > 1e-6f ? delta.Normalized() : new Vector2(1, 0);
++                    float prefMargin = MathF.Min(bounds.Y * 0.28f, MathF.Max(60f, jumpDist * 0.42f));
++                    objects[start + offset + 1].Position = bounded
++                        ? steerStepInsideBounds(cur, dir, jumpDist, bounds, prefMargin)
++                        : cur + dir * jumpDist;
++                    prevCenter = cur;
++                    offset++;
++                    chunkIndex++;
++                    afterBridge = false;
++                    continue;
++                }
++
++                int burstEnd = offset;
++                while (burstEnd < count && baseDistances[burstEnd] < baseJumpThreshold)
++                    burstEnd++;
++                int burstRemaining = burstEnd - offset;
++
++                var (chunkPattern, chunkRequiredSide, chunkSpacing) = chunkIndex == 0 || nextStreamChunk == null
++                    ? (firstPattern, chunkIndex == 0 ? requiredSide : (int?)null, initialSpacing)
++                    : nextStreamChunk();
++
++                var sourceEdges = chunkPattern.IsOpen ? chunkPattern.EdgeVectors : chunkPattern.Steps;
++                int edges = sourceEdges.Length;
++
++                // Closed shapes (and open ones whose corners alone would overlap, like a ladder) are traced once with notes along
++                // their edges. Closed ones stop one note short of the start so the stream never lands back on a note that is still
++                // on screen. Looping the same small shape stacks notes.
++                int perEdge = Math.Max(1, Math.Min(chunkPattern.LiteralNotesPerEdge, (burstRemaining + (chunkPattern.IsOpen ? 0 : 1)) / edges));
++                bool traced = !chunkPattern.IsOpen || perEdge > 1;
++                Span<int> edgeNotes = edges <= edgeNotesBuffer.Length ? edgeNotesBuffer.Slice(0, edges) : new int[edges];
++                if (traced)
++                    chunkPattern.AllocateEdgeSteps(edges * perEdge, edgeNotes);
++                int idealShapeSteps = !traced
++                    ? (edges <= 3 ? edges * 2 : edges)
++                    : edges * perEdge - (chunkPattern.IsOpen ? 0 : 1);
++
++                int bridgeSteps = 0;
++                int shapeLen = burstRemaining;
++                if (burstRemaining > idealShapeSteps)
++                {
++                    int plannedBridge = chunkPattern.IsOpen ? 2 : Math.Clamp(idealShapeSteps / 5, 2, 3);
++                    int leftAfter = burstRemaining - idealShapeSteps - plannedBridge;
++                    if (leftAfter >= Math.Max(2, Math.Min(3, edges)))
++                    {
++                        shapeLen = idealShapeSteps;
++                        bridgeSteps = plannedBridge;
++                    }
++                    else if (traced)
++                    {
++                        shapeLen = idealShapeSteps;
++                        bridgeSteps = burstRemaining - idealShapeSteps;
++                    }
++                }
++
++                float minAnchor = baseMinAnchor * chunkSpacing;
++                float remapCeiling = baseRemapCeiling * chunkSpacing;
++                float avgEdgeLen = MathF.Max(1e-4f, chunkPattern.AverageEdgeLength);
++                float unitLength = MathF.Max(1e-4f, chunkPattern.TotalPathLength / (edges * perEdge));
++
++                Span<Vector2> chunkSteps = rentSpan(ref streamChunkStepsBuffer, shapeLen);
++                float avgPlannedStep = 0f;
++                int edge = 0;
++                int noteOnEdge = 0;
++                for (int k = 0; k < shapeLen; k++)
++                {
++                    Vector2 rawEdge;
++                    float relScale;
++                    if (!traced)
++                    {
++                        rawEdge = sourceEdges[k % edges];
++                        relScale = Math.Clamp(rawEdge.Length / avgEdgeLen, 0.60f, 1.55f);
++                    }
++                    else
++                    {
++                        while (noteOnEdge >= edgeNotes[edge])
++                        {
++                            edge = (edge + 1) % edges;
++                            noteOnEdge = 0;
++                        }
++
++                        rawEdge = sourceEdges[edge];
++                        relScale = rawEdge.Length / edgeNotes[edge] / unitLength;
++                        noteOnEdge++;
++                    }
++
++                    float rawLen = rawEdge.Length;
++                    Vector2 dir = rawLen > 1e-6f ? rawEdge / rawLen : new Vector2(1, 0);
++                    float dist = remapLiteralStepDistance(baseDistances[offset + k] * chunkSpacing, minAnchor, remapCeiling) * relScale;
++                    avgPlannedStep += dist;
++                    chunkSteps[k] = dir * dist;
++                }
++                avgPlannedStep /= Math.Max(1, shapeLen);
++
++                spreadLiteralStacks(chunkSteps, avgPlannedStep, circleRadius);
++
++                float grow = literalClearanceScale(chunkSteps, avgPlannedStep, circleRadius, 1.2f * remapCeiling);
++                if (grow > 1)
++                {
++                    for (int k = 0; k < shapeLen; k++)
++                        chunkSteps[k] *= grow;
++                    avgPlannedStep *= grow;
++                }
++
++                stretchLiteralClearance(chunkSteps, avgPlannedStep, circleRadius, 1.5f * remapCeiling, foldBacksOnly: true);
++
++                int len = shapeLen + bridgeSteps;
++                int chunkObjStart = start + offset;
++                int shapeObjEnd = chunkObjStart + shapeLen;
++                bool isFinalEnd = offset + len >= count;
++                int? side = fitStepSequence(objects, chunkObjStart, shapeObjEnd, chunkSteps, chunkRequiredSide,
++                    allowShift: chunkIndex == 0, applyOutgoing: isFinalEnd, alignIncoming: afterBridge, avoidCenter: prevCenter, out Vector2 center,
++                    nextObjectOffset: 1 + bridgeSteps, outgoingDistanceWeight: 2f);
++
++                if (side == null)
++                    return firstSide;
++
++                onChunkPlaced?.Invoke(chunkPattern, side.Value, chunkRequiredSide.HasValue);
++
++                firstSide ??= side;
++                prevCenter = center;
++
++                if (bridgeSteps > 0)
++                {
++                    float steerMargin = MathF.Min(bounds.Y * 0.30f, avgPlannedStep * 1.25f);
++                    placeStreamBridge(objects, shapeObjEnd, offset + shapeLen, bridgeSteps,
++                        chunkSpacing, minAnchor, remapCeiling, ReadOnlySpan<float>.Empty, baseDistances, bounded, bounds,
++                        origPositions[Math.Min(count, offset + len)], steerMargin);
++                }
++
++                afterBridge = bridgeSteps > 0;
++                offset += len;
++                chunkIndex++;
++            }
++
++            return firstSide;
++        }
++
++        /// <summary>
++        /// How much a literal shape has to grow so notes that are not next to each other don't cover each other (star points, ladder rungs).
++        /// Points the shape puts on the same spot on purpose are skipped. Growth stops once the average step reaches <paramref name="maxAverageStep"/>.
++        /// </summary>
++        private static float literalClearanceScale(ReadOnlySpan<Vector2> steps, float averageStep, float circleRadius, float maxAverageStep)
++        {
++            if (steps.Length < 2 || averageStep <= 1e-4f)
++                return 1;
++
++            Span<Vector2> points = steps.Length < 64 ? stackalloc Vector2[steps.Length + 1] : new Vector2[steps.Length + 1];
++            points[0] = Vector2.Zero;
++            for (int i = 0; i < steps.Length; i++)
++                points[i + 1] = points[i] + steps[i];
++
++            float closest = closestNonAdjacent(points, 0.05f * averageStep);
++            float needed = 1.6f * circleRadius;
++            if (closest >= needed)
++                return 1;
++
++            return MathF.Min(needed / closest, MathF.Max(1, maxAverageStep / averageStep));
++        }
++
++        /// <summary>
++        /// Closest distance between points that are not next to each other (up to 16 apart, about what is on screen in a stream).
++        /// Points closer than <paramref name="samePoint"/> are put there on purpose and skipped.
++        /// </summary>
++        private static float closestNonAdjacent(ReadOnlySpan<Vector2> points, float samePoint) => closestNonAdjacent(points, samePoint, out _, out _);
++
++        private static float closestNonAdjacent(ReadOnlySpan<Vector2> points, float samePoint, out Vector2 separation, out int gap)
++        {
++            float closest = float.PositiveInfinity;
++            separation = Vector2.Zero;
++            gap = 0;
++            for (int i = 0; i < points.Length; i++)
++            {
++                for (int j = i + 2; j < points.Length && j <= i + 16; j++)
++                {
++                    float distance = Vector2.Distance(points[i], points[j]);
++                    if (distance > samePoint && distance < closest)
++                    {
++                        closest = distance;
++                        separation = points[j] - points[i];
++                        gap = j - i;
++                    }
++                }
++            }
++
++            return closest;
++        }
++
++        /// <summary>
++        /// Zigzags that fold back on themselves (funnel, back and forth) put every other note almost on top of the one before it,
++        /// and growing the whole shape can't fix that without making it huge. The shape is stretched along one direction instead,
++        /// up to twice per pass, while no step gets longer than <paramref name="maxStep"/> or the longest step already there.
++        /// Of 8 directions the one that moves the closest notes apart the most is used (across a zigzag's arms, not along them).
++        /// With <paramref name="foldBacksOnly"/> (streams) only a note right after a turn back is fixed: stretching crossings of closed
++        /// shapes in long streams makes them big enough to hit the playfield edge.
++        /// </summary>
++        private static void stretchLiteralClearance(Span<Vector2> steps, float averageStep, float circleRadius, float maxStep, bool foldBacksOnly)
++        {
++            int count = steps.Length;
++            if (count < 2)
++                return;
++
++            Span<Vector2> points = count < 64 ? stackalloc Vector2[count + 1] : new Vector2[count + 1];
++            float needed = 1.6f * circleRadius;
++            for (int i = 0; i < count; i++)
++                maxStep = MathF.Max(maxStep, steps[i].Length);
++
++            for (int pass = 0; pass < 3; pass++)
++            {
++                points[0] = Vector2.Zero;
++                for (int i = 0; i < count; i++)
++                    points[i + 1] = points[i] + steps[i];
++
++                float closest = closestNonAdjacent(points, 0.05f * averageStep, out Vector2 separation, out int gap);
++                if (closest >= needed || !float.IsFinite(closest) || (foldBacksOnly && gap != 2))
++                    return;
++
++                Vector2 direction = Vector2.Zero;
++                float stretch = 0;
++                float shrink = 1;
++                float bestSeparation = closest + 0.5f;
++                float bestLongest = float.PositiveInfinity;
++
++                for (int d = 0; d < 8; d++)
++                {
++                    float angle = d * MathF.PI / 8;
++                    var candidate = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
++                    float separationAlong = MathF.Abs(Vector2.Dot(separation, candidate));
++                    if (separationAlong < 0.1f * closest)
++                        continue;
++
++                    // Stretching by s along the direction makes a vector with length l and part a along it sqrt(l^2 + ((1 + s)^2 - 1) a^2) long.
++                    float candidateStretch = MathF.Min(1, MathF.Sqrt((needed * needed - closest * closest) / (separationAlong * separationAlong) + 1) - 1);
++                    float factor = (1 + candidateStretch) * (1 + candidateStretch) - 1;
++                    float longestSquared = 0;
++                    for (int i = 0; i < count; i++)
++                    {
++                        float along = Vector2.Dot(steps[i], candidate);
++                        longestSquared = MathF.Max(longestSquared, steps[i].LengthSquared + factor * along * along);
++                    }
++
++                    // Steps that would get too long shrink the whole shape back instead.
++                    float longest = MathF.Sqrt(longestSquared);
++                    float candidateShrink = MathF.Min(1, maxStep / MathF.Max(1e-4f, longest));
++                    float reached = MathF.Min(needed, MathF.Sqrt(closest * closest + factor * separationAlong * separationAlong) * candidateShrink);
++                    if (reached > bestSeparation + 0.5f || (reached > bestSeparation - 0.5f && longest < bestLongest))
++                    {
++                        bestSeparation = reached;
++                        bestLongest = longest;
++                        direction = candidate;
++                        stretch = candidateStretch;
++                        shrink = candidateShrink;
++                    }
++                }
++
++                if (stretch < 0.01f)
++                    return;
++
++                for (int i = 0; i < count; i++)
++                    steps[i] = (steps[i] + stretch * Vector2.Dot(steps[i], direction) * direction) * shrink;
++            }
++        }
++
++        /// <summary>
++        /// Shapes that come back to the same point (hub and spoke) would stack every other stream note.
++        /// Each return is moved 1.6 radii (the clearance notes need) towards the next point instead, so the hub becomes a small ring.
++        /// </summary>
++        private static void spreadLiteralStacks(Span<Vector2> steps, float averageStep, float circleRadius)
++        {
++            int count = steps.Length;
++            if (count < 2)
++                return;
++
++            Span<Vector2> points = count < 64 ? stackalloc Vector2[count + 1] : new Vector2[count + 1];
++            points[0] = Vector2.Zero;
++            for (int i = 0; i < count; i++)
++                points[i + 1] = points[i] + steps[i];
++
++            // Steps follow the map's own spacing, so a return to the hub can stop a little short of it.
++            float samePoint = MathF.Max(0.05f * averageStep, 0.5f * circleRadius);
++            for (int p = 2; p <= count; p++)
++            {
++                bool stacked = false;
++                for (int q = Math.Max(0, p - 16); q <= p - 2 && !stacked; q++)
++                    stacked = Vector2.Distance(points[q], points[p]) <= samePoint;
++
++                if (!stacked)
++                    continue;
++
++                Vector2 away = p < count ? points[p + 1] - points[p] : (points[p] - points[p - 1]).PerpendicularLeft;
++                if (away.LengthSquared < 1e-6f)
++                    continue;
++
++                Vector2 offset = away.Normalized() * MathF.Min(1.6f * circleRadius, away.Length * 0.5f);
++                points[p] += offset;
++                steps[p - 1] += offset;
++                if (p < count)
++                    steps[p] -= offset;
++            }
++        }
++
++        private static float remapLiteralStepDistance(float rawDist, float minAnchor, float remapCeiling)
++        {
++            if (remapCeiling <= 1e-4f || rawDist >= remapCeiling)
++                return rawDist;
++
++            return minAnchor + (rawDist / remapCeiling) * (remapCeiling - minAnchor);
++        }
++
++        private static ReadOnlySpan<Vector2> copyPositions(IList<OsuHitObject> objects, int start, int count)
++        {
++            Span<Vector2> result = rentSpan(ref streamOrigPositionsBuffer, count + 1);
++            for (int i = 0; i <= count; i++)
++                result[i] = objects[start + i].Position;
++            return result;
++        }
++
++        private static Vector2 getSafeInteriorTarget(Vector2 origTarget, bool bounded, Vector2 bounds, float maxMarginX, float maxMarginY)
++        {
++            if (!bounded)
++                return origTarget;
++
++            Vector2 half = bounds * 0.5f;
++            Vector2 pulled = (origTarget + half) * 0.5f;
++            float marginX = MathF.Min(maxMarginX, bounds.X * 0.30f);
++            float marginY = MathF.Min(maxMarginY, bounds.Y * 0.30f);
++            return new Vector2(
++                Math.Clamp(pulled.X, marginX, bounds.X - marginX),
++                Math.Clamp(pulled.Y, marginY, bounds.Y - marginY));
++        }
++
++        private static void placeStreamBridge(IList<OsuHitObject> objects, int shapeObjEnd, int distStartOffset,
++                                              int bridgeSteps, float chunkSpacing, float remapAnchor, float remapCeiling, ReadOnlySpan<float> maxRapidDistances,
++                                              ReadOnlySpan<float> baseDistances, bool bounded, Vector2 bounds, Vector2 rawTarget, float steerMargin)
++        {
++            Vector2 cur = objects[shapeObjEnd].Position;
++            Vector2 prevDir = shapeObjEnd > 0 ? cur - objects[shapeObjEnd - 1].Position : new Vector2(1, 0);
++            prevDir = prevDir.LengthSquared > 1e-6f ? prevDir.Normalized() : new Vector2(1, 0);
++
++            Vector2 nextTarget = getSafeInteriorTarget(rawTarget, bounded, bounds, 140f, 110f);
++
++            for (int b = 0; b < bridgeSteps; b++)
++            {
++                float stepDist = baseDistances[distStartOffset + b] * chunkSpacing;
++                if (!maxRapidDistances.IsEmpty)
++                    stepDist = MathF.Min(stepDist, maxRapidDistances[distStartOffset + b]);
++                stepDist = remapLiteralStepDistance(stepDist, remapAnchor, remapCeiling);
++
++                Vector2 toTarget = nextTarget - cur;
++                Vector2 targetDir = toTarget.LengthSquared > 1e-6f ? toTarget.Normalized() : prevDir;
++                float weight = (b + 0.6f) / (bridgeSteps + 1.5f);
++                if (bounded)
++                {
++                    float minClear = MathF.Min(MathF.Min(cur.X, bounds.X - cur.X), MathF.Min(cur.Y, bounds.Y - cur.Y));
++                    float wallNear = MathF.Max(0f, 70f - minClear) / 70f;
++                    weight = MathF.Min(1f, weight + 0.6f * wallNear);
++                }
++
++                Vector2 blended = prevDir * (1f - weight) + targetDir * weight;
++                Vector2 stepDir = blended.LengthSquared > 1e-6f ? blended.Normalized() : targetDir;
++                Vector2 nextPos;
++                if (!bounded)
++                {
++                    nextPos = cur + stepDir * stepDist;
++                }
++                else if (steerMargin > 0f)
++                {
++                    nextPos = steerStepInsideBounds(cur, stepDir, stepDist, bounds, steerMargin);
++                }
++                else
++                {
++                    nextPos = cur + stepDir * stepDist;
++                    nextPos = new Vector2(Math.Clamp(nextPos.X, 0f, bounds.X), Math.Clamp(nextPos.Y, 0f, bounds.Y));
++                }
++
++                objects[shapeObjEnd + 1 + b].Position = nextPos;
++                Vector2 moved = nextPos - cur;
++                if (moved.LengthSquared > 1e-6f)
++                    prevDir = moved.Normalized();
++                cur = nextPos;
++            }
++        }
++
++        private static Vector2 steerStepInsideBounds(Vector2 cur, Vector2 desiredDir, float dist, Vector2 bounds, float preferredMargin)
++        {
++            float clearance(Vector2 p) => MathF.Min(MathF.Min(p.X, bounds.X - p.X), MathF.Min(p.Y, bounds.Y - p.Y));
++
++            Vector2 direct = cur + desiredDir * dist;
++            if (clearance(direct) >= preferredMargin)
++                return direct;
++
++            Vector2 bestPos = direct;
++            float bestScore = float.NegativeInfinity;
++            Vector2 half = bounds * 0.5f;
++            Vector2 toCenter = half - cur;
++            bool hasCenter = toCenter.LengthSquared > 1e-6f;
++            Vector2 centerDir = hasCenter ? toCenter.Normalized() : desiredDir;
++
++            for (int step = 0; step <= 24; step++)
++            {
++                Vector2 dir;
++                if (step == 24)
++                {
++                    if (!hasCenter)
++                        continue;
++                    dir = centerDir;
++                }
++                else
++                {
++                    int mag = (step + 1) / 2;
++                    int sign = step % 2 == 0 ? 1 : -1;
++                    float rad = mag * sign * (MathF.Tau / 24f);
++                    float c = MathF.Cos(rad);
++                    float s = MathF.Sin(rad);
++                    dir = new Vector2(desiredDir.X * c - desiredDir.Y * s, desiredDir.X * s + desiredDir.Y * c);
++                }
++
++                Vector2 cand = cur + dir * dist;
++                float clear = clearance(cand);
++                float inBounds = clear >= 0f ? 1000f : clear * 10f;
++                float marginScore = MathF.Min(clear, preferredMargin);
++                float turnPenalty = (1f - Vector2.Dot(desiredDir, dir)) * MathF.Max(10f, preferredMargin * 0.35f);
++                float score = inBounds + marginScore - turnPenalty;
++
++                if (score > bestScore)
++                {
++                    bestScore = score;
++                    bestPos = cand;
++                }
++            }
++
++            return new Vector2(
++                Math.Clamp(bestPos.X, 0f, bounds.X),
++                Math.Clamp(bestPos.Y, 0f, bounds.Y));
++        }
++
++        private static readonly float[] aligned_angle_offsets =
++        {
++            0f,
++            15f * MathF.PI / 180f, -15f * MathF.PI / 180f,
++            30f * MathF.PI / 180f, -30f * MathF.PI / 180f,
++            45f * MathF.PI / 180f, -45f * MathF.PI / 180f,
++        };
++
++        private int? fitStepSequence(IList<OsuHitObject> objects, int start, int end, ReadOnlySpan<Vector2> steps, int? requiredSide,
++                                     bool allowShift, bool applyOutgoing, bool alignIncoming, Vector2? avoidCenter, out Vector2 chosenCenter,
++                                     int nextObjectOffset = 1, float outgoingDistanceWeight = 0.5f)
++        {
++            Vector2 entry = objects[start].Position;
++            Vector2 oldExit = objects[end].Position;
++            Vector2 incoming = start > 0 && objects[start - 1] is not Spinner ? entry - objects[start - 1].EndPosition : Vector2.Zero;
++            bool hasIncomingAlign = alignIncoming && incoming.LengthSquared > 1e-4f;
++            float incomingAngle = hasIncomingAlign ? MathF.Atan2(incoming.Y, incoming.X) : 0f;
++            int nextIndex = end + nextObjectOffset;
++            bool hasNext = applyOutgoing && nextIndex < objects.Count && objects[nextIndex] is not Spinner;
++            Vector2 nextPosition = hasNext ? objects[nextIndex].Position : Vector2.Zero;
++            float originalNextDistance = hasNext ? Vector2.Distance(oldExit, nextPosition) : 0;
++
++            int count = steps.Length;
++            Span<Vector2> relative = rentSpan(ref stepRelativeBuffer, count);
++            Span<Vector2> candidate = rentSpan(ref stepCandidateBuffer, count);
++            Span<Vector2> best = rentSpan(ref stepBestBuffer, count);
 +            Vector2 bestAnchor = entry;
++            Vector2 bestCenter = entry;
 +            float bestCost = float.PositiveInfinity;
 +            int bestSide = 1;
 +            bool bounded = !InfinitePlayArea.Value || ExtendPlayArea.Value;
 +            Vector2 bounds = OsuPlayfield.BASE_SIZE + (ExtendPlayArea.Value ? new Vector2(40, 30) : Vector2.Zero);
++            Vector2 halfBounds = bounds * 0.5f;
 +            int angleOffset = random.Next(24);
 +            int mirrorOffset = random.Next(2);
++            int alignedCount = hasIncomingAlign ? aligned_angle_offsets.Length : 0;
++            int angleCount = alignedCount + 24;
 +
-+            for (int rotation = 0; rotation < 24; rotation++)
++            for (int rotation = 0; rotation < angleCount; rotation++)
 +            {
-+                float angle = (rotation + angleOffset) * (MathF.Tau / 24);
-+                float sin = MathF.Sin(angle);
-+                float cos = MathF.Cos(angle);
++                bool useAligned = rotation < alignedCount;
++                int baseRot = useAligned ? rotation : rotation - alignedCount;
 +
 +                for (int mirror = 0; mirror < 2; mirror++)
 +                {
 +                    int side = (mirror + mirrorOffset) % 2 == 0 ? 1 : -1;
 +                    if (requiredSide.HasValue && side != requiredSide)
 +                        continue;
++
++                    float angle;
++                    if (useAligned)
++                    {
++                        float s0x = steps[0].X;
++                        float s0y = steps[0].Y * side;
++                        float step0Angle = MathF.Atan2(s0y, s0x);
++                        angle = incomingAngle - step0Angle + aligned_angle_offsets[baseRot];
++                    }
++                    else
++                    {
++                        angle = (baseRot + angleOffset) * (MathF.Tau / 24);
++                    }
++                    float sin = MathF.Sin(angle);
++                    float cos = MathF.Cos(angle);
 +
 +                    Vector2 relPos = Vector2.Zero;
 +                    Vector2 minRel = Vector2.Zero;
@@ -1116,7 +2094,7 @@ index 0000000000..d6504eadc1
 +                    if (bounded)
 +                    {
 +                        float anchoredScale = maxAnchoredScale(entry, minRel, maxRel, bounds);
-+                        if (anchoredScale >= 0.35f)
++                        if (anchoredScale >= 0.70f || !allowShift)
 +                        {
 +                            scale = anchoredScale;
 +                        }
@@ -1132,10 +2110,12 @@ index 0000000000..d6504eadc1
 +                            if (boxScale > anchoredScale)
 +                            {
 +                                scale = boxScale;
-+                                float minAnchorX = -minRel.X * scale;
-+                                float maxAnchorX = bounds.X - maxRel.X * scale;
-+                                float minAnchorY = -minRel.Y * scale;
-+                                float maxAnchorY = bounds.Y - maxRel.Y * scale;
++                                float marginX = MathF.Min(48f, MathF.Max(0f, (bounds.X - extent.X * scale) * 0.5f));
++                                float marginY = MathF.Min(48f, MathF.Max(0f, (bounds.Y - extent.Y * scale) * 0.5f));
++                                float minAnchorX = marginX - minRel.X * scale;
++                                float maxAnchorX = bounds.X - marginX - maxRel.X * scale;
++                                float minAnchorY = marginY - minRel.Y * scale;
++                                float maxAnchorY = bounds.Y - marginY - maxRel.Y * scale;
 +                                anchor = new Vector2(
 +                                    minAnchorX <= maxAnchorX ? Math.Clamp(entry.X, minAnchorX, maxAnchorX) : (minAnchorX + maxAnchorX) * 0.5f,
 +                                    minAnchorY <= maxAnchorY ? Math.Clamp(entry.Y, minAnchorY, maxAnchorY) : (minAnchorY + maxAnchorY) * 0.5f);
@@ -1147,28 +2127,49 @@ index 0000000000..d6504eadc1
 +                        }
 +                    }
 +
++                    Vector2 centerSum = anchor;
++                    Vector2 minPos = anchor;
++                    Vector2 maxPos = anchor;
 +                    for (int i = 0; i < count; i++)
 +                    {
 +                        Vector2 pos = anchor + relative[i] * scale;
 +                        if (bounded)
 +                            pos = new Vector2(Math.Clamp(pos.X, 0, bounds.X), Math.Clamp(pos.Y, 0, bounds.Y));
 +                        candidate[i] = pos;
++                        centerSum += pos;
++                        minPos = Vector2.ComponentMin(minPos, pos);
++                        maxPos = Vector2.ComponentMax(maxPos, pos);
 +                    }
++                    Vector2 center = centerSum / (count + 1);
 +
 +                    Vector2 newExit = candidate[^1];
 +                    Vector2 lastStep = candidate[^1] - (count > 1 ? candidate[^2] : anchor);
 +                    float shiftCost = Vector2.Distance(anchor, entry) / 160f;
-+                    float scaleCost = (1f - scale) * 2.5f;
++                    float scaleCost = (1f - scale) * 6.0f;
++                    float edgeCost = 0f;
++                    float centerCost = 0f;
++                    if (bounded)
++                    {
++                        float clear = MathF.Min(MathF.Min(minPos.X, bounds.X - maxPos.X), MathF.Min(minPos.Y, bounds.Y - maxPos.Y));
++                        edgeCost = MathF.Max(0f, 65f - clear) / 65f * 1.5f;
++                        centerCost = new Vector2(
++                            (center.X - halfBounds.X) / MathF.Max(1f, halfBounds.X),
++                            (center.Y - halfBounds.Y) / MathF.Max(1f, halfBounds.Y)).Length * 0.9f;
++                    }
++                    float overlapCost = avoidCenter.HasValue ? MathF.Max(0f, 170f - Vector2.Distance(center, avoidCenter.Value)) / 85f : 0f;
 +                    float cost = scaleCost
 +                                 + shiftCost
-+                                 + 0.35f * turnCost(incoming, candidate[0] - anchor);
++                                 + edgeCost
++                                 + centerCost
++                                 + overlapCost
++                                 + (hasIncomingAlign ? 1.2f : 0.35f) * turnCost(incoming, candidate[0] - anchor);
 +
 +                    if (hasNext)
 +                    {
 +                        Vector2 outgoing = nextPosition - newExit;
 +                        float nextDistance = outgoing.Length;
 +                        cost += 0.35f * turnCost(lastStep, outgoing)
-+                              + 0.50f * MathF.Abs(nextDistance - originalNextDistance) / MathF.Max(8f, originalNextDistance);
++                              + outgoingDistanceWeight * MathF.Abs(nextDistance - originalNextDistance) / MathF.Max(8f, originalNextDistance);
 +                    }
 +
 +                    if (cost >= bestCost)
@@ -1177,17 +2178,22 @@ index 0000000000..d6504eadc1
 +                    bestCost = cost;
 +                    bestSide = side;
 +                    bestAnchor = anchor;
-+                    candidate.CopyTo(best, 0);
++                    bestCenter = center;
++                    candidate.CopyTo(best);
 +                }
 +            }
 +
 +            if (float.IsPositiveInfinity(bestCost))
++            {
++                chosenCenter = entry;
 +                return null;
++            }
 +
 +            objects[start].Position = bestAnchor;
 +            for (int i = 0; i < count; i++)
 +                objects[start + i + 1].Position = best[i];
 +
++            chosenCenter = bestCenter;
 +            return bestSide;
 +        }
 +
@@ -1216,10 +2222,11 @@ index 0000000000..d6504eadc1
 +            return $"{string.Join(", ", names.Take(3))} (+{names.Length - 3} more)";
 +        }
 +
-+        private static bool isRapidStep(OsuBeatmap beatmap, int index)
++        private bool isRapidStep(OsuBeatmap beatmap, int index, ref TimingPointCursor timingCursor)
 +        {
 +            var current = beatmap.HitObjects[index];
-+            return current.StartTime - beatmap.HitObjects[index - 1].StartTime + 1 < beatmap.ControlPointInfo.TimingPointAt(current.StartTime).BeatLength / 2;
++            int divisor = ApplyThresholdToPatterns.Value ? Divisor.Value : 2;
++            return current.StartTime - beatmap.HitObjects[index - 1].StartTime + 1 < timingCursor.At(current.StartTime).BeatLength / divisor;
 +        }
 +
 +        private static float turnCost(Vector2 before, Vector2 after)
@@ -1230,10 +2237,24 @@ index 0000000000..d6504eadc1
 +
 +        private sealed class Pattern
 +        {
++            private const int open_pattern_mask = (1 << 0) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9) | (1 << 15);
++
 +            public readonly int Mask;
 +            public readonly string Name;
 +            public readonly Vector2[] Steps;
 +            public readonly float AverageStep;
++            public readonly Vector2[] EdgeVectors;
++            public readonly float AverageEdgeLength;
++            public readonly float TotalPathLength;
++            public readonly float MaxSpan;
++            public readonly bool IsOpen;
++
++            /// <summary>
++            /// Notes per edge when a literal stream traces this shape: as many as fit in about 12 notes while notes that are not
++            /// next to each other stay apart (a star traced with extra notes would put them on its inner crossings).
++            /// Open shapes only get extra notes when their corners alone would overlap (ladder rows).
++            /// </summary>
++            public readonly int LiteralNotesPerEdge = 1;
 +
 +            public Pattern(int mask, string name, params Vector2[] points)
 +            {
@@ -1243,6 +2264,119 @@ index 0000000000..d6504eadc1
 +                for (int i = 0; i < points.Length; i++)
 +                    Steps[i] = points[(i + 1) % points.Length] - points[i];
 +                AverageStep = Steps.Average(step => step.Length);
++
++                IsOpen = (mask & open_pattern_mask) != 0;
++                int edgeCount = IsOpen ? Math.Max(1, points.Length - 1) : points.Length;
++                EdgeVectors = new Vector2[edgeCount];
++                float total = 0f;
++                for (int i = 0; i < edgeCount; i++)
++                {
++                    EdgeVectors[i] = Steps[i];
++                    total += EdgeVectors[i].Length;
++                }
++                TotalPathLength = total;
++                AverageEdgeLength = total / edgeCount;
++
++                float minX = points[0].X, maxX = points[0].X;
++                float minY = points[0].Y, maxY = points[0].Y;
++                for (int i = 1; i < points.Length; i++)
++                {
++                    minX = MathF.Min(minX, points[i].X);
++                    maxX = MathF.Max(maxX, points[i].X);
++                    minY = MathF.Min(minY, points[i].Y);
++                    maxY = MathF.Max(maxY, points[i].Y);
++                }
++                MaxSpan = MathF.Max(maxX - minX, maxY - minY);
++
++                int maxNotesPerEdge = Math.Clamp((int)MathF.Round(12f / edgeCount), 1, 3);
++                if (!IsOpen)
++                {
++                    LiteralNotesPerEdge = maxNotesPerEdge;
++                    for (int n = maxNotesPerEdge; n >= 1; n--)
++                    {
++                        if (literalClearanceRatio(n) >= 0.6f)
++                        {
++                            LiteralNotesPerEdge = n;
++                            break;
++                        }
++                    }
++                }
++                else if (literalClearanceRatio(1) < 0.6f)
++                {
++                    for (int n = maxNotesPerEdge; n >= 2; n--)
++                    {
++                        if (literalClearanceRatio(n) >= 0.6f)
++                        {
++                            LiteralNotesPerEdge = n;
++                            break;
++                        }
++                    }
++                }
++            }
++
++            /// <summary>
++            /// Closest distance between notes that are not next to each other when the shape is traced once with
++            /// <paramref name="notesPerEdge"/> notes per edge, in steps. Notes put on the same spot on purpose are skipped.
++            /// </summary>
++            private float literalClearanceRatio(int notesPerEdge)
++            {
++                int edges = EdgeVectors.Length;
++                int total = edges * notesPerEdge;
++                var counts = new int[edges];
++                AllocateEdgeSteps(total, counts);
++
++                // Closed shapes leave out the note that would land back on the start.
++                int pointCount = IsOpen ? total + 1 : total;
++                var points = new Vector2[pointCount];
++                for (int e = 0, p = 0; e < edges; e++)
++                {
++                    for (int k = 0; k < counts[e] && p + 1 < pointCount; k++, p++)
++                        points[p + 1] = points[p] + EdgeVectors[e] / counts[e];
++                }
++
++                float unit = TotalPathLength / total;
++                return closestNonAdjacent(points, 0.05f * unit) / unit;
++            }
++
++            public void AllocateEdgeSteps(int totalSteps, Span<int> counts)
++            {
++                int edges = EdgeVectors.Length;
++                if (totalSteps <= edges)
++                {
++                    counts.Clear();
++                    for (int i = 0; i < totalSteps; i++)
++                        counts[i] = 1;
++                    return;
++                }
++
++                for (int i = 0; i < edges; i++)
++                    counts[i] = 1;
++
++                int remaining = totalSteps - edges;
++                Span<float> remainders = edges <= 64 ? stackalloc float[edges] : new float[edges];
++                float denom = MathF.Max(1e-4f, TotalPathLength);
++                int allocated = 0;
++                for (int i = 0; i < edges; i++)
++                {
++                    float exact = remaining * (EdgeVectors[i].Length / denom);
++                    int extra = (int)MathF.Floor(exact);
++                    counts[i] += extra;
++                    allocated += extra;
++                    remainders[i] = exact - extra;
++                }
++
++                while (allocated < remaining)
++                {
++                    int best = 0;
++                    for (int i = 1; i < edges; i++)
++                    {
++                        if (remainders[i] > remainders[best])
++                            best = i;
++                    }
++                    counts[best]++;
++                    remainders[best] = -1f;
++                    allocated++;
++                }
 +            }
 +        }
 +
@@ -1279,14 +2413,19 @@ index 0000000000..d6504eadc1
 +
 +        /// <summary>
 +        /// Chooses between one pattern list for every note and separate lists per note type (<see cref="SeparatePatterns"/>).
-+        /// Switching copies the current selection over, so the newly shown lists never start empty.
++        /// Switching copies the current selection over, so the newly shown lists never start empty. Switching to per note type also
++        /// clears the shared list, which would otherwise be used again once all per note type lists are emptied.
 +        /// </summary>
 +        public partial class PatternModeSetting : SettingsDropdown<bool>
 +        {
 +            public PatternModeSetting()
 +            {
-+                Items = new[] { false, true };
++                Items = new[] { true, false };
 +            }
++
++
++            [BackgroundDependencyLoader]
++            private void load() => SettingsSectionHeader.Attach(this, AddInternal, "Patternize");
 +
 +            protected override OsuDropdown<bool> CreateDropdown() => new PatternModeDropdown();
 +
@@ -1297,6 +2436,10 @@ index 0000000000..d6504eadc1
 +                if (SettingSourceObject is not OsuModRandomV2 mod)
 +                    return;
 +
++                // Settings from a score made with "Same for all notes" (the old default) only have the shared list. Show them as they play.
++                if (Current.Value && !mod.usesSeparatePatterns && mod.PatternMask.Value != 0)
++                    Current.Value = false;
++
 +                Current.BindValueChanged(value =>
 +                {
 +                    if (value.NewValue && (mod.JumpPatterns.Value | mod.StreamPatterns.Value | mod.BurstPatterns.Value) == 0)
@@ -1305,6 +2448,9 @@ index 0000000000..d6504eadc1
 +                        mod.StreamPatterns.Value = mod.PatternMask.Value;
 +                        mod.BurstPatterns.Value = mod.PatternMask.Value;
 +                    }
++
++                    if (value.NewValue)
++                        mod.PatternMask.SetDefault();
 +                    else if (!value.NewValue && mod.PatternMask.Value == 0)
 +                        mod.PatternMask.Value = mod.JumpPatterns.Value | mod.StreamPatterns.Value | mod.BurstPatterns.Value;
 +                });
@@ -1566,10 +2712,10 @@ index 0000000000..d6504eadc1
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Previews.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Previews.cs
 new file mode 100644
-index 0000000000..d3440d7721
+index 0000000000..3a7c2b7ea1
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Previews.cs
-@@ -0,0 +1,770 @@
+@@ -0,0 +1,930 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -1601,55 +2747,90 @@ index 0000000000..d3440d7721
 +
 +        private static readonly Color4 jump_colour = Color4Extensions.FromHex(@"66ccff");
 +        private static readonly Color4 stream_colour = Color4Extensions.FromHex(@"ff66aa");
++        private static readonly Color4 burst_colour = Color4Extensions.FromHex(@"ffcc22");
++        private static readonly Color4 map_colour = new Color4(0.55f, 0.55f, 0.6f, 1);
 +
-+        // Rhythm rows of the spacing preview: name, length in beats and a typical spacing for it in osu!pixels.
-+        private static readonly (string Name, float Beats, float Distance)[] spacing_rows =
++        // Typical osu!pixel spacing for slow subdivisions; faster ones taper smoothly past 1/4 so circles stay legible.
++        private static readonly float[] base_row_spacings = { 130, 90, 60, 40 };
++
++        private static float getPreviewBaseSpacing(int divisor) => divisor <= base_row_spacings.Length
++            ? base_row_spacings[divisor - 1]
++            : 18f + 88f / divisor;
++
++        public enum SpacingPreviewKind
 +        {
-+            ("1/1", 1, 130),
-+            ("1/2", 0.5f, 90),
-+            ("1/3", 1 / 3f, 60),
-+            ("1/4", 0.25f, 40),
-+        };
++            Threshold,
++            Jumps,
++            Streams,
++            Bursts,
++        }
++
++        internal CirclePreview CreateSpacingPreview(string description, SpacingPreviewKind kind) => kind == SpacingPreviewKind.Threshold
++            ? createThresholdPreview(description)
++            : createTypePreview(description, kind);
 +
 +        /// <summary>
-+        /// One row per rhythm, spaced the way the current settings space it. Pink rows count as streams, blue rows as jumps.
++        /// One row per rhythm around the stream threshold, spaced the way the current settings space it. Pink rows count as streams, blue rows as jumps.
 +        /// </summary>
-+        internal CirclePreview CreateSpacingPreview(string description)
++        private CirclePreview createThresholdPreview(string description)
 +        {
++            const int max_rows = 4;
 +            const int circles_per_row = 4;
-+            const float label_width = 90;
++            const float label_width = 96;
 +            const float row_height = 30;
 +            const float max_row_width = 300;
 +
-+            Span<float> gaps = stackalloc float[spacing_rows.Length];
-+            Span<bool> streams = stackalloc bool[spacing_rows.Length];
++            int firstDivisor = Math.Max(1, Divisor.Value - 1);
++            int rowCount = Math.Clamp(Divisor.MaxValue - firstDivisor + 1, 1, max_rows);
++            Span<float> gaps = stackalloc float[rowCount];
++            Span<bool> streams = stackalloc bool[rowCount];
 +            float longest = 1;
 +
-+            for (int r = 0; r < spacing_rows.Length; r++)
++            // Rows of the same type stand in for the map's average, for equalize.
++            float jumpAverage = 0, streamAverage = 0;
++            int jumpRows = 0, streamRows = 0;
++
++            for (int r = 0; r < rowCount; r++)
 +            {
-+                // Same check as isStream (ignoring its 1ms leniency).
-+                bool stream = spacing_rows[r].Beats * Divisor.Value < 1;
-+                float distance = spacing_rows[r].Distance;
-+
-+                if (stream)
-+                    distance = ExpoStreams.Value ? getExpoJumpsDistance(distance, StreamDistanceMultiplier.Value) : distance * StreamDistanceMultiplier.Value;
++                int divisor = firstDivisor + r;
++                if (divisor > Divisor.Value)
++                {
++                    streamAverage += getPreviewBaseSpacing(divisor);
++                    streamRows++;
++                }
 +                else
-+                    distance = ExpoJumps.Value ? getExpoJumpsDistance(distance, AimDistanceMultiplier.Value) : distance * MathF.Pow(AimDistanceMultiplier.Value, 1f - distance / 640f);
++                {
++                    jumpAverage += getPreviewBaseSpacing(divisor);
++                    jumpRows++;
++                }
++            }
 +
-+                gaps[r] = distance;
++            jumpAverage /= Math.Max(1, jumpRows);
++            streamAverage /= Math.Max(1, streamRows);
++
++            for (int r = 0; r < rowCount; r++)
++            {
++                int divisor = firstDivisor + r;
++
++                // Same check as isStream (ignoring its 1ms leniency): 1/divisor < 1/Divisor iff divisor > Divisor.
++                bool stream = divisor > Divisor.Value;
++                float distance = getPreviewBaseSpacing(divisor);
++
++                gaps[r] = stream ? streamSpacingDistance(distance, streamAverage) : jumpSpacingDistance(distance, jumpAverage);
 +                streams[r] = stream;
-+                longest = Math.Max(longest, distance * (circles_per_row - 1));
++                longest = Math.Max(longest, gaps[r] * (circles_per_row - 1));
 +            }
 +
 +            // Fixed scale until a row gets too long, so spacing changes stay visible.
 +            float scale = Math.Min(0.45f, max_row_width / longest);
-+            var circles = new PreviewCircle[spacing_rows.Length * circles_per_row];
-+            var labels = new PreviewLabel[spacing_rows.Length];
++            var circles = new PreviewCircle[rowCount * circles_per_row];
++            var labels = new PreviewLabel[rowCount];
 +
-+            for (int r = 0; r < spacing_rows.Length; r++)
++            for (int r = 0; r < rowCount; r++)
 +            {
 +                float y = r * row_height + row_height / 2;
-+                labels[r] = new PreviewLabel(new Vector2(0, y), $"{spacing_rows[r].Name} {(streams[r] ? "stream" : "jump")}");
++                int divisor = firstDivisor + r;
++                labels[r] = new PreviewLabel(new Vector2(0, y), $"1/{divisor} {(streams[r] ? "stream" : "jump")}");
 +
 +                for (int i = 0; i < circles_per_row; i++)
 +                {
@@ -1658,7 +2839,68 @@ index 0000000000..d3440d7721
 +                }
 +            }
 +
-+            return new CirclePreview(description, new Vector2(label_width + max_row_width + CirclePreview.CIRCLE_SIZE, spacing_rows.Length * row_height), circles, labels);
++            return new CirclePreview(description, new Vector2(label_width + max_row_width + CirclePreview.CIRCLE_SIZE, rowCount * row_height), circles, labels);
++        }
++
++        /// <summary>
++        /// One note type, a close and a far example: the map's spacing in grey above the spacing these settings give, in colour.
++        /// Every type has its own scale, so huge jumps don't squeeze streams and bursts.
++        /// </summary>
++        private CirclePreview createTypePreview(string description, SpacingPreviewKind kind)
++        {
++            const float label_width = 96;
++            const float row_height = 26;
++            const float pair_gap = 8;
++            const float max_row_width = 300;
++
++            // Close and far examples in osu! pixels. Bursts in ranked maps are usually under one circle radius apart.
++            (string close, string far, float closeDistance, float farDistance, Color4 colour) = kind switch
++            {
++                SpacingPreviewKind.Jumps => ("Short jump", "Long jump", 100f, 220f, jump_colour),
++                SpacingPreviewKind.Streams => ("Tight stream", "Wide stream", 30f, 70f, stream_colour),
++                _ => ("Tight burst", "Wide burst", 20f, 45f, burst_colour),
++            };
++
++            int perRow = kind == SpacingPreviewKind.Jumps ? 3 : 4;
++            Span<float> map = stackalloc float[] { closeDistance, farDistance };
++            Span<float> now = stackalloc float[2];
++            float longest = 1;
++
++            // Equalize pulls towards the map's average, here the middle of the two examples.
++            float average = (closeDistance + farDistance) / 2;
++
++            for (int p = 0; p < 2; p++)
++            {
++                now[p] = kind switch
++                {
++                    SpacingPreviewKind.Jumps => jumpSpacingDistance(map[p], average),
++                    SpacingPreviewKind.Streams => streamSpacingDistance(map[p], average),
++                    _ => spacesBurstsSeparately ? burstSpacingDistance(map[p], average) : streamSpacingDistance(map[p], average),
++                };
++                longest = Math.Max(longest, Math.Max(map[p], now[p]) * (perRow - 1));
++            }
++
++            float scale = Math.Min(0.45f, max_row_width / longest);
++            var circles = new PreviewCircle[4 * perRow];
++            var labels = new PreviewLabel[4];
++
++            for (int p = 0; p < 2; p++)
++            {
++                float y = p * (2 * row_height + pair_gap) + row_height / 2;
++                labels[p * 2] = new PreviewLabel(new Vector2(0, y), p == 0 ? close : far);
++                labels[p * 2 + 1] = new PreviewLabel(new Vector2(0, y + row_height), $"now {now[p] / map[p]:0.0}x");
++
++                for (int i = 0; i < perRow; i++)
++                {
++                    float x = label_width + CirclePreview.CIRCLE_SIZE / 2;
++                    circles[p * 2 * perRow + i] = new PreviewCircle(new Vector2(x + i * map[p] * scale, y), string.Empty, map_colour);
++                    circles[(p * 2 + 1) * perRow + i] = new PreviewCircle(new Vector2(x + i * now[p] * scale, y + row_height), (i + 1).ToString(), colour);
++                }
++            }
++
++            // Fixed size, so the tooltip doesn't change width while dragging a slider.
++            return new CirclePreview(description,
++                new Vector2(label_width + max_row_width + CirclePreview.CIRCLE_SIZE, 4 * row_height + pair_gap), circles, labels);
 +        }
 +
 +        /// <summary>
@@ -1757,17 +2999,29 @@ index 0000000000..d3440d7721
 +        {
 +            private readonly OsuModRandomV2 mod;
 +            private readonly Func<string> description;
++            private readonly SpacingPreviewKind kind;
 +            private readonly IUnbindable[] watched;
 +            private CirclePreview? content;
 +
-+            public SpacingPreviewSource(OsuModRandomV2 mod, Func<string> description)
++            public SpacingPreviewSource(OsuModRandomV2 mod, Func<string> description, SpacingPreviewKind kind)
 +            {
 +                this.mod = mod;
 +                this.description = description;
++                this.kind = kind;
 +
-+                watched = new IUnbindable[]
++                // Bursts follow stream spacing at burst spacing 1x, and the threshold rows use jump and stream spacing.
++                watched = kind switch
 +                {
-+                    watch(mod.AimDistanceMultiplier), watch(mod.StreamDistanceMultiplier), watch(mod.ExpoJumps), watch(mod.ExpoStreams), watch(mod.Divisor),
++                    SpacingPreviewKind.Jumps => new[] { watch(mod.AimDistanceMultiplier), watch(mod.ExpoJumps) },
++                    SpacingPreviewKind.Streams => new[] { watch(mod.StreamDistanceMultiplier), watch(mod.ExpoStreams) },
++                    SpacingPreviewKind.Bursts => new[]
++                    {
++                        watch(mod.StreamDistanceMultiplier), watch(mod.ExpoStreams), watch(mod.BurstDistanceMultiplier), watch(mod.ExpoBursts),
++                    },
++                    _ => new[]
++                    {
++                        watch(mod.AimDistanceMultiplier), watch(mod.StreamDistanceMultiplier), watch(mod.ExpoJumps), watch(mod.ExpoStreams), watch(mod.Divisor),
++                    },
 +                };
 +            }
 +
@@ -1778,7 +3032,7 @@ index 0000000000..d3440d7721
 +                return copy;
 +            }
 +
-+            public CirclePreview Content => content ??= mod.CreateSpacingPreview(description());
++            public CirclePreview Content => content ??= mod.CreateSpacingPreview(description(), kind);
 +
 +            public void Dispose()
 +            {
@@ -1796,17 +3050,10 @@ index 0000000000..d3440d7721
 +                base.LoadComplete();
 +
 +                if (SettingSourceObject is OsuModRandomV2 mod)
-+                    preview = new SpacingPreviewSource(mod, () => getDescription(mod));
++                    preview = new SpacingPreviewSource(mod, () => TooltipText.ToString(), Kind);
 +            }
 +
-+            protected virtual BindableFloat GetMultiplier(OsuModRandomV2 mod) => mod.AimDistanceMultiplier;
-+
-+            protected virtual string SpacingName => "Jump spacing";
-+
-+            // Exponential spacing returns the distance unchanged at 1.0x and below, so say why the preview doesn't change there.
-+            private string getDescription(OsuModRandomV2 mod) => GetMultiplier(mod).Value > 1
-+                ? TooltipText.ToString()
-+                : $"{TooltipText} Only works when {SpacingName} is above 1.0x.";
++            protected virtual SpacingPreviewKind Kind => SpacingPreviewKind.Jumps;
 +
 +            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
 +
@@ -1821,22 +3068,82 @@ index 0000000000..d3440d7721
 +
 +        public partial class ExpoStreamsSetting : ExpoJumpsSetting
 +        {
-+            protected override BindableFloat GetMultiplier(OsuModRandomV2 mod) => mod.StreamDistanceMultiplier;
++            protected override SpacingPreviewKind Kind => SpacingPreviewKind.Streams;
++        }
 +
-+            protected override string SpacingName => "Stream spacing";
++        public partial class ExpoBurstsSetting : ExpoJumpsSetting
++        {
++            protected override SpacingPreviewKind Kind => SpacingPreviewKind.Bursts;
 +        }
 +
 +        public partial class JumpSpacingSetting : SpacingSliderSetting<float>
 +        {
-+            protected override string Description => $"{TooltipText} Now: {Current.Value:0.0}x";
++            private Bindable<bool>? expo;
++
++            protected override string Description => $"Now {Current.Value:0.0}x (gray patterns are for scale).";
++
++            protected override SpacingPreviewKind Kind => SpacingPreviewKind.Jumps;
++
++            protected virtual BindableBool GetExpo(OsuModRandomV2 mod) => mod.ExpoJumps;
++
++            protected virtual bool StartsSection => true;
++
++            [BackgroundDependencyLoader]
++            private void load()
++            {
++                if (StartsSection)
++                    SettingsSectionHeader.Attach(this, AddInternal, "Randomize", SettingsSectionHeader.FIRST_HEIGHT);
++            }
++
++            protected override void LoadComplete()
++            {
++                base.LoadComplete();
++
++                if (SettingSourceObject is OsuModRandomV2 mod)
++                {
++                    expo = GetExpo(mod).GetBoundCopy();
++                    expo.BindValueChanged(e =>
++                    {
++                        float limit = e.NewValue ? 5f : 2f;
++                        if (Current is BindableNumber<float> bn)
++                        {
++                            bn.MaxValue = limit;
++                            if (bn.Value > limit)
++                                bn.Value = limit;
++                        }
++                    }, true);
++                }
++            }
++
++            protected override void Dispose(bool isDisposing)
++            {
++                expo?.UnbindAll();
++                base.Dispose(isDisposing);
++            }
 +        }
 +
 +        public partial class StreamSpacingSetting : JumpSpacingSetting
 +        {
++            protected override BindableBool GetExpo(OsuModRandomV2 mod) => mod.ExpoStreams;
++
++            protected override SpacingPreviewKind Kind => SpacingPreviewKind.Streams;
++
++            protected override bool StartsSection => false;
++        }
++
++        public partial class BurstSpacingSetting : SpacingSliderSetting<float>
++        {
++            protected override string Description => Current.Value > 1 || SettingSourceObject is OsuModRandomV2 { ExpoBursts.Value: true }
++                ? $"Now {Current.Value:0.0}x (gray patterns are for scale)."
++                : "Now same as streams (gray patterns are for scale).";
++
++            protected override SpacingPreviewKind Kind => SpacingPreviewKind.Bursts;
 +        }
 +
 +        public partial class StreamThresholdSetting : SpacingSliderSetting<int>
 +        {
++            protected override SpacingPreviewKind Kind => SpacingPreviewKind.Threshold;
++
 +            protected override string Description => $"Notes closer than 1/{Current.Value} of a beat count as streams (pink). Everything else counts as jumps (blue).";
 +        }
 +
@@ -1850,6 +3157,8 @@ index 0000000000..d3440d7721
 +
 +            protected abstract string Description { get; }
 +
++            protected abstract SpacingPreviewKind Kind { get; }
++
 +            protected override void LoadComplete()
 +            {
 +                base.LoadComplete();
@@ -1857,7 +3166,7 @@ index 0000000000..d3440d7721
 +                ((PreviewSliderBar<T>)Control).Owner = this;
 +
 +                if (SettingSourceObject is OsuModRandomV2 mod)
-+                    preview = new SpacingPreviewSource(mod, () => Description);
++                    preview = new SpacingPreviewSource(mod, () => Description, Kind);
 +            }
 +
 +            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
@@ -1873,6 +3182,7 @@ index 0000000000..d3440d7721
 +
 +        public partial class RemoveStacksSetting : SettingsCheckbox, IHasCustomTooltip
 +        {
++
 +            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
 +
 +            public object TooltipContent => removeStacksPreview ??= createRemoveStacksPreview(TooltipText.ToString());
@@ -2158,13 +3468,7 @@ index 0000000000..d3440d7721
 +
 +            // Lines follow their circles while they move, including ones that are fading out.
 +            foreach (var line in lines)
-+            {
-+                Vector2 from = line.From.Position;
-+                Vector2 diff = line.To.Position - from;
-+                line.Position = from;
-+                line.Width = diff.Length;
-+                line.Rotation = MathHelper.RadiansToDegrees(MathF.Atan2(diff.Y, diff.X));
-+            }
++                line.UpdateGeometry();
 +        }
 +
 +        protected override void PopIn() => this.FadeIn(200, Easing.OutQuint);
@@ -2181,6 +3485,8 @@ index 0000000000..d3440d7721
 +    {
 +        public readonly Drawable From;
 +        public readonly Drawable To;
++        private Vector2 lastFrom = new Vector2(float.NaN);
++        private Vector2 lastTo = new Vector2(float.NaN);
 +
 +        public PreviewLine(Drawable from, Drawable to)
 +        {
@@ -2189,6 +3495,25 @@ index 0000000000..d3440d7721
 +            Origin = Anchor.CentreLeft;
 +            Height = 3;
 +            EdgeSmoothness = new Vector2(1);
++        }
++
++        /// <summary>
++        /// Updates line endpoints and rotation only when either endpoint has moved.
++        /// </summary>
++        public void UpdateGeometry()
++        {
++            Vector2 from = From.Position;
++            Vector2 to = To.Position;
++            if (from == lastFrom && to == lastTo)
++                return;
++
++            lastFrom = from;
++            lastTo = to;
++
++            Vector2 diff = to - from;
++            Position = from;
++            Width = diff.Length;
++            Rotation = MathHelper.RadiansToDegrees(MathF.Atan2(diff.Y, diff.X));
 +        }
 +    }
 +
@@ -2214,10 +3539,11 @@ index 0000000000..d3440d7721
 +
 +        private OsuSpriteText text = null!;
 +
-+        private Circle outer = null!;
-+        private Circle ring = null!;
-+        private Circle inner = null!;
-+        private Circle centre = null!;
++        private FastCircle border = null!;
++        private FastCircle edge = null!;
++        private FastCircle ring = null!;
++        private FastCircle inner = null!;
++        private FastCircle centre = null!;
 +
 +        public StaticCirclePiece(string number, Color4 accent)
 +        {
@@ -2259,28 +3585,37 @@ index 0000000000..d3440d7721
 +        [BackgroundDependencyLoader]
 +        private void load()
 +        {
-+            // argon-style hit circle: dark fill, accent gradient rings, white border
++            // argon-style hit circle: accent gradient rings inside a white border. FastCircle needs no masking, so a tooltip full of
++            // circles batches into a few draw calls (masked circles cost ~6 each).
 +            InternalChildren = new Drawable[]
 +            {
-+                outer = new Circle
++                border = new FastCircle
 +                {
 +                    RelativeSizeAxes = Axes.Both,
 +                },
-+                ring = new Circle
++                // a thin dark line inside the white border, like the masked border drew over the dark fill
++                edge = new FastCircle
 +                {
 +                    RelativeSizeAxes = Axes.Both,
-+                    Size = new Vector2(0.862f),
++                    Size = new Vector2(0.88f),
 +                    Anchor = Anchor.Centre,
 +                    Origin = Anchor.Centre,
 +                },
-+                inner = new Circle
++                ring = new FastCircle
++                {
++                    RelativeSizeAxes = Axes.Both,
++                    Size = new Vector2(0.80f),
++                    Anchor = Anchor.Centre,
++                    Origin = Anchor.Centre,
++                },
++                inner = new FastCircle
 +                {
 +                    RelativeSizeAxes = Axes.Both,
 +                    Size = new Vector2(0.69f),
 +                    Anchor = Anchor.Centre,
 +                    Origin = Anchor.Centre,
 +                },
-+                centre = new Circle
++                centre = new FastCircle
 +                {
 +                    RelativeSizeAxes = Axes.Both,
 +                    Size = new Vector2(0.517f),
@@ -2295,18 +3630,6 @@ index 0000000000..d3440d7721
 +                    Font = OsuFont.GetFont(size: 13, weight: FontWeight.Bold),
 +                    UseFullGlyphHeight = false,
 +                },
-+                new ExpoCircleContainer
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    BorderThickness = 2f,
-+                    BorderColour = Color4.White,
-+                    Child = new Box
-+                    {
-+                        AlwaysPresent = true,
-+                        Alpha = 0,
-+                        RelativeSizeAxes = Axes.Both,
-+                    },
-+                },
 +            };
 +
 +            applyAccent();
@@ -2314,38 +3637,21 @@ index 0000000000..d3440d7721
 +
 +        private void applyAccent()
 +        {
-+            outer.Colour = accent.Darken(4);
++            // A see-through accent dims the whole circle, border included.
++            border.Colour = new Color4(1, 1, 1, accent.A);
++            edge.Colour = accent.Darken(4);
 +            ring.Colour = ColourInfo.GradientVertical(accent, accent.Darken(0.1f));
 +            inner.Colour = ColourInfo.GradientVertical(accent.Darken(0.5f), accent.Darken(0.6f));
 +            centre.Colour = accent.Darken(4);
 +        }
 +    }
-+
-+    /// <summary>
-+    /// A circle-masked container (exponent 2). Named apart from osu.Framework's CircularContainer: in this namespace the old name
-+    /// replaced the framework class for every other mod too (osu!'s Bubbles drew its bubbles with it).
-+    /// </summary>
-+    public partial class ExpoCircleContainer : Container
-+    {
-+        public ExpoCircleContainer()
-+        {
-+            Masking = true;
-+            CornerExponent = 2;
-+        }
-+
-+        protected override void UpdateAfterChildren()
-+        {
-+            base.UpdateAfterChildren();
-+            CornerRadius = MathF.Min(DrawWidth, DrawHeight) / 2;
-+        }
-+    }
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Reposition.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Reposition.cs
 new file mode 100644
-index 0000000000..990f230229
+index 0000000000..b02d32fb22
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Reposition.cs
-@@ -0,0 +1,450 @@
+@@ -0,0 +1,456 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -2496,53 +3802,59 @@ index 0000000000..990f230229
 +                                                              bool infinitePlayArea = false
 +        )
 +        {
-+            List<WorkingObject> workingObjects = objectPositionInfos.Select(o => new WorkingObject(o)).ToList();
-+            WorkingObject? previous = null;
++            IList<ObjectPositionInfo> infos = objectPositionInfos as IList<ObjectPositionInfo> ?? objectPositionInfos.ToList();
++            int count = infos.Count;
++            var result = new List<OsuHitObject>(count);
 +
-+            for (int i = 0; i < workingObjects.Count; i++)
++            WorkingObject previous = default;
++            bool hasPrevious = false;
++
++            for (int i = 0; i < count; i++)
 +            {
-+                var current = workingObjects[i];
++                var current = new WorkingObject(infos[i]);
 +                var hitObject = current.HitObject;
++                result.Add(hitObject);
 +
 +                if (hitObject is Spinner)
 +                {
 +                    previous = current;
++                    hasPrevious = true;
 +                    continue;
 +                }
 +
-+                computeModifiedPosition(current, previous, i > 1 ? workingObjects[i - 2] : null);
++                computeModifiedPosition(ref current, hasPrevious, in previous, i > 1 ? infos[i - 2].HitObject : null);
 +
 +                // Move hit objects back into the playfield if they are outside of it (earlier objects are never shifted here).
 +                switch (hitObject)
 +                {
 +                    case HitCircle:
-+                        clampHitCircleToPlayfield(current, extendPlayArea, infinitePlayArea);
++                        clampHitCircleToPlayfield(ref current, extendPlayArea, infinitePlayArea);
 +                        break;
 +
 +                    case Slider:
-+                        clampSliderToPlayfield(current);
++                        clampSliderToPlayfield(ref current);
 +                        break;
 +                }
 +
-+
-+
 +                previous = current;
++                hasPrevious = true;
 +            }
 +
-+            return workingObjects.Select(p => p.HitObject).ToList();
++            return result;
 +        }
 +
 +        /// <summary>
 +        /// Compute the modified position of a hit object while attempting to keep it inside the playfield.
 +        /// </summary>
 +        /// <param name="current">The <see cref="WorkingObject"/> representing the hit object to have the modified position computed for.</param>
++        /// <param name="hasPrevious">Whether a preceding <see cref="WorkingObject"/> exists.</param>
 +        /// <param name="previous">The <see cref="WorkingObject"/> representing the hit object immediately preceding the current one.</param>
-+        /// <param name="beforePrevious">The <see cref="WorkingObject"/> representing the hit object immediately preceding the <paramref name="previous"/> one.</param>
-+        private static void computeModifiedPosition(WorkingObject current, WorkingObject? previous, WorkingObject? beforePrevious)
++        /// <param name="beforePrevious">The <see cref="OsuHitObject"/> immediately preceding the <paramref name="previous"/> one.</param>
++        private static void computeModifiedPosition(ref WorkingObject current, bool hasPrevious, in WorkingObject previous, OsuHitObject? beforePrevious)
 +        {
 +            float previousAbsoluteAngle = 0f;
 +
-+            if (previous != null)
++            if (hasPrevious)
 +            {
 +                if (previous.HitObject is Slider s)
 +                {
@@ -2550,7 +3862,7 @@ index 0000000000..990f230229
 +                }
 +                else
 +                {
-+                    Vector2 earliestPosition = beforePrevious?.HitObject.EndPosition ?? playfield_centre;
++                    Vector2 earliestPosition = beforePrevious?.EndPosition ?? playfield_centre;
 +                    Vector2 relativePosition = previous.HitObject.Position - earliestPosition;
 +                    previousAbsoluteAngle = MathF.Atan2(relativePosition.Y, relativePosition.X);
 +                }
@@ -2563,7 +3875,7 @@ index 0000000000..990f230229
 +                current.PositionInfo.DistanceFromPrevious * MathF.Sin(absoluteAngle)
 +            );
 +
-+            Vector2 lastEndPosition = previous?.EndPositionModified ?? playfield_centre;
++            Vector2 lastEndPosition = hasPrevious ? previous.EndPositionModified : playfield_centre;
 +
 +            posRelativeToPrev = OsuHitObjectGenerationUtils.RotateAwayFromEdge(lastEndPosition, posRelativeToPrev);
 +
@@ -2587,7 +3899,7 @@ index 0000000000..990f230229
 +        /// Move the modified position of a <see cref="HitCircle"/> so that it fits inside the playfield.
 +        /// </summary>
 +        /// <returns>The deviation from the original modified position in order to fit within the playfield.</returns>
-+        private static Vector2 clampHitCircleToPlayfield(WorkingObject workingObject, bool extendPlayArea = false, bool infinitePlayArea = false)
++        private static Vector2 clampHitCircleToPlayfield(ref WorkingObject workingObject, bool extendPlayArea = false, bool infinitePlayArea = false)
 +        {
 +            var previousPosition = workingObject.PositionModified;
 +            if(!infinitePlayArea && !extendPlayArea)
@@ -2612,7 +3924,7 @@ index 0000000000..990f230229
 +        /// Moves the <see cref="Slider"/> and all necessary nested <see cref="OsuHitObject"/>s into the <see cref="OsuPlayfield"/> if they aren't already.
 +        /// </summary>
 +        /// <returns>The deviation from the original modified position in order to fit within the playfield.</returns>
-+        private static Vector2 clampSliderToPlayfield(WorkingObject workingObject)
++        private static Vector2 clampSliderToPlayfield(ref WorkingObject workingObject)
 +        {
 +            var slider = (Slider)workingObject.HitObject;
 +            var possibleMovementBounds = CalculatePossibleMovementBounds(slider);
@@ -2777,7 +4089,7 @@ index 0000000000..990f230229
 +            return MathF.Min(diff, MathF.PI * 2 - diff);
 +        }
 +
-+        private class WorkingObject
++        private struct WorkingObject
 +        {
 +            public float RotationOriginal { get; }
 +            public Vector2 PositionModified { get; set; }
@@ -2789,10 +4101,77 @@ index 0000000000..990f230229
 +            public WorkingObject(ObjectPositionInfo positionInfo)
 +            {
 +                PositionInfo = positionInfo;
-+                RotationOriginal = HitObject is Slider slider ? getSliderRotation(slider) : 0;
-+                PositionModified = HitObject.Position;
-+                EndPositionModified = HitObject.EndPosition;
++                RotationOriginal = positionInfo.HitObject is Slider slider ? getSliderRotation(slider) : 0;
++                PositionModified = positionInfo.HitObject.Position;
++                EndPositionModified = positionInfo.HitObject.EndPosition;
 +            }
++        }
++    }
++}
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Sections.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Sections.cs
+new file mode 100644
+index 0000000000..d884325086
+--- /dev/null
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Sections.cs
+@@ -0,0 +1,61 @@
++// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
++// See the LICENCE file in the repository root for full licence text.
++
++using System;
++using osu.Framework.Allocation;
++using osu.Framework.Graphics;
++using osu.Framework.Graphics.Containers;
++using osu.Framework.Localisation;
++using osu.Game.Graphics;
++using osu.Game.Graphics.Sprites;
++using osu.Game.Overlays;
++using osu.Game.Overlays.Settings;
++
++namespace osu.Game.Rulesets.Osu.Mods
++{
++    /// <summary>
++    /// Title that starts a group of Random V2 settings ("Randomize": spacing and angles, "Patternize": patterns).
++    /// It is drawn in the top margin of the group's first setting, so lazer's revert button stays next to that setting's label.
++    /// </summary>
++    public partial class SettingsSectionHeader : CompositeDrawable
++    {
++        public const float HEIGHT = 32;
++
++        /// <summary>
++        /// The first section sits right under the mod's name, so it needs less space above it.
++        /// </summary>
++        public const float FIRST_HEIGHT = 20;
++
++        private readonly LocalisableString text;
++
++        public SettingsSectionHeader(LocalisableString text, float height = HEIGHT)
++        {
++            this.text = text;
++            RelativeSizeAxes = Axes.X;
++            Height = height;
++            Y = -height;
++            Padding = new MarginPadding { Horizontal = SettingsPanel.CONTENT_MARGINS, Bottom = 6 };
++        }
++
++        /// <summary>
++        /// Puts a header above <paramref name="setting"/>, which has to be the first setting of its group.
++        /// </summary>
++        public static void Attach(Drawable setting, Action<Drawable> addInternal, LocalisableString text, float height = HEIGHT)
++        {
++            setting.Margin = new MarginPadding { Top = height };
++            addInternal(new SettingsSectionHeader(text, height));
++        }
++
++        [BackgroundDependencyLoader]
++        private void load()
++        {
++            InternalChild = new OsuSpriteText
++            {
++                Anchor = Anchor.BottomCentre,
++                Origin = Anchor.BottomCentre,
++                Text = text,
++                Font = OsuFont.Torus.With(size: 24, weight: FontWeight.Bold),
++            };
 +        }
 +    }
 +}
@@ -2922,10 +4301,10 @@ index 0000000000..c503962c7e
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.cs
 new file mode 100644
-index 0000000000..f12750827c
+index 0000000000..2ed1a3d8eb
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.cs
-@@ -0,0 +1,468 @@
+@@ -0,0 +1,643 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -2936,6 +4315,7 @@ index 0000000000..f12750827c
 +using osu.Framework.Allocation;
 +using osu.Framework.Bindables;
 +using osu.Game.Beatmaps;
++using osu.Game.Beatmaps.ControlPoints;
 +using osu.Game.Rulesets.Osu.Utils;
 +using osu.Game.Screens;
 +using osu.Game.Screens.Select;
@@ -3021,20 +4401,20 @@ index 0000000000..f12750827c
 +
 +                    if (label == "Pattern mode")
 +                    {
-+                        yield return (description.setting, SeparatePatterns.Value ? "Per note type" : "Same for all notes");
++                        yield return (description.setting, usesSeparatePatterns ? "Per note type" : "Same for all notes");
 +                        continue;
 +                    }
 +
 +                    if (label == "Patterns")
 +                    {
-+                        if (!SeparatePatterns.Value)
++                        if (!usesSeparatePatterns)
 +                            yield return (description.setting, formatPatternMask(PatternMask.Value));
 +                        continue;
 +                    }
 +
 +                    if (label == "Jump patterns" || label == "Stream patterns" || label == "Burst patterns")
 +                    {
-+                        if (SeparatePatterns.Value)
++                        if (usesSeparatePatterns)
 +                        {
 +                            int mask = label switch
 +                            {
@@ -3054,29 +4434,44 @@ index 0000000000..f12750827c
 +
 +
 +
++        public OsuModRandomV2()
++        {
++            ExpoJumps.BindValueChanged(e =>
++            {
++                if (!e.NewValue && AimDistanceMultiplier.Value > 2f)
++                    AimDistanceMultiplier.Value = 2f;
++            });
++
++            ExpoStreams.BindValueChanged(e =>
++            {
++                if (!e.NewValue && StreamDistanceMultiplier.Value > 2f)
++                    StreamDistanceMultiplier.Value = 2f;
++            });
++        }
++
 +        [SettingSource("Jump spacing", "How much further apart jumps get. Long jumps grow less, so they stay on screen.", 0, SettingControlType = typeof(JumpSpacingSetting))]
 +        public BindableFloat AimDistanceMultiplier { get; } = new BindableFloat(1)
 +        {
 +            MinValue = 0.1f,
-+            MaxValue = 10,
++            MaxValue = 5,
 +            Precision = 0.1f
 +        };
 +
-+        [SettingSource("Exponential jumps", "Short jumps get much bigger, long jumps stay almost the same.", 1, SettingControlType = typeof(ExpoJumpsSetting))]
++        [SettingSource("Equalize jumps", "Equal out the general spacing preserving original map distance.", 1, SettingControlType = typeof(ExpoJumpsSetting))]
 +        public BindableBool ExpoJumps { get; } = new BindableBool(false);
 +
 +        [SettingSource("Stream spacing", "How much further apart stream notes get.", 2, SettingControlType = typeof(StreamSpacingSetting))]
 +        public BindableFloat StreamDistanceMultiplier { get; } = new BindableFloat(1)
 +        {
 +            MinValue = 0.1f,
-+            MaxValue = 10,
++            MaxValue = 5,
 +            Precision = 0.1f
 +        };
 +
-+        [SettingSource("Exponential streams", "Tightly spaced streams get wider, already wide ones barely change.", 3, SettingControlType = typeof(ExpoStreamsSetting))]
++        [SettingSource("Equalize streams", "Equal out the general spacing preserving original map distance.", 3, SettingControlType = typeof(ExpoStreamsSetting))]
 +        public BindableBool ExpoStreams { get; } = new BindableBool(false);
 +
-+        [SettingSource("Stream threshold", "Notes closer than 1/N of a beat count as streams. Higher = more notes count as jumps.", 4, SettingControlType = typeof(StreamThresholdSetting))]
++        [SettingSource("Stream threshold", "Notes closer than 1/N of a beat count as streams. Higher = more notes count as jumps.", 7, SettingControlType = typeof(StreamThresholdSetting))]
 +        public BindableInt Divisor { get; } = new BindableInt(2)
 +        {
 +            MinValue = 1,
@@ -3084,7 +4479,10 @@ index 0000000000..f12750827c
 +            Default = 2,
 +        };
 +
-+        [SettingSource("Remove stacks", "Push stacked notes apart before spacing is applied.", 5, SettingControlType = typeof(RemoveStacksSetting))]
++        [SettingSource("Apply to patterns", "Use the stream threshold above to separate streams from jumps when shaping patterns too.", 8)]
++        public BindableBool ApplyThresholdToPatterns { get; } = new BindableBool(false);
++
++        [SettingSource("Remove stacks", "Push stacked notes apart before spacing is applied.", 21, SettingControlType = typeof(RemoveStacksSetting))]
 +        public Bindable<bool> RemoveStacks { get; } = new BindableBool(false);
 +
 +        /// <summary>
@@ -3123,13 +4521,13 @@ index 0000000000..f12750827c
 +            { AngleEnum.Ninety, 1.57079f } // 90 degrees in radians
 +        };
 +
-+        [SettingSource("Angle style", "How notes turn from one to the next. Notes inside patterns follow the pattern instead.", 6, SettingControlType = typeof(AngleStyleSetting))]
++        [SettingSource("Angle style", "How notes turn from one to the next. Notes inside patterns follow the pattern instead.", 9, SettingControlType = typeof(AngleStyleSetting))]
 +        public Bindable<AngleEnum> Angle { get; } = new Bindable<AngleEnum>
 +        {
 +            Default = AngleEnum.Star,
 +        };
 +
-+        [SettingSource("Jump sharpness", "Higher = sharper angles (back and forth). Lower = wider angles.", 7, SettingControlType = typeof(AngleSharpnessSetting))]
++        [SettingSource("Jump sharpness", "Higher = sharper angles (back and forth). Lower = wider angles.", 10, SettingControlType = typeof(AngleSharpnessSetting))]
 +        public BindableFloat AngleSharpness { get; } = new BindableFloat(7)
 +        {
 +            MinValue = 1,
@@ -3137,7 +4535,7 @@ index 0000000000..f12750827c
 +            Precision = 0.1f
 +        };
 +
-+        [SettingSource("Stream sharpness", "Higher = sharper angles. Lower = more flowy streams.", 8, SettingControlType = typeof(StreamSharpnessSetting))]
++        [SettingSource("Stream sharpness", "Higher = sharper angles. Lower = more flowy streams.", 11, SettingControlType = typeof(StreamSharpnessSetting))]
 +        public BindableFloat StreamAngleSharpness { get; } = new BindableFloat(7)
 +        {
 +            MinValue = 1,
@@ -3145,7 +4543,7 @@ index 0000000000..f12750827c
 +            Precision = 0.1f
 +        };
 +
-+        [SettingSource("Patterns", "Runs of 4 or more circles are reshaped into the selected patterns, in shuffled order. Hover a pattern to see its shape.", 10, SettingControlType = typeof(PatternSetting))]
++        [SettingSource("Patterns", "Runs of 4 or more circles are reshaped into the selected patterns, in shuffled order. Hover a pattern to see its shape.", 14, SettingControlType = typeof(PatternSetting))]
 +        public Bindable<int> PatternMask { get; } = new BindableInt();
 +
 +        public Bindable<bool> ExtendPlayArea { get; } = new BindableBool(false);
@@ -3155,6 +4553,12 @@ index 0000000000..f12750827c
 +        private static readonly float playfield_diagonal = OsuPlayfield.BASE_SIZE.LengthFast;
 +
 +        private Random random = null!;
++
++        // The map's distance to each object (after removing stacks), kept for bursts while burst spacing is above 1x.
++        private float[]? burstMapDistances;
++
++        [ThreadStatic]
++        private static float[]? burstMapDistancesBuffer;
 +        private readonly RandomV2HitObjectGenerationUtils.OriginalHitObjectStateStore originalState = new();
 +
 +        public void ApplyToBeatmap(IBeatmap beatmap)
@@ -3169,6 +4573,7 @@ index 0000000000..f12750827c
 +            random = new Random((int)Seed.Value);
 +
 +            var positionInfos = OsuHitObjectGenerationUtils.GeneratePositionInfos(osuBeatmap.HitObjects);
++            var timingCursor = new TimingPointCursor(osuBeatmap.ControlPointInfo);
 +
 +            // Offsets the angles of all hit objects in a "section" by the same amount.
 +            float sectionOffset = 0;
@@ -3176,30 +4581,32 @@ index 0000000000..f12750827c
 +            // Whether the angles are positive or negative (clockwise or counter-clockwise flow).
 +            bool flowDirection = false;
 +            var originalDistance = 0f;
++
++            // Burst spacing above 1x (or equalized bursts) spaces every burst from the map's spacing, instead of stream spacing.
++            float circleRadius = Math.Clamp(54.4f - 4.48f * osuBeatmap.Difficulty.CircleSize, 18f, 55f);
++            bool[]? burstSteps = spacesBurstsSeparately ? markBurstSteps(osuBeatmap) : null;
++            burstMapDistances = burstSteps != null ? ensureArray(ref burstMapDistancesBuffer, positionInfos.Count) : null;
++
++            if (ExpoJumps.Value || ExpoStreams.Value || (burstSteps != null && ExpoBursts.Value))
++                measureAverageDistances(osuBeatmap, positionInfos, burstSteps);
++
 +            for (int i = 0; i < positionInfos.Count; i++)
 +            {
 +                originalDistance = positionInfos[i].DistanceFromPrevious;
-+                bool stream = isStream(osuBeatmap, positionInfos, i);
++                bool stream = isStream(positionInfos, i, ref timingCursor);
 +                if(originalDistance <= 10 && RemoveStacks.Value){
 +                    positionInfos[i].DistanceFromPrevious += 50;
 +                };
-+                if (stream)
-+                {
-+                    if(ExpoStreams.Value)
-+                        positionInfos[i].DistanceFromPrevious = getExpoJumpsDistance(positionInfos[i].DistanceFromPrevious, StreamDistanceMultiplier.Value);
-+                    else
-+                        positionInfos[i].DistanceFromPrevious *= StreamDistanceMultiplier.Value;
-+                }
++                if (burstMapDistances != null)
++                    burstMapDistances[i] = positionInfos[i].DistanceFromPrevious;
++
++                if (burstSteps?[i] == true)
++                    positionInfos[i].DistanceFromPrevious = burstSpacingDistance(MathF.Max(positionInfos[i].DistanceFromPrevious, 0.5f * circleRadius), burstAverage);
++                else if (stream)
++                    positionInfos[i].DistanceFromPrevious = streamSpacingDistance(positionInfos[i].DistanceFromPrevious, streamAverage);
 +                else
-+                {
-+                    if (ExpoJumps.Value)
-+                        positionInfos[i].DistanceFromPrevious = getExpoJumpsDistance(positionInfos[i].DistanceFromPrevious, AimDistanceMultiplier.Value);
-+                    else
-+                        positionInfos[i].DistanceFromPrevious *= MathF.Pow(AimDistanceMultiplier.Value, 1f - positionInfos[i].DistanceFromPrevious / 640f);
-+
-+
-+                }
-+                if (shouldStartNewSection(osuBeatmap, positionInfos, i))
++                    positionInfos[i].DistanceFromPrevious = jumpSpacingDistance(positionInfos[i].DistanceFromPrevious, jumpAverage);
++                if (shouldStartNewSection(positionInfos, i, ref timingCursor))
 +                {
 +                    sectionOffset = getRandomOffset(0.002f, stream ? StreamAngleSharpness : AngleSharpness);
 +                    flowDirection = !flowDirection;
@@ -3250,6 +4657,106 @@ index 0000000000..f12750827c
 +                else if (PatternMask.Value != 0)
 +                    applyPatterns(osuBeatmap, positionInfos);
 +            }
++        }
++
++        private float jumpSpacingDistance(float distance, float average) => ExpoJumps.Value
++            ? getEqualizedDistance(distance, AimDistanceMultiplier.Value, average)
++            : distance * MathF.Pow(AimDistanceMultiplier.Value, 1f - distance / 640f);
++
++        private float streamSpacingDistance(float distance, float average) => ExpoStreams.Value
++            ? getEqualizedDistance(distance, StreamDistanceMultiplier.Value, average)
++            : distance * StreamDistanceMultiplier.Value;
++
++        /// <summary>
++        /// Bursts follow stream spacing until burst spacing goes above 1x or they are equalized.
++        /// </summary>
++        private bool spacesBurstsSeparately => BurstDistanceMultiplier.Value > 1 || ExpoBursts.Value;
++
++        /// <summary>
++        /// Burst spacing applied to the map's spacing. Only used when <see cref="spacesBurstsSeparately"/>.
++        /// </summary>
++        private float burstSpacingDistance(float distance, float average) => ExpoBursts.Value
++            ? getEqualizedDistance(distance, BurstDistanceMultiplier.Value, average)
++            : distance * BurstDistanceMultiplier.Value;
++
++        // The map's average distance per note type, for the equalize settings. Stacks (10px or less) don't count.
++        private float jumpAverage, streamAverage, burstAverage;
++
++        private void measureAverageDistances(OsuBeatmap beatmap, List<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, bool[]? burstSteps)
++        {
++            var cursor = new TimingPointCursor(beatmap.ControlPointInfo);
++            Span<float> sums = stackalloc float[3];
++            Span<int> counts = stackalloc int[3];
++
++            for (int i = 1; i < positionInfos.Count; i++)
++            {
++                float distance = positionInfos[i].DistanceFromPrevious;
++                if (distance <= 10 && RemoveStacks.Value)
++                    distance += 50;
++                if (distance <= 10)
++                    continue;
++
++                int type = burstSteps?[i] == true ? 2 : isStream(positionInfos, i, ref cursor) ? 1 : 0;
++                sums[type] += distance;
++                counts[type]++;
++            }
++
++            jumpAverage = counts[0] > 0 ? sums[0] / counts[0] : 0;
++            streamAverage = counts[1] > 0 ? sums[1] / counts[1] : 0;
++            burstAverage = counts[2] > 0 ? sums[2] / counts[2] : 0;
++        }
++
++        /// <summary>
++        /// Every step of a run of 3 to 5 fast circles (the same runs that get burst patterns).
++        /// </summary>
++        private bool[] markBurstSteps(OsuBeatmap beatmap)
++        {
++            var objects = beatmap.HitObjects;
++            var marks = ensureArray(ref burstStepsBuffer, objects.Count);
++            Array.Clear(marks, 0, objects.Count);
++            var cursor = new TimingPointCursor(beatmap.ControlPointInfo);
++
++            for (int start = 0; start < objects.Count;)
++            {
++                if (!startsRapidRun(beatmap, start, ref cursor))
++                {
++                    start++;
++                    continue;
++                }
++
++                int end = start + 1;
++                while (end < objects.Count && isPatternRapidPair(beatmap, end - 1, end, ref cursor))
++                    end++;
++
++                if (end - start <= 5)
++                {
++                    for (int i = start + 1; i < end; i++)
++                        marks[i] = true;
++                }
++
++                start = end;
++            }
++
++            return marks;
++        }
++
++        [ThreadStatic]
++        private static bool[]? burstStepsBuffer;
++
++        /// <summary>
++        /// Equalize: pulls each distance halfway towards the map's average for its note type, so the average stays the map's.
++        /// The spacing multiplier then works as before; at high multipliers the curve below already evens spacing out, so the pull fades.
++        /// </summary>
++        private static float getEqualizedDistance(float distance, float multiplier, float average)
++        {
++            float curve = getExpoJumpsDistance(distance, multiplier);
++            if (distance <= 10 || average <= 10)
++                return curve;
++
++            float target = getExpoJumpsDistance(average, multiplier);
++            float t = Math.Clamp((multiplier - 1f) / 9f, 0f, 1f);
++            float pull = 0.5f * (1f - t * t * (3f - 2f * t));
++            return curve + (target - curve) * pull;
 +        }
 +
 +        private static float getExpoJumpsDistance(float distance, float multiplier) {
@@ -3309,9 +4816,9 @@ index 0000000000..f12750827c
 +            return rawSaturatedDistance;
 +        }
 +
-+        private bool isStream(OsuBeatmap osuBeatmap, List<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int i)
++        private bool isStream(List<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int i, ref TimingPointCursor timingCursor)
 +        {
-+            var beatLength = osuBeatmap.ControlPointInfo.TimingPointAt(positionInfos[i].HitObject.StartTime).BeatLength;
++            var beatLength = timingCursor.At(positionInfos[i].HitObject.StartTime).BeatLength;
 +            if(i+1 < positionInfos.Count && positionInfos[i].HitObject is HitObject circle && positionInfos[i+1].HitObject is HitObject nextCircle){
 +                var isStream = nextCircle.StartTime - circle.StartTime + 1 < beatLength / Divisor.Value;
 +                if(!isStream && i > 0 && positionInfos[i-1] != null && positionInfos[i-1].HitObject is HitObject previousCircle)
@@ -3365,22 +4872,69 @@ index 0000000000..f12750827c
 +        }
 +
 +        /// <returns>Whether a new section should be started at the current <see cref="OsuHitObject"/>.</returns>
-+        private bool shouldStartNewSection(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int i)
++        private bool shouldStartNewSection(IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int i, ref TimingPointCursor timingCursor)
 +        {
 +            if (Angle.Value == AngleEnum.Custom)
 +                return false;
 +            if (i == 0)
 +                return true;
 +
++            var previousHitObject = positionInfos[i - 1].HitObject;
 +            // Exclude new-combo-spam and 1-2-combos.
 +            bool previousObjectStartedCombo = positionInfos[Math.Max(0, i - 2)].HitObject.IndexInCurrentCombo > 1 &&
-+                                              positionInfos[i - 1].HitObject.NewCombo;
-+            bool previousObjectWasOnDownbeat = OsuHitObjectGenerationUtils.IsHitObjectOnBeat(beatmap, positionInfos[i - 1].HitObject, true);
-+            bool previousObjectWasOnBeat = OsuHitObjectGenerationUtils.IsHitObjectOnBeat(beatmap, positionInfos[i - 1].HitObject);
++                                              previousHitObject.NewCombo;
++            var timingPoint = timingCursor.At(previousHitObject.StartTime);
++            bool previousObjectWasOnDownbeat = isHitObjectOnBeat(timingPoint, previousHitObject, true);
++            bool previousObjectWasOnBeat = isHitObjectOnBeat(timingPoint, previousHitObject);
 +
 +            return (previousObjectStartedCombo && random.NextDouble() < 0.6f) ||
 +                   previousObjectWasOnDownbeat ||
 +                   (previousObjectWasOnBeat && random.NextDouble() < 0.4f);
++        }
++
++        /// <returns>Whether <paramref name="hitObject"/> falls on a beat (or downbeat) of <paramref name="timingPoint"/>.</returns>
++        private static bool isHitObjectOnBeat(TimingControlPoint timingPoint, OsuHitObject hitObject, bool downbeatsOnly = false)
++        {
++            double timeSinceTimingPoint = hitObject.StartTime - timingPoint.Time;
++            double beatLength = timingPoint.BeatLength;
++
++            if (downbeatsOnly)
++                beatLength *= timingPoint.TimeSignature.Numerator;
++
++            // Ensure within 1ms of expected location.
++            return Math.Abs(timeSinceTimingPoint + 1) % beatLength < 2;
++        }
++
++        /// <summary>
++        /// Amortized O(1) cursor over sorted timing control points, reproducing <see cref="ControlPointInfo.TimingPointAt"/>.
++        /// </summary>
++        private struct TimingPointCursor
++        {
++            private readonly IReadOnlyList<TimingControlPoint> points;
++            private readonly TimingControlPoint fallback;
++            private int index;
++
++            public TimingPointCursor(ControlPointInfo controlPointInfo)
++            {
++                points = controlPointInfo.TimingPoints;
++                fallback = points.Count > 0 ? points[0] : TimingControlPoint.DEFAULT;
++                index = 0;
++            }
++
++            public TimingControlPoint At(double time)
++            {
++                int count = points.Count;
++                if (count <= 1)
++                    return fallback;
++
++                while (index + 1 < count && points[index + 1].Time <= time)
++                    index++;
++
++                while (index > 0 && points[index].Time > time)
++                    index--;
++
++                return points[index];
++            }
 +        }
 +
 +        /// <returns>Whether a flow change should be applied at the current <see cref="OsuHitObject"/>.</returns>

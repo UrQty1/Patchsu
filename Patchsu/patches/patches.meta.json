@@ -137,7 +137,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "RandomV2 conversion mod (separated from Ritsu mods, 0.7x score multiplier) with fixed pattern fitting and readable tooltip descriptions."
+      "description": "RandomV2 conversion mod (separated from Ritsu mods, 0.7x score multiplier) with literal shaped streams, burst spacing, equalized spacing and per note type previews."
     },
     {
       "id": "0502",

@@ -699,6 +699,19 @@ index 01c4d76644..69f4110a8b 100644
  
              // will also have the side effect of activating the preset (see `updateActiveState()`).
              selectedMods.Value = Preset.Value.Mods.Concat(selectedSystemMods).ToArray();
+diff --git a/osu.Game/Overlays/Mods/ModSelectOverlay.cs b/osu.Game/Overlays/Mods/ModSelectOverlay.cs
+index df6000920f..633c13bf54 100644
+--- a/osu.Game/Overlays/Mods/ModSelectOverlay.cs
++++ b/osu.Game/Overlays/Mods/ModSelectOverlay.cs
+@@ -387,7 +387,7 @@ private void updateCustomisation()
+ 
+             foreach (var modState in AllAvailableMods)
+             {
+-                anyCustomisableModActive |= modState.Active.Value && modState.Mod.GetSettingsSourceProperties().Any();
++                anyCustomisableModActive |= modState.Active.Value && modState.Mod.GetSettingsSourceProperties().Any(s => !s.Item1.HideInSettings);
+                 anyModPendingConfiguration |= modState.PendingConfiguration;
+                 modState.PendingConfiguration = false;
+             }
 diff --git a/osu.Game/Overlays/Settings/SettingsFooter.cs b/osu.Game/Overlays/Settings/SettingsFooter.cs
 index a32dec4ca8..16ba4acfe7 100644
 --- a/osu.Game/Overlays/Settings/SettingsFooter.cs

@@ -45,6 +45,7 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
         [Test]
         public void TestAngleStyleDrivesSavedSettings()
         {
+            AddStep("one list for all notes", () => mod.SeparatePatterns.Value = false);
             AddAssert("random by default", () => style.Current.Value == OsuModRandomV2.AngleEnum.Custom && !mod.CustomAngle.Value);
             AddAssert("sharpness shown", () => this.ChildrenOfType<OsuModRandomV2.AngleSharpnessSetting>().All(s => s.IsPresent));
 
@@ -70,6 +71,7 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
         [Test]
         public void TestPatternModeCopiesSelection()
         {
+            AddStep("one list for all notes", () => mod.SeparatePatterns.Value = false);
             AddStep("select patterns", () => mod.PatternMask.Value = 0b101);
             AddStep("per note type", () => this.ChildrenOfType<OsuModRandomV2.PatternModeSetting>().Single().Current.Value = true);
             AddAssert("lists copied", () => mod.JumpPatterns.Value == 0b101 && mod.StreamPatterns.Value == 0b101 && mod.BurstPatterns.Value == 0b101);
@@ -102,9 +104,9 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
         {
             float linearGap = 0;
 
-            AddAssert("note at 1.0x", () => preview<OsuModRandomV2.ExpoJumpsSetting>().Description.Contains("above 1.0x"));
-            AddStep("set 2x", () => mod.AimDistanceMultiplier.Value = 2);
+            // Equalize also works at 1x since 2026-12-03, so the old "no effect at 1.0x" note is gone.
             AddAssert("no note above 1.0x", () => !preview<OsuModRandomV2.ExpoJumpsSetting>().Description.Contains("above 1.0x"));
+            AddStep("set 2x", () => mod.AimDistanceMultiplier.Value = 2);
             AddStep("store 1/2 gap", () => linearGap = gap(preview<OsuModRandomV2.ExpoJumpsSetting>(), 1));
             AddStep("toggle expo", () => mod.ExpoJumps.Value = true);
             AddAssert("1/2 gap changed", () => !Precision.AlmostEquals(linearGap, gap(preview<OsuModRandomV2.ExpoJumpsSetting>(), 1)));
@@ -113,6 +115,7 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
         [Test]
         public void TestPatternCheckboxesHaveNoGaps()
         {
+            AddStep("one list for all notes", () => mod.SeparatePatterns.Value = false);
             AddAssert("rows touch", () =>
             {
                 var boxes = this.ChildrenOfType<OsuModRandomV2.PatternSetting>().First().ChildrenOfType<Graphics.UserInterface.OsuCheckbox>().ToArray();
