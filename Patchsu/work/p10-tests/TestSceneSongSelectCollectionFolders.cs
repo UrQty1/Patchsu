@@ -219,8 +219,9 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddUntilStep("set 0 appears without reloading", () => Carousel.GetCarouselItems()!.Select(i => i.Model).OfType<GroupedBeatmapSet>().Any(s => s.BeatmapSet.Equals(beatmapSets[0])));
 
             AddStep("add sub-collection with set 1 (already in Other)", () => Realm.Write(r => r.Add(new BeatmapCollection("Other/Inner", beatmapSets[1].Beatmaps.Select(b => b.MD5Hash).ToList()))));
-            WaitForFiltering();
-            AddAssert("Inner holds only maps of Other, so it's hidden", () => visibleFolderTitles(), () => Is.Empty);
+            AddUntilStep("Inner folder appears", () => visibleFolderTitles(), () => Is.EqualTo(new[] { "Inner" }));
+            AddAssert("set 1 still shown loose in Other", () => Carousel.GetCarouselItems()!.Any(i => i.IsVisible && i.Model is GroupedBeatmapSet { Group: null } s && s.BeatmapSet.Equals(beatmapSets[1])));
+            AddAssert("Inner holds set 1 too", () => Carousel.GetCarouselItems()!.Any(i => i.Model is GroupedBeatmapSet { Group: CollectionFolderGroupDefinition { Path: "Other/Inner" } } s && s.BeatmapSet.Equals(beatmapSets[1])));
 
             AddStep("remove set 1 from Other", () => Realm.Write(r =>
             {
@@ -228,7 +229,8 @@ namespace osu.Game.Tests.Visual.SongSelect
                 foreach (var b in beatmapSets[1].Beatmaps)
                     other.BeatmapMD5Hashes.Remove(b.MD5Hash);
             }));
-            AddUntilStep("Inner folder appears", () => visibleFolderTitles(), () => Is.EqualTo(new[] { "Inner" }));
+            AddUntilStep("set 1 removed from loose", () => !Carousel.GetCarouselItems()!.Any(i => i.Model is GroupedBeatmapSet { Group: null } s && s.BeatmapSet.Equals(beatmapSets[1])));
+            AddAssert("Inner folder remains", () => visibleFolderTitles(), () => Is.EqualTo(new[] { "Inner" }));
         }
 
         [Test]

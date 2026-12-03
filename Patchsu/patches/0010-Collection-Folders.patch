@@ -7,14 +7,16 @@ collection exports keep seeing ordinary collections with longer names, and remov
 Spaces around "/" and empty parts are ignored ("A / B" = "A//B" = "A/B").
 
 Song select, "Group by: Collections":
-- Each collection is a thin folder row (30 px, as tall as the Sort / Group dropdowns): folder icon, name, set count.
+- Each collection is a thin folder row (30 px, as tall as the Sort / Group dropdowns): folder icon, name, set count
+  (counts only the sets directly in that folder, not sub-folders).
   Opening one works like a beatmap set: white strip on the left with the chevron (pointing down), and the folder
   shows its sub-folders first, then its own beatmap sets, which open into their collected difficulties only.
 - Sub-folders and everything in them are indented 20 px per level. Folder rows don't slide right when closed.
 - One chain of folders is open at a time: opening a sub-folder keeps its parents open, closing a folder closes
   everything inside it, opening a folder elsewhere closes the chain. Selecting a beatmap opens its folder chain;
   selecting one in an already open parent keeps the open sub-folders open.
-- A beatmap in a collection and in one of its sub-collections is only listed in the outer folder.
+- A beatmap in both a collection and its sub-collection(s) is shown in both (and in both the sub-folder and the loose list
+  when filtering by the parent collection).
 - Search / star range / other filters apply inside folders; folders left empty are hidden (so are empty collections,
   like vanilla). "Not in collection" stays a top level folder at the end.
 - Right-click a folder: Expand / Collapse, "New sub-collection..." and "Rename..." (a small name box, Enter to
@@ -1733,10 +1735,10 @@ index 7fb8883dbc..dd10e91d05 100644
  
 diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs
 new file mode 100644
-index 0000000000..c5a9c64904
+index 0000000000..3e1f73d0fa
 --- /dev/null
 +++ b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,300 @@
 +// Added by Patchsu
 +
 +using System;
@@ -1763,7 +1765,6 @@ index 0000000000..c5a9c64904
 +        private class FolderBuild
 +        {
 +            public required CollectionFolderGroupDefinition Definition { get; init; }
-+            public FolderBuild? BuildParent { get; init; }
 +            public List<FolderBuild> Children { get; } = new List<FolderBuild>();
 +            public HashSet<string> Hashes { get; } = new HashSet<string>();
 +            public List<CarouselItem> Items { get; } = new List<CarouselItem>();
@@ -1806,19 +1807,19 @@ index 0000000000..c5a9c64904
 +                        filteredRoot.Hashes.UnionWith(collection.BeatmapMD5Hashes);
 +                }
 +
-+                roots = node?.Children.Select(n => createBuild(n, null, filteredRoot)).ToList() ?? new List<FolderBuild>();
++                roots = node?.Children.Select(n => createBuild(n, null)).ToList() ?? new List<FolderBuild>();
 +            }
 +            else
-+                roots = tree.Select(n => createBuild(n, null, null)).ToList();
++                roots = tree.Select(n => createBuild(n, null)).ToList();
 +
-+            FolderBuild createBuild(CollectionFolders.Node node, CollectionFolderGroupDefinition? parent, FolderBuild? parentBuild)
++            FolderBuild createBuild(CollectionFolders.Node node, CollectionFolderGroupDefinition? parent)
 +            {
-+                var build = new FolderBuild { Definition = new CollectionFolderGroupDefinition(order++, node.Segments, parent), BuildParent = parentBuild };
++                var build = new FolderBuild { Definition = new CollectionFolderGroupDefinition(order++, node.Segments, parent) };
 +
 +                foreach (var collection in node.Collections)
 +                    build.Hashes.UnionWith(collection.BeatmapMD5Hashes);
 +
-+                build.Children.AddRange(node.Children.Select(c => createBuild(c, build.Definition, build)));
++                build.Children.AddRange(node.Children.Select(c => createBuild(c, build.Definition)));
 +                return build;
 +            }
 +
@@ -1836,16 +1837,6 @@ index 0000000000..c5a9c64904
 +
 +                    list.Add(folder);
 +                }
-+            }
-+
-+            // A beatmap in a folder and one of its sub-folders is only listed in the outer one (it's visible there anyway).
-+            foreach (var list in md5ToFolders.Values)
-+            {
-+                if (list.Count < 2)
-+                    continue;
-+
-+                var all = list.ToHashSet();
-+                list.RemoveAll(f => ancestors(f).Any(all.Contains));
 +            }
 +
 +            foreach (var item in items)
@@ -1872,10 +1863,9 @@ index 0000000000..c5a9c64904
 +
 +            int displayedBeatmapsCount = 0;
 +            var groupChain = new List<HashSet<CarouselItem>>();
-+            var headerChain = new List<CarouselItem>();
 +
 +            if (filteredRoot != null)
-+                emitContents(roots, filteredRoot, null);
++                emitContents(roots, filteredRoot, null, null);
 +            else
 +            {
 +                foreach (var root in roots)
@@ -1904,25 +1894,23 @@ index 0000000000..c5a9c64904
 +
 +                addItem(header, null);
 +                header.IsVisible = group.Depth == 0;
-+                headerChain.Add(header);
 +
-+                emitContents(folder.Children, folder, group);
++                emitContents(folder.Children, folder, group, header);
 +
 +                groupChain.RemoveAt(groupChain.Count - 1);
-+                headerChain.RemoveAt(headerChain.Count - 1);
 +            }
 +
 +            // Sub-folders always come first (by name), then the folder's own beatmaps in the current sort.
-+            void emitContents(List<FolderBuild> children, FolderBuild folder, CollectionFolderGroupDefinition? group)
++            void emitContents(List<FolderBuild> children, FolderBuild folder, CollectionFolderGroupDefinition? group, CarouselItem? header)
 +            {
 +                foreach (var child in children)
 +                    emit(child);
 +
-+                emitItems(folder.Items, group);
++                emitItems(folder.Items, group, header);
 +            }
 +
 +            // Without a group (filtered root), sets are always shown, like "Group by: None".
-+            void emitItems(List<CarouselItem> folderItems, CollectionFolderGroupDefinition? group)
++            void emitItems(List<CarouselItem> folderItems, CollectionFolderGroupDefinition? group, CarouselItem? header)
 +            {
 +                BeatmapInfo? lastBeatmap = null;
 +                HashSet<CarouselItem>? currentSetItems = null;
@@ -1942,11 +1930,8 @@ index 0000000000..c5a9c64904
 +                            newSetMap[groupedBeatmapSet] = currentSetItems = new HashSet<CarouselItem>();
 +                    }
 +
-+                    if (!BeatmapSetsGroupedTogether || newBeatmapSet)
-+                    {
-+                        foreach (var h in headerChain)
-+                            h.NestedItemCount++;
-+                    }
++                    if (header != null && (!BeatmapSetsGroupedTogether || newBeatmapSet))
++                        header.NestedItemCount++;
 +
 +                    if (BeatmapSetsGroupedTogether && newBeatmapSet)
 +                    {
@@ -1990,12 +1975,6 @@ index 0000000000..c5a9c64904
 +            {
 +                folder.SubtreeItemCount = folder.Items.Count + folder.Children.Sum(countSubtree);
 +                return folder.SubtreeItemCount;
-+            }
-+
-+            static IEnumerable<FolderBuild> ancestors(FolderBuild folder)
-+            {
-+                for (var f = folder.BuildParent; f != null; f = f.BuildParent)
-+                    yield return f;
 +            }
 +
 +            static IEnumerable<FolderBuild> selfAndDescendants(FolderBuild folder) => folder.Children.SelectMany(selfAndDescendants).Prepend(folder);

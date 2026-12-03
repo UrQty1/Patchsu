@@ -62,7 +62,9 @@ namespace osu.Game.Tests.Visual.SongSelect
                 return betaIndex >= 0 && betaIndex < alphaSetIndex;
             });
 
-            AddAssert("alpha counts sets inside it", () => folderItem("alpha").NestedItemCount, () => Is.EqualTo(4));
+            AddAssert("alpha counts its own sets", () => folderItem("alpha").NestedItemCount, () => Is.EqualTo(2));
+            AddAssert("alpha/beta counts its own sets", () => folderItem("alpha/beta").NestedItemCount, () => Is.EqualTo(1));
+            AddAssert("delta counts 0 own sets", () => folderItem("delta").NestedItemCount, () => Is.EqualTo(0));
         }
 
         [Test]
@@ -187,7 +189,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         }
 
         [Test]
-        public void TestBeatmapInParentAndSubFolderOnlyInParent()
+        public void TestBeatmapInParentAndSubFolderInBoth()
         {
             AddStep("add set 0 to alpha/beta too", () =>
             {
@@ -197,8 +199,21 @@ namespace osu.Game.Tests.Visual.SongSelect
             ApplyToFilterAndWaitForFilter("refilter", null);
 
             AddAssert("set 0 in alpha", () => Carousel.GetCarouselItems()!.Any(i => i.Model is GroupedBeatmapSet { Group: CollectionFolderGroupDefinition { Path: "alpha" } } s && s.BeatmapSet.Equals(BeatmapSets[0])));
-            AddAssert("set 0 not in alpha/beta", () => !Carousel.GetCarouselItems()!.Any(i => i.Model is GroupedBeatmapSet { Group: CollectionFolderGroupDefinition { Path: "alpha/beta" } } s && s.BeatmapSet.Equals(BeatmapSets[0])));
+            AddAssert("set 0 in alpha/beta", () => Carousel.GetCarouselItems()!.Any(i => i.Model is GroupedBeatmapSet { Group: CollectionFolderGroupDefinition { Path: "alpha/beta" } } s && s.BeatmapSet.Equals(BeatmapSets[0])));
             AddAssert("alpha/beta keeps its own set", () => Carousel.GetCarouselItems()!.Any(i => i.Model is GroupedBeatmapSet { Group: CollectionFolderGroupDefinition { Path: "alpha/beta" } } s && s.BeatmapSet.Equals(BeatmapSets[2])));
+            AddAssert("alpha counts only its own sets", () => folderItem("alpha").NestedItemCount, () => Is.EqualTo(2));
+            AddAssert("alpha/beta counts its sets", () => folderItem("alpha/beta").NestedItemCount, () => Is.EqualTo(2));
+
+            activate("alpha");
+            activate("alpha/beta");
+
+            AddStep("select set 0 in alpha", () => Carousel.Activate(Carousel.GetCarouselItems()!.Single(i => i.Model is GroupedBeatmapSet { Group: CollectionFolderGroupDefinition { Path: "alpha" } } s && s.BeatmapSet.Equals(BeatmapSets[0]))));
+            WaitForFiltering();
+            AddAssert("selected copy is in alpha", () => selectedPath(), () => Is.EqualTo("alpha"));
+
+            AddStep("select set 0 in alpha/beta", () => Carousel.Activate(Carousel.GetCarouselItems()!.Single(i => i.Model is GroupedBeatmapSet { Group: CollectionFolderGroupDefinition { Path: "alpha/beta" } } s && s.BeatmapSet.Equals(BeatmapSets[0]))));
+            WaitForFiltering();
+            AddAssert("selected copy is in alpha/beta", () => selectedPath(), () => Is.EqualTo("alpha/beta"));
         }
 
         [Test]
