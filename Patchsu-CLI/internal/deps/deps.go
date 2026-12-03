@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/download"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/manifest"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/paths"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/release"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/download"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/manifest"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/paths"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/release"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // Tools are the programs found for the build.

@@ -101,7 +101,7 @@ last changed is written by `go generate` (`internal/bundle/patches/bundled-at`: 
 
 ## For patch authors
 
-Patch releases on [github.com/PorkingMane/Patchsu](https://github.com/PorkingMane/Patchsu) carry two assets:
+Patch releases on [github.com/UrQty1/Patchsu](https://github.com/UrQty1/Patchsu) carry two assets:
 
 - `manifest.json`: osu! commit and base version, .NET channel, patches (id, file, name, description, needs, SHA-256) and presets.
 - `patches.zip`: the `.patch` files.

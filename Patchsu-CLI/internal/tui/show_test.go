@@ -4,9 +4,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/config"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/release"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/config"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/release"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // TestShowPicker prints the picker after the silent system check. Run with PATCHSU_SHOW_DATA=<data dir>.

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/download"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/manifest"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/download"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/manifest"
 )
 
 // The patches as they are on the repo's main branch: what the CLI uses when they changed after it was built,

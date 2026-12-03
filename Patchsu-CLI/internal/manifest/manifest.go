@@ -549,7 +549,7 @@ func (m *Manifest) CheckCLI(version string) error {
 		return nil
 	}
 	if compareVersions(version, m.MinCLI) < 0 {
-		return fmt.Errorf("patch release %s needs Patchsu-CLI %s or newer (this is %s). Download the newest Patchsu-CLI from github.com/PorkingMane/Patchsu/releases",
+		return fmt.Errorf("patch release %s needs Patchsu-CLI %s or newer (this is %s). Download the newest Patchsu-CLI from github.com/UrQty1/Patchsu/releases",
 			m.Release, m.MinCLI, version)
 	}
 	return nil

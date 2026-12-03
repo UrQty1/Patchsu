@@ -9,10 +9,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/config"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/deps"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/paths"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/config"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/deps"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/paths"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // instOption is one choice on the install location screen. parent is the folder the game goes into ("" = standard).

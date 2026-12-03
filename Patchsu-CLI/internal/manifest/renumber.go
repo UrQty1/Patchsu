@@ -7,10 +7,10 @@ const IDScheme = 2
 
 // scheme1 maps the old patch ids to the current ones. Ids that kept their number (0001, 0002) aren't listed.
 var scheme1 = map[string]string{
-	"0003": "0500", "0004": "0501", "0005": "0003", "0005b": "0003b", "0006": "0004",
+	"0003": "0500", "0004": "0500", "0005": "0003", "0005b": "0003b", "0006": "0004",
 	"0007": "0005", "0007a": "0005", "0008": "0006", "0009": "0502", "0010": "0007",
 	"0011": "0008", "0012": "0009", "0013": "0010", "0101": "1000",
-	// 0007b / 0007c were merged into the Ritsu / Torii mod patches.
+	// 0007b / 0007c were merged into the Ritsu mod patch.
 	"0007b": "", "0007c": "",
 }
 

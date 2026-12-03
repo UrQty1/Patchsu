@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/download"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/manifest"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/download"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/manifest"
 )
 
 // Repo is the GitHub repository that publishes patch releases.
-const Repo = "PorkingMane/Patchsu"
+const Repo = "UrQty1/Patchsu"
 
 // Asset names in a patch release.
 const (

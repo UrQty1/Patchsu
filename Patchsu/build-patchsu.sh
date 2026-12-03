@@ -87,13 +87,23 @@ cd "$SRC_DIR"
 git config user.name "patchsu"
 git config user.email "patchsu@localhost"
 
-for patch in "$PATCH_DIR"/*.patch; do
+# Sort under C locale so `0001-Offline-Fix` precedes `0001a-Patchsu-Hooks` (UTF-8 locales ignore hyphens).
+mapfile -d '' -t PATCHES < <(printf '%s\0' "$PATCH_DIR"/*.patch | LC_ALL=C sort -z)
+for patch in "${PATCHES[@]}"; do
     say "Applying $(basename "$patch")"
     # Plain apply first; if the code moved (newer osu! checkout), retry as a 3-way merge against the original base.
     if ! git apply --whitespace=nowarn "$patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch"; then
         fail "$(basename "$patch") does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
     fi
 done
+
+# Local finishing patches (e.g. rebrand logo / intro text), matching Patchsu-CLI's finishing step.
+shopt -s nullglob
+for patch in "$WORK_DIR/rebrand"/*.patch; do
+    say "Applying $(basename "$patch")"
+    git apply --whitespace=nowarn "$patch" 2>/dev/null || say "Skipping $(basename "$patch") (did not apply cleanly)"
+done
+shopt -u nullglob
 
 # The game's own icon (the window icon comes from osu.Desktop/lazer.ico, embedded at build time).
 if [ -f "$LOGO_ICO" ]; then
