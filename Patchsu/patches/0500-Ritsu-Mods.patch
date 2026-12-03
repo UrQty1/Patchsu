@@ -1,12 +1,12 @@
-Patchsu patch 500 (optional, pick 0500 and/or 0501): gameplay mods from Ritsu (apply after 0002).
+Patchsu patch 500 (optional): gameplay mods from Ritsu (apply after 0001).
 
 Ported from Ritsu (preritsu/patches/client-offline.patch). Names and acronyms are kept as in Ritsu;
-none of them collide with stock osu!lazer mods or with 0501 (Torii). All are osu!standard only.
+none of them collide with stock osu!lazer mods. All are osu!standard only except Pitch Adjust (all rulesets).
 
   Difficulty reduction: Streamline (HST)
   Difficulty increase:  Miss Challenge (MC), No Sliding (NL), One Eye (OE), Decoy Circles (DY), Reversed Sliders (RS)
-  Conversion:           Circle Generation (CG), RandomV2 (V2), Spacing Adjust (SA) / Spacing Overtime (SP)
-  Fun:                  Metronome (ME)
+  Conversion:           Circle Generation (CG), Spacing Adjust (SA) / Spacing Overtime (SP)
+  Fun:                  Metronome (ME), Hit Sounder (HS), Pitch Adjust (PA, osu!/taiko/catch/mania)
   System:               Phrase Mirror (PMR), Echo (ECH), Swing (SWG)
 
 Mod select shows a "from Modosu" or "from Ritsu" plaque on each of these mods.
@@ -19,13 +19,15 @@ Patchsu additions on top of Ritsu:
 - Scores saved with an unresolved mod (acronym "XX??", e.g. imported before these mods existed or by another client
   sharing the data folder) now resolve to the real mod, and unresolved mods are no longer saved as "XX??".
 
-Replay mod toggles (formerly the separate patch 0007b, old numbering; built only when 0005 is applied too, which defines PATCHSU_REPLAY_MOD_TOGGLES
-in Directory.Build.props). These mods join the "Mod effects" group and the clickable mod icons in a replay:
+Replay mod toggles (formerly the separate patches 0007b / 0007c, old numbering; built only when 0005 is applied too, which defines
+PATCHSU_REPLAY_MOD_TOGGLES in Directory.Build.props). These mods join the "Mod effects" group and the clickable mod icons in a replay:
   One Eye        hit objects appear with the beatmap's real approach rate again (only the approach timing
                  changes; positions, stacking and judgements stay exactly as recorded)
   Decoy Circles  decoys become invisible but stay in play, so a click on one still counts as the miss it was
                  (the miss marker still shows where it happened)
   Metronome      the ticks stop
+  Hit Sounder    key presses stop making sounds and the notes get the map's own hitsounds back
+  Pitch Adjust   the song plays at its normal pitch
 As with 0005, the replay, its score and the results screen are unchanged.
 
 Supporting changes: beatmap-variant plumbing (IBeatmapVariant, converter can detach native objects so variants
@@ -33,8 +35,8 @@ never modify the shared beatmap), difficulty mods applied in a defined order (On
 Circle hit object (excluded from difficulty, autoplay and hit blocking), hidden mod settings, Ritsu mod icons and
 logo embedded in osu.Game. Miss Challenge "Use best local score" reads the active Patchsu profile's scores.
 
-Not ported: Directional Flicks (work in progress in Ritsu itself), Ritsu's replay-player panels for RandomV2 /
-Spacing Adjust, RandomV2's "Edit mod live in game" button, Ritsu's Autopilot linearisation tweak.
+Not ported: Directional Flicks (work in progress in Ritsu itself), Ritsu's replay-player panel for Spacing Adjust, Ritsu's Autopilot linearisation tweak, automatic
+Pitch Adjust / pitch-changing DT-HT deselection.
 
 Modosu-derived files are GPL-3.0 (Modosu by Azuuryy, MOsu by p-720); see LICENCE-Modosu.txt.
 
@@ -718,6 +720,32 @@ index 0000000000..f288702d2f
 +the library.  If this is what you want to do, use the GNU Lesser General
 +Public License instead of this License.  But first, please read
 +<https://www.gnu.org/licenses/why-not-lgpl.html>.
+diff --git a/osu.Game.Rulesets.Catch/CatchRuleset.cs b/osu.Game.Rulesets.Catch/CatchRuleset.cs
+index 7ac18f1d4d..186e21616d 100644
+--- a/osu.Game.Rulesets.Catch/CatchRuleset.cs
++++ b/osu.Game.Rulesets.Catch/CatchRuleset.cs
+@@ -174,6 +174,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new CatchModNoScope(),
+                         new CatchModMovingFast(),
+                         new CatchModSynesthesia(),
++                        new ModPitchAdjust(),
+                     };
+ 
+                 case ModType.System:
+diff --git a/osu.Game.Rulesets.Mania/ManiaRuleset.cs b/osu.Game.Rulesets.Mania/ManiaRuleset.cs
+index 79c3150fce..ccdd42b5e1 100644
+--- a/osu.Game.Rulesets.Mania/ManiaRuleset.cs
++++ b/osu.Game.Rulesets.Mania/ManiaRuleset.cs
+@@ -296,7 +296,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                     {
+                         new MultiMod(new ModWindUp(), new ModWindDown()),
+                         new ManiaModMuted(),
+-                        new ModAdaptiveSpeed()
++                        new ModAdaptiveSpeed(),
++                        new ModPitchAdjust(),
+                     };
+ 
+                 case ModType.System:
 diff --git a/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs b/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs
 index aa8326c60c..d390a5082a 100644
 --- a/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs
@@ -843,10 +871,10 @@ index 46593a56bb..ad4ef7af10 100644
              objectRadius = OsuHitObject.OBJECT_RADIUS * LegacyRulesetExtensions.CalculateScaleFromCircleSize(newDifficulty.CircleSize, true);
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModBeatmapVariant.cs b/osu.Game.Rulesets.Osu/Mods/OsuModBeatmapVariant.cs
 new file mode 100644
-index 0000000000..ef82583f91
+index 0000000000..8fcd2aa517
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModBeatmapVariant.cs
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,153 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -896,11 +924,23 @@ index 0000000000..ef82583f91
 +        /// </summary>
 +        private static readonly ConcurrentDictionary<Type, Type[]> incompatible_mods_by_type = new ConcurrentDictionary<Type, Type[]>();
 +
++        internal const string RANDOM_V2_TYPE_NAME = "osu.Game.Rulesets.Osu.Mods.OsuModRandomV2, osu.Game.Rulesets.Osu";
++        internal const string MAFHAM_TYPE_NAME = "osu.Game.Rulesets.Osu.Mods.OsuModMafham, osu.Game.Rulesets.Osu";
++
++        internal static IEnumerable<Type> OptionalTypes(params string[] typeNames)
++        {
++            foreach (string name in typeNames)
++            {
++                if (System.Type.GetType(name) is Type type)
++                    yield return type;
++            }
++        }
++
 +        public override Type[] IncompatibleMods => incompatible_mods_by_type.GetOrAdd(GetType(), _ => base.IncompatibleMods.Concat(new[]
 +        {
 +            typeof(OsuModCircleGeneration), typeof(OsuModTargetPractice), typeof(OsuModNoSliding),
-+            typeof(OsuModRandom), typeof(OsuModRandomV2), typeof(OsuModMirror), typeof(OsuModSpacingAdjust), typeof(OsuModSpacingOvertime),
-+        }).Concat(conflictingVariantTypes()).ToArray());
++            typeof(OsuModRandom), typeof(OsuModMirror), typeof(OsuModSpacingAdjust), typeof(OsuModSpacingOvertime),
++        }).Concat(OptionalTypes(RANDOM_V2_TYPE_NAME)).Concat(conflictingVariantTypes()).ToArray());
 +
 +        private IEnumerable<Type> conflictingVariantTypes()
 +        {
@@ -990,10 +1030,10 @@ index 0000000000..ef82583f91
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModCircleGeneration.cs b/osu.Game.Rulesets.Osu/Mods/OsuModCircleGeneration.cs
 new file mode 100644
-index 0000000000..203310eb96
+index 0000000000..7263250d72
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModCircleGeneration.cs
-@@ -0,0 +1,345 @@
+@@ -0,0 +1,346 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -1032,7 +1072,8 @@ index 0000000000..203310eb96
 +        public override string Acronym => "CG";
 +        public override ModType Type => ModType.Conversion;
 +        public override LocalisableString Description => "Generate hit circles in a square pattern.";
-+        public override Type[] IncompatibleMods => new[] { typeof(ModHardRock) };
++        private static readonly Type[] incompatible_mods = { typeof(ModHardRock), typeof(OsuModBeatmapVariant) };
++        public override Type[] IncompatibleMods => incompatible_mods;
 +
 +        [SettingSource("Divisor", "Divisor selector", SettingControlType = typeof(CGIntSetting))]
 +        public BindableInt Divisor { get; } = new BindableInt(2)
@@ -1341,10 +1382,10 @@ index 0000000000..203310eb96
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModDecoyCircles.cs b/osu.Game.Rulesets.Osu/Mods/OsuModDecoyCircles.cs
 new file mode 100644
-index 0000000000..b06b7765bc
+index 0000000000..35d42acdfc
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModDecoyCircles.cs
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,175 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -1380,7 +1421,12 @@ index 0000000000..b06b7765bc
 +        public override IconUsage? Icon => OsuIcon.ModDecoyCircles;
 +        public override string Acronym => "DY";
 +        public override LocalisableString Description => "Fruit ninja bombs all over again...";
-+        public override Type[] IncompatibleMods => base.IncompatibleMods.Concat(new[] { typeof(OsuModRelax), typeof(OsuModClassic) }).ToArray();
++        private static Type[]? incompatible_mods;
++
++        public override Type[] IncompatibleMods => incompatible_mods ??= base.IncompatibleMods
++            .Concat(new[] { typeof(OsuModRelax), typeof(OsuModClassic) })
++            .Concat(OptionalTypes(MAFHAM_TYPE_NAME))
++            .ToArray();
 +
 +        [SettingSource("Minimum interval (beats)", "Minimum spacing at the last decoy's tempo. A decoy still needs an isolated circle and enough room.")]
 +        public BindableInt IntervalBeats { get; } = new BindableInt(8)
@@ -1568,7 +1614,7 @@ index 0000000000..38a7e8a65c
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHalfStream.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHalfStream.cs
 new file mode 100644
-index 0000000000..86a528d091
+index 0000000000..39b9833d8d
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModHalfStream.cs
 @@ -0,0 +1,50 @@
@@ -1622,9 +1668,324 @@ index 0000000000..86a528d091
 +        }
 +    }
 +}
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHitSounder.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHitSounder.cs
+new file mode 100644
+index 0000000000..1f3acea2ca
+--- /dev/null
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModHitSounder.cs
+@@ -0,0 +1,309 @@
++// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
++// See the LICENCE file in the repository root for full licence text.
++
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using osu.Framework.Allocation;
++using osu.Framework.Bindables;
++using osu.Framework.Graphics;
++using osu.Framework.Graphics.Containers;
++using osu.Framework.Graphics.Sprites;
++using osu.Framework.Input.Bindings;
++using osu.Framework.Input.Events;
++using osu.Framework.Localisation;
++using osu.Game.Audio;
++using osu.Game.Beatmaps;
++using osu.Game.Beatmaps.ControlPoints;
++using osu.Game.Beatmaps.Legacy;
++using osu.Game.Configuration;
++using osu.Game.Graphics;
++using osu.Game.Rulesets.Mods;
++using osu.Game.Rulesets.Objects;
++using osu.Game.Rulesets.Objects.Drawables;
++using osu.Game.Rulesets.Osu.Objects;
++using osu.Game.Rulesets.Osu.UI;
++using osu.Game.Rulesets.UI;
++using osu.Game.Skinning;
++
++namespace osu.Game.Rulesets.Osu.Mods
++{
++    /// <summary>
++    /// Ritsu: hitsounds driven by your KEYS instead of by the notes.
++    /// </summary>
++    /// <remarks>
++    /// <para>
++    /// Normally a hitsound only fires when a note is judged as hit
++    /// (<see cref="DrawableHitObject"/> plays its samples on entering
++    /// <c>ArmedState.Hit</c>). This mod moves the trigger to the input: every
++    /// press makes a sound, hit or not, exactly like a taiko drum.
++    /// </para>
++    /// <para>
++    /// Which sample plays is decided by WHERE you are in the map, never by
++    /// whether you actually hit anything:
++    /// <list type="bullet">
++    /// <item>press lands close to a note in time, you get that note's samples,
++    /// so the mapper's whistles and claps still come through.</item>
++    /// <item>nothing nearby (a break, or mashing between patterns) you get the
++    /// plain hitnormal of the sample set active at that point in the timeline.
++    /// A drum section mashes like a drum, a soft section mashes soft.</item>
++    /// </list>
++    /// That second rule is the taiko part: don and kat are skin sounds that
++    /// follow the section, they are not per-note. Falling back to the nearest
++    /// note's samples instead would fire lone claps in the middle of a break,
++    /// which sounds wrong for exactly that reason.
++    /// </para>
++    /// </remarks>
++    public partial class OsuModHitSounder : Mod, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToBeatmap
++#if PATCHSU_REPLAY_MOD_TOGGLES
++        , IToggleableInReplay
++#endif
++    {
++        public override string Name => "Hit Sounder";
++        public override string Acronym => "HS";
++        public override LocalisableString Description => "Now YOU are the note!";
++        public override ModType Type => ModType.Fun;
++        public override IconUsage? Icon => OsuIcon.ModHitSounder;
++
++        /// <summary>
++        /// Ranked: this mod only moves sound around. It does not touch hit
++        /// windows, object timing, or anything the difficulty calculator reads,
++        /// so a play with it on is exactly as hard as a play without it.
++        /// <see cref="Mod.Ranked"/> defaults to false, hence the override.
++        /// </summary>
++        public override bool Ranked => true;
++
++        public override Type[] IncompatibleMods => new[] { typeof(ModAutoplay), typeof(OsuModCinema) };
++
++        [SettingSource("Sample set", "Which bank to mash with when there is no note nearby.")]
++        public Bindable<HitSounderBank> Bank { get; } = new Bindable<HitSounderBank>(HitSounderBank.Auto);
++
++        [SettingSource("Keep note hitsounds", "Off makes every press sound the same, ignoring what the mapper hitsounded.")]
++        public BindableBool UseNoteSamples { get; } = new BindableBool(true);
++
++        /// <summary>
++        /// How close a press has to land to a note to borrow its samples. Wider
++        /// than a hit window on purpose: this is about the press feeling like it
++        /// belongs to that note, not about judging it.
++        /// </summary>
++        private const double borrow_window_ms = 200;
++
++        private IBeatmap beatmap = null!;
++
++        /// <summary>Object start times, sorted, so a press can binary-search the closest one.</summary>
++        private double[] objectTimes = Array.Empty<double>();
++        private IList<HitSampleInfo>[] objectSamples = Array.Empty<IList<HitSampleInfo>>();
++
++#if PATCHSU_REPLAY_MOD_TOGGLES
++        /// <summary>The top-level objects whose samples were taken off, in the same order as <see cref="objectSamples"/>.</summary>
++        private HitObject[] objectsWithoutSamples = Array.Empty<HitObject>();
++
++        /// <summary>Patchsu (replay mod toggles, built when 0005 is applied): false while the mod is switched off in a replay.</summary>
++        private bool soundsEnabled = true;
++#endif
++
++        public void ApplyToBeatmap(IBeatmap b)
++        {
++            beatmap = b;
++
++            // Nested objects (slider ticks, tails, spinner bonus) keep firing on
++            // their own, so only top-level starts are candidates for borrowing.
++            var ordered = b.HitObjects.OrderBy(h => h.StartTime).ToArray();
++            objectTimes = ordered.Select(h => h.StartTime).ToArray();
++            objectSamples = ordered.Select(h => h.Samples.ToArray()).Cast<IList<HitSampleInfo>>().ToArray();
++
++            // Take the samples off the objects now that we hold a copy. Without
++            // this a note you actually hit sounds twice, once from your key and
++            // once from the note. Doing it here rather than on the drawable is
++            // both simpler and the only option: DrawableHitObject.Samples is
++            // protected. Nested samples are untouched, so slider ticks and tails
++            // still play as the mapper wrote them.
++            foreach (var hitObject in ordered)
++                hitObject.Samples = Array.Empty<HitSampleInfo>();
++#if PATCHSU_REPLAY_MOD_TOGGLES
++
++            objectsWithoutSamples = ordered;
++#endif
++        }
++#if PATCHSU_REPLAY_MOD_TOGGLES
++
++        /// <summary>
++        /// Patchsu: switched off in a replay, the key presses stop making sounds and the notes get their own
++        /// hitsounds back, so the replay sounds like a play without this mod. Samples don't affect judgements.
++        /// </summary>
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++            soundsEnabled = enabled;
++
++            for (int i = 0; i < objectsWithoutSamples.Length; i++)
++                objectsWithoutSamples[i].Samples = enabled ? Array.Empty<HitSampleInfo>() : objectSamples[i];
++        }
++#endif
++
++        public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
++        {
++            var osuRuleset = (DrawableOsuRuleset)drawableRuleset;
++            osuRuleset.KeyBindingInputManager.Add(new HitSoundPlayer(this, drawableRuleset.FrameStableClock));
++        }
++
++        /// <summary>
++        /// Sample selection is the whole mod, so it is worth asserting on
++        /// directly rather than through a running playfield.
++        /// </summary>
++        internal ISampleInfo[] SamplesForTesting(double time) => SamplesFor(time) ?? Array.Empty<ISampleInfo>();
++
++        /// <summary>
++        /// Samples for a press at <paramref name="time"/>, or null if nothing should play.
++        /// </summary>
++        private ISampleInfo[]? SamplesFor(double time)
++        {
++            if (UseNoteSamples.Value)
++            {
++                var borrowed = nearestNoteSamples(time);
++                if (borrowed != null)
++                    return borrowed.Cast<ISampleInfo>().ToArray();
++            }
++
++            return new ISampleInfo[] { fallbackSample(time) };
++        }
++
++        private IList<HitSampleInfo>? nearestNoteSamples(double time)
++        {
++            if (objectTimes.Length == 0)
++                return null;
++
++            int i = Array.BinarySearch(objectTimes, time);
++            if (i < 0)
++                i = ~i;
++
++            // ~i is the first object at or after `time`, so the closest is that
++            // one or the one before it.
++            int best = -1;
++            double bestDistance = double.MaxValue;
++
++            foreach (int candidate in new[] { i - 1, i })
++            {
++                if (candidate < 0 || candidate >= objectTimes.Length)
++                    continue;
++
++                double distance = Math.Abs(objectTimes[candidate] - time);
++                if (distance < bestDistance)
++                {
++                    bestDistance = distance;
++                    best = candidate;
++                }
++            }
++
++            if (best < 0 || bestDistance > borrow_window_ms)
++                return null;
++
++            var samples = objectSamples[best];
++            return samples.Count > 0 ? samples : null;
++        }
++
++        /// <summary>
++        /// The plain hitnormal of the bank in force at this point, which is what
++        /// makes mashing track the section instead of being one flat tick.
++        /// </summary>
++        private HitSampleInfo fallbackSample(double time)
++        {
++            string bank = Bank.Value switch
++            {
++                HitSounderBank.Normal => HitSampleInfo.BANK_NORMAL,
++                HitSounderBank.Soft => HitSampleInfo.BANK_SOFT,
++                HitSounderBank.Drum => HitSampleInfo.BANK_DRUM,
++                // SamplePointAt only exists on the legacy control point info, which is
++                // what every .osu-sourced beatmap actually carries. Anything else has no
++                // per-section banks to follow, so the plain default is correct there.
++                _ => ((beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePointAt(time)
++                      ?? SampleControlPoint.DEFAULT).SampleBank,
++            };
++
++            return new HitSampleInfo(HitSampleInfo.HIT_NORMAL, bank);
++        }
++
++        /// <summary>
++        /// Lives in the key binding input manager so it sees presses before
++        /// gameplay does, and never blocks them: this mod adds sound, it does not
++        /// change what reaches the playfield.
++        /// </summary>
++        private partial class HitSoundPlayer : CompositeDrawable, IKeyBindingHandler<OsuAction>
++        {
++            private readonly OsuModHitSounder mod;
++            private readonly IFrameStableClock clock;
++
++            /// <summary>
++            /// Pool of one-shot players. A single SkinnableSound cannot overlap
++            /// with itself, and streams absolutely will, so presses round-robin
++            /// through several.
++            /// </summary>
++            private const int voices = 8;
++
++            private readonly PausableSkinnableSound[] pool = new PausableSkinnableSound[voices];
++            private int nextVoice;
++
++            public HitSoundPlayer(OsuModHitSounder mod, IFrameStableClock clock)
++            {
++                this.mod = mod;
++                this.clock = clock;
++            }
++
++            [BackgroundDependencyLoader]
++            private void load()
++            {
++                for (int i = 0; i < voices; i++)
++                    AddInternal(pool[i] = new PausableSkinnableSound());
++            }
++
++            public bool OnPressed(KeyBindingPressEvent<OsuAction> e)
++            {
++                switch (e.Action)
++                {
++                    case OsuAction.LeftButton:
++                    case OsuAction.RightButton:
++                        play();
++                        break;
++                }
++
++                // never swallow the press.
++                return false;
++            }
++
++            public void OnReleased(KeyBindingReleaseEvent<OsuAction> e)
++            {
++            }
++
++            private void play()
++            {
++                // Rewinding replays would otherwise fire a burst of stale presses.
++                if (clock.IsRewinding)
++                    return;
++
++#if PATCHSU_REPLAY_MOD_TOGGLES
++                if (!mod.soundsEnabled)
++                    return;
++#endif
++
++                var samples = mod.SamplesFor(clock.CurrentTime);
++                if (samples == null || samples.Length == 0)
++                    return;
++
++                var voice = pool[nextVoice];
++                nextVoice = (nextVoice + 1) % voices;
++
++                voice.Samples = samples;
++                voice.Play();
++            }
++        }
++    }
++
++    public enum HitSounderBank
++    {
++        [System.ComponentModel.Description("Follow the map")]
++        Auto,
++
++        Normal,
++        Soft,
++        Drum,
++    }
++}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModMetronome.cs b/osu.Game.Rulesets.Osu/Mods/OsuModMetronome.cs
 new file mode 100644
-index 0000000000..6f9c21dd79
+index 0000000000..74b8ec8543
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModMetronome.cs
 @@ -0,0 +1,134 @@
@@ -1764,10 +2125,10 @@ index 0000000000..6f9c21dd79
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModMissChallenge.cs b/osu.Game.Rulesets.Osu/Mods/OsuModMissChallenge.cs
 new file mode 100644
-index 0000000000..d6fc82c92b
+index 0000000000..19e99cb237
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModMissChallenge.cs
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,123 @@
 +// Adapted from Modosu (Azuuryy), derived from MOsu (p-720), GPL-3.0.
 +// See LICENCE-Modosu.txt in the distribution.
 +using osu.Game.Graphics;
@@ -1801,7 +2162,11 @@ index 0000000000..d6fc82c92b
 +        public override bool AlwaysValidForSubmission => false;
 +        public override bool ValidForMultiplayer => false;
 +        public override bool ValidForMultiplayerAsFreeMod => false;
-+        public override Type[] IncompatibleMods => base.IncompatibleMods.Concat(new[] { typeof(ModPerfect) }).ToArray();
++        private static Type[]? incompatible_mods;
++
++        public override Type[] IncompatibleMods => incompatible_mods ??= base.IncompatibleMods
++            .Concat(new[] { typeof(ModPerfect), typeof(ModSuddenDeath) })
++            .ToArray();
 +
 +        [SettingSource("Use best local score", "Use the active profile's (Patchsu) best miss count for this map and matching mods.")]
 +        public BindableBool UseBestLocalScore { get; } = new BindableBool();
@@ -1889,10 +2254,10 @@ index 0000000000..d6fc82c92b
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModNoSliding.cs b/osu.Game.Rulesets.Osu/Mods/OsuModNoSliding.cs
 new file mode 100644
-index 0000000000..7be438499c
+index 0000000000..fe16742e52
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModNoSliding.cs
-@@ -0,0 +1,325 @@
+@@ -0,0 +1,328 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -1941,11 +2306,14 @@ index 0000000000..7be438499c
 +
 +        public override ModType Type => ModType.DifficultyIncrease;
 +
-+        public override Type[] IncompatibleMods => new[]
++        private static Type[]? incompatible_mods;
++
++        public override Type[] IncompatibleMods => incompatible_mods ??= new[]
 +        {
 +            typeof(OsuModTargetPractice),
 +            typeof(OsuModStrictTracking),
-+        };
++            typeof(OsuModBeatmapVariant),
++        }.Concat(OsuModBeatmapVariant.OptionalTypes(OsuModBeatmapVariant.RANDOM_V2_TYPE_NAME)).ToArray();
 +
 +        public enum SliderTarget
 +        {
@@ -2220,12 +2588,14 @@ index 0000000000..7be438499c
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModOneEye.cs b/osu.Game.Rulesets.Osu/Mods/OsuModOneEye.cs
 new file mode 100644
-index 0000000000..e8d431da6c
+index 0000000000..4c9f3afc60
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModOneEye.cs
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,43 @@
 +// Copyright (c) 2026 Ritsu contributors. Licensed under the MIT Licence.
 +
++using System;
++using System.Linq;
 +using osu.Framework.Graphics.Sprites;
 +using osu.Framework.Localisation;
 +using osu.Game.Beatmaps;
@@ -2247,6 +2617,10 @@ index 0000000000..e8d431da6c
 +        public override bool AlwaysValidForSubmission => false;
 +        public override bool ValidForMultiplayer => false;
 +        public override bool ValidForMultiplayerAsFreeMod => false;
++
++        private static Type[]? incompatible_mods;
++
++        public override Type[] IncompatibleMods => incompatible_mods ??= OsuModBeatmapVariant.OptionalTypes(OsuModBeatmapVariant.MAFHAM_TYPE_NAME).ToArray();
 +
 +        int IApplicableToDifficulty.DifficultyAdjustmentOrder => int.MaxValue;
 +
@@ -2320,1922 +2694,9 @@ index 0000000000..984157f9fb
 +        }
 +    }
 +}
-diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.AdvancedPatterns.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.AdvancedPatterns.cs
-new file mode 100644
-index 0000000000..9c899fa74d
---- /dev/null
-+++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.AdvancedPatterns.cs
-@@ -0,0 +1,178 @@
-+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-+// See the LICENCE file in the repository root for full licence text.
-+
-+using System;
-+using System.Collections.Generic;
-+using System.Linq;
-+using osu.Framework.Bindables;
-+using osu.Game.Configuration;
-+using osu.Game.Overlays.Settings;
-+using osu.Game.Rulesets.Objects;
-+using osu.Game.Rulesets.Osu.Beatmaps;
-+using osu.Game.Rulesets.Osu.Objects;
-+using osu.Game.Rulesets.Osu.Utils;
-+
-+namespace osu.Game.Rulesets.Osu.Mods
-+{
-+    public partial class OsuModRandomV2
-+    {
-+        public int LatestTransformationVersion => 2;
-+
-+        public int DefaultTransformationVersion => CustomAngle.Value && (SeparatePatterns.Value || MirrorResponses.Value || ProgressiveSpacing.Value) ? 2 : 1;
-+
-+        [SettingSource("Pattern mode", "Use one pattern list for every note, or separate lists for jumps, streams (6+ fast notes) and bursts (3-5 fast notes).", 9, SettingControlType = typeof(PatternModeSetting))]
-+        public BindableBool SeparatePatterns { get; } = new BindableBool();
-+
-+        [SettingSource("Jump patterns", "Shapes for runs of 4 or more jump circles.", 11, SettingControlType = typeof(CategoryPatternSetting))]
-+        public BindableInt JumpPatterns { get; } = new BindableInt();
-+
-+        [SettingSource("Stream patterns", "Shapes for runs of 6 or more fast notes.", 12, SettingControlType = typeof(CategoryPatternSetting))]
-+        public BindableInt StreamPatterns { get; } = new BindableInt();
-+
-+        [SettingSource("Burst patterns", "Shapes for runs of 3 to 5 fast notes.", 13, SettingControlType = typeof(CategoryPatternSetting))]
-+        public BindableInt BurstPatterns { get; } = new BindableInt();
-+
-+        [SettingSource("Mirrored responses", "Every pattern is followed by a mirrored copy of itself before the next pattern starts.", 14, SettingControlType = typeof(MirroredResponsesSetting))]
-+        public BindableBool MirrorResponses { get; } = new BindableBool();
-+
-+        [SettingSource("Progressive spacing", "A pattern gets 4% wider every time it repeats, up to 12%. Resets after breaks.", 15, SettingControlType = typeof(AdvancedPatternToggle))]
-+        public BindableBool ProgressiveSpacing { get; } = new BindableBool();
-+
-+        private void applyAdvancedPatterns(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos)
-+        {
-+            var jumps = new PatternCycle(SeparatePatterns.Value ? JumpPatterns.Value : PatternMask.Value);
-+            var streams = new PatternCycle(SeparatePatterns.Value ? StreamPatterns.Value : PatternMask.Value);
-+            var bursts = new PatternCycle(SeparatePatterns.Value ? BurstPatterns.Value : PatternMask.Value);
-+            var objects = beatmap.HitObjects;
-+            int breakIndex = 0;
-+
-+            for (int start = 0; start < objects.Count;)
-+            {
-+                double time = objects[start].StartTime;
-+                bool afterBreak = breakIndex < beatmap.Breaks.Count && beatmap.Breaks[breakIndex].EndTime <= time;
-+                while (breakIndex < beatmap.Breaks.Count && beatmap.Breaks[breakIndex].EndTime <= time)
-+                    breakIndex++;
-+
-+                if (start > 0 && (afterBreak || time - objects[start - 1].GetEndTime() >= beatmap.ControlPointInfo.TimingPointAt(time).BeatLength * 4))
-+                {
-+                    jumps.ResetProgression();
-+                    streams.ResetProgression();
-+                    bursts.ResetProgression();
-+                }
-+
-+                if (objects[start] is not HitCircle)
-+                {
-+                    start++;
-+                    continue;
-+                }
-+
-+                int end = start + 1;
-+                PatternCycle cycle;
-+                if (startsRapidRun(beatmap, start))
-+                {
-+                    while (end < objects.Count && isPatternRapidPair(beatmap, end - 1, end))
-+                        end++;
-+                    cycle = end - start >= 6 ? streams : bursts;
-+                }
-+                else
-+                {
-+                    while (end < objects.Count && objects[end] is HitCircle && !isPatternBoundary(beatmap, start, end) && !startsRapidRun(beatmap, end))
-+                        end++;
-+                    cycle = jumps;
-+                }
-+
-+                if (cycle.Patterns.Length > 0 && end - start >= (cycle == jumps ? 4 : 3))
-+                {
-+                    var response = cycle.Response;
-+                    cycle.Response = null;
-+                    var pattern = response?.Pattern ?? cycle.Take(random);
-+                    int repeats = cycle.Repetitions.GetValueOrDefault(pattern);
-+                    float spacing = ProgressiveSpacing.Value ? 1 + 0.04f * Math.Min(3, repeats) : 1;
-+                    if (fitPattern(beatmap, positionInfos, start, end - 1, pattern, response?.Side, spacing) is int side)
-+                    {
-+                        cycle.Repetitions[pattern] = Math.Min(3, repeats + 1);
-+                        if (MirrorResponses.Value && response == null)
-+                            cycle.Response = (pattern, -side);
-+                    }
-+                }
-+
-+                start = end;
-+            }
-+        }
-+
-+        private static bool startsRapidRun(OsuBeatmap beatmap, int start) => start + 2 < beatmap.HitObjects.Count
-+                                                                            && isPatternRapidPair(beatmap, start, start + 1)
-+                                                                            && isPatternRapidPair(beatmap, start + 1, start + 2);
-+
-+        private static bool isPatternRapidPair(OsuBeatmap beatmap, int left, int right)
-+        {
-+            if (beatmap.HitObjects[left] is not HitCircle previous || beatmap.HitObjects[right] is not HitCircle current)
-+                return false;
-+
-+            double gap = current.StartTime - previous.StartTime;
-+            return gap > 0 && gap <= beatmap.ControlPointInfo.TimingPointAt(current.StartTime).BeatLength / 3 + 1;
-+        }
-+
-+        private sealed class PatternCycle
-+        {
-+            public readonly Pattern[] Patterns;
-+            public readonly Dictionary<Pattern, int> Repetitions = new Dictionary<Pattern, int>();
-+            public (Pattern Pattern, int Side)? Response;
-+            private int next;
-+            private Pattern? last;
-+
-+            public PatternCycle(int mask)
-+            {
-+                Patterns = patterns.Where(pattern => (pattern.Mask & mask) != 0).ToArray();
-+                next = Patterns.Length;
-+            }
-+
-+            public Pattern Take(Random rng)
-+            {
-+                if (next == Patterns.Length)
-+                {
-+                    rng.Shuffle(Patterns.AsSpan());
-+                    if (Patterns.Length > 1 && Patterns[0] == last)
-+                        (Patterns[0], Patterns[1]) = (Patterns[1], Patterns[0]);
-+                    next = 0;
-+                }
-+
-+                return last = Patterns[next++];
-+            }
-+
-+            public void ResetProgression()
-+            {
-+                Response = null;
-+                Repetitions.Clear();
-+            }
-+        }
-+
-+        /// <summary>
-+        /// Pattern options that only do something once a pattern is selected.
-+        /// </summary>
-+        public partial class AdvancedPatternToggle : SettingsCheckbox
-+        {
-+            private ActivePatternsWatcher? watcher;
-+
-+            protected override void LoadComplete()
-+            {
-+                base.LoadComplete();
-+
-+                if (SettingSourceObject is OsuModRandomV2 mod)
-+                    watcher = new ActivePatternsWatcher(mod, active =>
-+                    {
-+                        if (active)
-+                            Show();
-+                        else
-+                            Hide();
-+                    });
-+            }
-+
-+            protected override void Dispose(bool isDisposing)
-+            {
-+                watcher?.Dispose();
-+                base.Dispose(isDisposing);
-+            }
-+        }
-+    }
-+}
-diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Patterns.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Patterns.cs
-new file mode 100644
-index 0000000000..6f55e8aeb5
---- /dev/null
-+++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Patterns.cs
-@@ -0,0 +1,543 @@
-+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-+// See the LICENCE file in the repository root for full licence text.
-+
-+using System;
-+using System.Collections.Generic;
-+using System.Linq;
-+using osu.Framework.Bindables;
-+using osu.Framework.Graphics;
-+using osu.Framework.Graphics.Containers;
-+using osu.Framework.Graphics.UserInterface;
-+using osu.Framework.Localisation;
-+using osu.Framework.Graphics.Cursor;
-+using osu.Game.Graphics.UserInterface;
-+using osu.Game.Overlays.Settings;
-+using osu.Game.Rulesets.Osu.Beatmaps;
-+using osu.Game.Rulesets.Osu.Objects;
-+using osu.Game.Rulesets.Osu.UI;
-+using osu.Game.Rulesets.Osu.Utils;
-+using osuTK;
-+
-+namespace osu.Game.Rulesets.Osu.Mods
-+{
-+    public partial class OsuModRandomV2
-+    {
-+        private const float octagon_diagonal = 0.70710678f;
-+
-+        private static readonly Pattern[] patterns =
-+        {
-+            new Pattern(1 << 0, "Ladder", new(0, 0), new(3, 0), new(3, 1), new(0, 1), new(0, 2), new(3, 2)),
-+            new Pattern(1 << 1, "Cross", new(0, 0), new(3, 2), new(3, 0), new(0, 2)),
-+            new Pattern(1 << 2, "Offset 1–2s", new(0, 0), new(3, 1), new(3.5f, 2), new(0, 2), new(0.5f, 1), new(3, 0)),
-+            new Pattern(1 << 3, "Double Arc", new(0, 0), new(1, -1), new(2, -1), new(3, 0), new(4, 1), new(5, 1), new(6, 0)),
-+            new Pattern(1 << 4, "Boomerang", new(0, 0), new(1, -1), new(2, -1.5f), new(3, -0.5f), new(2, 0.5f), new(1, 0.4f)),
-+            new Pattern(1 << 5, "Funnel", new(-2, 0), new(2, 0.5f), new(-1.3f, 1), new(1.3f, 1.5f), new(-0.6f, 2), new(0.6f, 2.5f)),
-+            new Pattern(1 << 6, "Clusters", new(0, 0), new(0.5f, 0.3f), new(1, 0), new(3, 1.5f), new(3.5f, 1.2f), new(4, 1.5f)),
-+            new Pattern(1 << 7, "Zigzag", new(0, 0), new(1, 1), new(2, 0), new(3, 1), new(4, 0), new(5, 1)),
-+            new Pattern(1 << 8, "Arc", new(-2, 0), new(-1.7f, -1), new(-1, -1.7f), new(0, -2), new(1, -1.7f), new(1.7f, -1), new(2, 0)),
-+            new Pattern(1 << 9, "Back and Forth", new(0, 0), new(2, 0.25f), new(0.5f, 0.5f), new(2.5f, 0.75f)),
-+            new Pattern(1 << 10, "Triangle", new(0, 0), new(1, -1.73f), new(2, 0)),
-+            new Pattern(1 << 11, "Square (90°)", new(0, 0), new(1, 0), new(1, 1), new(0, 1)),
-+            new Pattern(1 << 12, "Star", new(0, -2), new(1.18f, 1.62f), new(-1.9f, -0.62f), new(1.9f, -0.62f), new(-1.18f, 1.62f)),
-+            new Pattern(1 << 13, "Hub and Spoke", new(0, 0), new(1, 0), new(0, 0), new(0, 1), new(0, 0), new(-1, 0), new(0, 0), new(0, -1)),
-+            new Pattern(1 << 14, "Octagon (45°)", new(1, 0), new(octagon_diagonal, octagon_diagonal), new(0, 1), new(-octagon_diagonal, octagon_diagonal),
-+                new(-1, 0), new(-octagon_diagonal, -octagon_diagonal), new(0, -1), new(octagon_diagonal, -octagon_diagonal)),
-+        };
-+
-+        private static readonly int known_pattern_mask = patterns.Aggregate(0, (mask, pattern) => mask | pattern.Mask);
-+
-+        private void applyPatterns(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos)
-+        {
-+            var selected = patterns.Where(pattern => (pattern.Mask & PatternMask.Value) != 0).ToArray();
-+            if (selected.Length == 0)
-+                return;
-+
-+            var objects = beatmap.HitObjects;
-+            int nextPattern = selected.Length;
-+            Pattern? lastPattern = null;
-+
-+            for (int start = 0; start < objects.Count;)
-+            {
-+                int end = start + 1;
-+                if (objects[start] is HitCircle)
-+                {
-+                    while (end < objects.Count && objects[end] is HitCircle && !isPatternBoundary(beatmap, start, end))
-+                        end++;
-+
-+                    if (end - start >= 4)
-+                    {
-+                        if (nextPattern == selected.Length)
-+                        {
-+                            random.Shuffle(selected.AsSpan());
-+                            if (selected.Length > 1 && selected[0] == lastPattern)
-+                                (selected[0], selected[1]) = (selected[1], selected[0]);
-+                            nextPattern = 0;
-+                        }
-+
-+                        lastPattern = selected[nextPattern++];
-+                        fitPattern(beatmap, positionInfos, start, end - 1, lastPattern);
-+                    }
-+                }
-+
-+                start = end;
-+            }
-+        }
-+
-+        private static bool isPatternBoundary(OsuBeatmap beatmap, int start, int next)
-+        {
-+            var current = beatmap.HitObjects[next];
-+            double beatLength = beatmap.ControlPointInfo.TimingPointAt(current.StartTime).BeatLength;
-+            double gap = current.StartTime - beatmap.HitObjects[next - 1].StartTime;
-+
-+            return gap >= beatLength * 1.25 || (next - start >= 8 && gap + 1 >= beatLength / 2 &&
-+                (current.NewCombo || OsuHitObjectGenerationUtils.IsHitObjectOnBeat(beatmap, current, true)));
-+        }
-+
-+        private int? fitPattern(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int start, int end,
-+                                Pattern pattern, int? requiredSide = null, float spacingMultiplier = 1)
-+        {
-+            var objects = beatmap.HitObjects;
-+            Vector2 entry = objects[start].Position;
-+            Vector2 exit = objects[end].Position;
-+            Vector2 incoming = start > 0 && objects[start - 1] is not Spinner ? entry - objects[start - 1].EndPosition : Vector2.Zero;
-+            Vector2 outgoing = end + 1 < objects.Count && objects[end + 1] is not Spinner ? objects[end + 1].Position - exit : Vector2.Zero;
-+            float originalExitDistance = Vector2.Distance(objects[end - 1].Position, exit);
-+            bool fastExit = isRapidStep(beatmap, end);
-+            float maxExitDistance = originalExitDistance * (fastExit ? 1.08f : 1.20f) + 1;
-+            float minExitDistance = originalExitDistance * 0.65f;
-+
-+            int count = end - start - 1;
-+            var steps = new Vector2[count];
-+            for (int i = 0; i < count; i++)
-+            {
-+                int index = start + i + 1;
-+                Vector2 step = pattern.Steps[i % pattern.Steps.Length];
-+                float length = step.Length;
-+                bool rapid = isRapidStep(beatmap, index);
-+                float strength = i == 0 || i == count - 1 ? 0.4f : 1;
-+                float spacing = 1 + strength * (Math.Clamp(length / pattern.AverageStep, 0.65f, rapid ? 1 : 1.25f) - 1);
-+                float distance = positionInfos[index].DistanceFromPrevious * spacingMultiplier;
-+                if (rapid)
-+                    distance = Math.Min(distance, Vector2.Distance(objects[index - 1].Position, objects[index].Position) * 1.08f + 1);
-+
-+                steps[i] = step * (spacing * distance / length);
-+            }
-+
-+            var candidate = new Vector2[count];
-+            var best = new Vector2[count];
-+            float bestCost = float.PositiveInfinity;
-+            int bestSide = 1;
-+            Vector2 bounds = OsuPlayfield.BASE_SIZE + (ExtendPlayArea.Value ? new Vector2(40, 30) : Vector2.Zero);
-+            int angleOffset = random.Next(24);
-+            int mirrorOffset = random.Next(2);
-+
-+            for (int scaleIndex = 0; scaleIndex < 3; scaleIndex++)
-+            {
-+                float scale = 1 - scaleIndex * 0.12f;
-+                for (int rotation = 0; rotation < 24; rotation++)
-+                {
-+                    float angle = (rotation + angleOffset) * (MathF.Tau / 24);
-+                    float sin = MathF.Sin(angle) * scale;
-+                    float cos = MathF.Cos(angle) * scale;
-+
-+                    for (int mirror = 0; mirror < 2; mirror++)
-+                    {
-+                        int side = (mirror + mirrorOffset) % 2 == 0 ? 1 : -1;
-+                        if (requiredSide.HasValue && side != requiredSide)
-+                            continue;
-+                        Vector2 position = entry;
-+                        int i = 0;
-+                        for (; i < count; i++)
-+                        {
-+                            Vector2 step = steps[i];
-+                            step.Y *= side;
-+                            position += new Vector2(step.X * cos - step.Y * sin, step.X * sin + step.Y * cos);
-+                            if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) ||
-+                                ((!InfinitePlayArea.Value || ExtendPlayArea.Value) && (position.X < 0 || position.Y < 0 || position.X > bounds.X || position.Y > bounds.Y)))
-+                                break;
-+
-+                            candidate[i] = position;
-+                        }
-+
-+                        if (i != count)
-+                            continue;
-+
-+                        Vector2 exitStep = exit - candidate[^1];
-+                        float exitDistance = exitStep.Length;
-+                        if (exitDistance < minExitDistance || exitDistance > maxExitDistance)
-+                            continue;
-+
-+                        Vector2 lastStep = candidate[^1] - (count > 1 ? candidate[^2] : entry);
-+                        float cost = scaleIndex * 0.25f
-+                                     + MathF.Abs(exitDistance - originalExitDistance) / MathF.Max(8, originalExitDistance)
-+                                     + 0.35f * turnCost(incoming, candidate[0] - entry)
-+                                     + (fastExit ? 0.6f : 0.3f) * turnCost(lastStep, exitStep)
-+                                     + 0.35f * turnCost(exitStep, outgoing);
-+
-+                        if (cost >= bestCost)
-+                            continue;
-+
-+                        bestCost = cost;
-+                        bestSide = side;
-+                        candidate.CopyTo(best, 0);
-+                    }
-+                }
-+            }
-+
-+            if (float.IsPositiveInfinity(bestCost))
-+                return null;
-+
-+            for (int i = 0; i < count; i++)
-+                objects[start + i + 1].Position = best[i];
-+
-+            return bestSide;
-+        }
-+
-+        private static bool isRapidStep(OsuBeatmap beatmap, int index)
-+        {
-+            var current = beatmap.HitObjects[index];
-+            return current.StartTime - beatmap.HitObjects[index - 1].StartTime + 1 < beatmap.ControlPointInfo.TimingPointAt(current.StartTime).BeatLength / 2;
-+        }
-+
-+        private static float turnCost(Vector2 before, Vector2 after)
-+        {
-+            float lengths = before.Length * after.Length;
-+            return lengths < 1 ? 0 : 1 - Vector2.Dot(before, after) / lengths;
-+        }
-+
-+        private sealed class Pattern
-+        {
-+            public readonly int Mask;
-+            public readonly string Name;
-+            public readonly Vector2[] Steps;
-+            public readonly float AverageStep;
-+
-+            public Pattern(int mask, string name, params Vector2[] points)
-+            {
-+                Mask = mask;
-+                Name = name;
-+                Steps = new Vector2[points.Length];
-+                for (int i = 0; i < points.Length; i++)
-+                    Steps[i] = points[(i + 1) % points.Length] - points[i];
-+                AverageStep = Steps.Average(step => step.Length);
-+            }
-+        }
-+
-+        public partial class PatternSetting : SettingsItem<int>
-+        {
-+            private readonly BindableBool separatePatterns = new BindableBool();
-+
-+            protected virtual bool Separate => false;
-+
-+            protected override Drawable CreateControl() => new PatternCheckboxes();
-+
-+            protected override void LoadComplete()
-+            {
-+                base.LoadComplete();
-+
-+                if (SettingSourceObject is OsuModRandomV2 mod)
-+                {
-+                    separatePatterns.BindTo(mod.SeparatePatterns);
-+                    separatePatterns.BindValueChanged(value =>
-+                    {
-+                        if (value.NewValue == Separate)
-+                            Show();
-+                        else
-+                            Hide();
-+                    }, true);
-+                }
-+            }
-+        }
-+
-+        public partial class CategoryPatternSetting : PatternSetting
-+        {
-+            protected override bool Separate => true;
-+        }
-+
-+        /// <summary>
-+        /// Chooses between one pattern list for every note and separate lists per note type (<see cref="SeparatePatterns"/>).
-+        /// Switching copies the current selection over, so the newly shown lists never start empty.
-+        /// </summary>
-+        public partial class PatternModeSetting : SettingsDropdown<bool>
-+        {
-+            public PatternModeSetting()
-+            {
-+                Items = new[] { false, true };
-+            }
-+
-+            protected override OsuDropdown<bool> CreateDropdown() => new PatternModeDropdown();
-+
-+            protected override void LoadComplete()
-+            {
-+                base.LoadComplete();
-+
-+                if (SettingSourceObject is not OsuModRandomV2 mod)
-+                    return;
-+
-+                Current.BindValueChanged(value =>
-+                {
-+                    if (value.NewValue && (mod.JumpPatterns.Value | mod.StreamPatterns.Value | mod.BurstPatterns.Value) == 0)
-+                    {
-+                        mod.JumpPatterns.Value = mod.PatternMask.Value;
-+                        mod.StreamPatterns.Value = mod.PatternMask.Value;
-+                        mod.BurstPatterns.Value = mod.PatternMask.Value;
-+                    }
-+                    else if (!value.NewValue && mod.PatternMask.Value == 0)
-+                        mod.PatternMask.Value = mod.JumpPatterns.Value | mod.StreamPatterns.Value | mod.BurstPatterns.Value;
-+                });
-+            }
-+
-+            private partial class PatternModeDropdown : DropdownControl
-+            {
-+                protected override LocalisableString GenerateItemText(bool item) => item ? "Per note type" : "Same for all notes";
-+            }
-+        }
-+
-+        /// <summary>
-+        /// Calls back with whether any pattern is selected in the list(s) currently in use.
-+        /// </summary>
-+        internal sealed class ActivePatternsWatcher : IDisposable
-+        {
-+            private readonly Bindable<int> patternMask;
-+            private readonly Bindable<int> jumpMask;
-+            private readonly Bindable<int> streamMask;
-+            private readonly Bindable<int> burstMask;
-+            private readonly Bindable<bool> separate;
-+            private readonly Action<bool> changed;
-+
-+            public ActivePatternsWatcher(OsuModRandomV2 mod, Action<bool> changed)
-+            {
-+                this.changed = changed;
-+                patternMask = mod.PatternMask.GetBoundCopy();
-+                jumpMask = mod.JumpPatterns.GetBoundCopy();
-+                streamMask = mod.StreamPatterns.GetBoundCopy();
-+                burstMask = mod.BurstPatterns.GetBoundCopy();
-+                separate = mod.SeparatePatterns.GetBoundCopy();
-+
-+                patternMask.BindValueChanged(_ => update());
-+                jumpMask.BindValueChanged(_ => update());
-+                streamMask.BindValueChanged(_ => update());
-+                burstMask.BindValueChanged(_ => update());
-+                separate.BindValueChanged(_ => update(), true);
-+            }
-+
-+            public bool Active => ((separate.Value ? jumpMask.Value | streamMask.Value | burstMask.Value : patternMask.Value) & known_pattern_mask) != 0;
-+
-+            private void update() => changed(Active);
-+
-+            public void Dispose()
-+            {
-+                patternMask.UnbindAll();
-+                jumpMask.UnbindAll();
-+                streamMask.UnbindAll();
-+                burstMask.UnbindAll();
-+                separate.UnbindAll();
-+            }
-+        }
-+
-+        /// <summary>
-+        /// One dropdown for the angle between notes. It drives two saved settings: "Random" turns <see cref="CustomAngle"/> off
-+        /// (or, with patterns selected, keeps it on with <see cref="AngleEnum.Custom"/>), the fixed angles turn it on.
-+        /// Patterns only apply while <see cref="CustomAngle"/> is on, so selecting one turns it on here too.
-+        /// </summary>
-+        public partial class AngleStyleSetting : SettingsEnumDropdown<AngleEnum>, IHasCustomTooltip
-+        {
-+            private Bindable<AngleEnum> angle = new Bindable<AngleEnum>();
-+            private readonly BindableBool customAngle = new BindableBool();
-+            private readonly BindableFloat sharpness = new BindableFloat();
-+            private ActivePatternsWatcher? watcher;
-+            private CirclePreview? preview;
-+            private bool syncing;
-+
-+            public AngleStyleSetting()
-+            {
-+                Items = new[] { AngleEnum.Custom, AngleEnum.Star, AngleEnum.FourtyFive, AngleEnum.Ninety };
-+                base.Current.Default = AngleEnum.Custom;
-+                base.Current.Value = AngleEnum.Custom;
-+            }
-+
-+            /// <summary>
-+            /// The mod's <see cref="Angle"/>. The dropdown keeps its own value, see <see cref="updateDisplay"/>.
-+            /// </summary>
-+            public override Bindable<AngleEnum> Current
-+            {
-+                get => base.Current;
-+                set => angle = value;
-+            }
-+
-+            protected override void LoadComplete()
-+            {
-+                base.LoadComplete();
-+
-+                if (SettingSourceObject is not OsuModRandomV2 mod)
-+                    return;
-+
-+                customAngle.BindTo(mod.CustomAngle);
-+                sharpness.BindTo(mod.AngleSharpness);
-+
-+                // Without custom angle, old selections were kept but never used. Clear them so the always visible lists show what applies.
-+                if (!customAngle.Value)
-+                {
-+                    mod.PatternMask.SetDefault();
-+                    mod.JumpPatterns.SetDefault();
-+                    mod.StreamPatterns.SetDefault();
-+                    mod.BurstPatterns.SetDefault();
-+                }
-+
-+                watcher = new ActivePatternsWatcher(mod, _ => apply());
-+                angle.BindValueChanged(_ => updateDisplay());
-+                customAngle.BindValueChanged(_ => updateDisplay(), true);
-+                sharpness.BindValueChanged(_ => preview = null);
-+                base.Current.BindValueChanged(_ =>
-+                {
-+                    preview = null;
-+                    if (!syncing)
-+                        apply();
-+                });
-+            }
-+
-+            private void apply()
-+            {
-+                if (syncing || watcher == null)
-+                    return;
-+
-+                syncing = true;
-+
-+                if (base.Current.Value == AngleEnum.Custom)
-+                {
-+                    angle.Value = watcher.Active ? AngleEnum.Custom : angle.Default;
-+                    customAngle.Value = watcher.Active;
-+                }
-+                else
-+                {
-+                    angle.Value = base.Current.Value;
-+                    customAngle.Value = true;
-+                }
-+
-+                syncing = false;
-+            }
-+
-+            private void updateDisplay()
-+            {
-+                if (syncing)
-+                    return;
-+
-+                syncing = true;
-+                base.Current.Value = customAngle.Value ? angle.Value : AngleEnum.Custom;
-+                syncing = false;
-+            }
-+
-+            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
-+
-+            public object TooltipContent => preview ??= CreateTurnPreview(TooltipText.ToString(), base.Current.Value == AngleEnum.Custom
-+                ? getBaseRelativeAngle(preview_jump_distance, 0, sharpness.Value / sharpness.MaxValue)
-+                : AngleValues[base.Current.Value]);
-+
-+            protected override void Dispose(bool isDisposing)
-+            {
-+                watcher?.Dispose();
-+                base.Dispose(isDisposing);
-+            }
-+        }
-+
-+        /// <summary>
-+        /// Only shown while angles are random, the only time sharpness is used.
-+        /// </summary>
-+        public partial class AngleSharpnessSetting : SettingsSlider<float, PreviewSliderBar<float>>, IHasCustomTooltip
-+        {
-+            private readonly BindableBool customAngle = new BindableBool();
-+            private readonly Bindable<AngleEnum> angle = new Bindable<AngleEnum>();
-+            private CirclePreview? preview;
-+
-+            protected virtual float PreviewDistance => preview_jump_distance;
-+
-+            protected override void LoadComplete()
-+            {
-+                base.LoadComplete();
-+
-+                ((PreviewSliderBar<float>)Control).Owner = this;
-+
-+                if (SettingSourceObject is not OsuModRandomV2 mod)
-+                    return;
-+
-+                customAngle.BindTo(mod.CustomAngle);
-+                angle.BindTo(mod.Angle);
-+                customAngle.BindValueChanged(_ => updateVisibility());
-+                angle.BindValueChanged(_ => updateVisibility(), true);
-+                Current.BindValueChanged(_ => preview = null);
-+            }
-+
-+            private void updateVisibility()
-+            {
-+                if (!customAngle.Value || angle.Value == AngleEnum.Custom)
-+                    Show();
-+                else
-+                    Hide();
-+            }
-+
-+            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
-+
-+            public object TooltipContent => preview ??= CreateTurnPreview($"{TooltipText} Now: {Current.Value:0.0}",
-+                getBaseRelativeAngle(PreviewDistance, 0, Current.Value / ((BindableNumber<float>)Current).MaxValue));
-+        }
-+
-+        public partial class StreamSharpnessSetting : AngleSharpnessSetting
-+        {
-+            protected override float PreviewDistance => preview_stream_distance;
-+        }
-+
-+        private partial class PatternCheckboxes : FillFlowContainer<OsuCheckbox>, IHasCurrentValue<int>
-+        {
-+            private readonly Bindable<int> current = new BindableInt();
-+
-+            public Bindable<int> Current
-+            {
-+                get => current;
-+                set
-+                {
-+                    current.UnbindBindings();
-+                    current.BindTo(value);
-+                }
-+            }
-+
-+            public PatternCheckboxes()
-+            {
-+                RelativeSizeAxes = Axes.X;
-+                AutoSizeAxes = Axes.Y;
-+                Direction = FillDirection.Full;
-+
-+                foreach (var pattern in patterns)
-+                {
-+                    var checkbox = new PatternCheckbox(pattern)
-+                    {
-+                        Width = 0.5f,
-+                        // Padding instead of flow spacing, so there are no gaps that show the "Patterns" tooltip between checkboxes.
-+                        Padding = new MarginPadding { Vertical = 2 },
-+                        LabelText = pattern.Name,
-+                    };
-+
-+                    checkbox.Current.BindValueChanged(value => current.Value = value.NewValue ? current.Value | pattern.Mask : current.Value & ~pattern.Mask);
-+                    current.BindValueChanged(value => checkbox.Current.Value = (value.NewValue & pattern.Mask) != 0, true);
-+                    current.BindDisabledChanged(disabled => checkbox.Current.Disabled = disabled, true);
-+                    Add(checkbox);
-+                }
-+            }
-+        }
-+
-+        private partial class PatternCheckbox : OsuCheckbox, IHasCustomTooltip
-+        {
-+            private readonly Pattern pattern;
-+            private CirclePreview? preview;
-+
-+            public PatternCheckbox(Pattern pattern)
-+                : base(nubOnRight: false, nubSize: 12)
-+            {
-+                this.pattern = pattern;
-+            }
-+
-+            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
-+
-+            public object TooltipContent => preview ??= createPatternPreview(pattern);
-+        }
-+    }
-+}
-diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Previews.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Previews.cs
-new file mode 100644
-index 0000000000..d3440d7721
---- /dev/null
-+++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.Previews.cs
-@@ -0,0 +1,770 @@
-+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-+// See the LICENCE file in the repository root for full licence text.
-+
-+using System;
-+using System.Collections.Generic;
-+using osu.Framework.Allocation;
-+using osu.Framework.Bindables;
-+using osu.Framework.Extensions.Color4Extensions;
-+using osu.Framework.Graphics;
-+using osu.Framework.Graphics.Colour;
-+using osu.Framework.Graphics.Containers;
-+using osu.Framework.Graphics.Cursor;
-+using osu.Framework.Graphics.Shapes;
-+using osu.Framework.Localisation;
-+using osu.Game.Graphics;
-+using osu.Game.Graphics.Containers;
-+using osu.Game.Graphics.Sprites;
-+using osu.Game.Graphics.UserInterface;
-+using osu.Game.Overlays.Settings;
-+using osuTK;
-+using osuTK.Graphics;
-+
-+namespace osu.Game.Rulesets.Osu.Mods
-+{
-+    public partial class OsuModRandomV2
-+    {
-+        private const float preview_jump_distance = 200;
-+        private const float preview_stream_distance = 60;
-+
-+        private static readonly Color4 jump_colour = Color4Extensions.FromHex(@"66ccff");
-+        private static readonly Color4 stream_colour = Color4Extensions.FromHex(@"ff66aa");
-+
-+        // Rhythm rows of the spacing preview: name, length in beats and a typical spacing for it in osu!pixels.
-+        private static readonly (string Name, float Beats, float Distance)[] spacing_rows =
-+        {
-+            ("1/1", 1, 130),
-+            ("1/2", 0.5f, 90),
-+            ("1/3", 1 / 3f, 60),
-+            ("1/4", 0.25f, 40),
-+        };
-+
-+        /// <summary>
-+        /// One row per rhythm, spaced the way the current settings space it. Pink rows count as streams, blue rows as jumps.
-+        /// </summary>
-+        internal CirclePreview CreateSpacingPreview(string description)
-+        {
-+            const int circles_per_row = 4;
-+            const float label_width = 90;
-+            const float row_height = 30;
-+            const float max_row_width = 300;
-+
-+            Span<float> gaps = stackalloc float[spacing_rows.Length];
-+            Span<bool> streams = stackalloc bool[spacing_rows.Length];
-+            float longest = 1;
-+
-+            for (int r = 0; r < spacing_rows.Length; r++)
-+            {
-+                // Same check as isStream (ignoring its 1ms leniency).
-+                bool stream = spacing_rows[r].Beats * Divisor.Value < 1;
-+                float distance = spacing_rows[r].Distance;
-+
-+                if (stream)
-+                    distance = ExpoStreams.Value ? getExpoJumpsDistance(distance, StreamDistanceMultiplier.Value) : distance * StreamDistanceMultiplier.Value;
-+                else
-+                    distance = ExpoJumps.Value ? getExpoJumpsDistance(distance, AimDistanceMultiplier.Value) : distance * MathF.Pow(AimDistanceMultiplier.Value, 1f - distance / 640f);
-+
-+                gaps[r] = distance;
-+                streams[r] = stream;
-+                longest = Math.Max(longest, distance * (circles_per_row - 1));
-+            }
-+
-+            // Fixed scale until a row gets too long, so spacing changes stay visible.
-+            float scale = Math.Min(0.45f, max_row_width / longest);
-+            var circles = new PreviewCircle[spacing_rows.Length * circles_per_row];
-+            var labels = new PreviewLabel[spacing_rows.Length];
-+
-+            for (int r = 0; r < spacing_rows.Length; r++)
-+            {
-+                float y = r * row_height + row_height / 2;
-+                labels[r] = new PreviewLabel(new Vector2(0, y), $"{spacing_rows[r].Name} {(streams[r] ? "stream" : "jump")}");
-+
-+                for (int i = 0; i < circles_per_row; i++)
-+                {
-+                    circles[r * circles_per_row + i] = new PreviewCircle(new Vector2(label_width + CirclePreview.CIRCLE_SIZE / 2 + i * gaps[r] * scale, y),
-+                        (i + 1).ToString(), streams[r] ? stream_colour : jump_colour);
-+                }
-+            }
-+
-+            return new CirclePreview(description, new Vector2(label_width + max_row_width + CirclePreview.CIRCLE_SIZE, spacing_rows.Length * row_height), circles, labels);
-+        }
-+
-+        /// <summary>
-+        /// A short run of notes that keeps turning by <paramref name="relativeAngle"/>, like one flow section of the mod.
-+        /// </summary>
-+        internal static CirclePreview CreateTurnPreview(string description, float relativeAngle)
-+        {
-+            var points = new Vector2[6];
-+            float direction = 0;
-+            int count = 1;
-+
-+            // Stop before a note would land on an earlier one (a square closes after 4 notes).
-+            for (; count < points.Length; count++)
-+            {
-+                Vector2 next = points[count - 1] + new Vector2(MathF.Cos(direction), MathF.Sin(direction));
-+                if (landsOnEarlier(points, count - 1, next))
-+                    break;
-+
-+                points[count] = next;
-+                direction += relativeAngle;
-+            }
-+
-+            return CirclePreview.Fit(description, points[..count], jump_colour, new Vector2(200, 110));
-+        }
-+
-+        private static bool landsOnEarlier(Vector2[] points, int count, Vector2 next)
-+        {
-+            for (int i = 0; i < count; i++)
-+            {
-+                if (Vector2.Distance(points[i], next) < 0.35f)
-+                    return true;
-+            }
-+
-+            return false;
-+        }
-+
-+        private static CirclePreview createPatternPreview(Pattern pattern)
-+        {
-+            var points = new Vector2[pattern.Steps.Length];
-+            for (int i = 1; i < points.Length; i++)
-+                points[i] = points[i - 1] + pattern.Steps[i - 1];
-+
-+            return CirclePreview.Fit(pattern.Name, points, jump_colour, new Vector2(180, 110));
-+        }
-+
-+        private static CirclePreview? mirroredPreview;
-+
-+        private static CirclePreview createMirroredPreview(string description)
-+        {
-+            var arc = patterns[8];
-+            int count = arc.Steps.Length;
-+            var points = new Vector2[count * 2];
-+            var colours = new Color4[count * 2];
-+
-+            for (int i = 1; i < count; i++)
-+                points[i] = points[i - 1] + arc.Steps[i - 1];
-+
-+            // The response flips the pattern to the other side of its direction of travel.
-+            Vector2 offset = new Vector2(points[count - 1].X + 1.5f, 0);
-+            for (int i = 0; i < count; i++)
-+            {
-+                points[count + i] = new Vector2(points[i].X, -points[i].Y) + offset;
-+                colours[i] = jump_colour;
-+                colours[count + i] = stream_colour;
-+            }
-+
-+            return CirclePreview.Fit(description, points, colours, new Vector2(300, 90), groupSize: count);
-+        }
-+
-+        private static CirclePreview? removeStacksPreview;
-+
-+        private static CirclePreview createRemoveStacksPreview(string description)
-+        {
-+            const float label_width = 50;
-+            const float row_height = 34;
-+
-+            return new CirclePreview(description, new Vector2(label_width + 150, row_height * 2), new[]
-+            {
-+                new PreviewCircle(new Vector2(label_width + 15, row_height / 2), "1", jump_colour),
-+                new PreviewCircle(new Vector2(label_width + 9, row_height / 2 - 6), "2", jump_colour),
-+                new PreviewCircle(new Vector2(label_width + 110, row_height / 2), "3", jump_colour),
-+                new PreviewCircle(new Vector2(label_width + 15, row_height * 1.5f), "1", jump_colour),
-+                new PreviewCircle(new Vector2(label_width + 55, row_height * 1.5f), "2", jump_colour),
-+                new PreviewCircle(new Vector2(label_width + 150, row_height * 1.5f), "3", jump_colour),
-+            }, new[]
-+            {
-+                new PreviewLabel(new Vector2(0, row_height / 2), "Off"),
-+                new PreviewLabel(new Vector2(0, row_height * 1.5f), "On"),
-+            });
-+        }
-+
-+        /// <summary>
-+        /// Watches every setting the spacing preview depends on and rebuilds it on the next hover after one changes.
-+        /// </summary>
-+        private sealed class SpacingPreviewSource : IDisposable
-+        {
-+            private readonly OsuModRandomV2 mod;
-+            private readonly Func<string> description;
-+            private readonly IUnbindable[] watched;
-+            private CirclePreview? content;
-+
-+            public SpacingPreviewSource(OsuModRandomV2 mod, Func<string> description)
-+            {
-+                this.mod = mod;
-+                this.description = description;
-+
-+                watched = new IUnbindable[]
-+                {
-+                    watch(mod.AimDistanceMultiplier), watch(mod.StreamDistanceMultiplier), watch(mod.ExpoJumps), watch(mod.ExpoStreams), watch(mod.Divisor),
-+                };
-+            }
-+
-+            private IUnbindable watch<T>(IBindable<T> source)
-+            {
-+                var copy = source.GetBoundCopy();
-+                copy.BindValueChanged(_ => content = null);
-+                return copy;
-+            }
-+
-+            public CirclePreview Content => content ??= mod.CreateSpacingPreview(description());
-+
-+            public void Dispose()
-+            {
-+                foreach (var b in watched)
-+                    b.UnbindAll();
-+            }
-+        }
-+
-+        public partial class ExpoJumpsSetting : SettingsCheckbox, IHasCustomTooltip
-+        {
-+            private SpacingPreviewSource? preview;
-+
-+            protected override void LoadComplete()
-+            {
-+                base.LoadComplete();
-+
-+                if (SettingSourceObject is OsuModRandomV2 mod)
-+                    preview = new SpacingPreviewSource(mod, () => getDescription(mod));
-+            }
-+
-+            protected virtual BindableFloat GetMultiplier(OsuModRandomV2 mod) => mod.AimDistanceMultiplier;
-+
-+            protected virtual string SpacingName => "Jump spacing";
-+
-+            // Exponential spacing returns the distance unchanged at 1.0x and below, so say why the preview doesn't change there.
-+            private string getDescription(OsuModRandomV2 mod) => GetMultiplier(mod).Value > 1
-+                ? TooltipText.ToString()
-+                : $"{TooltipText} Only works when {SpacingName} is above 1.0x.";
-+
-+            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
-+
-+            public object? TooltipContent => preview?.Content;
-+
-+            protected override void Dispose(bool isDisposing)
-+            {
-+                preview?.Dispose();
-+                base.Dispose(isDisposing);
-+            }
-+        }
-+
-+        public partial class ExpoStreamsSetting : ExpoJumpsSetting
-+        {
-+            protected override BindableFloat GetMultiplier(OsuModRandomV2 mod) => mod.StreamDistanceMultiplier;
-+
-+            protected override string SpacingName => "Stream spacing";
-+        }
-+
-+        public partial class JumpSpacingSetting : SpacingSliderSetting<float>
-+        {
-+            protected override string Description => $"{TooltipText} Now: {Current.Value:0.0}x";
-+        }
-+
-+        public partial class StreamSpacingSetting : JumpSpacingSetting
-+        {
-+        }
-+
-+        public partial class StreamThresholdSetting : SpacingSliderSetting<int>
-+        {
-+            protected override string Description => $"Notes closer than 1/{Current.Value} of a beat count as streams (pink). Everything else counts as jumps (blue).";
-+        }
-+
-+        /// <summary>
-+        /// A slider whose tooltip is the spacing preview, updated while dragging.
-+        /// </summary>
-+        public abstract partial class SpacingSliderSetting<T> : SettingsSlider<T, PreviewSliderBar<T>>, IHasCustomTooltip
-+            where T : struct, System.Numerics.INumber<T>, System.Numerics.IMinMaxValue<T>
-+        {
-+            private SpacingPreviewSource? preview;
-+
-+            protected abstract string Description { get; }
-+
-+            protected override void LoadComplete()
-+            {
-+                base.LoadComplete();
-+
-+                ((PreviewSliderBar<T>)Control).Owner = this;
-+
-+                if (SettingSourceObject is OsuModRandomV2 mod)
-+                    preview = new SpacingPreviewSource(mod, () => Description);
-+            }
-+
-+            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
-+
-+            public object? TooltipContent => preview?.Content;
-+
-+            protected override void Dispose(bool isDisposing)
-+            {
-+                preview?.Dispose();
-+                base.Dispose(isDisposing);
-+            }
-+        }
-+
-+        public partial class RemoveStacksSetting : SettingsCheckbox, IHasCustomTooltip
-+        {
-+            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
-+
-+            public object TooltipContent => removeStacksPreview ??= createRemoveStacksPreview(TooltipText.ToString());
-+        }
-+
-+        public partial class MirroredResponsesSetting : AdvancedPatternToggle, IHasCustomTooltip
-+        {
-+            public ITooltip GetCustomTooltip() => new CirclePreviewTooltip();
-+
-+            public object TooltipContent => mirroredPreview ??= createMirroredPreview(TooltipText.ToString());
-+        }
-+    }
-+
-+    public readonly record struct PreviewCircle(Vector2 Position, string Text, Color4 Colour, bool ConnectToPrevious = false);
-+
-+    public readonly record struct PreviewLabel(Vector2 Position, string Text);
-+
-+    /// <summary>
-+    /// What a <see cref="CirclePreviewTooltip"/> shows. Built once per settings change and reused while hovering.
-+    /// </summary>
-+    public sealed class CirclePreview
-+    {
-+        public const float CIRCLE_SIZE = 22;
-+
-+        public readonly string Description;
-+        public readonly Vector2 Size;
-+        public readonly PreviewCircle[] Circles;
-+        public readonly PreviewLabel[] Labels;
-+
-+        public CirclePreview(string description, Vector2 size, PreviewCircle[] circles, PreviewLabel[]? labels = null)
-+        {
-+            Description = description;
-+            Size = size;
-+            Circles = circles;
-+            Labels = labels ?? Array.Empty<PreviewLabel>();
-+        }
-+
-+        public static CirclePreview Fit(string description, Vector2[] points, Color4 colour, Vector2 maxSize)
-+        {
-+            var colours = new Color4[points.Length];
-+            Array.Fill(colours, colour);
-+            return Fit(description, points, colours, maxSize, points.Length);
-+        }
-+
-+        /// <summary>
-+        /// Scales <paramref name="points"/> to fit <paramref name="maxSize"/>, numbered and connected in order, restarting every <paramref name="groupSize"/> points.
-+        /// </summary>
-+        public static CirclePreview Fit(string description, Vector2[] points, Color4[] colours, Vector2 maxSize, int groupSize)
-+        {
-+            Vector2 min = points[0], max = points[0];
-+
-+            foreach (var p in points)
-+            {
-+                min = Vector2.ComponentMin(min, p);
-+                max = Vector2.ComponentMax(max, p);
-+            }
-+
-+            Vector2 extent = Vector2.ComponentMax(max - min, new Vector2(0.001f));
-+            float scale = Math.Min(70, Math.Min((maxSize.X - CIRCLE_SIZE) / extent.X, (maxSize.Y - CIRCLE_SIZE) / extent.Y));
-+            var circles = new PreviewCircle[points.Length];
-+
-+            for (int i = 0; i < points.Length; i++)
-+            {
-+                circles[i] = new PreviewCircle((points[i] - min) * scale + new Vector2(CIRCLE_SIZE / 2), (i % groupSize + 1).ToString(), colours[i],
-+                    i % groupSize != 0);
-+            }
-+
-+            return new CirclePreview(description, (max - min) * scale + new Vector2(CIRCLE_SIZE), circles);
-+        }
-+    }
-+
-+    /// <summary>
-+    /// Tooltip with a description and a few hit circles. Circles move to their new places when the content changes while it is shown.
-+    /// </summary>
-+    public partial class CirclePreviewTooltip : VisibilityContainer, ITooltip
-+    {
-+        private const float min_text_width = 240;
-+        private const double transition_duration = 200;
-+        private const float line_alpha = 0.35f;
-+
-+        private TextFlowContainer description = null!;
-+        private Container area = null!;
-+        private Container<PreviewLine> lines = null!;
-+        private Container<OsuSpriteText> labels = null!;
-+        private Container<StaticCirclePiece> circles = null!;
-+
-+        private CirclePreview? current;
-+
-+        // Shown pieces in preview order. Pieces that are fading out are no longer listed but stay in their containers until they expire.
-+        private readonly List<StaticCirclePiece> activeCircles = new List<StaticCirclePiece>();
-+
-+        // activeLines[i - 1] joins circle i - 1 to circle i, hidden when that pair isn't connected.
-+        private readonly List<PreviewLine> activeLines = new List<PreviewLine>();
-+        private readonly List<OsuSpriteText> activeLabels = new List<OsuSpriteText>();
-+
-+        [BackgroundDependencyLoader]
-+        private void load(OsuColour colours)
-+        {
-+            AutoSizeAxes = Axes.Both;
-+            Masking = true;
-+            CornerRadius = 5;
-+
-+            Children = new Drawable[]
-+            {
-+                new Box
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    Colour = colours.Gray3,
-+                    Alpha = 0.9f,
-+                },
-+                new FillFlowContainer
-+                {
-+                    AutoSizeAxes = Axes.Both,
-+                    Direction = FillDirection.Vertical,
-+                    Padding = new MarginPadding(10),
-+                    Spacing = new Vector2(8),
-+                    Children = new Drawable[]
-+                    {
-+                        description = new OsuTextFlowContainer(f => f.Font = OsuFont.GetFont(size: 14))
-+                        {
-+                            AutoSizeAxes = Axes.Y,
-+                        },
-+                        area = new Container
-+                        {
-+                            Anchor = Anchor.TopCentre,
-+                            Origin = Anchor.TopCentre,
-+                            Children = new Drawable[]
-+                            {
-+                                lines = new Container<PreviewLine> { RelativeSizeAxes = Axes.Both },
-+                                labels = new Container<OsuSpriteText> { RelativeSizeAxes = Axes.Both },
-+                                circles = new Container<StaticCirclePiece> { RelativeSizeAxes = Axes.Both },
-+                            },
-+                        },
-+                    },
-+                },
-+            };
-+        }
-+
-+        public void SetContent(object content)
-+        {
-+            if (content is not CirclePreview preview || preview == current)
-+                return;
-+
-+            // Only animate while visible; a tooltip that appears again starts from its new content.
-+            double duration = current != null && IsPresent ? transition_duration : 0;
-+
-+            if (duration == 0)
-+            {
-+                circles.Clear();
-+                lines.Clear();
-+                labels.Clear();
-+                activeCircles.Clear();
-+                activeLines.Clear();
-+                activeLabels.Clear();
-+            }
-+
-+            if (current?.Description != preview.Description)
-+                description.Text = preview.Description;
-+
-+            description.ResizeWidthTo(Math.Max(min_text_width, preview.Size.X), duration, Easing.OutQuint);
-+            area.ResizeTo(preview.Size, duration, Easing.OutQuint);
-+
-+            updateCircles(preview.Circles, duration);
-+            updateLabels(preview.Labels, duration);
-+
-+            current = preview;
-+        }
-+
-+        private void updateCircles(PreviewCircle[] targets, double duration)
-+        {
-+            // New circles grow out of the last shown one, leaving circles shrink into the last remaining one.
-+            Vector2 spawn = activeCircles.Count > 0 ? activeCircles[^1].Position : Vector2.Zero;
-+
-+            for (int i = 0; i < targets.Length; i++)
-+            {
-+                var target = targets[i];
-+                StaticCirclePiece piece;
-+
-+                if (i < activeCircles.Count)
-+                {
-+                    piece = activeCircles[i];
-+                    piece.Number = target.Text;
-+                    piece.Accent = target.Colour;
-+                    piece.MoveTo(target.Position, duration, Easing.OutQuint);
-+                }
-+                else
-+                {
-+                    bool grow = duration > 0;
-+
-+                    circles.Add(piece = new StaticCirclePiece(target.Text, target.Colour)
-+                    {
-+                        Anchor = Anchor.TopLeft,
-+                        Size = new Vector2(CirclePreview.CIRCLE_SIZE),
-+                        Position = grow ? spawn : target.Position,
-+                        Scale = new Vector2(grow ? 0.5f : 1),
-+                        Alpha = grow ? 0 : 1,
-+                    });
-+                    activeCircles.Add(piece);
-+
-+                    piece.MoveTo(target.Position, duration, Easing.OutQuint);
-+                    piece.ScaleTo(1, duration, Easing.OutQuint);
-+                    piece.FadeIn(duration, Easing.OutQuint);
-+                }
-+
-+                if (i == 0)
-+                    continue;
-+
-+                if (i > activeLines.Count)
-+                {
-+                    var line = new PreviewLine(activeCircles[i - 1], piece) { Alpha = 0 };
-+                    lines.Add(line);
-+                    activeLines.Add(line);
-+                }
-+
-+                activeLines[i - 1].FadeTo(target.ConnectToPrevious ? line_alpha : 0, duration, Easing.OutQuint);
-+            }
-+
-+            Vector2 sink = targets.Length > 0 ? targets[^1].Position : Vector2.Zero;
-+
-+            for (int i = activeCircles.Count - 1; i >= targets.Length; i--)
-+            {
-+                var piece = activeCircles[i];
-+                piece.MoveTo(sink, duration, Easing.OutQuint);
-+                piece.ScaleTo(0.5f, duration, Easing.OutQuint);
-+                piece.FadeOut(duration, Easing.OutQuint).Expire();
-+                activeCircles.RemoveAt(i);
-+
-+                if (i > 0)
-+                {
-+                    activeLines[i - 1].FadeOut(duration, Easing.OutQuint).Expire();
-+                    activeLines.RemoveAt(i - 1);
-+                }
-+            }
-+        }
-+
-+        private void updateLabels(PreviewLabel[] targets, double duration)
-+        {
-+            for (int i = 0; i < targets.Length; i++)
-+            {
-+                var target = targets[i];
-+
-+                if (i < activeLabels.Count)
-+                {
-+                    var existing = activeLabels[i];
-+
-+                    if (existing.Text.ToString() == target.Text)
-+                    {
-+                        existing.MoveTo(target.Position, duration, Easing.OutQuint);
-+                        continue;
-+                    }
-+
-+                    existing.FadeOut(duration, Easing.OutQuint).Expire();
-+                }
-+
-+                var label = new OsuSpriteText
-+                {
-+                    Origin = Anchor.CentreLeft,
-+                    Position = target.Position,
-+                    Text = target.Text,
-+                    Font = OsuFont.GetFont(size: 13, weight: FontWeight.SemiBold),
-+                    Alpha = duration > 0 ? 0 : 1,
-+                };
-+
-+                labels.Add(label);
-+                label.FadeIn(duration, Easing.OutQuint);
-+
-+                if (i < activeLabels.Count)
-+                    activeLabels[i] = label;
-+                else
-+                    activeLabels.Add(label);
-+            }
-+
-+            for (int i = activeLabels.Count - 1; i >= targets.Length; i--)
-+            {
-+                activeLabels[i].FadeOut(duration, Easing.OutQuint).Expire();
-+                activeLabels.RemoveAt(i);
-+            }
-+        }
-+
-+        protected override void UpdateAfterChildren()
-+        {
-+            base.UpdateAfterChildren();
-+
-+            // Lines follow their circles while they move, including ones that are fading out.
-+            foreach (var line in lines)
-+            {
-+                Vector2 from = line.From.Position;
-+                Vector2 diff = line.To.Position - from;
-+                line.Position = from;
-+                line.Width = diff.Length;
-+                line.Rotation = MathHelper.RadiansToDegrees(MathF.Atan2(diff.Y, diff.X));
-+            }
-+        }
-+
-+        protected override void PopIn() => this.FadeIn(200, Easing.OutQuint);
-+
-+        protected override void PopOut() => this.FadeOut(200, Easing.OutQuint);
-+
-+        public void Move(Vector2 pos) => Position = pos;
-+    }
-+
-+    /// <summary>
-+    /// A line between two preview circles, kept in place by <see cref="CirclePreviewTooltip"/>.
-+    /// </summary>
-+    public partial class PreviewLine : Box
-+    {
-+        public readonly Drawable From;
-+        public readonly Drawable To;
-+
-+        public PreviewLine(Drawable from, Drawable to)
-+        {
-+            From = from;
-+            To = to;
-+            Origin = Anchor.CentreLeft;
-+            Height = 3;
-+            EdgeSmoothness = new Vector2(1);
-+        }
-+    }
-+
-+    /// <summary>
-+    /// Slider bar that shows its setting's preview tooltip instead of the plain value, so the preview follows the value while dragging.
-+    /// </summary>
-+    public partial class PreviewSliderBar<T> : RoundedSliderBar<T>, IHasCustomTooltip
-+        where T : struct, System.Numerics.INumber<T>, System.Numerics.IMinMaxValue<T>
-+    {
-+        public IHasCustomTooltip? Owner { get; set; }
-+
-+        public ITooltip GetCustomTooltip() => Owner?.GetCustomTooltip() ?? new CirclePreviewTooltip();
-+
-+        public object? TooltipContent => Owner?.TooltipContent;
-+    }
-+
-+    // --- Shared UI pieces ---
-+
-+    public partial class StaticCirclePiece : Container
-+    {
-+        private string number;
-+        private Color4 accent;
-+
-+        private OsuSpriteText text = null!;
-+
-+        private Circle outer = null!;
-+        private Circle ring = null!;
-+        private Circle inner = null!;
-+        private Circle centre = null!;
-+
-+        public StaticCirclePiece(string number, Color4 accent)
-+        {
-+            this.number = number;
-+            this.accent = accent;
-+            Anchor = Anchor.Centre;
-+            Origin = Anchor.Centre;
-+        }
-+
-+        public string Number
-+        {
-+            set
-+            {
-+                if (number == value)
-+                    return;
-+
-+                number = value;
-+                if (IsLoaded)
-+                    text.Text = value;
-+            }
-+        }
-+
-+        /// <summary>
-+        /// Recolours the circle (e.g. when a row switches between jump and stream).
-+        /// </summary>
-+        public Color4 Accent
-+        {
-+            set
-+            {
-+                if (accent == value)
-+                    return;
-+
-+                accent = value;
-+                if (IsLoaded)
-+                    applyAccent();
-+            }
-+        }
-+
-+        [BackgroundDependencyLoader]
-+        private void load()
-+        {
-+            // argon-style hit circle: dark fill, accent gradient rings, white border
-+            InternalChildren = new Drawable[]
-+            {
-+                outer = new Circle
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                },
-+                ring = new Circle
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    Size = new Vector2(0.862f),
-+                    Anchor = Anchor.Centre,
-+                    Origin = Anchor.Centre,
-+                },
-+                inner = new Circle
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    Size = new Vector2(0.69f),
-+                    Anchor = Anchor.Centre,
-+                    Origin = Anchor.Centre,
-+                },
-+                centre = new Circle
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    Size = new Vector2(0.517f),
-+                    Anchor = Anchor.Centre,
-+                    Origin = Anchor.Centre,
-+                },
-+                text = new OsuSpriteText
-+                {
-+                    Anchor = Anchor.Centre,
-+                    Origin = Anchor.Centre,
-+                    Text = number,
-+                    Font = OsuFont.GetFont(size: 13, weight: FontWeight.Bold),
-+                    UseFullGlyphHeight = false,
-+                },
-+                new ExpoCircleContainer
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    BorderThickness = 2f,
-+                    BorderColour = Color4.White,
-+                    Child = new Box
-+                    {
-+                        AlwaysPresent = true,
-+                        Alpha = 0,
-+                        RelativeSizeAxes = Axes.Both,
-+                    },
-+                },
-+            };
-+
-+            applyAccent();
-+        }
-+
-+        private void applyAccent()
-+        {
-+            outer.Colour = accent.Darken(4);
-+            ring.Colour = ColourInfo.GradientVertical(accent, accent.Darken(0.1f));
-+            inner.Colour = ColourInfo.GradientVertical(accent.Darken(0.5f), accent.Darken(0.6f));
-+            centre.Colour = accent.Darken(4);
-+        }
-+    }
-+
-+    /// <summary>
-+    /// A circle-masked container (exponent 2). Named apart from osu.Framework's CircularContainer: in this namespace the old name
-+    /// replaced the framework class for every other mod too (osu!'s Bubbles drew its bubbles with it).
-+    /// </summary>
-+    public partial class ExpoCircleContainer : Container
-+    {
-+        public ExpoCircleContainer()
-+        {
-+            Masking = true;
-+            CornerExponent = 2;
-+        }
-+
-+        protected override void UpdateAfterChildren()
-+        {
-+            base.UpdateAfterChildren();
-+            CornerRadius = MathF.Min(DrawWidth, DrawHeight) / 2;
-+        }
-+    }
-+}
-diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.cs
-new file mode 100644
-index 0000000000..8fd8ac4242
---- /dev/null
-+++ b/osu.Game.Rulesets.Osu/Mods/OsuModRandomV2.cs
-@@ -0,0 +1,398 @@
-+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-+// See the LICENCE file in the repository root for full licence text.
-+
-+using System;
-+using System.Collections.Generic;
-+using System.ComponentModel;
-+using System.Linq;
-+using osu.Framework.Allocation;
-+using osu.Framework.Bindables;
-+using osu.Game.Beatmaps;
-+using osu.Game.Rulesets.Osu.Utils;
-+using osu.Game.Screens;
-+using osu.Game.Screens.Select;
-+using osu.Framework.Localisation;
-+using osu.Framework.Utils;
-+using osu.Game.Configuration;
-+using osu.Game.Rulesets.Mods;
-+using osu.Game.Rulesets.Objects;
-+using osu.Game.Rulesets.Osu.Beatmaps;
-+using osu.Game.Rulesets.Osu.Mods;
-+using osu.Game.Rulesets.Osu.Objects;
-+using osu.Game.Rulesets.Osu.UI;
-+using osu.Game.Rulesets.Modosu.Utils;
-+using osu.Game.Rulesets.UI;
-+using osu.Framework.Graphics;
-+using osu.Framework.Graphics.Containers;
-+using osu.Framework.Graphics.UserInterface;
-+using osu.Game.Graphics.UserInterfaceV2;
-+using osu.Framework.Graphics.Sprites;
-+using osu.Game.Graphics;
-+using osu.Game.Overlays.Settings;
-+
-+namespace osu.Game.Rulesets.Osu.Mods
-+{
-+    /// <summary>
-+    /// Mod that randomises the positions of the <see cref="HitObject"/>s
-+    /// </summary>
-+    public partial class OsuModRandomV2 : ModRandom, IApplicableToBeatmap, IModosuMod, IBeatmapVariant, IRetrySeededMod
-+    {
-+        [SettingSource("Transformation version", HideInSettings = true)]
-+        public BindableInt TransformationVersion { get; } = new BindableInt();
-+
-+        public override bool Ranked => false;
-+        public override bool AlwaysValidForSubmission => false;
-+        public override bool ValidForMultiplayer => false;
-+        public override bool ValidForMultiplayerAsFreeMod => false;
-+
-+
-+        public override string Name => "RandomV2";
-+        public override string Acronym => "V2";
-+        public override ModType Type => ModType.Conversion;
-+        public override IconUsage? Icon => OsuIcon.ModRandomV2;
-+        public override LocalisableString Description => "It never gets boring but better!!";
-+
-+        public override Type[] IncompatibleMods => base.IncompatibleMods.Append(typeof(OsuModTargetPractice)).ToArray();
-+
-+
-+
-+        [SettingSource("Jump spacing", "How much further apart jumps get. Long jumps grow less, so they stay on screen.", 0, SettingControlType = typeof(JumpSpacingSetting))]
-+        public BindableFloat AimDistanceMultiplier { get; } = new BindableFloat(1)
-+        {
-+            MinValue = 0.1f,
-+            MaxValue = 10,
-+            Precision = 0.1f
-+        };
-+
-+        [SettingSource("Exponential jumps", "Short jumps get much bigger, long jumps stay almost the same.", 1, SettingControlType = typeof(ExpoJumpsSetting))]
-+        public BindableBool ExpoJumps { get; } = new BindableBool(false);
-+
-+        [SettingSource("Stream spacing", "How much further apart stream notes get.", 2, SettingControlType = typeof(StreamSpacingSetting))]
-+        public BindableFloat StreamDistanceMultiplier { get; } = new BindableFloat(1)
-+        {
-+            MinValue = 0.1f,
-+            MaxValue = 10,
-+            Precision = 0.1f
-+        };
-+
-+        [SettingSource("Exponential streams", "Tightly spaced streams get wider, already wide ones barely change.", 3, SettingControlType = typeof(ExpoStreamsSetting))]
-+        public BindableBool ExpoStreams { get; } = new BindableBool(false);
-+
-+        [SettingSource("Stream threshold", "Notes closer than 1/N of a beat count as streams. Higher = more notes count as jumps.", 4, SettingControlType = typeof(StreamThresholdSetting))]
-+        public BindableInt Divisor { get; } = new BindableInt(2)
-+        {
-+            MinValue = 1,
-+            MaxValue = 16,
-+            Default = 2,
-+        };
-+
-+        [SettingSource("Remove stacks", "Push stacked notes apart before spacing is applied.", 5, SettingControlType = typeof(RemoveStacksSetting))]
-+        public Bindable<bool> RemoveStacks { get; } = new BindableBool(false);
-+
-+        /// <summary>
-+        /// Saved with scores, but set by <see cref="AngleStyleSetting"/> and the pattern lists instead of its own control.
-+        /// </summary>
-+        [SettingSource("Custom angle", "Use fixed angles or pattern shapes instead of random flow.", HideInSettings = true)]
-+        public Bindable<bool> CustomAngle { get; } = new BindableBool(false);
-+
-+        public enum AngleEnum
-+        {
-+            [Description("Star")]
-+            Star,
-+
-+            [Description("45°")]
-+            FourtyFive,
-+
-+            [Description("90°")]
-+            Ninety,
-+
-+            /// <summary>
-+            /// Random angles that follow the sharpness sliders. Without patterns the angle style "Random" turns <see cref="CustomAngle"/> off instead.
-+            /// </summary>
-+            [Description("Random")]
-+            Custom
-+        }
-+
-+        public float GetAngleValue()
-+        {
-+            return AngleValues[Angle.Value];
-+        }
-+
-+        private static readonly Dictionary<AngleEnum, float> AngleValues = new Dictionary<AngleEnum, float>
-+        {
-+            { AngleEnum.Star, 2.51327f },   // ~36 degrees in radians
-+            { AngleEnum.FourtyFive, 0.785398f }, // 45 degrees in radians
-+            { AngleEnum.Ninety, 1.57079f } // 90 degrees in radians
-+        };
-+
-+        [SettingSource("Angle style", "How notes turn from one to the next. Notes inside patterns follow the pattern instead.", 6, SettingControlType = typeof(AngleStyleSetting))]
-+        public Bindable<AngleEnum> Angle { get; } = new Bindable<AngleEnum>
-+        {
-+            Default = AngleEnum.Star,
-+        };
-+
-+        [SettingSource("Jump sharpness", "Higher = sharper angles (back and forth). Lower = wider angles.", 7, SettingControlType = typeof(AngleSharpnessSetting))]
-+        public BindableFloat AngleSharpness { get; } = new BindableFloat(7)
-+        {
-+            MinValue = 1,
-+            MaxValue = 10,
-+            Precision = 0.1f
-+        };
-+
-+        [SettingSource("Stream sharpness", "Higher = sharper angles. Lower = more flowy streams.", 8, SettingControlType = typeof(StreamSharpnessSetting))]
-+        public BindableFloat StreamAngleSharpness { get; } = new BindableFloat(7)
-+        {
-+            MinValue = 1,
-+            MaxValue = 10,
-+            Precision = 0.1f
-+        };
-+
-+        [SettingSource("Patterns", "Runs of 4 or more circles are reshaped into the selected patterns, in shuffled order. Hover a pattern to see its shape.", 10, SettingControlType = typeof(PatternSetting))]
-+        public Bindable<int> PatternMask { get; } = new BindableInt();
-+
-+        public Bindable<bool> ExtendPlayArea { get; } = new BindableBool(false);
-+
-+        public Bindable<bool> InfinitePlayArea { get; } = new BindableBool(false);
-+
-+        private static readonly float playfield_diagonal = OsuPlayfield.BASE_SIZE.LengthFast;
-+
-+        private Random random = null!;
-+        private readonly ModosuHitObjectGenerationUtils.OriginalHitObjectStateStore originalState = new();
-+
-+        public void ApplyToBeatmap(IBeatmap beatmap)
-+        {
-+            if (beatmap is not OsuBeatmap osuBeatmap)
-+                return;
-+
-+            originalState.Restore(osuBeatmap);
-+
-+            Seed.Value ??= RNG.Next();
-+
-+            random = new Random((int)Seed.Value);
-+
-+            var positionInfos = OsuHitObjectGenerationUtils.GeneratePositionInfos(osuBeatmap.HitObjects);
-+
-+            // Offsets the angles of all hit objects in a "section" by the same amount.
-+            float sectionOffset = 0;
-+
-+            // Whether the angles are positive or negative (clockwise or counter-clockwise flow).
-+            bool flowDirection = false;
-+            var originalDistance = 0f;
-+            for (int i = 0; i < positionInfos.Count; i++)
-+            {
-+                originalDistance = positionInfos[i].DistanceFromPrevious;
-+                bool stream = isStream(osuBeatmap, positionInfos, i);
-+                if(originalDistance <= 10 && RemoveStacks.Value){
-+                    positionInfos[i].DistanceFromPrevious += 50;
-+                };
-+                if (stream)
-+                {
-+                    if(ExpoStreams.Value)
-+                        positionInfos[i].DistanceFromPrevious = getExpoJumpsDistance(positionInfos[i].DistanceFromPrevious, StreamDistanceMultiplier.Value);
-+                    else
-+                        positionInfos[i].DistanceFromPrevious *= StreamDistanceMultiplier.Value;
-+                }
-+                else
-+                {
-+                    if (ExpoJumps.Value)
-+                        positionInfos[i].DistanceFromPrevious = getExpoJumpsDistance(positionInfos[i].DistanceFromPrevious, AimDistanceMultiplier.Value);
-+                    else
-+                        positionInfos[i].DistanceFromPrevious *= MathF.Pow(AimDistanceMultiplier.Value, 1f - positionInfos[i].DistanceFromPrevious / 640f);
-+
-+
-+                }
-+                if (shouldStartNewSection(osuBeatmap, positionInfos, i))
-+                {
-+                    sectionOffset = getRandomOffset(0.002f, stream ? StreamAngleSharpness : AngleSharpness);
-+                    flowDirection = !flowDirection;
-+                }
-+
-+                if (positionInfos[i].HitObject is Slider slider && random.NextDouble() < 0.5)
-+                {
-+                    OsuHitObjectGenerationUtils.FlipSliderInPlaceHorizontally(slider);
-+                }
-+
-+                if (i == 0)
-+                {
-+                    positionInfos[i].DistanceFromPrevious = (float)(random.NextDouble() * OsuPlayfield.BASE_SIZE.Y / 2);
-+                    positionInfos[i].RelativeAngle = (float)(random.NextDouble() * 2 * Math.PI - Math.PI);
-+                }
-+                else
-+                {
-+                    // Offsets only the angle of the current hit object if a flow change occurs.
-+                    float flowChangeOffset = 0;
-+
-+                    // Offsets only the angle of the current hit object.
-+                    float oneTimeOffset = getRandomOffset(0.002f, stream ? StreamAngleSharpness : AngleSharpness);
-+
-+                    if (shouldApplyFlowChange(positionInfos, i))
-+                    {
-+                        flowChangeOffset = getRandomOffset(0.002f, stream ? StreamAngleSharpness : AngleSharpness);
-+                        flowDirection = !flowDirection;
-+                    }
-+
-+                    float totalOffset =
-+                        // sectionOffset and oneTimeOffset should mainly affect patterns with large spacing.
-+                        (sectionOffset + oneTimeOffset) * positionInfos[i].DistanceFromPrevious +
-+                        // flowChangeOffset should mainly affect streams.
-+                        flowChangeOffset * (playfield_diagonal - positionInfos[i].DistanceFromPrevious);
-+
-+                    positionInfos[i].RelativeAngle = getRelativeTargetAngle(positionInfos[i].DistanceFromPrevious, totalOffset, flowDirection,
-+                        stream ? StreamAngleSharpness : AngleSharpness);
-+                }
-+            }
-+
-+            osuBeatmap.HitObjects = ModosuHitObjectGenerationUtils.RepositionHitObjects(positionInfos,ExtendPlayArea.Value,InfinitePlayArea.Value);
-+
-+            if (CustomAngle.Value)
-+            {
-+                int version = TransformationVersion.Value == 0 ? DefaultTransformationVersion : TransformationVersion.Value;
-+                if (version == 2)
-+                    applyAdvancedPatterns(osuBeatmap, positionInfos);
-+                else if (PatternMask.Value != 0)
-+                    applyPatterns(osuBeatmap, positionInfos);
-+            }
-+        }
-+
-+        private static float getExpoJumpsDistance(float distance, float multiplier) {
-+            float M = multiplier;
-+
-+            if (distance <= 0f) return 0f;
-+            if (M <= 1.0f) return distance;
-+
-+            float baseRapidGrowthCap = 800f;
-+            float baseSlowHeadroomCap = 100f;
-+            float slowDecayRate = 0.0005f;
-+            float tuningFactor = 5.3f;
-+            float bonusAmplifier = 4f;
-+            float transitionThresholdM = 10f;
-+
-+            // Calculate the cap scaling factor so that at M = 10, the total cap scales by 1.2x (yielding 600).
-+            // baseline M = 4 has scale 1.0.
-+            float capScale = 1f + (M - 4f) * 0.03333f;
-+        
-+            // Apply the dynamic scale to both plateau caps
-+            float rapidGrowthCap = baseRapidGrowthCap * capScale;
-+            float slowHeadroomCap = baseSlowHeadroomCap * capScale;
-+
-+            // Calculate what the Expo Jumps initial slope would be at M = 10.
-+            float expoSlopeAtTen = 1f + 9f * bonusAmplifier;
-+
-+            // Scale target steepness proportionally based on current multiplier M.
-+            float targetInitialSlope = tuningFactor * M * (expoSlopeAtTen / 10f);
-+
-+            // Solve for the rapid decay rate (k1) to guarantee the takeoff steepness matches:
-+            // Slope = (H1 * k1) + (H2 * k2)  =>  k1 = (targetInitialSlope - (H2 * k2)) / H1
-+            float targetRapidSlope = targetInitialSlope - (slowHeadroomCap * slowDecayRate);
-+        
-+            // Ensure k1 stays positive and stable
-+            float k1 = MathF.Max(0.0001f, targetRapidSlope / rapidGrowthCap);
-+            float k2 = slowDecayRate;
-+
-+            // Phase 1: Rapidly climb towards the first plateau (H1). 
-+            // Highly active at d = 50, but completely saturated/dead at d = 450.
-+            float rapidPart = rapidGrowthCap * (1f - MathF.Exp(-k1 * distance));
-+
-+            // Phase 2: Slowly crawl up the rest of the way towards the second plateau (H2).
-+            // Operates as a super tiny, steady drift at d = 450.
-+            float slowPart = slowHeadroomCap * (1f - MathF.Exp(-k2 * distance));
-+
-+            float rawSaturatedDistance = rapidPart + slowPart;
-+
-+            // Smoothly blend from the raw linear distance (y = d) to the saturated distance (y = rawSaturatedDistance)
-+            // as M goes from 1.0 to the transitionThresholdM (2.0) to avoid sharp steps in sensitivity.
-+            if (M < transitionThresholdM) {
-+                float t = (M - 1.0f) / (transitionThresholdM - 1.0f);
-+                float blendFactor = t * t * (3.0f - 2.0f * t); // Smoothstep interpolation
-+                return (1.0f - blendFactor) * distance + blendFactor * rawSaturatedDistance;
-+            }
-+
-+            // Return the fully saturated curve value for multipliers >= transitionThresholdM (2.0)
-+            return rawSaturatedDistance;
-+        }
-+
-+        private bool isStream(OsuBeatmap osuBeatmap, List<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int i)
-+        {
-+            var beatLength = osuBeatmap.ControlPointInfo.TimingPointAt(positionInfos[i].HitObject.StartTime).BeatLength;
-+            if(i+1 < positionInfos.Count && positionInfos[i].HitObject is HitObject circle && positionInfos[i+1].HitObject is HitObject nextCircle){
-+                var isStream = nextCircle.StartTime - circle.StartTime + 1 < beatLength / Divisor.Value;
-+                if(!isStream && i > 0 && positionInfos[i-1] != null && positionInfos[i-1].HitObject is HitObject previousCircle)
-+                    return circle.StartTime - previousCircle.StartTime + 1 < beatLength / Divisor.Value;
-+            }
-+
-+            return true;
-+        }
-+
-+        private float getRandomOffset(float stdDev, BindableFloat sharpness)
-+        {
-+            // Range: [0.5, 2]
-+            // Higher angle sharpness -> lower multiplier
-+            float customMultiplier = (1.5f * sharpness.MaxValue - sharpness.Value) / (1.5f * sharpness.MaxValue - sharpness.Default);
-+
-+            return OsuHitObjectGenerationUtils.RandomGaussian(random, 0, stdDev * customMultiplier);
-+        }
-+
-+        /// <param name="targetDistance">The target distance between the previous and the current <see cref="OsuHitObject"/>.</param>
-+        /// <param name="offset">The angle (in rad) by which the target angle should be offset.</param>
-+        /// <param name="flowDirection">Whether the relative angle should be positive or negative.</param>
-+        /// <param name="sharpness"><see cref="AngleSharpness"/> for jumps, <see cref="StreamAngleSharpness"/> for streams.</param>
-+        private float getRelativeTargetAngle(float targetDistance, float offset, bool flowDirection, BindableFloat sharpness)
-+        {
-+            float relativeAngle = getBaseRelativeAngle(targetDistance, offset, sharpness.Value / sharpness.MaxValue);
-+
-+            if(CustomAngle.Value && Angle.Value != AngleEnum.Custom)
-+                relativeAngle = GetAngleValue();
-+
-+            return flowDirection ? -relativeAngle : relativeAngle;
-+        }
-+
-+        /// <summary>
-+        /// The relative angle before fixed angles and flow direction. <paramref name="angleSharpness"/> is sharpness divided by its maximum, range [0.1, 1].
-+        /// </summary>
-+        private static float getBaseRelativeAngle(float targetDistance, float offset, float angleSharpness)
-+        {
-+            // Range: [0, 0.9]
-+            float angleWideness = 1 - angleSharpness;
-+
-+            // Range: [-60, 30]
-+            float customOffsetX = angleSharpness * 100 - 70;
-+            // Range: [-0.075, 0.15]
-+            float customOffsetY = angleWideness * 0.25f - 0.075f;
-+
-+            targetDistance += customOffsetX;
-+            float angle = (float)(2.16 / (1+ 200 * Math.Exp(0.036 * (targetDistance - 310 + customOffsetX))) + 0.5);
-+            angle += offset + customOffsetY;
-+
-+            return (float)Math.PI - angle;
-+        }
-+
-+        /// <returns>Whether a new section should be started at the current <see cref="OsuHitObject"/>.</returns>
-+        private bool shouldStartNewSection(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int i)
-+        {
-+            if (Angle.Value == AngleEnum.Custom)
-+                return false;
-+            if (i == 0)
-+                return true;
-+
-+            // Exclude new-combo-spam and 1-2-combos.
-+            bool previousObjectStartedCombo = positionInfos[Math.Max(0, i - 2)].HitObject.IndexInCurrentCombo > 1 &&
-+                                              positionInfos[i - 1].HitObject.NewCombo;
-+            bool previousObjectWasOnDownbeat = OsuHitObjectGenerationUtils.IsHitObjectOnBeat(beatmap, positionInfos[i - 1].HitObject, true);
-+            bool previousObjectWasOnBeat = OsuHitObjectGenerationUtils.IsHitObjectOnBeat(beatmap, positionInfos[i - 1].HitObject);
-+
-+            return (previousObjectStartedCombo && random.NextDouble() < 0.6f) ||
-+                   previousObjectWasOnDownbeat ||
-+                   (previousObjectWasOnBeat && random.NextDouble() < 0.4f);
-+        }
-+
-+        /// <returns>Whether a flow change should be applied at the current <see cref="OsuHitObject"/>.</returns>
-+        private bool shouldApplyFlowChange(IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int i)
-+        {
-+            // Exclude new-combo-spam and 1-2-combos.
-+            bool previousObjectStartedCombo = positionInfos[Math.Max(0, i - 2)].HitObject.IndexInCurrentCombo > 1 &&
-+                                              positionInfos[i - 1].HitObject.NewCombo;
-+
-+            return previousObjectStartedCombo && random.NextDouble() < 0.6f;
-+        }
-+    }
-+}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModReversedSliders.cs b/osu.Game.Rulesets.Osu/Mods/OsuModReversedSliders.cs
 new file mode 100644
-index 0000000000..60ca9ec7c7
+index 0000000000..6976fda88b
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModReversedSliders.cs
 @@ -0,0 +1,48 @@
@@ -4289,10 +2750,10 @@ index 0000000000..60ca9ec7c7
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModSpacingAdjust.cs b/osu.Game.Rulesets.Osu/Mods/OsuModSpacingAdjust.cs
 new file mode 100644
-index 0000000000..d1c4a34fc0
+index 0000000000..8a1f2eaa7d
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModSpacingAdjust.cs
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,129 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -4335,8 +2796,11 @@ index 0000000000..d1c4a34fc0
 +
 +        public override bool RequiresConfiguration => true;
 +
-+        public override Type[] IncompatibleMods => base.IncompatibleMods
-+            .Concat(new[] { typeof(OsuModSpacingOvertime) })
++        private static Type[]? incompatible_mods;
++
++        public override Type[] IncompatibleMods => incompatible_mods ??= base.IncompatibleMods
++            .Concat(new[] { typeof(OsuModSpacingOvertime), typeof(OsuModBeatmapVariant) })
++            .Concat(OsuModBeatmapVariant.OptionalTypes(OsuModBeatmapVariant.RANDOM_V2_TYPE_NAME))
 +            .ToArray();
 +
 +        private readonly ModosuHitObjectGenerationUtils.OriginalHitObjectStateStore originalState = new();
@@ -4421,10 +2885,10 @@ index 0000000000..d1c4a34fc0
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModSpacingOvertime.cs b/osu.Game.Rulesets.Osu/Mods/OsuModSpacingOvertime.cs
 new file mode 100644
-index 0000000000..95d4880626
+index 0000000000..8f66eea16d
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModSpacingOvertime.cs
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,104 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -4462,8 +2926,11 @@ index 0000000000..95d4880626
 +
 +        public override bool RequiresConfiguration => true;
 +
-+        public override Type[] IncompatibleMods => base.IncompatibleMods
-+            .Concat(new[] { typeof(OsuModSpacingAdjust) })
++        private static Type[]? incompatible_mods;
++
++        public override Type[] IncompatibleMods => incompatible_mods ??= base.IncompatibleMods
++            .Concat(new[] { typeof(OsuModSpacingAdjust), typeof(OsuModBeatmapVariant) })
++            .Concat(OsuModBeatmapVariant.OptionalTypes(OsuModBeatmapVariant.RANDOM_V2_TYPE_NAME))
 +            .ToArray();
 +
 +        private readonly ModosuHitObjectGenerationUtils.OriginalHitObjectStateStore originalState = new();
@@ -4807,7 +3274,7 @@ index b2e80702d6..976d659de8 100644
                                      Anchor = Anchor.Centre,
                                      Origin = Anchor.Centre,
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 79c34abe69..9df44b1c50 100644
+index 60e4d3f27c..46e568e6b7 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
 @@ -186,6 +186,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
@@ -4830,28 +3297,26 @@ index 79c34abe69..9df44b1c50 100644
                      };
  
                  case ModType.Conversion:
-@@ -207,8 +213,11 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                         new OsuModDifficultyAdjust(),
-                         new OsuModClassic(),
-                         new OsuModRandom(),
-+                        new OsuModRandomV2(),
+@@ -210,6 +216,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
                          new OsuModMirror(),
--                        new MultiMod(new OsuModAlternate(), new OsuModSingleTap())
-+                        new MultiMod(new OsuModAlternate(), new OsuModSingleTap()),
+                         new MultiMod(new OsuModAlternate(), new OsuModSingleTap()),
+                         // Patchsu conversion mods
 +                        new OsuModCircleGeneration(),
 +                        new MultiMod(new OsuModSpacingAdjust(), new OsuModSpacingOvertime()),
                      };
  
                  case ModType.Automation:
-@@ -239,6 +248,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+@@ -240,6 +248,9 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
                          new OsuModSynesthesia(),
                          new OsuModDepth(),
                          new OsuModBloom(),
 +                        new OsuModMetronome(),
++                        new OsuModHitSounder(),
++                        new ModPitchAdjust(),
                      };
  
                  case ModType.System:
-@@ -246,6 +256,9 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+@@ -247,6 +258,9 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
                      {
                          new OsuModTouchDevice(),
                          new ModScoreV2(),
@@ -5632,141 +4097,34 @@ index 0000000000..694ccbbbb8
 +        }
 +    }
 +}
-diff --git a/osu.Game/Beatmaps/BeatmapConverter.cs b/osu.Game/Beatmaps/BeatmapConverter.cs
-index a0907e22cf..2857e731ba 100644
---- a/osu.Game/Beatmaps/BeatmapConverter.cs
-+++ b/osu.Game/Beatmaps/BeatmapConverter.cs
-@@ -22,6 +22,7 @@ public abstract class BeatmapConverter<T> : IBeatmapConverter
-         where T : HitObject
-     {
-         private event Action<HitObject, IEnumerable<HitObject>> objectConverted;
-+        private bool detachNativeObjects;
+diff --git a/osu.Game.Rulesets.Taiko/TaikoRuleset.cs b/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
+index bc9f1c5f25..f9d62c3c5a 100644
+--- a/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
++++ b/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
+@@ -194,7 +194,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                     {
+                         new MultiMod(new ModWindUp(), new ModWindDown()),
+                         new TaikoModMuted(),
+-                        new ModAdaptiveSpeed()
++                        new ModAdaptiveSpeed(),
++                        new ModPitchAdjust(),
+                     };
  
-         event Action<HitObject, IEnumerable<HitObject>> IBeatmapConverter.ObjectConverted
-         {
-@@ -41,7 +42,9 @@ protected BeatmapConverter(IBeatmap beatmap, Ruleset ruleset)
-         /// </summary>
-         public abstract bool CanConvert();
- 
--        public IBeatmap Convert(CancellationToken cancellationToken = default)
-+        public IBeatmap Convert(CancellationToken cancellationToken = default) => Convert(cancellationToken, false);
-+
-+        public IBeatmap Convert(CancellationToken cancellationToken, bool detachNativeObjects)
-         {
-             // We always operate on a clone of the original beatmap, to not modify it game-wide
-             var original = Beatmap.Clone();
-@@ -55,7 +58,15 @@ public IBeatmap Convert(CancellationToken cancellationToken = default)
-             original.Breaks = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
-             original.Breaks.AddRange(Beatmap.Breaks);
- 
--            return ConvertBeatmap(original, cancellationToken);
-+            this.detachNativeObjects = detachNativeObjects;
-+            try
-+            {
-+                return ConvertBeatmap(original, cancellationToken);
-+            }
-+            finally
-+            {
-+                this.detachNativeObjects = false;
-+            }
-         }
- 
-         /// <summary>
-@@ -97,7 +108,7 @@ private List<T> convertHitObjects(IReadOnlyList<HitObject> hitObjects, IBeatmap
- 
-             foreach (var obj in hitObjects)
-             {
--                if (obj is T tObj)
-+                if (obj is T tObj && !detachNativeObjects)
-                 {
-                     result.Add(tObj);
-                     continue;
-diff --git a/osu.Game/Beatmaps/IBeatmapConverter.cs b/osu.Game/Beatmaps/IBeatmapConverter.cs
-index 2833af8ca2..b1ef5b6285 100644
---- a/osu.Game/Beatmaps/IBeatmapConverter.cs
-+++ b/osu.Game/Beatmaps/IBeatmapConverter.cs
-@@ -34,5 +34,7 @@ public interface IBeatmapConverter
-         /// <param name="cancellationToken">The cancellation token.</param>
-         /// <returns>The converted Beatmap.</returns>
-         IBeatmap Convert(CancellationToken cancellationToken = default);
-+
-+        IBeatmap Convert(CancellationToken cancellationToken, bool detachNativeObjects) => Convert(cancellationToken);
-     }
- }
-diff --git a/osu.Game/Beatmaps/WorkingBeatmap.cs b/osu.Game/Beatmaps/WorkingBeatmap.cs
-index 21fbbf5904..342b2d4ca4 100644
---- a/osu.Game/Beatmaps/WorkingBeatmap.cs
-+++ b/osu.Game/Beatmaps/WorkingBeatmap.cs
-@@ -281,6 +281,12 @@ public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<M
-             if (rulesetInstance == null)
-                 throw new RulesetLoadException("Creating ruleset instance failed when attempting to create playable beatmap.");
- 
-+            foreach (var mod in mods)
-+            {
-+                if (mod is IBeatmapVariant variant && (variant.TransformationVersion.Value < 0 || variant.TransformationVersion.Value > variant.LatestTransformationVersion))
-+                    throw new UnsupportedBeatmapVariantException(mod, variant.TransformationVersion.Value);
-+            }
-+
-             IBeatmapConverter converter = CreateBeatmapConverter(Beatmap, rulesetInstance);
- 
-             // Check if the beatmap can be converted
-@@ -295,7 +301,7 @@ public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<M
-             }
- 
-             // Convert
--            IBeatmap converted = converter.Convert(token);
-+            IBeatmap converted = converter.Convert(token, mods.Any(mod => mod is IBeatmapVariant));
- 
-             // Apply conversion mods to the result
-             foreach (var mod in mods.OfType<IApplicableAfterBeatmapConversion>())
-@@ -305,13 +311,10 @@ public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<M
-             }
- 
-             // Apply difficulty mods
--            if (mods.Any(m => m is IApplicableToDifficulty))
-+            foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
-             {
--                foreach (var mod in mods.OfType<IApplicableToDifficulty>())
--                {
--                    token.ThrowIfCancellationRequested();
--                    mod.ApplyToDifficulty(converted.Difficulty);
--                }
-+                token.ThrowIfCancellationRequested();
-+                mod.ApplyToDifficulty(converted.Difficulty);
-             }
- 
-             var processor = rulesetInstance.CreateBeatmapProcessor(converted);
-diff --git a/osu.Game/Configuration/SettingSourceAttribute.cs b/osu.Game/Configuration/SettingSourceAttribute.cs
-index ca544aa332..7ef167ec2a 100644
---- a/osu.Game/Configuration/SettingSourceAttribute.cs
-+++ b/osu.Game/Configuration/SettingSourceAttribute.cs
-@@ -44,6 +44,11 @@ public class SettingSourceAttribute : Attribute, IComparable<SettingSourceAttrib
-         /// </remarks>
-         public Type? SettingControlType { get; set; }
- 
-+        /// <summary>
-+        /// Keeps the setting serialised (scores, replays, presets) without showing a control for it.
-+        /// </summary>
-+        public bool HideInSettings { get; set; }
-+
-         public SettingSourceAttribute(Type declaringType, string label, string? description = null)
-         {
-             Label = getLocalisableStringFromMember(label) ?? string.Empty;
-@@ -113,6 +118,9 @@ public static IEnumerable<Drawable> CreateSettingsControls(this object obj)
-         {
-             foreach (var (attr, property) in obj.GetOrderedSettingsSourceProperties())
-             {
-+                if (attr.HideInSettings)
-+                    continue;
-+
-                 object value = property.GetValue(obj)!;
- 
-                 if (attr.SettingControlType != null)
+                 case ModType.System:
 diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
-index 1135b21114..1a5e6fd57f 100644
+index 1135b21114..5808d0d0cc 100644
 --- a/osu.Game/Graphics/OsuIcon.cs
 +++ b/osu.Game/Graphics/OsuIcon.cs
-@@ -211,6 +211,18 @@ public static class OsuIcon
+@@ -186,6 +186,8 @@ public static class OsuIcon
+         public static IconUsage ModNoScope => get(OsuIconMapping.ModNoScope);
+         public static IconUsage ModOneKey => get(OsuIconMapping.ModOneKey);
+         public static IconUsage ModPerfect => get(OsuIconMapping.ModPerfect);
++        public static IconUsage ModPitchAdjust => get(OsuIconMapping.ModPitchAdjust); // Ritsu mod icon (embedded in osu.Game).
++        public static IconUsage ModHitSounder => get(OsuIconMapping.ModHitSounder); // Ritsu mod icon (embedded in osu.Game).
+         public static IconUsage ModRandom => get(OsuIconMapping.ModRandom);
+         public static IconUsage ModRelax => get(OsuIconMapping.ModRelax);
+         public static IconUsage ModRepel => get(OsuIconMapping.ModRepel);
+@@ -211,6 +213,17 @@ public static class OsuIcon
          public static IconUsage ModWindDown => get(OsuIconMapping.ModWindDown);
          public static IconUsage ModWindUp => get(OsuIconMapping.ModWindUp);
  
@@ -5780,12 +4138,24 @@ index 1135b21114..1a5e6fd57f 100644
 +        public static IconUsage ModSpacingOvertime => get(OsuIconMapping.ModSpacingOvertime);
 +        public static IconUsage ModCircleGeneration => get(OsuIconMapping.ModCircleGeneration);
 +        public static IconUsage ModMissChallenge => get(OsuIconMapping.ModMissChallenge);
-+        public static IconUsage ModRandomV2 => get(OsuIconMapping.ModRandomV2);
 +
          private static IconUsage get(OsuIconMapping glyph) => new IconUsage((char)glyph, FONT_NAME);
  
          private enum OsuIconMapping
-@@ -753,6 +765,36 @@ private enum OsuIconMapping
+@@ -682,6 +695,12 @@ private enum OsuIconMapping
+             [Description(@"Mods/mod-perfect")]
+             ModPerfect,
+ 
++            [Description(@"Mods/ritsu-pitch-adjust")]
++            ModPitchAdjust,
++
++            [Description(@"Mods/ritsu-hit-sounder")]
++            ModHitSounder,
++
+             [Description(@"Mods/mod-random")]
+             ModRandom,
+ 
+@@ -753,6 +772,34 @@ private enum OsuIconMapping
  
              [Description(@"Mods/mod-wind-up")]
              ModWindUp,
@@ -5817,8 +4187,6 @@ index 1135b21114..1a5e6fd57f 100644
 +            [Description(@"Mods/ritsu-miss-challenge")]
 +            ModMissChallenge,
 +
-+            [Description(@"Mods/ritsu-random-v2")]
-+            ModRandomV2,
          }
  
          public class OsuIconStore : ITextureStore, ITexturedGlyphLookupStore
@@ -5837,10 +4205,10 @@ index 3c7cb0b913..5984982651 100644
              foreach (var (_, property) in mod.GetSettingsSourceProperties())
              {
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index c44efa34e5..98b246225f 100644
+index 948a5cf4de..ff277ffd7a 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
-@@ -285,6 +285,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -282,6 +282,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
              }
  
              Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
@@ -5850,7 +4218,7 @@ index c44efa34e5..98b246225f 100644
              dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
  
 diff --git a/osu.Game/Overlays/Mods/ModPanel.cs b/osu.Game/Overlays/Mods/ModPanel.cs
-index df72692f48..bb982f5efb 100644
+index df72692f48..e639296caa 100644
 --- a/osu.Game/Overlays/Mods/ModPanel.cs
 +++ b/osu.Game/Overlays/Mods/ModPanel.cs
 @@ -74,8 +74,14 @@ protected override void LoadComplete()
@@ -5870,7 +4238,7 @@ index df72692f48..bb982f5efb 100644
              modState.PendingConfiguration = Mod.RequiresConfiguration;
 diff --git a/osu.Game/Overlays/Mods/RitsuModPlaque.cs b/osu.Game/Overlays/Mods/RitsuModPlaque.cs
 new file mode 100644
-index 0000000000..a458343fa4
+index 0000000000..533d27cc70
 --- /dev/null
 +++ b/osu.Game/Overlays/Mods/RitsuModPlaque.cs
 @@ -0,0 +1,107 @@
@@ -5994,64 +4362,6 @@ index d4d06167f1..0b047ab5df 100644
          /// <summary>
          /// The minimum <see cref="HitResult"/> that can be achieved - the inverse of <see cref="MaxResult"/>.
          /// </summary>
-diff --git a/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs b/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs
-index 42b520ab26..6e381153a1 100644
---- a/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs
-+++ b/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs
-@@ -1,6 +1,8 @@
- ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
- // See the LICENCE file in the repository root for full licence text.
- 
-+using System.Collections.Generic;
-+using System.Linq;
- using osu.Game.Beatmaps;
- 
- namespace osu.Game.Rulesets.Mods
-@@ -10,6 +12,11 @@ namespace osu.Game.Rulesets.Mods
-     /// </summary>
-     public interface IApplicableToDifficulty : IApplicableMod
-     {
-+        int DifficultyAdjustmentOrder => 0;
-+
-+        static IEnumerable<IApplicableToDifficulty> InApplicationOrder(IEnumerable<Mod> mods)
-+            => mods.OfType<IApplicableToDifficulty>().OrderBy(mod => mod.DifficultyAdjustmentOrder);
-+
-         /// <summary>
-         /// Called post beatmap conversion. Can be used to apply changes to difficulty attributes.
-         /// </summary>
-diff --git a/osu.Game/Rulesets/Mods/IBeatmapVariant.cs b/osu.Game/Rulesets/Mods/IBeatmapVariant.cs
-new file mode 100644
-index 0000000000..3edae007de
---- /dev/null
-+++ b/osu.Game/Rulesets/Mods/IBeatmapVariant.cs
-@@ -0,0 +1,27 @@
-+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-+// See the LICENCE file in the repository root for full licence text.
-+
-+using System;
-+using osu.Framework.Bindables;
-+
-+namespace osu.Game.Rulesets.Mods
-+{
-+    public interface IBeatmapVariant
-+    {
-+        BindableInt TransformationVersion { get; }
-+        int DefaultTransformationVersion => 1;
-+        int LatestTransformationVersion => 1;
-+    }
-+
-+    public interface IRetrySeededMod : IHasSeed
-+    {
-+    }
-+
-+    public sealed class UnsupportedBeatmapVariantException : InvalidOperationException
-+    {
-+        public UnsupportedBeatmapVariantException(Mod mod, int version)
-+            : base($"{mod.Name} variant version {version} is not supported by this client.")
-+        {
-+        }
-+    }
-+}
 diff --git a/osu.Game/Rulesets/Mods/IRitsuModOrigins.cs b/osu.Game/Rulesets/Mods/IRitsuModOrigins.cs
 new file mode 100644
 index 0000000000..e9029ac73b
@@ -6066,6 +4376,243 @@ index 0000000000..e9029ac73b
 +
 +    /// <summary>Marks a future Ritsu-exclusive mod for presentation in mod selection.</summary>
 +    public interface IRitsuExclusiveMod { }
++}
+diff --git a/osu.Game/Rulesets/Mods/ModPitchAdjust.cs b/osu.Game/Rulesets/Mods/ModPitchAdjust.cs
+new file mode 100644
+index 0000000000..b4581ed00d
+--- /dev/null
++++ b/osu.Game/Rulesets/Mods/ModPitchAdjust.cs
+@@ -0,0 +1,231 @@
++// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
++// See the LICENCE file in the repository root for full licence text.
++
++using System;
++using System.Globalization;
++using osu.Framework.Audio;
++using osu.Framework.Bindables;
++using osu.Framework.Graphics.Sprites;
++using osu.Framework.Localisation;
++using osu.Game.Configuration;
++using osu.Game.Graphics;
++using osu.Game.Online.API;
++using osu.Game.Overlays.Settings;
++using osu.Game.Utils;
++
++namespace osu.Game.Rulesets.Mods
++{
++    /// <summary>
++    /// A Ritsu-original Fun mod that shifts the song's pitch up or down without
++    /// changing playback speed. Pure audio effect — does not touch hit-object
++    /// timing, judgement windows, or anything that affects difficulty.
++    /// </summary>
++    /// <remarks>
++    /// <para>
++    /// The trick: <see cref="AdjustableProperty.Frequency"/> changes the playback
++    /// rate, which couples pitch + speed (this is what stable DT does — chipmunks).
++    /// <see cref="AdjustableProperty.Tempo"/> uses BASS_FX time-stretching to
++    /// change speed while preserving pitch. Setting Frequency = N AND Tempo = 1/N
++    /// composes to "pitch shifted by N, speed unchanged".
++    /// </para>
++    /// <para>
++    /// This mod is intentionally ranked and carries a 1.0× score multiplier — pitch
++    /// shift in isolation is not a difficulty modifier. The server-side
++    /// <c>mods_can_get_pp</c> check in g0v0-server permits any pitch_shift value,
++    /// matching this client-side stance. <see cref="Mod.Ranked"/> defaults to
++    /// FALSE, so the override below is what actually makes that true — without it
++    /// the mod select showed "Unranked" while the server happily awarded pp.
++    /// </para>
++    /// <para>
++    /// Can stack with fixed rate mods. Adaptive speed stays blocked because it
++    /// changes rate continuously while PA is trying to keep one pitch offset.
++    /// </para>
++    /// </remarks>
++    public class ModPitchAdjust : Mod, IApplicableToTrack
++#if PATCHSU_REPLAY_MOD_TOGGLES
++        , IToggleableInReplay
++#endif
++    {
++        public override string Name => "Pitch Adjust";
++        public override string Acronym => "PA";
++        public override IconUsage? Icon => OsuIcon.ModPitchAdjust;
++        public override ModType Type => ModType.Fun;
++        public override LocalisableString Description =>
++            "Pitch change without side effects... Kinda";
++
++        public override bool Ranked => true;
++
++        public override Type[] IncompatibleMods => new[]
++        {
++            typeof(ModAdaptiveSpeed),
++        };
++
++        // Two operating ranges for the pitch slider, gated by the
++        // ExtendedLimits toggle below. The "safe" range is what you actually
++        // want to use — BASS_FX time-stretching beyond ±1 octave starts
++        // gargling the audio into noise. The "extended" range is for
++        // novelty / hush-hush territory: anything below ~0.3× sounds like
++        // an eldritch warble, anything above ~2.5× is full chipmunk.
++        private const double safe_min = 0.5;
++        private const double safe_max = 2.0;
++        private const double extended_min = 0.1;
++        private const double extended_max = 3.0;
++
++        [SettingSource(
++            "Pitch shift",
++            "Multiplier applied to pitch (1.0 = no change). 0.7 ≈ 5 semitones down, 1.4 ≈ 5 semitones up.",
++            SettingControlType = typeof(MultiplierSettingsSlider))]
++        public BindableNumber<double> PitchShift { get; } = new BindableDouble(1.0)
++        {
++            // Initialised to the SAFE range. The ExtendedLimits handler
++            // below widens / narrows these on toggle. We don't initialise
++            // straight to the extended range so users who never touch the
++            // extended-limits checkbox can't accidentally land on a 0.1×
++            // value just by dragging the slider all the way down.
++            MinValue = safe_min,
++            MaxValue = safe_max,
++            Default = 1.0,
++            Precision = 0.01,
++        };
++
++        [SettingSource(
++            "Extended limits",
++            "Allow extreme pitch shifts (0.1× to 3.0× instead of the safe 0.5× to 2.0× range). " +
++            "Outside the safe band the BASS time-stretcher produces heavy artifacting — the audio " +
++            "stops resembling music and starts to sound like a chipmunk choir or an eldritch warble.")]
++        public BindableBool ExtendedLimits { get; } = new BindableBool();
++
++        // Track-side adjustment bindables. Recomputed on every PitchShift
++        // change so the live audio reacts mid-song without restarting the
++        // track.
++        private readonly BindableDouble freqAdjust = new BindableDouble(1);
++        private readonly BindableDouble tempoAdjust = new BindableDouble(1);
++
++        public ModPitchAdjust()
++        {
++            // Frequency = N shifts both pitch AND speed by N (sample-rate scaling).
++            // Tempo = 1/N undoes the speed change via BASS_FX time-stretch while
++            // preserving the pitch shift. Net: pitch ×N, speed unchanged.
++            PitchShift.BindValueChanged(v =>
++            {
++                freqAdjust.Value = v.NewValue;
++                tempoAdjust.Value = 1.0 / v.NewValue;
++            }, true);
++
++            // Widen / narrow the slider range when the extended-limits
++            // toggle flips. Order matters here:
++            //
++            //   - Widening (off → on): set MaxValue first (3.0), then
++            //     MinValue (0.1). Either order works because we're only
++            //     loosening the bounds, but we keep the convention so the
++            //     narrowing branch stays readable next to it.
++            //
++            //   - Narrowing (on → off): set MaxValue first (2.0). If the
++            //     current PitchShift value was above 2.0, the BindableNumber
++            //     auto-clamps it down to 2.0. Then set MinValue (0.5) which
++            //     will auto-clamp upward if the value was below 0.5.
++            //     Setting MinValue first when MaxValue is still 3.0 would
++            //     work too, but the framework throws if MinValue > MaxValue
++            //     transiently — keeping Max-then-Min is the universally
++            //     safe order.
++            //
++            // BindValueChanged with `true` fires immediately with the current
++            // (default) value of false, which sets the safe range that
++            // matches what we already initialised PitchShift with — so the
++            // first call is a no-op effect-wise.
++            ExtendedLimits.BindValueChanged(v =>
++            {
++                if (v.NewValue)
++                {
++                    PitchShift.MaxValue = extended_max;
++                    PitchShift.MinValue = extended_min;
++                }
++                else
++                {
++                    PitchShift.MaxValue = safe_max;
++                    PitchShift.MinValue = safe_min;
++                }
++            }, true);
++        }
++
++        public void ApplyToTrack(IAdjustableAudioComponent track)
++        {
++            track.AddAdjustment(AdjustableProperty.Frequency, freqAdjust);
++            track.AddAdjustment(AdjustableProperty.Tempo, tempoAdjust);
++        }
++
++#if PATCHSU_REPLAY_MOD_TOGGLES
++        /// <summary>
++        /// Patchsu (replay mod toggles, built when 0005 is applied): nothing to do here. While switched off in a replay,
++        /// the replay player cancels this mod's frequency / tempo adjustments on the track, so the song plays at its
++        /// normal pitch.
++        /// </summary>
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++        }
++#endif
++
++        /// <summary>
++        /// Override the per-setting copy hook so the deserialisation order doesn't
++        /// silently clamp extended-range pitch values back into the safe band.
++        /// </summary>
++        /// <remarks>
++        /// <para>
++        /// <see cref="osu.Game.Scoring.ConfiguredModExtensions.ToMod"/> iterates settings in property-declaration
++        /// order. <see cref="PitchShift"/> is declared above <see cref="ExtendedLimits"/>,
++        /// so when a replay carries <c>{pitch_shift: 3.0, extended_limits: true}</c>
++        /// the framework sets PitchShift first — and because the bindable still
++        /// has its default <c>MaxValue</c> of 2.0 at that point, BindableDouble
++        /// auto-clamps the incoming 3.0 down to 2.0. Then ExtendedLimits widens
++        /// the range, but the value's already been corrupted: the leaderboard
++        /// shows 2× and the replay plays at 2× even though the player heard 3×
++        /// at submission time.
++        /// </para>
++        /// <para>
++        /// Fix: when an out-of-safe-range value is being copied into PitchShift,
++        /// pre-flip ExtendedLimits BEFORE delegating to the base. That widens
++        /// the bindable's bounds first so the subsequent assignment doesn't clamp.
++        /// Mirrors the explicit guard <see cref="DifficultyBindable.Value"/>
++        /// applies for the Difficulty Adjust mod, which solved the same class
++        /// of bug in upstream lazer.
++        /// </para>
++        /// </remarks>
++        internal override void CopyAdjustedSetting(IBindable target, object source)
++        {
++            if (ReferenceEquals(target, PitchShift))
++            {
++                double? incoming = tryExtractDoubleValue(source);
++                if (incoming.HasValue && (incoming.Value > safe_max || incoming.Value < safe_min))
++                    ExtendedLimits.Value = true;
++            }
++
++            base.CopyAdjustedSetting(target, source);
++        }
++
++        /// <summary>
++        /// Best-effort coercion of a CopyAdjustedSetting source (which can be a
++        /// raw boxed numeric, a string from JSON parsing, or another IBindable
++        /// when the framework is binding two settings together) into a double we
++        /// can compare against the safe / extended thresholds.
++        /// </summary>
++        private static double? tryExtractDoubleValue(object source)
++        {
++            if (source is IBindable b)
++            {
++                object? underlying = BindableValueAccessor.GetValue(b);
++                source = underlying ?? source;
++            }
++
++            return source switch
++            {
++                double d => d,
++                float f => f,
++                int i => i,
++                long l => l,
++                decimal m => (double)m,
++                string s when double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out double parsed) => parsed,
++                _ => null,
++            };
++        }
++    }
 +}
 diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
 index a012c34e26..09d9080c54 100644
@@ -6094,14 +4641,14 @@ index 3ff18386ef..38ba32fbf3 100644
  
              return adjustedDifficulty;
 diff --git a/osu.Game/Scoring/IConfiguredMod.cs b/osu.Game/Scoring/IConfiguredMod.cs
-index c49bf360e6..32da68feb6 100644
+index c49bf360e6..90cd5f63b9 100644
 --- a/osu.Game/Scoring/IConfiguredMod.cs
 +++ b/osu.Game/Scoring/IConfiguredMod.cs
 @@ -43,10 +43,38 @@ public static Mod ToMod(this IConfiguredMod configuredMod, Ruleset ruleset)
  
              Mod? resultMod = ruleset.CreateModFromAcronym(configuredMod.Acronym);
  
-+            // Scores imported while a mod was unknown (e.g. before 0500/0501 were built in, or by another client
++            // Scores imported while a mod was unknown (e.g. before 0500 was built in, or by another client
 +            // sharing this data folder) were saved with the placeholder acronym "XX??". Recover the real mod.
 +            string recoveredAcronym = configuredMod.Acronym;
 +
@@ -6224,6 +4771,63 @@ zZ`aI=))mY?5jedym2rEHRL<$_iN}x36ECd#^)^U6Dz4i0Qr5@plxl&k>=x{iEpvEc
 zjvv$&x;63JzRcFH9btae6V_ZYeZ@T`=oFuUm_@$JJfVHNyzj3ux!HGRN`Bb;y}{pF
 zXX-Jy|LwB$2+N$gZyJ-k!d`7_j^t#1r%ksR|1iGH`L3g!WM9>=_s8dhaeUMMGfqov
 VaAllXY0m&^zq$IktaD0e0s!U(%9j8D
+
+literal 0
+HcmV?d00001
+
+diff --git a/osu.Game/Textures/Icons/Mods/ritsu-hit-sounder.png b/osu.Game/Textures/Icons/Mods/ritsu-hit-sounder.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..712899f5f16cf07b904bb95f6237390838774566
+GIT binary patch
+literal 2353
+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
+E0HP3Z;{X5v
 
 literal 0
 HcmV?d00001
@@ -6379,59 +4983,45 @@ G5}E)~1;LsC
 literal 0
 HcmV?d00001
 
-diff --git a/osu.Game/Textures/Icons/Mods/ritsu-random-v2.png b/osu.Game/Textures/Icons/Mods/ritsu-random-v2.png
+diff --git a/osu.Game/Textures/Icons/Mods/ritsu-pitch-adjust.png b/osu.Game/Textures/Icons/Mods/ritsu-pitch-adjust.png
 new file mode 100644
-index 0000000000000000000000000000000000000000..f2a742bd7255fb289e6d3726b500de67c98a5781
+index 0000000000000000000000000000000000000000..c76094cf1e3c44a29dc54782bbbe82248477efa5
 GIT binary patch
-literal 2360
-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
+literal 1686
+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
+ORN=V#xvX<aXaWE@aUWd(
 
 literal 0
 HcmV?d00001
@@ -7326,3 +5916,4 @@ index 91a13c3859..f0b72cdab9 100644
 +    <EmbeddedResource Include="Textures\Ritsu\logo.png" />
 +  </ItemGroup>
  </Project>
+

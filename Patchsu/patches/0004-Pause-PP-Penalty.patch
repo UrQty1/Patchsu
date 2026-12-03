@@ -17,16 +17,16 @@ index 0000000000..8743316b66
 +namespace osu.Game.LocalPriority
 +{
 +    /// <summary>
-+    /// Patchsu: optional pause penalty (Settings → Patchsu → "Patch 4. Pause PP penalty"), taken from the Torii client.
++    /// Patchsu: optional pause penalty (Settings → Patchsu → "Patch 4. Pause PP penalty"), taken from the Ritsu client.
 +    /// Every pause during a play multiplies its PP by <see cref="MULTIPLIER_PER_PAUSE"/> (7% per pause, compounding).
-+    /// Unlike Torii (where the server only penalises ranked plays) it applies to every beatmap, ranked or not.
++    /// Unlike Ritsu (where the server only penalises ranked plays) it applies to every beatmap, ranked or not.
 +    /// Pauses before the first hit object, during a break or after the last hit object are free.
 +    /// Pauses are recorded on <see cref="ScoreInfo.Pauses"/> by <c>SubmittingPlayer.Pause()</c>.
 +    /// </summary>
 +    public static class LocalPausePenalty
 +    {
 +        /// <summary>
-+        /// Multiplier applied to PP once per pause (the same value Torii uses).
++        /// Multiplier applied to PP once per pause (the same value Ritsu uses).
 +        /// </summary>
 +        public const double MULTIPLIER_PER_PAUSE = 0.93;
 +
@@ -176,7 +176,7 @@ index 0000000000..47641d722f
 +
 +        protected override string Summary => @"Pause PP penalty";
 +
-+        public override IEnumerable<LocalisableString> FilterTerms => base.FilterTerms.Concat(new LocalisableString[] { @"pause", @"pp", @"performance", @"torii" });
++        public override IEnumerable<LocalisableString> FilterTerms => base.FilterTerms.Concat(new LocalisableString[] { @"pause", @"pp", @"performance", @"ritsu" });
 +
 +        [Resolved]
 +        private LocalProfileManager manager { get; set; } = null!;
@@ -503,7 +503,7 @@ index c9285dc68e..421a69fe72 100644
 -        private RollingCounter<int> counter = null!;
 +        private SlashableStatisticCounter counter = null!;
 +
-+        // Patchsu: the pause penalty (Settings → Patchsu "Reduce PP for pauses", taken from Torii) is shown here:
++        // Patchsu: the pause penalty (Settings → Patchsu "Reduce PP for pauses", taken from Ritsu) is shown here:
 +        // the counter rolls up to the full PP, a "-7%" label flies into it, and on impact the PP drops to the penalised value.
 +        private Container content = null!;
 +        private Container counterArea = null!;
@@ -833,7 +833,7 @@ index 0000000000..f8c5a7f950
 +namespace osu.Game.Skinning.Components
 +{
 +    /// <summary>
-+    /// Patchsu: pause counter for the skin layout editor (taken from the Torii client).
++    /// Patchsu: pause counter for the skin layout editor (taken from the Ritsu client).
 +    ///
 +    /// With Settings → Patchsu "Reduce PP for pauses" on, every pause costs 7% of the play's PP (compounding,
 +    /// see <see cref="LocalPausePenalty"/>). This shows how many pauses of the current play cost PP (pauses before the first

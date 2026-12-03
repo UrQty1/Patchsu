@@ -1,4 +1,4 @@
-// Patchsu 0005 + 0501 local test (replay toggles of the Torii mods, old 0007c) (not part of the patch).
+// Patchsu 0005 + 0500 local test (replay toggles of Hit Sounder and Pitch Adjust, old 0007c) (not part of the patch).
 
 using System.Linq;
 using NUnit.Framework;
@@ -12,12 +12,12 @@ using osu.Game.Screens.Play.PlayerSettings;
 
 namespace osu.Game.Tests.Visual.Gameplay
 {
-    public partial class TestSceneReplayModTogglesTorii : RateAdjustedBeatmapTestScene
+    public partial class TestSceneReplayModTogglesRitsuAudio : RateAdjustedBeatmapTestScene
     {
         private TestReplayPlayer player = null!;
 
         [Test]
-        public void TestToggleToriiMods()
+        public void TestToggleRitsuAudioMods()
         {
             AddStep("create player", () =>
             {

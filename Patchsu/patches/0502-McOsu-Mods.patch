@@ -20,7 +20,7 @@ Mafham (MH, Fun): "Maybe infinity IS finite after all?" McOsu's approach rate of
   switches it off: the far objects fade to 10%, and each fades in over 200 ms when it becomes playable. Own toggle, no 0005
   needed (0005's replay toggles don't include it). Reading doesn't count with Mafham: no reading in its star rating or PP.
   Incompatible with mods that animate, move or rotate objects or need approach circles (Hidden, Traceable, Approach Different,
-  Freeze Frame, Transform, Wiggle, Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll).
+  Freeze Frame, Transform, Wiggle, Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye with 0500).
 
 Click Control (CC, Difficulty Increase). McOsu's "Jigsaw 1": a click that doesn't judge anything counts as a miss.
   Like McOsu: it breaks combo, lowers accuracy and health, counts as a miss (also for Sudden Death / Perfect), and there's
@@ -73,7 +73,7 @@ How it works:
   page of slider copies on the update thread took up to 200 ms).
 - DrawableOsuHitObject.DimUntilHittable (Mafham turns it off).
 - Plaque: mods marked IMcOsuMod (osu.Game/Rulesets/Mods) get McOsuModPlaque (osu.Game/Overlays/Mods), added by ModPanel's
-  constructor (0500/0501 add theirs in load / LoadComplete). Its own copy of the icon, so it doesn't need 0500.
+  constructor (0500 adds theirs in load / LoadComplete). Its own copy of the icon, so it doesn't need 0500.
 - Leak fix: a non-pooled drawable hit object's SyntheticHitObjectEntry stops following its hit object when the drawable is
   disposed (HitObjectLifetimeEntry.StopFollowingHitObject); before, the hit object kept every such drawable alive.
 
@@ -480,10 +480,10 @@ index 0000000000..a87fe37803
 +}
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModMafham.cs b/osu.Game.Rulesets.Osu/Mods/OsuModMafham.cs
 new file mode 100644
-index 0000000000..70c5dca422
+index 0000000000..6c511df2cf
 --- /dev/null
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModMafham.cs
-@@ -0,0 +1,1894 @@
+@@ -0,0 +1,1909 @@
 +// Added by Patchsu
 +
 +using System;
@@ -608,7 +608,9 @@ index 0000000000..70c5dca422
 +        /// Mods that animate objects over time, move them, depend on the approach circles or the preempt time, or turn the playfield.
 +        /// The pictures can't follow any of that.
 +        /// </summary>
-+        public override Type[] IncompatibleMods => new[]
++        private static Type[]? incompatible_mods;
++
++        public override Type[] IncompatibleMods => incompatible_mods ??= new[]
 +        {
 +            typeof(IRequiresApproachCircles),
 +            typeof(OsuModHidden),
@@ -621,7 +623,20 @@ index 0000000000..70c5dca422
 +            typeof(OsuModRepel),
 +            typeof(OsuModDepth),
 +            typeof(OsuModBarrelRoll),
-+        };
++        }.Concat(optionalIncompatibleTypes()).ToArray();
++
++        private static IEnumerable<Type> optionalIncompatibleTypes()
++        {
++            foreach (string name in new[]
++                     {
++                         "osu.Game.Rulesets.Osu.Mods.OsuModDecoyCircles, osu.Game.Rulesets.Osu",
++                         "osu.Game.Rulesets.Osu.Mods.OsuModOneEye, osu.Game.Rulesets.Osu",
++                     })
++            {
++                if (System.Type.GetType(name) is Type type)
++                    yield return type;
++            }
++        }
 +
 +        public double ApplyToGameplayStartTime(double gameplayStartTime, IBeatmap beatmap, IReadOnlyList<Mod> mods)
 +        {

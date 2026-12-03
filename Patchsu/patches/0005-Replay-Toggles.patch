@@ -1,9 +1,9 @@
 Patchsu patch 5 (optional, standalone): switch mod effects off while watching a replay.
 
 Applies on its own to plain osu!lazer (commit 8cb6e6e68d), and also together with any other patch.
-0500 (Ritsu mods: One Eye, Decoy Circles, Metronome) and 0501 (Torii mods: Hit Sounder, Pitch Adjust) carry their
+0500 (Ritsu mods: One Eye, Decoy Circles, Metronome, Hit Sounder, Pitch Adjust) carries its
 own toggles behind PATCHSU_REPLAY_MOD_TOGGLES, which this patch defines in Directory.Build.props, so they switch on
-whenever this patch is applied with them (they used to be the separate patches 0007b and 0007c, old numbering).
+whenever this patch is applied with it (they used to be the separate patches 0007b and 0007c, old numbering).
 
 While a replay plays, the settings panel on the right has a new "Mod effects" group with one checkbox per mod
 that can be switched off. The mod icons on screen (top right, and a skin's own mod display) can be clicked to do

@@ -1,0 +1,963 @@
+Patchsu patch 1a: shared Patchsu hooks, settings, colours and mod plumbing (apply after 0001).
+
+- Holds Settings -> "Patchsu" tab (LocalPriority/PatchSettings.cs: LocalPrioritySection + PatchSettingsSubsection),
+  so any patch can add its "Patch N. ..." subsection without needing 0002.
+- Holds every patch's settings in <osu! data>/patchsu-osu/PatchsuSettings.json (LocalPriority/PatchsuSettings.cs),
+  loaded in OsuGameBase.SetHost before game.ini and flushed on close.
+- Adds Patchsu build info display to SettingsFooter.
+- Adds green MenuItemType.Positive for right-click menus (DrawableOsuMenuItem).
+- Adds two-way mod compatibility checks (ModUtils, tooltips, presets, difficulty combinations) and trailing commas/markers in OsuRuleset.GetModsFor
+  so mod patches (0500, 0501, 0502) don't conflict with each other.
+- Adds SettingSourceAttribute.HideInSettings, IBeatmapVariant / BeatmapConverter detaching and IApplicableToDifficulty
+  application order shared by beatmap-variant patches (0500, 0501).
+
+diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+index 5b37417499..60e4d3f27c 100644
+--- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
++++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+@@ -208,7 +208,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new OsuModClassic(),
+                         new OsuModRandom(),
+                         new OsuModMirror(),
+-                        new MultiMod(new OsuModAlternate(), new OsuModSingleTap())
++                        new MultiMod(new OsuModAlternate(), new OsuModSingleTap()),
++                        // Patchsu conversion mods
+                     };
+ 
+                 case ModType.Automation:
+@@ -238,7 +239,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new OsuModBubbles(),
+                         new OsuModSynesthesia(),
+                         new OsuModDepth(),
+-                        new OsuModBloom()
++                        new OsuModBloom(),
+                     };
+ 
+                 case ModType.System:
+diff --git a/osu.Game/Beatmaps/BeatmapConverter.cs b/osu.Game/Beatmaps/BeatmapConverter.cs
+index a0907e22cf..2857e731ba 100644
+--- a/osu.Game/Beatmaps/BeatmapConverter.cs
++++ b/osu.Game/Beatmaps/BeatmapConverter.cs
+@@ -22,6 +22,7 @@ public abstract class BeatmapConverter<T> : IBeatmapConverter
+         where T : HitObject
+     {
+         private event Action<HitObject, IEnumerable<HitObject>> objectConverted;
++        private bool detachNativeObjects;
+ 
+         event Action<HitObject, IEnumerable<HitObject>> IBeatmapConverter.ObjectConverted
+         {
+@@ -41,7 +42,9 @@ protected BeatmapConverter(IBeatmap beatmap, Ruleset ruleset)
+         /// </summary>
+         public abstract bool CanConvert();
+ 
+-        public IBeatmap Convert(CancellationToken cancellationToken = default)
++        public IBeatmap Convert(CancellationToken cancellationToken = default) => Convert(cancellationToken, false);
++
++        public IBeatmap Convert(CancellationToken cancellationToken, bool detachNativeObjects)
+         {
+             // We always operate on a clone of the original beatmap, to not modify it game-wide
+             var original = Beatmap.Clone();
+@@ -55,7 +58,15 @@ public IBeatmap Convert(CancellationToken cancellationToken = default)
+             original.Breaks = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
+             original.Breaks.AddRange(Beatmap.Breaks);
+ 
+-            return ConvertBeatmap(original, cancellationToken);
++            this.detachNativeObjects = detachNativeObjects;
++            try
++            {
++                return ConvertBeatmap(original, cancellationToken);
++            }
++            finally
++            {
++                this.detachNativeObjects = false;
++            }
+         }
+ 
+         /// <summary>
+@@ -97,7 +108,7 @@ private List<T> convertHitObjects(IReadOnlyList<HitObject> hitObjects, IBeatmap
+ 
+             foreach (var obj in hitObjects)
+             {
+-                if (obj is T tObj)
++                if (obj is T tObj && !detachNativeObjects)
+                 {
+                     result.Add(tObj);
+                     continue;
+diff --git a/osu.Game/Beatmaps/IBeatmapConverter.cs b/osu.Game/Beatmaps/IBeatmapConverter.cs
+index 2833af8ca2..b1ef5b6285 100644
+--- a/osu.Game/Beatmaps/IBeatmapConverter.cs
++++ b/osu.Game/Beatmaps/IBeatmapConverter.cs
+@@ -34,5 +34,7 @@ public interface IBeatmapConverter
+         /// <param name="cancellationToken">The cancellation token.</param>
+         /// <returns>The converted Beatmap.</returns>
+         IBeatmap Convert(CancellationToken cancellationToken = default);
++
++        IBeatmap Convert(CancellationToken cancellationToken, bool detachNativeObjects) => Convert(cancellationToken);
+     }
+ }
+diff --git a/osu.Game/Beatmaps/WorkingBeatmap.cs b/osu.Game/Beatmaps/WorkingBeatmap.cs
+index 21fbbf5904..342b2d4ca4 100644
+--- a/osu.Game/Beatmaps/WorkingBeatmap.cs
++++ b/osu.Game/Beatmaps/WorkingBeatmap.cs
+@@ -281,6 +281,12 @@ public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<M
+             if (rulesetInstance == null)
+                 throw new RulesetLoadException("Creating ruleset instance failed when attempting to create playable beatmap.");
+ 
++            foreach (var mod in mods)
++            {
++                if (mod is IBeatmapVariant variant && (variant.TransformationVersion.Value < 0 || variant.TransformationVersion.Value > variant.LatestTransformationVersion))
++                    throw new UnsupportedBeatmapVariantException(mod, variant.TransformationVersion.Value);
++            }
++
+             IBeatmapConverter converter = CreateBeatmapConverter(Beatmap, rulesetInstance);
+ 
+             // Check if the beatmap can be converted
+@@ -295,7 +301,7 @@ public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<M
+             }
+ 
+             // Convert
+-            IBeatmap converted = converter.Convert(token);
++            IBeatmap converted = converter.Convert(token, mods.Any(mod => mod is IBeatmapVariant));
+ 
+             // Apply conversion mods to the result
+             foreach (var mod in mods.OfType<IApplicableAfterBeatmapConversion>())
+@@ -305,13 +311,10 @@ public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<M
+             }
+ 
+             // Apply difficulty mods
+-            if (mods.Any(m => m is IApplicableToDifficulty))
++            foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
+             {
+-                foreach (var mod in mods.OfType<IApplicableToDifficulty>())
+-                {
+-                    token.ThrowIfCancellationRequested();
+-                    mod.ApplyToDifficulty(converted.Difficulty);
+-                }
++                token.ThrowIfCancellationRequested();
++                mod.ApplyToDifficulty(converted.Difficulty);
+             }
+ 
+             var processor = rulesetInstance.CreateBeatmapProcessor(converted);
+diff --git a/osu.Game/Configuration/SettingSourceAttribute.cs b/osu.Game/Configuration/SettingSourceAttribute.cs
+index ca544aa332..7ef167ec2a 100644
+--- a/osu.Game/Configuration/SettingSourceAttribute.cs
++++ b/osu.Game/Configuration/SettingSourceAttribute.cs
+@@ -44,6 +44,11 @@ public class SettingSourceAttribute : Attribute, IComparable<SettingSourceAttrib
+         /// </remarks>
+         public Type? SettingControlType { get; set; }
+ 
++        /// <summary>
++        /// Keeps the setting serialised (scores, replays, presets) without showing a control for it.
++        /// </summary>
++        public bool HideInSettings { get; set; }
++
+         public SettingSourceAttribute(Type declaringType, string label, string? description = null)
+         {
+             Label = getLocalisableStringFromMember(label) ?? string.Empty;
+@@ -113,6 +118,9 @@ public static IEnumerable<Drawable> CreateSettingsControls(this object obj)
+         {
+             foreach (var (attr, property) in obj.GetOrderedSettingsSourceProperties())
+             {
++                if (attr.HideInSettings)
++                    continue;
++
+                 object value = property.GetValue(obj)!;
+ 
+                 if (attr.SettingControlType != null)
+diff --git a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
+index deb2a18b28..e2330ef401 100644
+--- a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
++++ b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
+@@ -101,6 +101,10 @@ private void updateText()
+                 case MenuItemType.Highlighted:
+                     text.Colour = Color4Extensions.FromHex(@"ffcc22");
+                     break;
++
++                case MenuItemType.Positive:
++                    text.Colour = colours.Green1;
++                    break;
+             }
+ 
+             hotkey.Hotkey = osuMenuItem?.Hotkey ?? default;
+diff --git a/osu.Game/Graphics/UserInterface/MenuItemType.cs b/osu.Game/Graphics/UserInterface/MenuItemType.cs
+index 0269f2cb57..051fc64bb5 100644
+--- a/osu.Game/Graphics/UserInterface/MenuItemType.cs
++++ b/osu.Game/Graphics/UserInterface/MenuItemType.cs
+@@ -8,5 +8,10 @@ public enum MenuItemType
+         Standard,
+         Highlighted,
+         Destructive,
++
++        /// <summary>
++        /// Patchsu: green, for items that undo a destructive one (e.g. including a beatmap in PP again).
++        /// </summary>
++        Positive,
+     }
+ }
+diff --git a/osu.Game/LocalPriority/PatchSettings.cs b/osu.Game/LocalPriority/PatchSettings.cs
+new file mode 100644
+index 0000000000..d2669cdba4
+--- /dev/null
++++ b/osu.Game/LocalPriority/PatchSettings.cs
+@@ -0,0 +1,64 @@
++// Added by Patchsu
++
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using osu.Framework.Graphics;
++using osu.Framework.Graphics.Sprites;
++using osu.Framework.Localisation;
++using osu.Game.Overlays.Settings;
++
++namespace osu.Game.LocalPriority
++{
++    /// <summary>
++    /// Settings → "Patchsu" (its own tab, right under Online). Every patch with settings adds its own "Patch N. …" subsection
++    /// (a <see cref="PatchSettingsSubsection"/> in one of its own files), so no patch has to edit this list.
++    /// They are shown in patch order. The tab is only added when at least one patch has settings.
++    /// </summary>
++    public partial class LocalPrioritySection : SettingsSection
++    {
++        private static readonly Type[] subsection_types = typeof(LocalPrioritySection).Assembly.GetTypes()
++                                                                                       .Where(t => t.IsSubclassOf(typeof(PatchSettingsSubsection)) && !t.IsAbstract)
++                                                                                       .ToArray();
++
++        /// <summary>
++        /// Whether any applied patch has settings here.
++        /// </summary>
++        public static bool HasSubsections => subsection_types.Length > 0;
++
++        public override LocalisableString Header => @"Patchsu";
++
++        public override IEnumerable<LocalisableString> FilterTerms => base.FilterTerms.Concat(new LocalisableString[] { @"local", @"offline", @"profile", @"patch" });
++
++        public override Drawable CreateIcon() => new SpriteIcon
++        {
++            Icon = FontAwesome.Solid.UserShield,
++        };
++
++        public LocalPrioritySection()
++        {
++            Children = subsection_types.Select(t => (PatchSettingsSubsection)Activator.CreateInstance(t)!)
++                                       .OrderBy(s => s.PatchNumber)
++                                       .ToArray();
++        }
++    }
++
++    /// <summary>
++    /// The subsection of Settings → Patchsu that belongs to one patch file, titled "Patch N. Summary".
++    /// Settings → Patchsu finds every subclass by itself, so a subclass only needs a public parameterless constructor.
++    /// </summary>
++    public abstract partial class PatchSettingsSubsection : SettingsSubsection
++    {
++        /// <summary>
++        /// The number of the patch file (0002 → 2).
++        /// </summary>
++        public abstract int PatchNumber { get; }
++
++        /// <summary>
++        /// What the patch does, in a few words.
++        /// </summary>
++        protected abstract string Summary { get; }
++
++        protected sealed override LocalisableString Header => $@"Patch {PatchNumber}. {Summary}";
++    }
++}
+diff --git a/osu.Game/LocalPriority/PatchsuSettings.cs b/osu.Game/LocalPriority/PatchsuSettings.cs
+new file mode 100644
+index 0000000000..507d893adb
+--- /dev/null
++++ b/osu.Game/LocalPriority/PatchsuSettings.cs
+@@ -0,0 +1,353 @@
++// Added by Patchsu
++
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Threading.Tasks;
++using Newtonsoft.Json;
++using Newtonsoft.Json.Linq;
++using osu.Framework.Bindables;
++using osu.Framework.Logging;
++using osu.Framework.Platform;
++
++namespace osu.Game.LocalPriority
++{
++    /// <summary>
++    /// Every Patchsu setting, kept in "patchsu-osu/PatchsuSettings.json" inside the osu! data folder: one section per patch
++    /// ("LocalProfiles", "Interface", …) holding only the values that differ from their defaults.
++    /// Patches read and change their values through <see cref="Current"/>, as bindables like osu!'s own settings.
++    /// </summary>
++    /// <remarks>
++    /// The folder used to be called "osu-local"; it is renamed on the first start. Settings that used to be in game.ini are taken
++    /// over from it on the first start (osu! drops the lines it doesn't know from game.ini by itself).
++    /// </remarks>
++    public sealed class PatchsuSettings
++    {
++        /// <summary>
++        /// The folder inside the osu! data folder with everything Patchsu keeps (settings, local profiles, caches).
++        /// </summary>
++        public const string DIRECTORY = @"patchsu-osu";
++
++        private const string old_directory = @"osu-local";
++        private const string filename = DIRECTORY + @"/PatchsuSettings.json";
++        private const string game_ini = @"game.ini";
++        private const int save_delay = 250;
++
++        private static PatchsuSettings? current;
++
++        /// <summary>
++        /// The running game's settings. Before a game has loaded them (e.g. in unit tests) these are defaults that are never saved.
++        /// </summary>
++        public static PatchsuSettings Current => current ??= new PatchsuSettings(null);
++
++        /// <summary>
++        /// Loads the settings of a game's data folder and makes them <see cref="Current"/>. Called before osu!'s own settings are created.
++        /// </summary>
++        public static PatchsuSettings Load(Storage storage)
++        {
++            current?.Flush();
++            return current = new PatchsuSettings(storage);
++        }
++
++        private readonly Storage? storage;
++        private readonly object sync = new object();
++        private readonly object writeLock = new object();
++        private readonly JObject root = new JObject();
++
++        /// <summary>
++        /// game.ini as it was before this file existed (empty afterwards).
++        /// </summary>
++        private readonly Dictionary<string, string> oldGameIni = new Dictionary<string, string>();
++
++        private readonly Dictionary<string, IBindable> bindables = new Dictionary<string, IBindable>();
++        private bool savePending;
++
++        private PatchsuSettings(Storage? storage)
++        {
++            this.storage = storage;
++
++            if (storage == null)
++                return;
++
++            moveOldDirectory(storage);
++
++            if (storage.Exists(filename))
++                root = read(storage) ?? new JObject();
++            else
++            {
++                oldGameIni = readGameIni(storage);
++
++                // Written straight away, so game.ini is only looked at on the very first start.
++                lock (sync)
++                    scheduleSave();
++            }
++        }
++
++        /// <summary>
++        /// A setting's value, kept in sync with every other bindable of the same setting.
++        /// </summary>
++        /// <param name="section">The patch's section, e.g. "Interface".</param>
++        /// <param name="key">The setting's name inside the section.</param>
++        /// <param name="defaultValue">Used while the file has no value (values equal to it aren't written).</param>
++        /// <param name="oldGameIniKey">The setting's name in game.ini, if it used to be kept there.</param>
++        public Bindable<T> GetBindable<T>(string section, string key, T defaultValue, string? oldGameIniKey = null)
++            => getOriginal(section, key, defaultValue, oldGameIniKey).GetBoundCopy();
++
++        /// <summary>
++        /// Binds <paramref name="bindable"/> to a setting (it takes the setting's value), like osu!'s <c>BindWith</c>.
++        /// </summary>
++        public void BindWith<T>(string section, string key, T defaultValue, Bindable<T> bindable, string? oldGameIniKey = null)
++            => bindable.BindTo(getOriginal(section, key, defaultValue, oldGameIniKey));
++
++        /// <summary>
++        /// A value kept as a whole (e.g. an options object), or null if the file has none.
++        /// </summary>
++        public T? Get<T>(string section, string key)
++            where T : class
++        {
++            lock (sync)
++            {
++                try
++                {
++                    return root[section]?[key]?.ToObject<T>();
++                }
++                catch (Exception e)
++                {
++                    Logger.Error(e, $@"Could not read {section}.{key} from {filename}; using the defaults");
++                    return null;
++                }
++            }
++        }
++
++        /// <summary>
++        /// Saves a value kept as a whole (<see cref="Get{T}"/>).
++        /// </summary>
++        public void Set<T>(string section, string key, T value)
++            where T : class
++        {
++            lock (sync)
++            {
++                getSection(section)[key] = JToken.FromObject(value);
++                scheduleSave();
++            }
++        }
++
++        /// <summary>
++        /// Writes pending changes now (also used when the game closes).
++        /// </summary>
++        public void Flush()
++        {
++            if (storage == null)
++                return;
++
++            lock (writeLock)
++            {
++                string text;
++
++                lock (sync)
++                {
++                    if (!savePending)
++                        return;
++
++                    savePending = false;
++                    text = root.ToString(Formatting.Indented);
++                }
++
++                try
++                {
++                    using (var stream = storage.CreateFileSafely(filename))
++                    using (var writer = new StreamWriter(stream))
++                        writer.Write(text);
++                }
++                catch (Exception e)
++                {
++                    Logger.Error(e, $@"Could not save {filename}");
++                }
++            }
++        }
++
++        private Bindable<T> getOriginal<T>(string section, string key, T defaultValue, string? oldGameIniKey)
++        {
++            lock (sync)
++            {
++                string id = section + @"/" + key;
++
++                if (bindables.TryGetValue(id, out var existing))
++                    return (Bindable<T>)existing;
++
++                var bindable = new Bindable<T>(defaultValue);
++
++                if (tryRead(section, key, out T value))
++                    bindable.Value = value;
++                else if (oldGameIniKey != null && oldGameIni.TryGetValue(oldGameIniKey, out string? text) && tryParse(text, out value))
++                {
++                    bindable.Value = value;
++                    store(section, key, value, defaultValue);
++                }
++
++                bindable.BindValueChanged(e =>
++                {
++                    lock (sync)
++                        store(section, key, e.NewValue, defaultValue);
++                });
++
++                bindables[id] = bindable;
++                return bindable;
++            }
++        }
++
++        /// <summary>
++        /// Call with the lock held.
++        /// </summary>
++        private bool tryRead<T>(string section, string key, out T value)
++        {
++            value = default!;
++
++            if (root[section]?[key] is not JToken token)
++                return false;
++
++            try
++            {
++                value = token.ToObject<T>()!;
++                return true;
++            }
++            catch (Exception e)
++            {
++                Logger.Error(e, $@"Could not read {section}.{key} from {filename}; using the default");
++                return false;
++            }
++        }
++
++        /// <summary>
++        /// Call with the lock held.
++        /// </summary>
++        private void store<T>(string section, string key, T value, T defaultValue)
++        {
++            if (EqualityComparer<T>.Default.Equals(value, defaultValue))
++            {
++                if (root[section] is not JObject existing || existing[key] == null)
++                    return;
++
++                existing.Remove(key);
++
++                if (!existing.HasValues)
++                    root.Remove(section);
++            }
++            else
++                getSection(section)[key] = value == null ? JValue.CreateNull() : JToken.FromObject(value);
++
++            scheduleSave();
++        }
++
++        /// <summary>
++        /// Call with the lock held.
++        /// </summary>
++        private JObject getSection(string section)
++        {
++            if (root[section] is JObject existing)
++                return existing;
++
++            var created = new JObject();
++            root[section] = created;
++            return created;
++        }
++
++        /// <summary>
++        /// Call with the lock held. Several changes in a row (e.g. dragging a slider) become one write.
++        /// </summary>
++        private void scheduleSave()
++        {
++            if (storage == null || savePending)
++                return;
++
++            savePending = true;
++            Task.Delay(save_delay).ContinueWith(_ => Flush());
++        }
++
++        private static JObject? read(Storage storage)
++        {
++            try
++            {
++                using (var stream = storage.GetStream(filename, FileAccess.Read, FileMode.Open))
++                using (var reader = new StreamReader(stream))
++                    return JObject.Parse(reader.ReadToEnd());
++            }
++            catch (Exception e)
++            {
++                Logger.Error(e, $@"Could not read {filename}; using the defaults. The broken file was kept as {filename}.broken");
++
++                try
++                {
++                    storage.Move(filename, filename + @".broken");
++                }
++                catch
++                {
++                    // ignore.
++                }
++
++                return null;
++            }
++        }
++
++        private static Dictionary<string, string> readGameIni(Storage storage)
++        {
++            var values = new Dictionary<string, string>();
++
++            try
++            {
++                if (!storage.Exists(game_ini))
++                    return values;
++
++                using (var stream = storage.GetStream(game_ini, FileAccess.Read, FileMode.Open))
++                using (var reader = new StreamReader(stream))
++                {
++                    while (reader.ReadLine() is string line)
++                    {
++                        int equals = line.IndexOf('=');
++
++                        if (equals > 0)
++                            values[line[..equals].Trim()] = line[(equals + 1)..].Trim();
++                    }
++                }
++            }
++            catch (Exception e)
++            {
++                Logger.Error(e, $@"Could not read the old Patchsu settings from {game_ini}");
++            }
++
++            return values;
++        }
++
++        private static bool tryParse<T>(string text, out T value)
++        {
++            try
++            {
++                var type = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
++                value = (T)(type.IsEnum ? Enum.Parse(type, text) : Convert.ChangeType(text, type, CultureInfo.InvariantCulture));
++                return true;
++            }
++            catch
++            {
++                value = default!;
++                return false;
++            }
++        }
++
++        private static void moveOldDirectory(Storage storage)
++        {
++            if (!storage.ExistsDirectory(old_directory) || storage.ExistsDirectory(DIRECTORY))
++                return;
++
++            try
++            {
++                Directory.Move(storage.GetFullPath(old_directory), storage.GetFullPath(DIRECTORY));
++                Logger.Log($@"Patchsu: moved ""{old_directory}"" to ""{DIRECTORY}"".");
++            }
++            catch (Exception e)
++            {
++                Logger.Error(e, $@"Could not rename ""{old_directory}"" to ""{DIRECTORY}""");
++            }
++        }
++    }
++}
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index a5e1f93176..948a5cf4de 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -551,6 +551,9 @@ public override void SetHost(GameHost host)
+             // may be non-null for certain tests
+             Storage ??= host.Storage;
+ 
++            // Patchsu: every patch's settings (patchsu-osu/PatchsuSettings.json), read before game.ini is.
++            LocalPriority.PatchsuSettings.Load(Storage);
++
+             LocalConfig ??= UseDevelopmentServer
+                 ? new DevelopmentOsuConfigManager(Storage)
+                 : new OsuConfigManager(Storage);
+@@ -797,6 +800,7 @@ protected override void Dispose(bool isDisposing)
+ 
+             RulesetStore?.Dispose();
+             LocalConfig?.Dispose();
++            LocalPriority.PatchsuSettings.Current.Flush();
+ 
+             beatmapUpdater?.Dispose();
+ 
+diff --git a/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs b/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs
+index 3ac541eaa3..675ce90b9c 100644
+--- a/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs
++++ b/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs
+@@ -11,6 +11,7 @@
+ using osu.Game.Rulesets;
+ using osu.Game.Rulesets.Mods;
+ using osu.Game.Screens.Play.HUD;
++using osu.Game.Utils;
+ using osuTK;
+ 
+ namespace osu.Game.Overlays.Mods
+@@ -49,11 +50,17 @@ protected override void UpdateDisplay(Mod mod)
+         {
+             base.UpdateDisplay(mod);
+ 
+-            var incompatibleTypes = mod.IncompatibleMods;
+-
+             var allMods = ruleset.Value.CreateInstance().AllMods;
+ 
+-            incompatibleMods.Value = allMods.Where(m => m.GetType() != mod.GetType() && incompatibleTypes.Any(t => t.IsInstanceOfType(m))).Select(m => m.CreateInstance()).ToList();
++            // Patchsu: check both directions so vanilla mods show incompatible patch mods too,
++            // and filter out unplayable system placeholders (e.g. ScoreV2, PMR/ECH/SWG).
++            incompatibleMods.Value = allMods.Where(m => m is Mod candidate
++                                                        && candidate.GetType() != mod.GetType()
++                                                        && candidate.HasImplementation
++                                                        && (candidate.Type != ModType.System || candidate.UserPlayable)
++                                                        && ModUtils.AreIncompatible(mod, candidate))
++                                            .Select(m => m.CreateInstance())
++                                            .ToList();
+             incompatibleText.Text = incompatibleMods.Value.Any() ? "Incompatible with:" : "Compatible with all mods";
+         }
+     }
+diff --git a/osu.Game/Overlays/Mods/ModPresetPanel.cs b/osu.Game/Overlays/Mods/ModPresetPanel.cs
+index 01c4d76644..69f4110a8b 100644
+--- a/osu.Game/Overlays/Mods/ModPresetPanel.cs
++++ b/osu.Game/Overlays/Mods/ModPresetPanel.cs
+@@ -17,6 +17,7 @@
+ using osu.Game.Graphics.UserInterface;
+ using osu.Game.Resources.Localisation.Web;
+ using osu.Game.Rulesets.Mods;
++using osu.Game.Utils;
+ 
+ namespace osu.Game.Overlays.Mods
+ {
+@@ -94,7 +95,7 @@ protected override void Select()
+             // the non-system mod should take precedence.
+             // if this assumption is ever broken, this should be reconsidered.
+             var selectedSystemMods = selectedMods.Value.Where(mod => mod.Type == ModType.System &&
+-                                                                     !mod.IncompatibleMods.Any(t => Preset.Value.Mods.Any(t.IsInstanceOfType)));
++                                                                     !Preset.Value.Mods.Any(p => ModUtils.AreIncompatible(mod, p)));
+ 
+             // will also have the side effect of activating the preset (see `updateActiveState()`).
+             selectedMods.Value = Preset.Value.Mods.Concat(selectedSystemMods).ToArray();
+diff --git a/osu.Game/Overlays/Settings/SettingsFooter.cs b/osu.Game/Overlays/Settings/SettingsFooter.cs
+index a32dec4ca8..16ba4acfe7 100644
+--- a/osu.Game/Overlays/Settings/SettingsFooter.cs
++++ b/osu.Game/Overlays/Settings/SettingsFooter.cs
+@@ -2,6 +2,7 @@
+ // See the LICENCE file in the repository root for full licence text.
+ 
+ using System;
++using System.IO;
+ using osu.Framework.Allocation;
+ using osu.Framework.Development;
+ using osu.Framework.Graphics;
+@@ -14,6 +15,7 @@
+ using osu.Game.Graphics.UserInterface;
+ using osu.Game.Localisation;
+ using osu.Game.Rulesets;
++using Newtonsoft.Json;
+ using osuTK;
+ using osuTK.Graphics;
+ 
+@@ -31,6 +33,13 @@ private void load(OsuGameBase game, RulesetStore rulesets)
+ 
+             FillFlowContainer modes;
+ 
++            // Patchsu: the Patchsu version and the osu! release + tree it was built from, out of the patchsu-build.json
++            // Patchsu-CLI writes next to the game. Builds without one show the vanilla version line.
++            var build = PatchsuBuild.Read();
++            var buildDisplay = build?.OsuCommit != null ? new BuildDisplay(build.OsuLine, build.OsuTree) : new BuildDisplay(game.Version);
++            buildDisplay.Anchor = Anchor.TopCentre;
++            buildDisplay.Origin = Anchor.TopCentre;
++
+             Children = new Drawable[]
+             {
+                 modes = new FillFlowContainer
+@@ -47,14 +56,10 @@ private void load(OsuGameBase game, RulesetStore rulesets)
+                 {
+                     Anchor = Anchor.TopCentre,
+                     Origin = Anchor.TopCentre,
+-                    Text = game.Name,
++                    Text = build?.CliVersion != null ? $@"{game.Name} V{build.CliVersion}" : game.Name,
+                     Font = OsuFont.GetFont(size: 18, weight: FontWeight.Bold),
+                 },
+-                new BuildDisplay(game.Version)
+-                {
+-                    Anchor = Anchor.TopCentre,
+-                    Origin = Anchor.TopCentre,
+-                }
++                buildDisplay,
+             };
+ 
+             foreach (var ruleset in rulesets.AvailableRulesets)
+@@ -79,9 +84,51 @@ private void load(OsuGameBase game, RulesetStore rulesets)
+             }
+         }
+ 
++        private class PatchsuBuild
++        {
++            [JsonProperty(@"cliVersion")]
++            public string? CliVersion { get; set; }
++
++            [JsonProperty(@"osuCommit")]
++            public string? OsuCommit { get; set; }
++
++            [JsonProperty(@"osuBase")]
++            public string? OsuBase { get; set; }
++
++            [JsonProperty(@"osuTree")]
++            public string? OsuTree { get; set; }
++
++            public string OsuLine
++            {
++                get
++                {
++                    string commit = OsuCommit!.Length > 10 ? OsuCommit[..10] : OsuCommit;
++                    return OsuBase != null ? $@"osu! {OsuBase} · {commit}" : $@"osu! {commit}";
++                }
++            }
++
++            public static PatchsuBuild? Read()
++            {
++                string path = Path.Combine(AppContext.BaseDirectory, @"patchsu-build.json");
++
++                if (!File.Exists(path))
++                    return null;
++
++                try
++                {
++                    return JsonConvert.DeserializeObject<PatchsuBuild>(File.ReadAllText(path));
++                }
++                catch
++                {
++                    return null;
++                }
++            }
++        }
++
+         private partial class BuildDisplay : OsuAnimatedButton, IHasContextMenu
+         {
+             private readonly string version;
++            private readonly string? url;
+ 
+             [Resolved]
+             private OsuColour colours { get; set; } = null!;
+@@ -89,9 +136,10 @@ private partial class BuildDisplay : OsuAnimatedButton, IHasContextMenu
+             [Resolved]
+             private OsuGame? game { get; set; }
+ 
+-            public BuildDisplay(string version)
++            public BuildDisplay(string version, string? url = null)
+             {
+                 this.version = version;
++                this.url = url;
+ 
+                 Content.RelativeSizeAxes = Axes.Y;
+                 Content.AutoSizeAxes = AutoSizeAxes = Axes.X;
+@@ -101,7 +149,10 @@ public BuildDisplay(string version)
+             [BackgroundDependencyLoader]
+             private void load(ChangelogOverlay? changelog)
+             {
+-                Action = () => changelog?.ShowBuild(version);
++                if (url != null)
++                    Action = () => game?.OpenUrlExternally(url);
++                else
++                    Action = () => changelog?.ShowBuild(version);
+ 
+                 Add(new OsuSpriteText
+                 {
+diff --git a/osu.Game/Overlays/SettingsOverlay.cs b/osu.Game/Overlays/SettingsOverlay.cs
+index a82db88021..c9b7d17d78 100644
+--- a/osu.Game/Overlays/SettingsOverlay.cs
++++ b/osu.Game/Overlays/SettingsOverlay.cs
+@@ -17,6 +17,7 @@
+ using osu.Game.Overlays.Settings;
+ using osu.Game.Overlays.Settings.Sections;
+ using osu.Game.Overlays.Settings.Sections.Input;
++using osu.Game.LocalPriority;
+ using osu.Game.Rulesets;
+ using osuTK.Graphics;
+ 
+@@ -104,6 +105,10 @@ private void load(RulesetStore rulesets)
+                 new DebugSection()
+             });
+ 
++            // Patchsu: its own tab, right under Online (only when an applied patch has settings).
++            if (LocalPrioritySection.HasSubsections)
++                sections.Insert(sections.FindIndex(s => s is OnlineSection) + 1, new LocalPrioritySection());
++
+             var today = DateTimeOffset.Now;
+             if (today.Month == 4 && today.Day == 1)
+                 sections.Insert(9, new AfToggleSection());
+diff --git a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs b/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
+index bd7f3c2d6b..377960c9f6 100644
+--- a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
++++ b/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
+@@ -228,8 +228,8 @@ static IEnumerable<Mod> createDifficultyAdjustmentModCombinations(ReadOnlyMemory
+                 {
+                     (var nextSet, int nextCount) = flatten(remainingMods.Span[i]);
+ 
+-                    // Check if any mods in the next set are incompatible with any of the current set.
+-                    if (currentSet.SelectMany(m => m.IncompatibleMods).Any(c => nextSet.Any(c.IsInstanceOfType)))
++                    // Check if any mods in the next set are incompatible with any of the current set (in either direction).
++                    if (currentSet.Any(c => nextSet.Any(n => ModUtils.AreIncompatible(c, n))))
+                         continue;
+ 
+                     // Check if any mods in the next set are the same type as the current set. Mods of the exact same type are not incompatible with themselves.
+diff --git a/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs b/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs
+index 42b520ab26..6e381153a1 100644
+--- a/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs
++++ b/osu.Game/Rulesets/Mods/IApplicableToDifficulty.cs
+@@ -1,6 +1,8 @@
+ ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+ // See the LICENCE file in the repository root for full licence text.
+ 
++using System.Collections.Generic;
++using System.Linq;
+ using osu.Game.Beatmaps;
+ 
+ namespace osu.Game.Rulesets.Mods
+@@ -10,6 +12,11 @@ namespace osu.Game.Rulesets.Mods
+     /// </summary>
+     public interface IApplicableToDifficulty : IApplicableMod
+     {
++        int DifficultyAdjustmentOrder => 0;
++
++        static IEnumerable<IApplicableToDifficulty> InApplicationOrder(IEnumerable<Mod> mods)
++            => mods.OfType<IApplicableToDifficulty>().OrderBy(mod => mod.DifficultyAdjustmentOrder);
++
+         /// <summary>
+         /// Called post beatmap conversion. Can be used to apply changes to difficulty attributes.
+         /// </summary>
+diff --git a/osu.Game/Rulesets/Mods/IBeatmapVariant.cs b/osu.Game/Rulesets/Mods/IBeatmapVariant.cs
+new file mode 100644
+index 0000000000..3edae007de
+--- /dev/null
++++ b/osu.Game/Rulesets/Mods/IBeatmapVariant.cs
+@@ -0,0 +1,27 @@
++// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
++// See the LICENCE file in the repository root for full licence text.
++
++using System;
++using osu.Framework.Bindables;
++
++namespace osu.Game.Rulesets.Mods
++{
++    public interface IBeatmapVariant
++    {
++        BindableInt TransformationVersion { get; }
++        int DefaultTransformationVersion => 1;
++        int LatestTransformationVersion => 1;
++    }
++
++    public interface IRetrySeededMod : IHasSeed
++    {
++    }
++
++    public sealed class UnsupportedBeatmapVariantException : InvalidOperationException
++    {
++        public UnsupportedBeatmapVariantException(Mod mod, int version)
++            : base($"{mod.Name} variant version {version} is not supported by this client.")
++        {
++        }
++    }
++}
+diff --git a/osu.Game/Utils/ModUtils.cs b/osu.Game/Utils/ModUtils.cs
+index 8c45ba0666..169898dfd8 100644
+--- a/osu.Game/Utils/ModUtils.cs
++++ b/osu.Game/Utils/ModUtils.cs
+@@ -82,7 +82,14 @@ public static bool CheckCompatibleSet(IEnumerable<Mod> combination, [NotNullWhen
+                             continue;
+ 
+                         invalidMods ??= new List<Mod>();
+-                        invalidMods.Add(invalid);
++
++                        if (!invalidMods.Contains(invalid))
++                            invalidMods.Add(invalid);
++
++                        // Patchsu: patch mods can list incompatibilities one-way without editing vanilla mods.
++                        // Flag both sides of the conflict so callers drop incompatible selections either way.
++                        if (!invalidMods.Contains(mod))
++                            invalidMods.Add(mod);
+                     }
+                 }
+             }
+@@ -90,6 +97,18 @@ public static bool CheckCompatibleSet(IEnumerable<Mod> combination, [NotNullWhen
+             return invalidMods == null;
+         }
+ 
++        /// <summary>
++        /// Checks whether two <see cref="Mod"/>s conflict in either direction (supports one-way <see cref="Mod.IncompatibleMods"/>).
++        /// </summary>
++        public static bool AreIncompatible(Mod first, Mod second)
++        {
++            if (ReferenceEquals(first, second))
++                return false;
++
++            return first.IncompatibleMods.Any(t => t.IsInstanceOfType(second))
++                   || second.IncompatibleMods.Any(t => t.IsInstanceOfType(first));
++        }
++
+         /// <summary>
+         /// Checks that all <see cref="Mod"/>s in a combination appear within a set of allowed types.
+         /// </summary>
