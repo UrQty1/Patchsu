@@ -6,7 +6,7 @@ Most of this repository is written with AI agents and I easily accept AI things,
 
 Point your agent at [AGENTS.md](AGENTS.md), it lists the performance and patch rules I learned while tinkering.
 
-**Without 0001 nothing should build.** Every patch builds on the online restrictions. Pull requests that remove them, add write requests to the allow-list or submit anything to osu! servers won't be merged. Patches that connect to *other* servers (Akatsuki, Torii, etc.) are fine, as their own patch.
+**Without 0001 nothing should build.** Every patch builds on the online restrictions. Pull requests that remove them, add write requests to the allow-list or submit anything to osu! servers won't be merged. Patches that connect to *other* servers (Akatsuki, Gatari, etc.) are fine, as their own patch.
 
 ## Suggesting a feature / reporting a bug
 

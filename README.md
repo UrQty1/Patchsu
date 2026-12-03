@@ -22,10 +22,10 @@
 
 ## TL;DR
 
-### [Download already compiled version!](https://github.com/PorkingMane/Patchsu/releases/tag/Compiled-releases-v1)
+### [Download already compiled version!](https://github.com/UrQty1/Patchsu/releases/tag/Compiled-releases-v1)
 Those will stay on the same patch and will not auto-update, meaning you need to update it manually for now. This is open-beta test that ease entering experience to Patchsu from CLI tool to Download > Unpack > Launch.
 
-### [Download CLI tool that will set everything up for you automatically](https://github.com/PorkingMane/Patchsu/releases)
+### [Download CLI tool that will set everything up for you automatically](https://github.com/UrQty1/Patchsu/releases)
 Takes ~2 minutes max if you have medium-power PC, but initial setup needs to be done only once, then you just click enter a few times and everything is updated to latest, available on github, patch version.
 I know that people hate when they need to research and do stuff when they just want to try things out, so there is also a GOLang based CLI tool that will guide you through everything you need to do and a short description of every patch if you forget something. I think this works on every version, but tested on Windows/Linux only and by 2 people only. If it doesn't work, please open an issue/download already compiled version
 

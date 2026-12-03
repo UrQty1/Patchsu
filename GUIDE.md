@@ -14,7 +14,7 @@ and builds everything. This guide is for doing the same by hand with the scripts
 ## 1. Get the source
 
 ```sh
-git clone --recurse-submodules --shallow-submodules https://github.com/PorkingMane/Patchsu.git
+git clone --recurse-submodules --shallow-submodules https://github.com/UrQty1/Patchsu.git
 cd Patchsu/Patchsu
 ```
 

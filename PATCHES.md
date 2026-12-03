@@ -61,7 +61,7 @@ Also automatically re-enable/unmuffle music whenever entering beatmap
 - Adds `scoredate`,`datescore`,`playdate` search function. For example `playdate<=180d` will search for scores that are set within 180 days from now and show you those beatmaps. `<` `>` and `=` works as filters, as well as days `<30d`, weeks `>4w`, months `=1m` and years `<2y`. Example use case - whenever you import scores from Bancho to local profile you can filter out by date and remember your old maps without going through profile. Also works with `!` to exclude them
 
 # Patch 0004. Pause PP Penalty (Require 0002)
-First patch that requires local profiles to compile. I found out that Torii implemented skin element that counts your pauses in play, then found out that on any ranked play this will reduce your PP by 7% and it stacks, so 7% - 14% - 21% and so on. This worked on EVERY ranked play without an option to toggle... which is weird, so I added this in Settings > Patchsu > Patch 0004.
+First patch that requires local profiles to compile. I found out that Ritsu implemented skin element that counts your pauses in play, then found out that on any ranked play this will reduce your PP by 7% and it stacks, so 7% - 14% - 21% and so on. This worked on EVERY ranked play without an option to toggle... which is weird, so I added this in Settings > Patchsu > Patch 0004.
 0002 Dependency is here to actually track those pauses in .json file rather than adding counter directly to lazer database
 
 ## Features:
@@ -140,18 +140,13 @@ Remember osu!stable collection view? Think this but inside your lazer collection
 ^ - Whenever you right click on beatmap/mapset, there is a 'Collection' section in the menu, which on hover show all your collections. Initially those menus are not clickable, however with this patch collections that are parents (so they show all subcollections) are clickable.
 
 # Patch 0500. Mods ported from Ritsu client
-Ritsu is a fork of Torii... which is a fork of osu!lazer with custom patches applied on top, so its a double-hop updates. Rather, I ported everything over to clean lazer, because I trust peppy more than Torii
+Ritsu is a fork of Torii, which is a fork of osu!lazer with custom patches applied on top, so it's a double-hop to update. Rather, I ported everything over to clean lazer, because I trust peppy more.
 
 ## Features:
 - Streamline, most long streams will be converted in single-tap jumps that follow stream pattern with occasional tripples/small streams
 - One eye, halves approach rate
 - Decoy Circles, spawn Decoys near single notes with configurable Minimum Interval between each (in beats), appearance (Gray or use Combo color) and numbers on them (Either a cross, think fruit ninja bombs; Combo number from 0 to 9; Actual combo number). My personal favorite from all of new mods, its surprisingly fun to play with, for me at least :D
 - Reversed sliders, make slider head appears on other end if sliders has no reverse arrows
-
-# Patch 0501. Mods ported from Torii client
-As stated above... I don't really like how there is big dependency chains while there is an active osu!lazer development happening as well, so its easier to update/port features to clean lazer than hoping for updates
-
-## Features:
 - Hit sounder, hit sounds follows your clicks rather than objects with a few settings
 - Pitch adjust, configures pitch of a song without actually speeding/slowing the map, useful if you run into copyright :D
 

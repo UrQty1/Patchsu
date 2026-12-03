@@ -1,5 +1,46 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-04 · 0001a/0500/0501 Streamline bursts, RandomV2 literal streams and spacing rework (from StreamProto)
+
+- **0001a** `ModSelectOverlay.updateCustomisation`: the customise button only counts settings without `HideInSettings`, so mods whose
+  only setting is the hidden `TransformationVersion` no longer light up the cog.
+- **0500** `OsuModHalfStream` (Streamline): streams become groups of "Burst size" notes (0-16, 0 = Auto from the map's most common 3-6 note
+  burst, fallback 3) separated by "Beat skips" removed 1/4 notes (1-8, default 1). New combos of removed notes move to the next kept note.
+  Runs shorter than `max(7, burst + skips + 1)` stay. Old Streamline replays change (maintainer accepted).
+- **0501** RandomV2: section headers (Randomize / Patternize), "Per note type" default with old-score fallback, Literal shaped streams
+  (closed shapes traced once, clearance growth, hub/crossing spreading, Spiral pattern), Burst spacing for every burst (map distance above 1x),
+  Exponential -> Equalize (pulled halfway to the map's per-type average; old expo replays change, maintainer accepted), spacing tooltip per note type,
+  `FastCircle` previews (102 -> 38 draw calls), allocation-free `OriginalStateStore` / `Reposition`.
+  Random and Circle Generation stay compatible with RandomV2 (the prototype had made them incompatible; reverted per `ModCompatibilitySyncTest`).
+  Flow-mode and no-pattern output unchanged (`RandomV2StreamMetrics.Compat` 60/60 in the prototype).
+- Tests: `OsuModStreamlineGroupsTest` added to `p500-tests`; new `p501-tests` with `OsuModRandomV2LiteralStreamTest`, `RandomV2StreamMetrics`
+  (Explicit, needs `RV2_MAPS`) and `RandomV2SettingsScrollTestScene`. Full stack, `0500`, `0501`, `0500 + 0501 + 0502` (without `0005`) and Vanilla+
+  build `osu.Desktop` (Release) with 0 warnings. `TestSceneOsuModRandomV2Settings` updated for the new defaults (shared list
+  tests pick "one list for all notes" first; Equalize has no "above 1.0x" note). Work + opt tests: `osu.Game.Tests` 318/318,
+  `osu.Game.Rulesets.Osu.Tests` 137/138 (only pre-existing `TestSpacingSliderShowsPreview` fails); p1000-tests not run.
+
+## 2026-12-02 · 0001a/0500/0501/0502 Symmetric mod compatibility, tooltip filtering, and synced custom mod pairs
+
+- **0001a** `ModUtils`: `CheckCompatibleSet` now adds both `invalid` and `mod` (avoiding duplicates) when any `IncompatibleMods` entry matches in either direction, reverting the narrower `UserModSelectOverlay.cs` hunk so all `CheckCompatibleSet` callers (`UserModSelectOverlay`, `SoloSongSelect`, `SkinEditorOverlay`) behave symmetrically without modifying vanilla mod files (`0005`/`0008` untouched). Added `ModUtils.AreIncompatible(Mod, Mod)` and updated `ModPresetPanel.Select` and `DifficultyCalculator.CreateDifficultyAdjustmentModCombinations` to check both directions.
+- **0001a** `IncompatibilityDisplayingTooltip.UpdateDisplay`: switched to `ModUtils.AreIncompatible` (so vanilla mod tooltips such as `Hidden` show incompatible patch mods such as `Mafham`) and filtered to `candidate.HasImplementation && (candidate.Type != ModType.System || candidate.UserPlayable)`, hiding unplayable system mods (`PMR`, `ECH`, `SWG`, `SV2`) while keeping `TD`, `AT`, and `CN`.
+- **0500** `OsuModBeatmapVariant`: added `RANDOM_V2_TYPE_NAME`, `MAFHAM_TYPE_NAME`, and `OptionalTypes(params string[])`; synced `OsuModCircleGeneration`, `OsuModNoSliding`, `OsuModSpacingAdjust`, and `OsuModSpacingOvertime` with `OsuModBeatmapVariant` / `RandomV2`, `OsuModMissChallenge` with `ModSuddenDeath`, and `OsuModDecoyCircles` / `OsuModOneEye` optionally with `OsuModMafham`.
+- **0501** `OsuModRandomV2`: added `OsuModBeatmapVariant` to `optionalIncompatibleTypes()`.
+- **0502** `OsuModMafham`: added `optionalIncompatibleTypes()` (`System.Type.GetType`) for `OsuModDecoyCircles` and `OsuModOneEye`.
+- Tests: added `ModCompatibilitySyncTest` and `TestSceneModCompatibilitySync` in `Patchsu/work/p500-tests/`. Verified clean apply and Release build (0 warnings, 0 errors, `-warnaserror`) for `0001 + 0001a + 0500`, `0001 + 0001a + 0501`, `0001 + 0001a + 0502`, `0001 + 0001a + 0500 + 0501 + 0502` (without `0005`), `Vanilla+`, and the full stack (with `0005`). `ModUtilsTest`, `MultiModIncompatibilityTest`, `DifficultyAdjustmentModCombinationsTest`, and `TestSceneModPresetPanel` passed (88/88); new `ModCompatibilitySyncTest` + `TestSceneModCompatibilitySync` + `TestOneWayIncompatibleSwap` + `ModCompatibilityOverridesTest` passed (42/42); `work/*-tests` (excluding `p1000-tests`) and `work/opt-tests` passed 98/100 in `osu.Game.Rulesets.Osu.Tests` (2 pre-existing/unrelated failures: `TestSceneOsuModMafham.TestWholeMapShownAtOnce` and `TestSceneOsuModRandomV2Settings.TestSpacingSliderShowsPreview`) and 451/452 in `osu.Game.Tests` (`TestSceneModSelectOverlay.TestSearchFocusChangeViaClick` failed; all work/opt tests in `osu.Game.Tests` passed).
+
+## 2026-12-01 · 0010 Beatmaps in both parent and sub-collections show in both; folder count shows own sets only
+
+- **0010** `BeatmapCarouselFilterGrouping.CollectionFolders`: removed the ancestor deduplication (`md5ToFolders` filtering and
+  `BuildParent` / `ancestors`), so beatmaps added to both a parent collection and its sub-collection(s) appear in both (in
+  `Group by: Collections` and in both the sub-folder and loose list under the `Collection` filter with `Group by: None`).
+- Replaced `headerChain` with passing each folder's `header` directly into `emitContents` / `emitItems`, so a folder's
+  count pill (`NestedItemCount`) counts only the sets (or beatmaps when ungrouped) directly in that folder, not sub-folders.
+- Tests: updated `TestSceneBeatmapCarouselCollectionFolders` (`TestStructure`, `TestBeatmapInParentAndSubFolderInBoth`) and
+  `TestSceneSongSelectCollectionFolders` (`TestCollectionFilterUpdatesOnChange`) in `p10-tests`. Vanilla+ and full stack
+  build `osu.Desktop` (Release) with 0 warnings; all `osu.Game.Tests` work tests pass (350 passed, 1 skipped
+  `TestLoginChatAndLeaderboard`) and `osu.Game.Rulesets.Osu.Tests` work tests pass 65/66 (only pre-existing
+  `TestSpacingSliderShowsPreview` in `p500-tests` failed).
+
 ## 2026-11-28 · 0001 Settings footer shows the Patchsu version and the osu! tree it was built from
 
 - **0001** `SettingsFooter`: "Patchsu V1.1" / "osu! 2026.1117.0+6 · 8cb6e6e68d", from `patchsu-build.json` next to the binary;
@@ -231,13 +272,12 @@ Changelog go in patch numerical order, so 0001 will be first and 1000 will be la
   without the fix and passes with it; the user's two plays copied from their realm: 227.6 vs 180.4 pp, sorted right.
   Full stack 0 warnings, p2 / p3 / opt tests 119/119.
 
-## 2026-11-27 · 0500 / 0501 / 0502 New mod icons
+## 2026-11-27 · 0500 / 0502 New mod icons
 
 - **0500** New icons for Decoy Circles, Miss Challenge and No Sliding; RandomV2 gets its own icon (`ritsu-random-v2.png`,
-  `OsuIcon.ModRandomV2`) instead of stock Random.
-- **0501** New Pitch Adjust icon; Hit Sounder gets its own icon (`torii-hit-sounder.png`, `OsuIcon.ModHitSounder`) instead of Metronome.
+  `OsuIcon.ModRandomV2`) instead of stock Random; Pitch Adjust icon and Hit Sounder icon (`ritsu-hit-sounder.png`, `OsuIcon.ModHitSounder`) instead of Metronome.
 - **0502** Click Control and Mafham get mod icons (`mcosu-*.png`) instead of acronyms. 0502 embeds them itself (OsuIcon entries,
-  osu.Game resource store, csproj item), placed so it applies with or without 0500/0501.
+  osu.Game resource store, csproj item), placed so it applies with or without 0500.
 - All icons 120x84 white on transparent like the stock ones, from the maintainer's FigCraft file (`assets/`).
 - Bigger after an in-game check: Decoy Circles, Click Control (x1.35), Miss Challenge, No Sliding, Mafham (x1.4, up to
   106 px wide) and Hit Sounder (x1.1). Pitch Adjust unchanged.
@@ -481,13 +521,12 @@ ported from other clients, **1000+** custom server patches. **Everything below t
 | 0008 | `0008-Mod-Compatability.patch` | 0011 `0011-mod-compatibility.patch` |
 | 0009 | `0009-No-Fail-Disable.patch` | 0012 `0012-no-fail-pp.patch` |
 | 0010 | `0010-Collection-Folders.patch` | 0013 `0013-collection-folders.patch` |
-| 0500 | `0500-Ritsu-Mods.patch` | 0003 `0003-mods-from-Ritsu.patch` (+ old 0007b) |
-| 0501 | `0501-Torii-Mods.patch` | 0004 `0004-mods-from-Torii.patch` (+ old 0007c) |
+| 0500 | `0500-Ritsu-Mods.patch` | 0003 `0003-mods-from-Ritsu.patch` (+ old 0007b / 0007c) |
 | 0502 | `0502-McOsu-Mods.patch` | 0009 `0009-mcosu-mods.patch` |
 | 1000 | `1000-Mamestagram-Server.patch` (local only, gitignored) | 0101 `0101-mamestagram-server.patch` |
 
 What changed with it:
-- **Apply order.** Glob / manifest order is now 0001 … 0010, then 0500 … 0502, then 1000: the Ritsu, Torii and McOsu mods
+- **Apply order.** Glob / manifest order is now 0001 … 0010, then 0500 … 0502, then 1000: the Ritsu and McOsu mods
   apply *after* the other patches instead of between them. Checked: every patch applies cleanly in the new order and the
   full stack gives the same source tree as the old order (apart from the renamed comments).
 - **Patch contents.** Only comments, patch headers and `PatchNumber` changed; no code behaviour. Settings → Patchsu
@@ -498,7 +537,7 @@ What changed with it:
   rename itself; the settings change below then moved it into `PatchsuSettings.json`.) Mentions of the old split patches 0007b / 0007c are marked "old numbering".
 - **`patches.meta.json`:** new ids, files and `needs`, entries in the new order, Vanilla+ is now
   `0003, 0003b, 0005, 0006, 0007, 0010`. Display names follow the file names: "Offline fix", "Scoreswithmod search",
-  "Replay toggles", "PP aware carousel", "Mod compatability", "No Fail disable", "Ritsu mods", "Torii mods".
+  "Replay toggles", "PP aware carousel", "Mod compatability", "No Fail disable", "Ritsu mods".
 - **Patchsu-CLI:** saved selections (`Patchsu-CLI.json`) and installed builds (`patchsu-build.json`) now carry
   `"idScheme": 2`; files without it are moved to the new ids when read (`manifest.MigrateIDs`, old 0007b / 0007c are
   dropped). Tests use the new ids; the bundled patch copy was regenerated. An *older* CLI binary reading the new manifest
@@ -531,10 +570,10 @@ What changed with it:
 - **0002** Clicking a failed / quit play in Recent Plays opens its beatmap in song select.
 - **0002** Fix: replayless plays on the song select leaderboard now also offer "Transfer score", PP exclusion and Delete.
 - **0003 / 0004 / 0009** Added mods now come after osu!'s own mods in every mod select column; RandomV2 sits right under Random.
-- **0003 / 0004 / 0007** 0007a is now just **0007**; the 0007b / 0007c replay toggles moved into 0003 (Ritsu mods) and 0004
-  (Torii mods) and switch on by themselves when 0007 is applied. 0003 / 0004 still build without 0007.
+- **0003 / 0007** 0007a is now just **0007**; the 0007b / 0007c replay toggles moved into 0003 (Ritsu mods)
+  and switch on by themselves when 0007 is applied. 0003 still builds without 0007.
 - **0003 / 0009** Fix: "from Modosu / Ritsu / McOsu" plaque text could get stuck in the wrong selected colour.
-- **0003 / 0004** Mod plaques are capitalised: "from Modosu", "from Ritsu", "from Torii".
+- **0003** Mod plaques are capitalised: "from Modosu", "from Ritsu".
 - **0005** New "Random" carousel sort (like F2 over and over; sets shuffled as wholes). Reshuffles when chosen again or on reopening song select.
 - **0005** Leaderboard star rating moved next to the "Max Combo" caption so it lines up on every row.
 - **0007** Bloom can be switched off in replays (the cursor eases back to normal size).
@@ -561,10 +600,10 @@ The repository goes public with these patches (see [PATCHES.md](PATCHES.md) for 
 
 - **0001** Online restrictions: read-only allow-list for osu! requests, no submission / multiplayer / chat / update checks.
 - **0002** Local profiles: profile page, local/unranked/unranked mod combinations/relax and autopilot/regular PP submission, estimated rank, auto-switch rules, local tags, Sudden Death / Perfect Death profiles that delete themselves whenever you trigger SD/PF, replay import / export, PP exclusions, failed plays in Recent Plays.
-- **0003** Mods from Ritsu, **0004** Mods from Torii.
+- **0003** Mods from Ritsu.
 - **0005** Interface adjustments (reversed sorts, PP leaderboard sort, holding shift moves text ticker by 1).
 - **0006** Pause PP penalty with a pause counter skin component.
-- **0007a / 0007b / 0007c** Replay mod toggles for vanilla, Ritsu and Torii mods.
+- **0007a / 0007b / 0007c** Replay mod toggles for vanilla and Ritsu mods.
 - **0008** PP simulation on a results-style screen; "Fix choke" turns misses into 100s (left click) or 300s (right click) and leaves slider ends alone.
 - **0010** Perfect-play PP sorting and Farmability (from Ritsu). PP bar coloured like the star rating bar, capped at "1,000+" (setting to uncap).
 - **0011** Unrestrict different mods compatibility.
@@ -599,7 +638,7 @@ Only the bigger things are listed. The number next to each day is how many times
 
 #### 23 November · 9 changes
 - Pick your own profile page colour in settings.
-- Grow / Deflate can be turned off in replays too, plus replay toggles for the Torii mods (0007c).
+- Grow / Deflate can be turned off in replays too, plus replay toggles for the Ritsu mods (0007c).
 - Sudden Death / Perfect Death profiles name themselves ("SD Profile 3").
 - **PP simulation (0008)**: type in any accuracy, combo or misses and see what the play would be worth.
 - The pause counter got its own section in the skin editor.
@@ -617,7 +656,7 @@ Only the bigger things are listed. The number next to each day is how many times
 
 #### 21 November · 9 changes
 - The profile page got redone to look like the profile on the osu! website.
-- Mods from Ritsu (0003) and Torii (0004) became their own optional patches, usable alone or together.
+- Mods from Ritsu (0003) became their own optional patch.
 - First interface tweaks (0005): reverse any sort with right-click, sort the leaderboard by PP, right-click the star rating bar,
   middle-click "Now playing" to mute.
 - Pausing can cost you PP if you want it to (0006).
