@@ -1,0 +1,313 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.5)'
+        required: true
+        default: 'v1.5'
+      draft:
+        description: 'Create release as draft'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.info.outputs.tag }}
+      version: ${{ steps.info.outputs.version }}
+      draft: ${{ steps.info.outputs.draft }}
+    steps:
+      - name: Resolve release metadata
+        id: info
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            DRAFT="true"
+          else
+            TAG="${{ inputs.tag }}"
+            DRAFT="${{ inputs.draft }}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "draft=$DRAFT" >> "$GITHUB_OUTPUT"
+
+  cli:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Run Patchsu-CLI tests
+        working-directory: Patchsu-CLI
+        run: go test ./...
+
+      - name: Build Patchsu-CLI binaries and patch bundle
+        run: |
+          ./Patchsu-CLI/build-release.sh "${{ needs.meta.outputs.version }}"
+          mkdir -p release-assets
+          cp Patchsu-CLI/dist/* release-assets/
+          ./Patchsu-CLI/dist/Patchsu-CLI-linux-amd64 make-release \
+            --local Patchsu/patches \
+            --tag "${{ needs.meta.outputs.tag }}" \
+            --out release-assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-and-patches
+          path: release-assets/*
+
+  game-linux:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Apply patches and publish linux-x64
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --shared --no-tags Patchsu/osu-lazer work-src
+          pushd work-src
+          mapfile -d '' -t PATCHES < <(printf '%s\0' ../Patchsu/patches/0*.patch | LC_ALL=C sort -z)
+          for p in "${PATCHES[@]}"; do
+            echo "==> Applying $(basename "$p")"
+            git apply --whitespace=nowarn "$p"
+          done
+          cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
+          dotnet publish osu.Desktop/osu.Desktop.csproj \
+            -c Release -r linux-x64 --self-contained true \
+            -o ../out/linux-x64 \
+            -p:DebugType=None \
+            -p:ServerGarbageCollection=true \
+            -p:ConcurrentGarbageCollection=true \
+            -p:RetainVMGarbageCollection=true \
+            -p:TieredPGO=true \
+            -p:PublishReadyToRun=true
+          popd
+          mv -f out/linux-x64/osu! out/linux-x64/Patchsu
+          chmod +x out/linux-x64/Patchsu
+          python3 - Patchsu/patches/patches.meta.json "${{ needs.meta.outputs.version }}" "${{ needs.meta.outputs.tag }}" out/linux-x64/patchsu-build.json <<'PY'
+          import json, sys, datetime
+          m = json.load(open(sys.argv[1]))
+          info = {
+            "name": "Patchsu",
+            "patches": [p["id"] for p in m["patches"] if p["id"].startswith("0")],
+            "release": sys.argv[3],
+            "osuCommit": m["osuCommit"],
+            "osuBase": m["osuBase"],
+            "osuTree": m["osuRepo"].rstrip("/") + "/tree/" + m["osuCommit"],
+            "cliVersion": sys.argv[2],
+            "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+          }
+          json.dump(info, open(sys.argv[4], "w"), indent=2)
+          PY
+
+      - name: Package AppImage and zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p tools release-assets
+          curl -fsSL https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o tools/appimagetool
+          chmod +x tools/appimagetool
+          bash Patchsu/packaging/make_appimage.sh out/linux-x64 release-assets/Patchsu-linux-x64.AppImage assets/logo.png x86_64 "$PWD/tools/appimagetool"
+          (cd out/linux-x64 && zip -qr -9 "$GITHUB_WORKSPACE/release-assets/Patchsu-linux-x64.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-linux-x64
+          path: release-assets/*
+
+  game-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Apply patches and publish win-x64
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --shared --no-tags Patchsu/osu-lazer work-src
+          pushd work-src
+          mapfile -d '' -t PATCHES < <(printf '%s\0' ../Patchsu/patches/0*.patch | LC_ALL=C sort -z)
+          for p in "${PATCHES[@]}"; do
+            echo "==> Applying $(basename "$p")"
+            git apply --whitespace=nowarn "$p"
+          done
+          cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
+          dotnet publish osu.Desktop/osu.Desktop.csproj \
+            -c Release -r win-x64 --self-contained true \
+            -o ../out/win-x64 \
+            -p:DebugType=None \
+            -p:ServerGarbageCollection=true \
+            -p:ConcurrentGarbageCollection=true \
+            -p:RetainVMGarbageCollection=true \
+            -p:TieredPGO=true \
+            -p:PublishReadyToRun=true
+          popd
+          mv -f out/win-x64/osu!.exe out/win-x64/Patchsu.exe
+          python - Patchsu/patches/patches.meta.json "${{ needs.meta.outputs.version }}" "${{ needs.meta.outputs.tag }}" out/win-x64/patchsu-build.json <<'PY'
+          import json, sys, datetime
+          m = json.load(open(sys.argv[1]))
+          info = {
+            "name": "Patchsu",
+            "patches": [p["id"] for p in m["patches"] if p["id"].startswith("0")],
+            "release": sys.argv[3],
+            "osuCommit": m["osuCommit"],
+            "osuBase": m["osuBase"],
+            "osuTree": m["osuRepo"].rstrip("/") + "/tree/" + m["osuCommit"],
+            "cliVersion": sys.argv[2],
+            "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+          }
+          json.dump(info, open(sys.argv[4], "w"), indent=2)
+          PY
+
+      - name: Package portable self-extracting exe and zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          python - out/win-x64 release-assets/Patchsu-win-x64.zip <<'PY'
+          import os, sys, zipfile
+          src, dst = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for r, _, files in os.walk(src):
+              for fn in sorted(files):
+                full = os.path.join(r, fn)
+                zf.write(full, os.path.relpath(full, src).replace(os.sep, "/"))
+          PY
+          python Patchsu/packaging/make_win_sfx.py release-assets/Patchsu-win-x64.zip release-assets/Patchsu-win-x64.exe --arch amd64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-win-x64
+          path: release-assets/*
+
+  game-macos:
+    needs: meta
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [osx-arm64, osx-x64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Apply patches and publish ${{ matrix.rid }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --shared --no-tags Patchsu/osu-lazer work-src
+          pushd work-src
+          mapfile -d '' -t PATCHES < <(printf '%s\0' ../Patchsu/patches/0*.patch | LC_ALL=C sort -z)
+          for p in "${PATCHES[@]}"; do
+            echo "==> Applying $(basename "$p")"
+            git apply --whitespace=nowarn "$p"
+          done
+          cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
+          dotnet publish osu.Desktop/osu.Desktop.csproj \
+            -c Release -r "${{ matrix.rid }}" --self-contained true \
+            -o "../out/${{ matrix.rid }}" \
+            -p:DebugType=None \
+            -p:ServerGarbageCollection=true \
+            -p:ConcurrentGarbageCollection=true \
+            -p:RetainVMGarbageCollection=true \
+            -p:TieredPGO=true \
+            -p:PublishReadyToRun=true
+          popd
+          mv -f "out/${{ matrix.rid }}/osu!" "out/${{ matrix.rid }}/Patchsu"
+          chmod +x "out/${{ matrix.rid }}/Patchsu"
+          python3 - Patchsu/patches/patches.meta.json "${{ needs.meta.outputs.version }}" "${{ needs.meta.outputs.tag }}" "out/${{ matrix.rid }}/patchsu-build.json" <<'PY'
+          import json, sys, datetime
+          m = json.load(open(sys.argv[1]))
+          info = {
+            "name": "Patchsu",
+            "patches": [p["id"] for p in m["patches"] if p["id"].startswith("0")],
+            "release": sys.argv[3],
+            "osuCommit": m["osuCommit"],
+            "osuBase": m["osuBase"],
+            "osuTree": m["osuRepo"].rstrip("/") + "/tree/" + m["osuCommit"],
+            "cliVersion": sys.argv[2],
+            "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+          }
+          json.dump(info, open(sys.argv[4], "w"), indent=2)
+          PY
+
+      - name: Package signed Patchsu.app into .dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          python3 Patchsu/packaging/make_dmg.py \
+            "out/${{ matrix.rid }}" \
+            "release-assets/Patchsu-${{ matrix.rid }}.dmg" \
+            --logo assets/logo.png \
+            --version "${{ needs.meta.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-${{ matrix.rid }}
+          path: release-assets/*
+
+  release:
+    needs: [meta, cli, game-linux, game-windows, game-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release and attach all binaries
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: Patchsu ${{ needs.meta.outputs.tag }}
+          draft: ${{ needs.meta.outputs.draft == 'true' }}
+          generate_release_notes: true
+          files: all-assets/*
