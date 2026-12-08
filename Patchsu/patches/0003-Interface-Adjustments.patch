@@ -1,3 +1,16 @@
+diff --git a/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs b/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs
+index 3180661b0c..4ac94445f4 100644
+--- a/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs
++++ b/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs
+@@ -15,6 +15,8 @@ public partial class OsuContextMenuContainer : ContextMenuContainer
+ 
+         protected override Menu CreateMenu() => menu = new OsuContextMenu(true);
+ 
++        public bool IsMenuOpen => menu?.State == MenuState.Open;
++
+         public void CloseMenu()
+         {
+             menu.Close();
 diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
 index 1135b21114..e0c245cd84 100644
 --- a/osu.Game/Graphics/OsuIcon.cs
@@ -953,8 +966,471 @@ index 4d7685aec9..581ef3d830 100644
                  case LeaderboardSortMode.Accuracy:
                      return scores.OrderByDescending(s => s.Accuracy).ThenByDescending(s => s.TotalScore);
  
+diff --git a/osu.Game/Screens/Play/GameplayState.cs b/osu.Game/Screens/Play/GameplayState.cs
+index be855e203b..28f778a90f 100644
+--- a/osu.Game/Screens/Play/GameplayState.cs
++++ b/osu.Game/Screens/Play/GameplayState.cs
+@@ -3,14 +3,22 @@
+ 
+ using System;
+ using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Threading;
++using System.Threading.Tasks;
++using osu.Framework.Audio.Track;
+ using osu.Framework.Bindables;
++using osu.Framework.Graphics.Textures;
+ using osu.Game.Audio;
+ using osu.Game.Beatmaps;
+ using osu.Game.Rulesets;
++using osu.Game.Rulesets.Difficulty;
+ using osu.Game.Rulesets.Judgements;
+ using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
++using osu.Game.Skinning;
+ using osu.Game.Storyboards;
+ 
+ namespace osu.Game.Screens.Play
+@@ -116,5 +124,84 @@ public GameplayState(
+         public void ApplyResult(JudgementResult result) => lastJudgementResult.Value = result;
+ 
+         public void ApplySamples(ISampleInfo[] samples) => lastPlayedSamples.Value = samples;
++
++        private readonly Lock timedDifficultyAttributesLock = new Lock();
++        private Task<List<TimedDifficultyAttributes>>? timedDifficultyAttributesTask;
++        private readonly CancellationTokenSource timedDifficultyAttributesCancellation = new CancellationTokenSource();
++
++        /// <summary>
++        /// Patchsu: returns a single lazily started timed difficulty calculation shared across HUD components
++        /// (such as <see cref="HUD.PerformancePointsCounter"/> and <see cref="HUD.LiveStarRating"/>) for this play.
++        /// </summary>
++        internal Task<List<TimedDifficultyAttributes>> GetTimedDifficultyAttributesAsync(BeatmapDifficultyCache difficultyCache)
++        {
++            lock (timedDifficultyAttributesLock)
++            {
++                if (timedDifficultyAttributesTask == null)
++                {
++                    var clonedMods = Mods.Select(m => m.DeepClone()).ToArray();
++                    var gameplayWorkingBeatmap = new GameplayWorkingBeatmap(Beatmap);
++                    timedDifficultyAttributesTask = difficultyCache.GetTimedDifficultyAttributesAsync(gameplayWorkingBeatmap, Ruleset, clonedMods,
++                        timedDifficultyAttributesCancellation.Token);
++                }
++
++                return timedDifficultyAttributesTask;
++            }
++        }
++
++        /// <summary>
++        /// Patchsu: stops the shared timed difficulty calculation when the play is disposed (like <see cref="HUD.PerformancePointsCounter"/> used to).
++        /// </summary>
++        internal void CancelTimedDifficultyAttributes() => timedDifficultyAttributesCancellation.Cancel();
++
++        /// <summary>
++        /// Patchsu: binary-searches <paramref name="timedAttributes"/> for the last entry at or before <paramref name="time"/>
++        /// without allocating a search key.
++        /// </summary>
++        internal static DifficultyAttributes? FindTimedDifficultyAttributes(List<TimedDifficultyAttributes>? timedAttributes, double time)
++        {
++            if (timedAttributes == null || timedAttributes.Count == 0)
++                return null;
++
++            int low = 0;
++            int high = timedAttributes.Count - 1;
++
++            while (low <= high)
++            {
++                int mid = low + ((high - low) >> 1);
++
++                if (timedAttributes[mid].Time <= time)
++                    low = mid + 1;
++                else
++                    high = mid - 1;
++            }
++
++            return timedAttributes[high < 0 ? 0 : high].Attributes;
++        }
++
++        // TODO: This class shouldn't exist, but requires breaking changes to allow DifficultyCalculator to receive an IBeatmap.
++        private sealed class GameplayWorkingBeatmap : WorkingBeatmap
++        {
++            private readonly IBeatmap gameplayBeatmap;
++
++            public GameplayWorkingBeatmap(IBeatmap gameplayBeatmap)
++                : base(gameplayBeatmap.BeatmapInfo, null)
++            {
++                this.gameplayBeatmap = gameplayBeatmap;
++            }
++
++            public override IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken cancellationToken)
++                => gameplayBeatmap;
++
++            protected override IBeatmap GetBeatmap() => gameplayBeatmap;
++
++            public override Texture GetBackground() => throw new NotImplementedException();
++
++            protected override Track GetBeatmapTrack() => throw new NotImplementedException();
++
++            protected internal override ISkin GetSkin() => throw new NotImplementedException();
++
++            public override Stream GetStream(string storagePath) => throw new NotImplementedException();
++        }
+     }
+ }
+diff --git a/osu.Game/Screens/Play/HUD/ArgonLiveStarRating.cs b/osu.Game/Screens/Play/HUD/ArgonLiveStarRating.cs
+new file mode 100644
+index 0000000000..7f26dcd425
+--- /dev/null
++++ b/osu.Game/Screens/Play/HUD/ArgonLiveStarRating.cs
+@@ -0,0 +1,86 @@
++// Added by Patchsu
++
++using System;
++using osu.Framework.Bindables;
++using osu.Framework.Graphics;
++using osu.Framework.Graphics.Sprites;
++using osu.Game.Configuration;
++using osu.Game.Localisation.SkinComponents;
++using osu.Game.Skinning;
++using osu.Game.Utils;
++
++namespace osu.Game.Screens.Play.HUD
++{
++    [SkinComponentGroup(@"Interface Improvements")]
++    public partial class ArgonLiveStarRating : LiveStarRating
++    {
++        private ArgonCounterTextComponent text = null!;
++
++        protected override double RollingDuration => 250;
++
++        private const float alpha_when_invalid = 0.3f;
++
++        [SettingSource("Wireframe opacity", "Controls the opacity of the wireframes behind the digits.")]
++        public BindableFloat WireframeOpacity { get; } = new BindableFloat(0.25f)
++        {
++            Precision = 0.01f,
++            MinValue = 0,
++            MaxValue = 1,
++        };
++
++        [SettingSource(typeof(SkinnableComponentStrings), nameof(SkinnableComponentStrings.ShowLabel))]
++        public Bindable<bool> ShowLabel { get; } = new BindableBool(true);
++
++        public override bool IsValid
++        {
++            get => base.IsValid;
++            set
++            {
++                if (value == IsValid)
++                    return;
++
++                base.IsValid = value;
++                text.FadeTo(value ? 1 : alpha_when_invalid, 1000, Easing.OutQuint);
++            }
++        }
++
++        public override double DisplayedCount
++        {
++            get => base.DisplayedCount;
++            set
++            {
++                base.DisplayedCount = value;
++                updateWireframe();
++            }
++        }
++
++        private void updateWireframe()
++        {
++            double floored = double.IsFinite(DisplayedCount) && DisplayedCount > 0
++                ? DisplayedCount.FloorToDecimalDigits(2)
++                : 0;
++
++            int wholeDigits = Math.Max(2, getWholeDigits(floored));
++
++            // "##.##" has length wholeDigits + 3 (decimal point + 2 fractional digits).
++            if (wholeDigits + 3 != text.WireframeTemplate.Length)
++                text.WireframeTemplate = $"{new string('#', wholeDigits)}.##";
++        }
++
++        private static int getWholeDigits(double value)
++        {
++            int digits = 1;
++            long whole = (long)Math.Min(value, 999_999_999);
++            while ((whole /= 10) > 0)
++                digits++;
++            return digits;
++        }
++
++        protected override IHasText CreateText() => text = new ArgonCounterTextComponent(Anchor.TopRight, @"SR")
++        {
++            WireframeOpacity = { BindTarget = WireframeOpacity },
++            WireframeTemplate = @"##.##",
++            ShowLabel = { BindTarget = ShowLabel },
++        };
++    }
++}
+diff --git a/osu.Game/Screens/Play/HUD/LiveStarRating.cs b/osu.Game/Screens/Play/HUD/LiveStarRating.cs
+new file mode 100644
+index 0000000000..b413ed634f
+--- /dev/null
++++ b/osu.Game/Screens/Play/HUD/LiveStarRating.cs
+@@ -0,0 +1,131 @@
++// Added by Patchsu
++
++using System.Collections.Generic;
++using System.Globalization;
++using System.Threading.Tasks;
++using osu.Framework.Allocation;
++using osu.Framework.Extensions;
++using osu.Framework.Extensions.ObjectExtensions;
++using osu.Framework.Localisation;
++using osu.Game.Beatmaps;
++using osu.Game.Graphics.UserInterface;
++using osu.Game.Rulesets.Difficulty;
++using osu.Game.Rulesets.Judgements;
++using osu.Game.Rulesets.Objects;
++using osu.Game.Rulesets.Scoring;
++using osu.Game.Skinning;
++using osu.Game.Utils;
++
++namespace osu.Game.Screens.Play.HUD
++{
++    /// <summary>
++    /// Patchsu: displays the cumulative star rating of the beatmap up to the current point in the play.
++    /// </summary>
++    public abstract partial class LiveStarRating : RollingCounter<double>, ISerialisableDrawable
++    {
++        public bool UsesFixedAnchor { get; set; }
++
++        [Resolved]
++        private ScoreProcessor scoreProcessor { get; set; } = null!;
++
++        [Resolved]
++        private GameplayState gameplayState { get; set; } = null!;
++
++        private List<TimedDifficultyAttributes>? timedAttributes;
++        private double? lastJudgementTime;
++
++        [BackgroundDependencyLoader]
++        private void load(BeatmapDifficultyCache difficultyCache)
++        {
++            if (gameplayState.IsNotNull())
++            {
++                gameplayState.GetTimedDifficultyAttributesAsync(difficultyCache)
++                             .ContinueWith(task => Schedule(() =>
++                             {
++                                 if (IsDisposed)
++                                     return;
++
++                                 timedAttributes = task.GetResultSafely();
++                                 IsValid = timedAttributes.Count > 0;
++
++                                 if (lastJudgementTime != null)
++                                     updateStarRating(lastJudgementTime.Value);
++                             }), TaskContinuationOptions.OnlyOnRanToCompletion);
++            }
++        }
++
++        protected override void LoadComplete()
++        {
++            base.LoadComplete();
++
++            if (scoreProcessor.IsNotNull())
++            {
++                scoreProcessor.NewJudgement += onNewJudgement;
++                scoreProcessor.JudgementReverted += onJudgementReverted;
++            }
++
++            if (gameplayState.IsNotNull() && gameplayState.LastJudgementResult.Value != null)
++                onNewJudgement(gameplayState.LastJudgementResult.Value);
++        }
++
++        public virtual bool IsValid { get; set; }
++
++        private void onNewJudgement(JudgementResult judgement)
++        {
++            double time = judgement.HitObject.GetEndTime();
++            lastJudgementTime = time;
++            updateStarRating(time);
++        }
++
++        private void onJudgementReverted(JudgementResult judgement)
++        {
++            if (scoreProcessor.JudgedHits <= 0)
++            {
++                lastJudgementTime = null;
++                Current.Value = 0;
++                IsValid = timedAttributes is { Count: > 0 };
++                return;
++            }
++
++            double time = scoreProcessor.HitEvents.Count > 0
++                ? scoreProcessor.HitEvents[^1].HitObject.GetEndTime()
++                : judgement.HitObject.GetEndTime();
++
++            lastJudgementTime = time;
++            updateStarRating(time);
++        }
++
++        private void updateStarRating(double time)
++        {
++            var attrib = GameplayState.FindTimedDifficultyAttributes(timedAttributes, time);
++
++            if (attrib == null)
++            {
++                IsValid = false;
++                Current.Value = 0;
++                return;
++            }
++
++            double starRating = attrib.StarRating;
++            Current.Value = double.IsFinite(starRating) && starRating > 0 ? starRating : 0;
++            IsValid = true;
++        }
++
++        protected override LocalisableString FormatCount(double count)
++        {
++            double clamped = double.IsFinite(count) && count > 0 ? count : 0;
++            return clamped.FloorToDecimalDigits(2).ToString(@"0.00", CultureInfo.InvariantCulture);
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            base.Dispose(isDisposing);
++
++            if (scoreProcessor.IsNotNull())
++            {
++                scoreProcessor.NewJudgement -= onNewJudgement;
++                scoreProcessor.JudgementReverted -= onJudgementReverted;
++            }
++        }
++    }
++}
+diff --git a/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs b/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
+index 25c1387220..8a52ca5faf 100644
+--- a/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
++++ b/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
+@@ -5,25 +5,19 @@
+ 
+ using System;
+ using System.Collections.Generic;
+-using System.IO;
+ using System.Linq;
+-using System.Threading;
+ using System.Threading.Tasks;
+ using JetBrains.Annotations;
+ using osu.Framework.Allocation;
+-using osu.Framework.Audio.Track;
+ using osu.Framework.Extensions;
+-using osu.Framework.Graphics.Textures;
+ using osu.Game.Beatmaps;
+ using osu.Game.Graphics.UserInterface;
+-using osu.Game.Rulesets;
+ using osu.Game.Rulesets.Difficulty;
+ using osu.Game.Rulesets.Judgements;
+ using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Objects;
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
+-using osu.Game.Skinning;
+ 
+ namespace osu.Game.Screens.Play.HUD
+ {
+@@ -40,8 +34,6 @@ public abstract partial class PerformancePointsCounter : RollingCounter<int>
+         [CanBeNull]
+         private List<TimedDifficultyAttributes> timedAttributes;
+ 
+-        private readonly CancellationTokenSource loadCancellationSource = new CancellationTokenSource();
+-
+         private JudgementResult lastJudgement;
+         private PerformanceCalculator performanceCalculator;
+         private ScoreInfo scoreInfo;
+@@ -58,17 +50,20 @@ private void load(BeatmapDifficultyCache difficultyCache)
+ 
+                 scoreInfo = new ScoreInfo(gameplayState.Score.ScoreInfo.BeatmapInfo, gameplayState.Score.ScoreInfo.Ruleset) { Mods = clonedMods };
+ 
+-                var gameplayWorkingBeatmap = new GameplayWorkingBeatmap(gameplayState.Beatmap);
+-                difficultyCache.GetTimedDifficultyAttributesAsync(gameplayWorkingBeatmap, gameplayState.Ruleset, clonedMods, loadCancellationSource.Token)
+-                               .ContinueWith(task => Schedule(() =>
+-                               {
+-                                   timedAttributes = task.GetResultSafely();
++                // Patchsu: share the timed difficulty calculation across HUD counters via GameplayState.
++                gameplayState.GetTimedDifficultyAttributesAsync(difficultyCache)
++                             .ContinueWith(task => Schedule(() =>
++                             {
++                                 if (IsDisposed)
++                                     return;
++
++                                 timedAttributes = task.GetResultSafely();
+ 
+-                                   IsValid = true;
++                                 IsValid = true;
+ 
+-                                   if (lastJudgement != null)
+-                                       onJudgementChanged(lastJudgement);
+-                               }), TaskContinuationOptions.OnlyOnRanToCompletion);
++                                 if (lastJudgement != null)
++                                     onJudgementChanged(lastJudgement);
++                             }), TaskContinuationOptions.OnlyOnRanToCompletion);
+             }
+         }
+ 
+@@ -107,16 +102,8 @@ private void onJudgementChanged(JudgementResult judgement)
+ 
+         [CanBeNull]
+         private DifficultyAttributes getAttributeAtTime(JudgementResult judgement)
+-        {
+-            if (timedAttributes == null || timedAttributes.Count == 0)
+-                return null;
+-
+-            int attribIndex = timedAttributes.BinarySearch(new TimedDifficultyAttributes(judgement.HitObject.GetEndTime(), null));
+-            if (attribIndex < 0)
+-                attribIndex = ~attribIndex - 1;
+-
+-            return timedAttributes[Math.Clamp(attribIndex, 0, timedAttributes.Count - 1)].Attributes;
+-        }
++            // Patchsu: zero-allocation manual binary search shared with LiveStarRating.
++            => GameplayState.FindTimedDifficultyAttributes(timedAttributes, judgement.HitObject.GetEndTime());
+ 
+         protected override void Dispose(bool isDisposing)
+         {
+@@ -127,33 +114,6 @@ protected override void Dispose(bool isDisposing)
+                 scoreProcessor.NewJudgement -= onJudgementChanged;
+                 scoreProcessor.JudgementReverted -= onJudgementChanged;
+             }
+-
+-            loadCancellationSource?.Cancel();
+-        }
+-
+-        // TODO: This class shouldn't exist, but requires breaking changes to allow DifficultyCalculator to receive an IBeatmap.
+-        private class GameplayWorkingBeatmap : WorkingBeatmap
+-        {
+-            private readonly IBeatmap gameplayBeatmap;
+-
+-            public GameplayWorkingBeatmap(IBeatmap gameplayBeatmap)
+-                : base(gameplayBeatmap.BeatmapInfo, null)
+-            {
+-                this.gameplayBeatmap = gameplayBeatmap;
+-            }
+-
+-            public override IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken cancellationToken)
+-                => gameplayBeatmap;
+-
+-            protected override IBeatmap GetBeatmap() => gameplayBeatmap;
+-
+-            public override Texture GetBackground() => throw new NotImplementedException();
+-
+-            protected override Track GetBeatmapTrack() => throw new NotImplementedException();
+-
+-            protected internal override ISkin GetSkin() => throw new NotImplementedException();
+-
+-            public override Stream GetStream(string storagePath) => throw new NotImplementedException();
+         }
+     }
+ }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 084401c5dd..78661b96dd 100644
+index 084401c5dd..fad096002f 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -157,6 +157,9 @@ public override bool RequiresPortraitOrientation
@@ -1030,6 +1506,20 @@ index 084401c5dd..78661b96dd 100644
          private void onBreakTimeChanged(ValueChangedEvent<bool> isBreakTime)
          {
              updateGameplayState();
+@@ -1319,5 +1365,13 @@ private void fadeOut()
+         IBindable<bool> ISamplePlaybackDisabler.SamplePlaybackDisabled => samplePlaybackDisabled;
+ 
+         public IBindable<LocalUserPlayingState> PlayingState => playingState;
++
++        protected override void Dispose(bool isDisposing)
++        {
++            base.Dispose(isDisposing);
++
++            // Patchsu: the timed difficulty calculation is shared through GameplayState, so it is cancelled with the play.
++            GameplayState?.CancelTimedDifficultyAttributes();
++        }
+     }
+ }
 diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
 index 5aa3698e9e..6996afd09e 100644
 --- a/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
@@ -1582,6 +2072,43 @@ index 8ed7ab585e..afbf642795 100644
  
                      Add(new SpriteIcon
                      {
+diff --git a/osu.Game/Screens/Select/LeftSideInteractionContainer.cs b/osu.Game/Screens/Select/LeftSideInteractionContainer.cs
+index 539aebe93b..62b3e32df8 100644
+--- a/osu.Game/Screens/Select/LeftSideInteractionContainer.cs
++++ b/osu.Game/Screens/Select/LeftSideInteractionContainer.cs
+@@ -2,9 +2,11 @@
+ // See the LICENCE file in the repository root for full licence text.
+ 
+ using System;
++using osu.Framework.Allocation;
+ using osu.Framework.Graphics.Containers;
+ using osu.Framework.Input;
+ using osu.Framework.Input.Events;
++using osu.Game.Graphics.Cursor;
+ 
+ namespace osu.Game.Screens.Select
+ {
+@@ -17,6 +19,9 @@ internal partial class LeftSideInteractionContainer : Container
+ 
+         private bool mouseContained;
+ 
++        [Resolved]
++        private OsuContextMenuContainer? contextMenuContainer { get; set; }
++
+         private InputManager inputManager = null!;
+ 
+         public LeftSideInteractionContainer(Action resetCarouselPosition)
+@@ -46,7 +51,9 @@ protected override void Update()
+                 if (!mouseContained)
+                 {
+                     mouseContained = true;
+-                    resetCarouselPosition?.Invoke();
++
++                    if (contextMenuContainer?.IsMenuOpen != true)
++                        resetCarouselPosition?.Invoke();
+                 }
+             }
+             else
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
 index 623b78b8bf..b685364b79 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs
@@ -1658,6 +2185,53 @@ index bc01c31758..f837bf7a21 100644
          protected IEnumerable<OsuMenuItem> CreateCollectionMenuActions(BeatmapInfo beatmap)
          {
              var collectionItems = realm.Realm.All<BeatmapCollection>()
+diff --git a/osu.Game/Skinning/LegacyLiveStarRating.cs b/osu.Game/Skinning/LegacyLiveStarRating.cs
+new file mode 100644
+index 0000000000..4759a4a434
+--- /dev/null
++++ b/osu.Game/Skinning/LegacyLiveStarRating.cs
+@@ -0,0 +1,41 @@
++// Added by Patchsu
++
++using osu.Framework.Graphics;
++using osu.Game.Graphics.Sprites;
++using osu.Game.Screens.Play.HUD;
++using osuTK;
++
++namespace osu.Game.Skinning
++{
++    [SkinComponentGroup(@"Interface Improvements")]
++    public partial class LegacyLiveStarRating : LiveStarRating
++    {
++        protected override double RollingDuration => 1000;
++        protected override Easing RollingEasing => Easing.Out;
++
++        private const float alpha_when_invalid = 0.3f;
++
++        public LegacyLiveStarRating()
++        {
++            Anchor = Anchor.TopRight;
++            Origin = Anchor.TopRight;
++
++            Scale = new Vector2(0.96f);
++        }
++
++        public override bool IsValid
++        {
++            get => base.IsValid;
++            set
++            {
++                if (value == IsValid)
++                    return;
++
++                base.IsValid = value;
++                DrawableCount.FadeTo(value ? 1 : alpha_when_invalid, 1000, Easing.OutQuint);
++            }
++        }
++
++        protected sealed override OsuSpriteText CreateSpriteText() => new LegacySpriteText(LegacyFont.Score);
++    }
++}
 diff --git a/osu.Game/Textures/Icons/Patchsu/look-for-similar.png b/osu.Game/Textures/Icons/Patchsu/look-for-similar.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..3511df1a4902beec18dce940a799a494a849fc29

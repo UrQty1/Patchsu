@@ -100,15 +100,22 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             yield return new TestCaseData(new OsuModOneEye(), new OsuModMafham()).SetName("OE_MH");
 
             // Synced variant / 0500 / 0501 incompatibilities
-            yield return new TestCaseData(new OsuModRandomV2(), new OsuModEcho()).SetName("V2_ECH");
-            yield return new TestCaseData(new OsuModRandomV2(), new OsuModDecoyCircles()).SetName("V2_DY");
-            yield return new TestCaseData(new OsuModRandomV2(), new OsuModNoSliding()).SetName("V2_NL");
             yield return new TestCaseData(new OsuModRandomV2(), new OsuModSpacingAdjust()).SetName("V2_SA");
             yield return new TestCaseData(new OsuModRandomV2(), new OsuModSpacingOvertime()).SetName("V2_SP");
             yield return new TestCaseData(new OsuModCircleGeneration(), new OsuModEcho()).SetName("CG_ECH");
-            yield return new TestCaseData(new OsuModNoSliding(), new OsuModEcho()).SetName("NL_ECH");
-            yield return new TestCaseData(new OsuModSpacingAdjust(), new OsuModEcho()).SetName("SA_ECH");
-            yield return new TestCaseData(new OsuModSpacingOvertime(), new OsuModEcho()).SetName("SP_ECH");
+            yield return new TestCaseData(new OsuModCircleGeneration(), new OsuModHalfStream()).SetName("CG_SL");
+            yield return new TestCaseData(new OsuModTargetPractice(), new OsuModDecoyCircles()).SetName("TP_DY");
+            yield return new TestCaseData(new OsuModTargetPractice(), new OsuModNoSliding()).SetName("TP_NL");
+
+            // Mod fixing pass (2026-12-04)
+            yield return new TestCaseData(new OsuModCircleGeneration(), new OsuModStrictTracking()).SetName("CG_ST");
+            yield return new TestCaseData(new OsuModMafham(), new OsuModStrictTracking()).SetName("MH_ST");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModRelax()).SetName("DY_RX");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModTraceable()).SetName("DY_TC");
+            yield return new TestCaseData(new OsuModMissChallenge(), new OsuModTargetPractice()).SetName("MC_TP");
+            yield return new TestCaseData(new OsuModHitSounder(), new OsuModRelax()).SetName("HS_RX");
+            yield return new TestCaseData(new OsuModHitSounder(), new OsuModCinema()).SetName("HS_CN");
+            yield return new TestCaseData(new OsuModHitSounder(), new OsuModAutoplay()).SetName("HS_AT");
         }
 
         private static IEnumerable<TestCaseData> compatiblePairs()
@@ -128,6 +135,24 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             yield return new TestCaseData(new OsuModSpacingAdjust(), new OsuModTargetPractice()).SetName("SA_TP_compatible");
             yield return new TestCaseData(new OsuModSpacingOvertime(), new OsuModRandom()).SetName("SP_RD_compatible");
             yield return new TestCaseData(new OsuModSpacingOvertime(), new OsuModTargetPractice()).SetName("SP_TP_compatible");
+
+            // Mod fixing pass (2026-12-04): no real conflict, or a fixed application order
+            yield return new TestCaseData(new OsuModHalfStream(), new OsuModNoSliding()).SetName("SL_NL_compatible");
+            yield return new TestCaseData(new OsuModHalfStream(), new OsuModMirror()).SetName("SL_MR_compatible");
+            yield return new TestCaseData(new OsuModHalfStream(), new OsuModRandom()).SetName("SL_RD_compatible");
+            yield return new TestCaseData(new OsuModHalfStream(), new OsuModRandomV2()).SetName("SL_V2_compatible");
+            yield return new TestCaseData(new OsuModReversedSliders(), new OsuModSpacingAdjust()).SetName("RS_SA_compatible");
+            yield return new TestCaseData(new OsuModReversedSliders(), new OsuModNoSliding()).SetName("RS_NL_compatible");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModClassic()).SetName("DY_CL_compatible");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModMirror()).SetName("DY_MR_compatible");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModNoSliding()).SetName("DY_NL_compatible");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModRandom()).SetName("DY_RD_compatible");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModRandomV2()).SetName("DY_V2_compatible");
+            yield return new TestCaseData(new OsuModDecoyCircles(), new OsuModSpacingOvertime()).SetName("DY_SP_compatible");
+            yield return new TestCaseData(new OsuModNoSliding(), new OsuModRandomV2()).SetName("NL_V2_compatible");
+            yield return new TestCaseData(new OsuModNoSliding(), new OsuModStrictTracking()).SetName("NL_ST_compatible");
+            yield return new TestCaseData(new OsuModCircleGeneration(), new OsuModHardRock()).SetName("CG_HR_compatible");
+            yield return new TestCaseData(new ModPitchAdjust(), new ModAdaptiveSpeed()).SetName("PA_AS_compatible");
         }
 
         private class BaseMod : Mod

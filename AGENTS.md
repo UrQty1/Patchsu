@@ -3,7 +3,7 @@
 Before making changes for a feature request, say in one sentence how it differs from vanilla osu!lazer; if it adds new UI behaviour or settings, ask before implementing.
 Do not overengineer things and stay true to how actual osu!lazer code is structured, try to implement solutions as simple and minimal as possible if possible; If not, then make sure that performance difference is comparable to actual osu!lazer features in same degree of complexity (Local Profiles should try to not do more drawcalls than actual profile view osu!lazer has for example). Your utmost priority is to keep the game stable and in-line with actual lazer interface as close as possible, because we are patching on top and reusing it assets.
 
-ALWAYS show your chain of thought of how you want to implement things before you actually implement them and ask any question if you had them. Do not implement things immideately
+ALWAYS describe your implementation plan before you actually implement things, and ask any questions you have. Do not implement things immediately
 
 If user ask for ambigous features, question them how they can see it and if they can explain it more detailed, as well as if they have a rough draft they can show you visually. Do not try to implement things with one-liners that sound too big, refuse until user elaborates.
 Do not overexplain things, keep language straight and simple while you can. User ask you to implement features, not to sugarcoat and talk a lot.
@@ -39,7 +39,7 @@ You have separate files to type in your changelogs, patches and contributing rul
   - build with **0 warnings**;
   - run the tests in `Patchsu/work/*-tests` and `Patchsu/work/opt-tests`;
   - save patch backups in `Patchsu/work/old-patches/`;
-  - check that no other session changed a patch significantly, if possible read last few sentences of thinking trace to see what Agent is doing and figure out if you can merge (compare with your backup before copying).
+  - check that no other session changed a patch significantly, if possible read that session's latest messages to see what the agent is doing and figure out if you can merge (compare with your backup before copying).
 
 If user system is Linux
   - `/tmp` is a 16 GB tmpfs. Every scratch clone and build is about 0.8–2 GB, so delete them as you go. A full `/tmp` makes headless tests fail with misleading errors ("No space left on device").

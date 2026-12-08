@@ -71,7 +71,7 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
                 var mods = modDisplay.Current.Value;
                 var acronyms = mods.Select(m => m.Acronym).ToHashSet();
 
-                return acronyms.Contains("NL")
+                return acronyms.Contains("TP")
                        && acronyms.Contains("SA")
                        && acronyms.Contains("SP")
                        && !acronyms.Contains("PMR")

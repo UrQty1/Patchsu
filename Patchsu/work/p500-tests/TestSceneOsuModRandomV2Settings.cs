@@ -12,6 +12,7 @@ using osu.Framework.Testing;
 using osu.Framework.Utils;
 using osu.Game.Configuration;
 using osu.Game.Overlays;
+using osu.Game.Overlays.Mods;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Tests.Visual;
 
@@ -83,9 +84,9 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
         public void TestThresholdTooltipFollowsValue()
         {
             AddStep("hover threshold slider", () => InputManager.MoveMouseTo(this.ChildrenOfType<PreviewSliderBar<int>>().Single()));
-            AddUntilStep("preview shown", () => this.ChildrenOfType<CirclePreviewTooltip>().Any(t => t.State.Value == Visibility.Visible));
+            AddUntilStep("preview shown", () => this.ChildrenOfType<ModPreviewTooltip>().Any(t => t.State.Value == Visibility.Visible));
             AddStep("set divisor 4", () => mod.Divisor.Value = 4);
-            AddUntilStep("1/4 row turned into jumps", () => this.ChildrenOfType<CirclePreviewTooltip>().Where(t => t.State.Value == Visibility.Visible)
+            AddUntilStep("1/4 row turned into jumps", () => this.ChildrenOfType<ModPreviewTooltip>().Where(t => t.State.Value == Visibility.Visible)
                                                                    .SelectMany(t => t.ChildrenOfType<SpriteText>()).Any(t => t.Text.ToString() == "1/4 jump"));
         }
 
@@ -94,9 +95,9 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
         {
             AddStep("hover jump spacing", () => InputManager.MoveMouseTo(this.ChildrenOfType<OsuModRandomV2.JumpSpacingSetting>().First(s => s.GetType() == typeof(OsuModRandomV2.JumpSpacingSetting))
                                                                                 .ChildrenOfType<PreviewSliderBar<float>>().Single()));
-            AddUntilStep("preview shown", () => this.ChildrenOfType<CirclePreviewTooltip>().Any(t => t.State.Value == Visibility.Visible));
+            AddUntilStep("preview shown", () => this.ChildrenOfType<ModPreviewTooltip>().Any(t => t.State.Value == Visibility.Visible));
             AddStep("set 2x", () => mod.AimDistanceMultiplier.Value = 2);
-            AddAssert("value in description", () => preview<OsuModRandomV2.JumpSpacingSetting>().Description.EndsWith("Now: 2.0x", StringComparison.Ordinal));
+            AddAssert("value in header", () => preview<OsuModRandomV2.JumpSpacingSetting>().HeaderValue == "2.0×");
         }
 
         [Test]
@@ -124,35 +125,76 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
         }
 
         [Test]
+        public void TestPatternCheckboxesAreAlphabeticalColumnDown()
+        {
+            static string checkboxLabel(Graphics.UserInterface.OsuCheckbox checkbox)
+                => string.Concat(checkbox.ChildrenOfType<SpriteText>().Select(t => t.Text.ToString()));
+
+            AddStep("one list for all notes", () => mod.SeparatePatterns.Value = false);
+            AddAssert("column-down alphabetical order", () =>
+            {
+                var boxes = this.ChildrenOfType<OsuModRandomV2.PatternSetting>().First().ChildrenOfType<Graphics.UserInterface.OsuCheckbox>().ToArray();
+                if (boxes.Length != 16)
+                    return false;
+
+                float splitX = boxes.Average(b => b.ScreenSpaceDrawQuad.Centre.X);
+                string[] leftColumn = boxes.Where(b => b.ScreenSpaceDrawQuad.Centre.X < splitX)
+                                           .OrderBy(b => b.ScreenSpaceDrawQuad.TopLeft.Y)
+                                           .Select(checkboxLabel)
+                                           .ToArray();
+                string[] rightColumn = boxes.Where(b => b.ScreenSpaceDrawQuad.Centre.X >= splitX)
+                                            .OrderBy(b => b.ScreenSpaceDrawQuad.TopLeft.Y)
+                                            .Select(checkboxLabel)
+                                            .ToArray();
+
+                string[] expectedLeft = { "Arc", "Back and Forth", "Boomerang", "Clusters", "Cross", "Double Arc", "Funnel", "Hub and Spoke" };
+                string[] expectedRight = { "Ladder", "Octagon (45°)", "Offset 1–2s", "Spiral", "Square (90°)", "Star", "Triangle", "Zigzag" };
+
+                return leftColumn.SequenceEqual(expectedLeft) && rightColumn.SequenceEqual(expectedRight);
+            });
+
+            AddStep("toggle Arc and Ladder checkboxes", () =>
+            {
+                var boxes = this.ChildrenOfType<OsuModRandomV2.PatternSetting>().First().ChildrenOfType<Graphics.UserInterface.OsuCheckbox>().ToArray();
+                boxes.Single(b => checkboxLabel(b) == "Arc").Current.Value = true;
+                boxes.Single(b => checkboxLabel(b) == "Ladder").Current.Value = true;
+            });
+
+            AddAssert("bitmask keeps original indices", () => mod.PatternMask.Value == ((1 << 8) | (1 << 0)));
+            AddAssert("description lists patterns alphabetically", () =>
+                mod.SettingDescription.Any(d => d.setting.ToString() == "Patterns" && d.value.ToString() == "Arc, Ladder"));
+        }
+
+        [Test]
         public void TestPreviewAnimatesBetweenDifferentCircleCounts()
         {
-            CirclePreviewTooltip tooltip = null!;
-            StaticCirclePiece first = null!;
+            ModPreviewTooltip tooltip = null!;
+            ArgonPreviewCirclePiece first = null!;
 
             AddStep("show triangle", () =>
             {
-                Add(tooltip = new CirclePreviewTooltip { Anchor = Anchor.Centre, Origin = Anchor.Centre });
-                tooltip.SetContent(OsuModRandomV2.CreateTurnPreview("three", MathF.PI * 2 / 3));
+                Add(tooltip = new ModPreviewTooltip(colourProvider) { Anchor = Anchor.Centre, Origin = Anchor.Centre });
+                tooltip.SetContent(OsuModRandomV2.CreateTurnPreview("Angle", null, "three", MathF.PI * 2 / 3));
                 tooltip.Show();
             });
-            AddUntilStep("3 circles", () => tooltip.ChildrenOfType<StaticCirclePiece>().Count() == 3);
-            AddStep("store first circle", () => first = tooltip.ChildrenOfType<StaticCirclePiece>().First());
+            AddUntilStep("3 circles", () => tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().Count() == 3);
+            AddStep("store first circle", () => first = tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().First());
 
-            AddStep("show 6-note path", () => tooltip.SetContent(OsuModRandomV2.CreateTurnPreview("six", 0.3f)));
-            AddAssert("new circles fade in", () => tooltip.ChildrenOfType<StaticCirclePiece>().Count(c => c.Alpha < 1) == 3);
-            AddAssert("first circle reused", () => tooltip.ChildrenOfType<StaticCirclePiece>().First() == first);
-            AddUntilStep("all shown", () => tooltip.ChildrenOfType<StaticCirclePiece>().Count(c => c.Alpha == 1) == 6);
+            AddStep("show 6-note path", () => tooltip.SetContent(OsuModRandomV2.CreateTurnPreview("Angle", null, "six", 0.3f)));
+            AddAssert("new circles fade in", () => tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().Count(c => c.Alpha < 1) == 3);
+            AddAssert("first circle reused", () => tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().First() == first);
+            AddUntilStep("all shown", () => tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().Count(c => c.Alpha == 1) == 6);
 
-            AddStep("back to triangle", () => tooltip.SetContent(OsuModRandomV2.CreateTurnPreview("three", MathF.PI * 2 / 3)));
-            AddAssert("extra circles still fading out", () => tooltip.ChildrenOfType<StaticCirclePiece>().Count() == 6);
-            AddUntilStep("extra circles removed", () => tooltip.ChildrenOfType<StaticCirclePiece>().Count() == 3);
-            AddAssert("first circle kept", () => tooltip.ChildrenOfType<StaticCirclePiece>().First() == first);
+            AddStep("back to triangle", () => tooltip.SetContent(OsuModRandomV2.CreateTurnPreview("Angle", null, "three", MathF.PI * 2 / 3)));
+            AddAssert("extra circles still fading out", () => tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().Count() == 6);
+            AddUntilStep("extra circles removed", () => tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().Count() == 3);
+            AddAssert("first circle kept", () => tooltip.ChildrenOfType<ArgonPreviewCirclePiece>().First() == first);
         }
 
-        private static float gap(CirclePreview preview, int row) => preview.Circles[row * 4 + 1].Position.X - preview.Circles[row * 4].Position.X;
+        private static float gap(ModPreviewContent preview, int row) => preview.Circles[row * 4 + 1].Position.X - preview.Circles[row * 4].Position.X;
 
-        private CirclePreview preview<T>() where T : Drawable, osu.Framework.Graphics.Cursor.IHasCustomTooltip
-            => (CirclePreview)this.ChildrenOfType<T>().First(s => s.GetType() == typeof(T)).TooltipContent!;
+        private ModPreviewContent preview<T>() where T : Drawable, osu.Framework.Graphics.Cursor.IHasCustomTooltip
+            => (ModPreviewContent)this.ChildrenOfType<T>().First(s => s.GetType() == typeof(T)).TooltipContent!;
 
         [Test]
         public void TestOldPresetWithUnusedPatternsIsCleared()

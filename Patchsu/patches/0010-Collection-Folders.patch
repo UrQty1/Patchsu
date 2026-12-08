@@ -76,11 +76,11 @@ How it works (for later patches):
 
 diff --git a/osu.Game/Collections/CollectionFolders.cs b/osu.Game/Collections/CollectionFolders.cs
 new file mode 100644
-index 0000000000..e4c85e0e4a
+index 0000000000..6b928d5035
 --- /dev/null
 +++ b/osu.Game/Collections/CollectionFolders.cs
-@@ -0,0 +1,329 @@
-+// Added by Patchsu
+@@ -0,0 +1,345 @@
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;
@@ -108,11 +108,14 @@ index 0000000000..e4c85e0e4a
 +        {
 +            name ??= string.Empty;
 +
-+            string[] segments = name.Split(SEPARATOR, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
++            string[] segments = SplitNonEmpty(name);
 +
 +            // A name that is only separators / spaces stays a single top level folder.
 +            return segments.Length > 0 ? segments : new[] { name.Trim() };
 +        }
++
++        internal static string[] SplitNonEmpty(string text)
++            => text.Split(SEPARATOR, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 +
 +        public static string Join(IEnumerable<string> segments) => string.Join(SEPARATOR, segments);
 +
@@ -135,18 +138,13 @@ index 0000000000..e4c85e0e4a
 +            return true;
 +        }
 +
-+        /// <summary>
-+        /// Text that is safe to use as one folder name (separators removed).
-+        /// </summary>
-+        public static string CleanSegment(string? text) => (text ?? string.Empty).Replace(SEPARATOR, ' ').Trim();
-+
 +        #region Tree
 +
 +        public class Node
 +        {
 +            public required string[] Segments { get; init; }
 +
-+            public string Path => Join(Segments);
++            public required string Path { get; init; }
 +
 +            public string Name => Segments[^1];
 +
@@ -180,12 +178,12 @@ index 0000000000..e4c85e0e4a
 +
 +                for (int depth = 0; depth < segments.Length; depth++)
 +                {
-+                    string[] nodeSegments = segments[..(depth + 1)];
-+                    string path = Join(nodeSegments);
++                    string path = depth == 0 ? segments[0] : $"{parent!.Path}{SEPARATOR}{segments[depth]}";
 +
 +                    if (!byPath.TryGetValue(path, out var node))
 +                    {
-+                        byPath[path] = node = new Node { Segments = nodeSegments, Parent = parent };
++                        string[] nodeSegments = depth == segments.Length - 1 ? segments : segments[..(depth + 1)];
++                        byPath[path] = node = new Node { Segments = nodeSegments, Path = path, Parent = parent };
 +                        (parent?.Children ?? roots).Add(node);
 +                    }
 +
@@ -246,7 +244,7 @@ index 0000000000..e4c85e0e4a
 +        public static string CreateCollection(RealmAccess realm, IReadOnlyList<string>? parent, string name)
 +        {
 +            // separators in the name nest it deeper.
-+            string[] relative = name.Split(SEPARATOR, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
++            string[] relative = SplitNonEmpty(name);
 +
 +            if (relative.Length == 0)
 +                relative = new[] { "New collection" };
@@ -280,21 +278,16 @@ index 0000000000..e4c85e0e4a
 +
 +            return realm.Write(r =>
 +            {
-+                int count = 0;
++                var inside = collectionsIn(r, folder);
 +
-+                foreach (var collection in r.All<BeatmapCollection>().ToList())
++                foreach (var collection in inside)
 +                {
 +                    string[] segments = Split(collection.Name);
-+
-+                    if (!IsSameOrInside(segments, folder))
-+                        continue;
-+
 +                    collection.Name = Join(newPath.Concat(segments.Skip(folder.Count)));
 +                    collection.LastModified = DateTimeOffset.UtcNow;
-+                    count++;
 +                }
 +
-+                return count;
++                return inside.Count;
 +            });
 +        }
 +
@@ -303,7 +296,7 @@ index 0000000000..e4c85e0e4a
 +        /// </summary>
 +        public static int RenameFolder(RealmAccess realm, IReadOnlyList<string> folder, string newName)
 +        {
-+            string[] relative = newName.Split(SEPARATOR, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
++            string[] relative = SplitNonEmpty(newName);
 +
 +            if (relative.Length == 0)
 +                return 0;
@@ -331,13 +324,12 @@ index 0000000000..e4c85e0e4a
 +
 +            return realm.Write(r =>
 +            {
-+                var all = r.All<BeatmapCollection>().AsEnumerable().ToList();
-+                var inside = all.Where(c => IsSameOrInside(Split(c.Name), folder)).ToList();
++                var inside = collectionsIn(r, folder);
 +
 +                if (inside.Count == 0)
 +                    return 0;
 +
-+                var parent = all.FirstOrDefault(c => GetPath(c.Name) == parentPath);
++                var parent = r.All<BeatmapCollection>().AsEnumerable().FirstOrDefault(c => GetPath(c.Name) == parentPath);
 +
 +                if (parent == null)
 +                    r.Add(parent = new BeatmapCollection(parentPath));
@@ -359,7 +351,7 @@ index 0000000000..e4c85e0e4a
 +            if (target == null || IsSameOrInside(Split(target.Name), folder))
 +                return 0;
 +
-+            var inside = r.All<BeatmapCollection>().AsEnumerable().Where(c => IsSameOrInside(Split(c.Name), folder)).ToList();
++            var inside = collectionsIn(r, folder);
 +
 +            if (inside.Count == 0)
 +                return 0;
@@ -367,6 +359,19 @@ index 0000000000..e4c85e0e4a
 +            merge(r, inside, target);
 +            return inside.Count;
 +        });
++
++        private static List<BeatmapCollection> collectionsIn(Realms.Realm r, IReadOnlyList<string> folder)
++        {
++            var result = new List<BeatmapCollection>();
++
++            foreach (var c in r.All<BeatmapCollection>())
++            {
++                if (IsSameOrInside(Split(c.Name), folder))
++                    result.Add(c);
++            }
++
++            return result;
++        }
 +
 +        private static void merge(Realms.Realm r, List<BeatmapCollection> sources, BeatmapCollection target)
 +        {
@@ -389,7 +394,7 @@ index 0000000000..e4c85e0e4a
 +        /// </summary>
 +        public static int DeleteFolder(RealmAccess realm, IReadOnlyList<string> folder) => realm.Write(r =>
 +        {
-+            var toDelete = r.All<BeatmapCollection>().AsEnumerable().Where(c => IsSameOrInside(Split(c.Name), folder)).ToList();
++            var toDelete = collectionsIn(r, folder);
 +
 +            foreach (var c in toDelete)
 +                r.Remove(c);
@@ -402,8 +407,19 @@ index 0000000000..e4c85e0e4a
 +        /// </summary>
 +        public static (int collections, int beatmaps) CountFolder(RealmAccess realm, IReadOnlyList<string> folder) => realm.Run(r =>
 +        {
-+            var inside = r.All<BeatmapCollection>().AsEnumerable().Where(c => IsSameOrInside(Split(c.Name), folder)).ToList();
-+            return (inside.Count, inside.SelectMany(c => c.BeatmapMD5Hashes).Distinct().Count());
++            int collections = 0;
++            var hashes = new HashSet<string>();
++
++            foreach (var c in r.All<BeatmapCollection>())
++            {
++                if (!IsSameOrInside(Split(c.Name), folder))
++                    continue;
++
++                collections++;
++                hashes.UnionWith(c.BeatmapMD5Hashes);
++            }
++
++            return (collections, hashes.Count);
 +        });
 +
 +        #endregion
@@ -411,14 +427,13 @@ index 0000000000..e4c85e0e4a
 +}
 diff --git a/osu.Game/Collections/DrawableCollectionList.CollectionFolders.cs b/osu.Game/Collections/DrawableCollectionList.CollectionFolders.cs
 new file mode 100644
-index 0000000000..7f49d8185f
+index 0000000000..ccd944d592
 --- /dev/null
 +++ b/osu.Game/Collections/DrawableCollectionList.CollectionFolders.cs
-@@ -0,0 +1,278 @@
-+// Added by Patchsu
+@@ -0,0 +1,290 @@
++//Patched for Patchsu
 +
 +using System;
-+using System.Linq;
 +using osu.Framework.Allocation;
 +using osu.Framework.Extensions.Color4Extensions;
 +using osu.Framework.Graphics;
@@ -455,6 +470,8 @@ index 0000000000..7f49d8185f
 +        /// </summary>
 +        private Vector2 mergeGrabOffset;
 +
++        private DrawableCollectionListItem? hoveredRow;
++        private DropKind hoveredKind;
 +        private DrawableCollectionListItem? dropRow;
 +        private DropKind dropKind;
 +
@@ -560,12 +577,23 @@ index 0000000000..7f49d8185f
 +                }
 +            }
 +
-+            if (row != dropRow || kind != dropKind)
++            if (row != hoveredRow || kind != hoveredKind)
 +            {
++                hoveredRow = row;
++                hoveredKind = kind;
++
 +                dropRow?.SetMergeTarget(false);
 +
-+                dropRow = row;
-+                dropKind = row == null || !isValidDrop(row.FolderPath, kind) ? DropKind.None : kind;
++                if (row != null && isValidDrop(row.FolderPath, kind))
++                {
++                    dropRow = row;
++                    dropKind = kind;
++                }
++                else
++                {
++                    dropRow = null;
++                    dropKind = DropKind.None;
++                }
 +
 +                if (dropKind == DropKind.Merge)
 +                    dropRow!.SetMergeTarget(true);
@@ -631,8 +659,8 @@ index 0000000000..7f49d8185f
 +            mergePreview?.FadeOut(100).Expire();
 +            moveLine?.Expire();
 +
-+            mergeSource = dropRow = null;
-+            dropKind = DropKind.None;
++            mergeSource = hoveredRow = dropRow = null;
++            hoveredKind = dropKind = DropKind.None;
 +            mergePreview = null;
 +            moveLine = null;
 +        }
@@ -841,25 +869,31 @@ index 5c79549c0a..6692cae212 100644
          {
 diff --git a/osu.Game/Collections/DrawableCollectionListItem.CollectionFolders.cs b/osu.Game/Collections/DrawableCollectionListItem.CollectionFolders.cs
 new file mode 100644
-index 0000000000..c8c13f9db4
+index 0000000000..72c3c74132
 --- /dev/null
 +++ b/osu.Game/Collections/DrawableCollectionListItem.CollectionFolders.cs
-@@ -0,0 +1,169 @@
-+// Added by Patchsu
+@@ -0,0 +1,346 @@
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
 +using osu.Framework.Allocation;
 +using osu.Framework.Graphics;
++using osu.Framework.Graphics.Containers;
 +using osu.Framework.Graphics.Cursor;
++using osu.Framework.Graphics.Shapes;
 +using osu.Framework.Graphics.Sprites;
 +using osu.Framework.Graphics.UserInterface;
 +using osu.Framework.Input.Events;
 +using osu.Framework.Threading;
 +using osu.Game.Database;
++using osu.Game.Graphics;
++using osu.Game.Graphics.Containers;
 +using osu.Game.Graphics.Cursor;
 +using osu.Game.Graphics.UserInterface;
++using osuTK;
++using osuTK.Graphics;
 +using osuTK.Input;
 +
 +namespace osu.Game.Collections
@@ -887,6 +921,35 @@ index 0000000000..c8c13f9db4
 +        /// Indent of a sub-collection row under its parent.
 +        /// </summary>
 +        public const float FOLDER_INDENT = 25;
++
++        /// <summary>
++        /// The "+" and delete buttons are a bit wider when both show.
++        /// </summary>
++        private const float folder_button_width = item_height;
++
++        /// <summary>
++        /// Indent level in the folder tree.
++        /// </summary>
++        public int FolderDepth { get; init; }
++
++        /// <summary>
++        /// Path of the parent collection row. The text box only shows (and edits) the rest of the name.
++        /// </summary>
++        public string[] FolderParent { get; init; } = Array.Empty<string>();
++
++        /// <summary>
++        /// Creates a sub-collection inside the given folder. The "+" button is hidden when null.
++        /// </summary>
++        public Action<string[]>? AddSubCollection { get; init; }
++
++        /// <summary>
++        /// Focuses the name text box with everything selected.
++        /// </summary>
++        public void FocusName() => Schedule(() =>
++        {
++            GetContainingFocusManager()?.ChangeFocus(TextBox);
++            TextBox.SelectAll();
++        });
 +
 +        /// <summary>
 +        /// Starts dragging this row to merge it into another one. Null keeps the vanilla right click.
@@ -1012,79 +1075,9 @@ index 0000000000..c8c13f9db4
 +            mergeHoldDelegate?.Cancel();
 +            base.Dispose(isDisposing);
 +        }
-+    }
-+}
-diff --git a/osu.Game/Collections/DrawableCollectionListItem.cs b/osu.Game/Collections/DrawableCollectionListItem.cs
-index 2dae6db912..453eb2c8ef 100644
---- a/osu.Game/Collections/DrawableCollectionListItem.cs
-+++ b/osu.Game/Collections/DrawableCollectionListItem.cs
-@@ -3,6 +3,7 @@
- 
- using System;
- using System.Collections.Generic;
-+using System.Linq;
- using osu.Framework.Allocation;
- using osu.Framework.Extensions.Color4Extensions;
- using osu.Framework.Graphics;
-@@ -32,10 +33,39 @@ public partial class DrawableCollectionListItem : OsuRearrangeableListItem<Live<
-         private const float item_height = 45;
-         private const float button_width = item_height * 0.75f;
- 
-+        /// <summary>
-+        /// Patchsu patch 10: the "+" and delete buttons are a bit wider when both show.
-+        /// </summary>
-+        private const float folder_button_width = item_height;
 +
-         protected TextBox TextBox => content.TextBox;
- 
-         private ItemContent content = null!;
- 
-+        /// <summary>
-+        /// Patchsu patch 10: indent level in the folder tree.
-+        /// </summary>
-+        public int FolderDepth { get; init; }
-+
-+        /// <summary>
-+        /// Patchsu patch 10: path of the parent collection row. The text box only shows (and edits) the rest of the name.
-+        /// </summary>
-+        public string[] FolderParent { get; init; } = Array.Empty<string>();
-+
-+        /// <summary>
-+        /// Patchsu patch 10: creates a sub-collection inside the given folder. The "+" button is hidden when null.
-+        /// </summary>
-+        public Action<string[]>? AddSubCollection { get; init; }
-+
-+        /// <summary>
-+        /// Patchsu patch 10: focuses the name text box with everything selected.
-+        /// </summary>
-+        public void FocusName() => Schedule(() =>
++        private partial class ItemContent
 +        {
-+            GetContainingFocusManager()?.ChangeFocus(TextBox);
-+            TextBox.SelectAll();
-+        });
-+
-         /// <summary>
-         /// Creates a new <see cref="DrawableCollectionListItem"/>.
-         /// </summary>
-@@ -60,7 +90,13 @@ public DrawableCollectionListItem(Live<BeatmapCollection> item, bool isCreated)
-             CornerExponent = 2.5f;
-         }
- 
--        protected override Drawable CreateContent() => content = new ItemContent(Model);
-+        protected override Drawable CreateContent() => content = new ItemContent(Model)
-+        {
-+            FolderParent = FolderParent,
-+            AddSubCollection = AddSubCollection,
-+            // Patchsu patch 10: sub-collections are indented under their parent.
-+            Indent = FolderDepth * FOLDER_INDENT,
-+        };
- 
-         /// <summary>
-         /// The main content of the <see cref="DrawableCollectionListItem"/>.
-@@ -71,6 +107,20 @@ private partial class ItemContent : CompositeDrawable
- 
-             public ItemTextBox TextBox { get; private set; } = null!;
- 
 +            public string[] FolderParent { get; init; } = Array.Empty<string>();
 +
 +            public Action<string[]>? AddSubCollection { get; init; }
@@ -1099,49 +1092,20 @@ index 2dae6db912..453eb2c8ef 100644
 +
 +            private bool showAddButton => collection.IsManaged && AddSubCollection != null;
 +
-             public ItemContent(Live<BeatmapCollection> collection)
-             {
-                 this.collection = collection;
-@@ -89,13 +139,27 @@ private void load()
-                         {
-                             Anchor = Anchor.CentreRight,
-                             Origin = Anchor.CentreRight,
-+                            // Patchsu patch 10: with the "+" button beside it, it doesn't reach under it (they'd both hover at once).
-+                            Width = showAddButton ? folder_button_width : button_width + item_height / 2,
-+                            IconOffset = showAddButton ? folder_button_width * 0.5f : button_width * 0.6f,
-                             IsTextBoxHovered = v => TextBox.ReceivePositionalInputAt(v)
-                         }
-                         : Empty(),
-+                    // Patchsu patch 10: "+" adds a sub-collection.
-+                    showAddButton
-+                        ? new AddSubCollectionButton
-+                        {
-+                            Anchor = Anchor.CentreRight,
-+                            Origin = Anchor.CentreRight,
-+                            X = -folder_button_width,
-+                            IsTextBoxHovered = v => TextBox.ReceivePositionalInputAt(v),
-+                            Action = () => AddSubCollection!(CollectionFolders.Split(collection.PerformRead(c => c.IsValid ? c.Name : string.Empty))),
-+                        }
-+                        : Empty(),
-                     new Container
-                     {
-                         RelativeSizeAxes = Axes.Both,
--                        Padding = new MarginPadding { Right = collection.IsManaged ? button_width : 0 },
-+                        Padding = new MarginPadding { Right = collection.IsManaged ? (showAddButton ? folder_button_width * 2 : button_width) : 0 },
-                         Children = new Drawable[]
-                         {
-                             TextBox = new ItemTextBox(collection)
-@@ -114,15 +178,59 @@ protected override void LoadComplete()
-                 base.LoadComplete();
- 
-                 // Bind late, as the collection name may change externally while still loading.
--                TextBox.Current.Value = collection.PerformRead(c => c.IsValid ? c.Name : string.Empty);
-+                TextBox.Current.Value = displayName(collection.PerformRead(c => c.IsValid ? c.Name : string.Empty));
-                 TextBox.OnCommit += onCommit;
-             }
- 
++            [Resolved]
++            private RealmAccess realm { get; set; } = null!;
++
++            private AddSubCollectionButton createAddSubCollectionButton() => new AddSubCollectionButton
++            {
++                Anchor = Anchor.CentreRight,
++                Origin = Anchor.CentreRight,
++                X = -folder_button_width,
++                IsTextBoxHovered = v => TextBox.ReceivePositionalInputAt(v),
++                Action = () => AddSubCollection!(CollectionFolders.Split(collection.PerformRead(c => c.IsValid ? c.Name : string.Empty))),
++            };
++
 +            /// <summary>
-+            /// Patchsu patch 10: the name below the parent collection row ("Parent/Child" shows as "Child").
++            /// The name below the parent collection row ("Parent/Child" shows as "Child").
 +            /// </summary>
 +            private string displayName(string name)
 +            {
@@ -1152,10 +1116,8 @@ index 2dae6db912..453eb2c8ef 100644
 +                return CollectionFolders.IsSameOrInside(segments, FolderParent) ? CollectionFolders.Join(segments.Skip(FolderParent.Length)) : name;
 +            }
 +
-             private void onCommit(TextBox sender, bool newText)
-             {
--                if (collection.IsManaged && collection.Value.Name != TextBox.Current.Value)
--                    collection.PerformWrite(c => c.Name = TextBox.Current.Value);
++            private void commitFolderName()
++            {
 +                if (!collection.IsManaged)
 +                    return;
 +
@@ -1174,7 +1136,7 @@ index 2dae6db912..453eb2c8ef 100644
 +                    return;
 +                }
 +
-+                string[] relative = TextBox.Current.Value.Split(CollectionFolders.SEPARATOR, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
++                string[] relative = CollectionFolders.SplitNonEmpty(TextBox.Current.Value);
 +
 +                if (relative.Length == 0)
 +                {
@@ -1187,19 +1149,11 @@ index 2dae6db912..453eb2c8ef 100644
 +                // move sub-collections along with it, unless it's being moved inside itself.
 +                if (CollectionFolders.MoveFolder(realm, CollectionFolders.Split(oldName), target) == 0)
 +                    collection.PerformWrite(c => c.Name = CollectionFolders.Join(target));
-             }
++            }
++        }
 +
-+            [Resolved]
-+            private RealmAccess realm { get; set; } = null!;
-         }
- 
-         private partial class ItemTextBox : OsuTextBox
-@@ -178,6 +286,72 @@ private void load(OsuColour colours)
-             }
-         }
- 
 +        /// <summary>
-+        /// Patchsu patch 10: adds a sub-collection.
++        /// Adds a sub-collection.
 +        /// </summary>
 +        public partial class AddSubCollectionButton : OsuClickableContainer
 +        {
@@ -1263,11 +1217,66 @@ index 2dae6db912..453eb2c8ef 100644
 +                return base.OnClick(e);
 +            }
 +        }
-+
-         public partial class DeleteButton : OsuClickableContainer
-         {
-             public Func<Vector2, bool> IsTextBoxHovered = null!;
-@@ -198,6 +372,11 @@ public DeleteButton(Live<BeatmapCollection> collection)
++    }
++}
+diff --git a/osu.Game/Collections/DrawableCollectionListItem.cs b/osu.Game/Collections/DrawableCollectionListItem.cs
+index 2dae6db912..6c9da8b2e5 100644
+--- a/osu.Game/Collections/DrawableCollectionListItem.cs
++++ b/osu.Game/Collections/DrawableCollectionListItem.cs
+@@ -60,7 +60,13 @@ public DrawableCollectionListItem(Live<BeatmapCollection> item, bool isCreated)
+             CornerExponent = 2.5f;
+         }
+ 
+-        protected override Drawable CreateContent() => content = new ItemContent(Model);
++        protected override Drawable CreateContent() => content = new ItemContent(Model)
++        {
++            FolderParent = FolderParent,
++            AddSubCollection = AddSubCollection,
++            // Patchsu patch 10: sub-collections are indented under their parent.
++            Indent = FolderDepth * FOLDER_INDENT,
++        };
+ 
+         /// <summary>
+         /// The main content of the <see cref="DrawableCollectionListItem"/>.
+@@ -89,13 +95,18 @@ private void load()
+                         {
+                             Anchor = Anchor.CentreRight,
+                             Origin = Anchor.CentreRight,
++                            // Patchsu patch 10: with the "+" button beside it, it doesn't reach under it (they'd both hover at once).
++                            Width = showAddButton ? folder_button_width : button_width + item_height / 2,
++                            IconOffset = showAddButton ? folder_button_width * 0.5f : button_width * 0.6f,
+                             IsTextBoxHovered = v => TextBox.ReceivePositionalInputAt(v)
+                         }
+                         : Empty(),
++                    // Patchsu patch 10: "+" adds a sub-collection.
++                    showAddButton ? createAddSubCollectionButton() : Empty(),
+                     new Container
+                     {
+                         RelativeSizeAxes = Axes.Both,
+-                        Padding = new MarginPadding { Right = collection.IsManaged ? button_width : 0 },
++                        Padding = new MarginPadding { Right = collection.IsManaged ? (showAddButton ? folder_button_width * 2 : button_width) : 0 },
+                         Children = new Drawable[]
+                         {
+                             TextBox = new ItemTextBox(collection)
+@@ -114,15 +125,11 @@ protected override void LoadComplete()
+                 base.LoadComplete();
+ 
+                 // Bind late, as the collection name may change externally while still loading.
+-                TextBox.Current.Value = collection.PerformRead(c => c.IsValid ? c.Name : string.Empty);
++                TextBox.Current.Value = displayName(collection.PerformRead(c => c.IsValid ? c.Name : string.Empty));
+                 TextBox.OnCommit += onCommit;
+             }
+ 
+-            private void onCommit(TextBox sender, bool newText)
+-            {
+-                if (collection.IsManaged && collection.Value.Name != TextBox.Current.Value)
+-                    collection.PerformWrite(c => c.Name = TextBox.Current.Value);
+-            }
++            private void onCommit(TextBox sender, bool newText) => commitFolderName();
+         }
+ 
+         private partial class ItemTextBox : OsuTextBox
+@@ -198,6 +205,11 @@ public DeleteButton(Live<BeatmapCollection> collection)
                  Width = button_width + item_height / 2; // add corner radius to cover with fill
              }
  
@@ -1279,7 +1288,7 @@ index 2dae6db912..453eb2c8ef 100644
              [BackgroundDependencyLoader]
              private void load(OsuColour colours)
              {
-@@ -216,7 +395,7 @@ private void load(OsuColour colours)
+@@ -216,7 +228,7 @@ private void load(OsuColour colours)
                          {
                              Anchor = Anchor.CentreRight,
                              Origin = Anchor.Centre,
@@ -1465,13 +1474,12 @@ index 2795627b44..68c5d57f68 100644
  
 diff --git a/osu.Game/Screens/Select/BeatmapCarousel.CollectionFolders.cs b/osu.Game/Screens/Select/BeatmapCarousel.CollectionFolders.cs
 new file mode 100644
-index 0000000000..00eb1f29a5
+index 0000000000..c0e129973c
 --- /dev/null
 +++ b/osu.Game/Screens/Select/BeatmapCarousel.CollectionFolders.cs
-@@ -0,0 +1,169 @@
-+// Added by Patchsu
+@@ -0,0 +1,183 @@
++//Patched for Patchsu
 +
-+using System.Linq;
 +using osu.Framework.Graphics;
 +using osu.Framework.Graphics.Pooling;
 +using osu.Game.Graphics.Carousel;
@@ -1527,14 +1535,11 @@ index 0000000000..00eb1f29a5
 +            // (Not for selections in a parent folder: re-selecting those would close this folder again.)
 +            // Folders with sub-folders keep the focus on their header, so group traversal (shift+arrows) steps into
 +            // the sub-folders next instead of jumping past them.
-+            if (CurrentSelectionItem?.IsVisible == true && CurrentSelection is GroupedBeatmap gb && folder.Equals(gb.Group) && !hasSubFolders(folder))
++            if (CurrentSelectionItem?.IsVisible == true && CurrentSelection is GroupedBeatmap gb && folder.Equals(gb.Group) && !folder.HasSubFolders)
 +                RequestSelection(gb);
 +
 +            return true;
 +        }
-+
-+        private bool hasSubFolders(CollectionFolderGroupDefinition folder)
-+            => GetCarouselItems()?.Any(i => i.Model is CollectionFolderGroupDefinition f && folder.Equals(f.Parent)) == true;
 +
 +        /// <summary>
 +        /// Set traversal (arrow keys) from a folder header moves to the next or previous beatmap set instead of opening and
@@ -1561,18 +1566,36 @@ index 0000000000..00eb1f29a5
 +                return;
 +
 +            var expanded = ExpandedGroup as CollectionFolderGroupDefinition;
++            bool hasCachedGroup = false;
++            GroupDefinition? lastGroup = null;
++            bool lastOpen = false;
++
++            bool isOpen(GroupDefinition? group)
++            {
++                if (hasCachedGroup && ReferenceEquals(group, lastGroup))
++                    return lastOpen;
++
++                lastGroup = group;
++                lastOpen = isFolderOpen(group);
++                hasCachedGroup = true;
++                return lastOpen;
++            }
 +
 +            foreach (var item in items)
 +            {
 +                switch (item.Model)
 +                {
 +                    case CollectionFolderGroupDefinition folder:
-+                        item.IsExpanded = folder.IsSelfOrAncestorOf(expanded);
++                        bool folderOpen = folder.IsSelfOrAncestorOf(expanded);
++                        item.IsExpanded = folderOpen;
 +                        item.IsVisible = folder.Parent == null || folder.Parent.IsSelfOrAncestorOf(expanded);
++                        lastGroup = folder;
++                        lastOpen = folderOpen;
++                        hasCachedGroup = true;
 +                        break;
 +
 +                    case GroupedBeatmapSet groupedSet:
-+                        bool open = isFolderOpen(groupedSet.Group);
++                        bool open = isOpen(groupedSet.Group);
 +                        item.IsVisible = open;
 +
 +                        // difficulties follow the set's own expanded state.
@@ -1581,7 +1604,7 @@ index 0000000000..00eb1f29a5
 +                        break;
 +
 +                    case GroupedBeatmap groupedBeatmap:
-+                        if (!isFolderOpen(groupedBeatmap.Group))
++                        if (!isOpen(groupedBeatmap.Group))
 +                            item.IsVisible = false;
 +                        else if (!grouping.BeatmapSetsGroupedTogether)
 +                            item.IsVisible = true;
@@ -1735,11 +1758,11 @@ index 7fb8883dbc..dd10e91d05 100644
  
 diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs
 new file mode 100644
-index 0000000000..3e1f73d0fa
+index 0000000000..a26b216041
 --- /dev/null
 +++ b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs
-@@ -0,0 +1,300 @@
-+// Added by Patchsu
+@@ -0,0 +1,333 @@
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;
@@ -1789,7 +1812,7 @@ index 0000000000..3e1f73d0fa
 +            var tree = CollectionFolders.BuildTree(GetCollections());
 +
 +            int order = 0;
-+            List<FolderBuild> roots;
++            var roots = new List<FolderBuild>();
 +
 +            // Filtering to one collection: its sub-collections are the top level folders, and its own beatmaps follow
 +            // them without a folder (like "Group by: None").
@@ -1805,12 +1828,16 @@ index 0000000000..3e1f73d0fa
 +                {
 +                    foreach (var collection in node.Collections)
 +                        filteredRoot.Hashes.UnionWith(collection.BeatmapMD5Hashes);
-+                }
 +
-+                roots = node?.Children.Select(n => createBuild(n, null)).ToList() ?? new List<FolderBuild>();
++                    foreach (var child in node.Children)
++                        roots.Add(createBuild(child, null));
++                }
 +            }
 +            else
-+                roots = tree.Select(n => createBuild(n, null)).ToList();
++            {
++                foreach (var root in tree)
++                    roots.Add(createBuild(root, null));
++            }
 +
 +            FolderBuild createBuild(CollectionFolders.Node node, CollectionFolderGroupDefinition? parent)
 +            {
@@ -1819,16 +1846,20 @@ index 0000000000..3e1f73d0fa
 +                foreach (var collection in node.Collections)
 +                    build.Hashes.UnionWith(collection.BeatmapMD5Hashes);
 +
-+                build.Children.AddRange(node.Children.Select(c => createBuild(c, build.Definition)));
++                foreach (var child in node.Children)
++                    build.Children.Add(createBuild(child, build.Definition));
++
 +                return build;
 +            }
 +
-+            var uncollected = new FolderBuild { Definition = CollectionFolderGroupDefinition.CreateNotInCollection() };
++            FolderBuild? uncollected = filteredRoot == null
++                ? new FolderBuild { Definition = CollectionFolderGroupDefinition.CreateNotInCollection() }
++                : null;
 +
 +            // MD5 → folders holding it directly (see `defineGroupsByCollection` for why this is pre-built).
 +            var md5ToFolders = new Dictionary<string, List<FolderBuild>>();
 +
-+            foreach (var folder in roots.SelectMany(selfAndDescendants).Concat(filteredRoot == null ? [] : [filteredRoot]))
++            void indexFolder(FolderBuild folder)
 +            {
 +                foreach (string md5 in folder.Hashes)
 +                {
@@ -1837,7 +1868,16 @@ index 0000000000..3e1f73d0fa
 +
 +                    list.Add(folder);
 +                }
++
++                foreach (var child in folder.Children)
++                    indexFolder(child);
 +            }
++
++            foreach (var root in roots)
++                indexFolder(root);
++
++            if (filteredRoot != null)
++                indexFolder(filteredRoot);
 +
 +            foreach (var item in items)
 +            {
@@ -1852,10 +1892,10 @@ index 0000000000..3e1f73d0fa
 +                        folder.Items.Add(item);
 +                }
 +                else
-+                    uncollected.Items.Add(item);
++                    uncollected?.Items.Add(item);
 +            }
 +
-+            if (filteredRoot == null)
++            if (uncollected != null)
 +                roots.Add(uncollected);
 +
 +            foreach (var root in roots)
@@ -1883,6 +1923,9 @@ index 0000000000..3e1f73d0fa
 +                cancellationToken.ThrowIfCancellationRequested();
 +
 +                var group = folder.Definition;
++
++                if (group.Parent != null)
++                    group.Parent.HasSubFolders = true;
 +
 +                groupChain.Add(newGroupMap[group] = new HashSet<CarouselItem>());
 +
@@ -1922,28 +1965,31 @@ index 0000000000..3e1f73d0fa
 +                    var beatmap = (BeatmapInfo)item.Model;
 +
 +                    bool newBeatmapSet = lastBeatmap?.BeatmapSet!.ID != beatmap.BeatmapSet!.ID;
-+                    var groupedBeatmapSet = new GroupedBeatmapSet(group, beatmap.BeatmapSet!);
 +
 +                    if (newBeatmapSet)
 +                    {
++                        var groupedBeatmapSet = new GroupedBeatmapSet(group, beatmap.BeatmapSet!);
++
 +                        if (!newSetMap.TryGetValue(groupedBeatmapSet, out currentSetItems))
 +                            newSetMap[groupedBeatmapSet] = currentSetItems = new HashSet<CarouselItem>();
-+                    }
 +
-+                    if (header != null && (!BeatmapSetsGroupedTogether || newBeatmapSet))
-+                        header.NestedItemCount++;
++                        if (header != null)
++                            header.NestedItemCount++;
 +
-+                    if (BeatmapSetsGroupedTogether && newBeatmapSet)
-+                    {
-+                        var setItem = new CarouselItem(groupedBeatmapSet)
++                        if (BeatmapSetsGroupedTogether)
 +                        {
-+                            DrawHeight = PanelBeatmapSet.HEIGHT,
-+                            DepthLayer = -1
-+                        };
++                            var setItem = new CarouselItem(groupedBeatmapSet)
++                            {
++                                DrawHeight = PanelBeatmapSet.HEIGHT,
++                                DepthLayer = -1
++                            };
 +
-+                        addItem(setItem, currentSetItems);
-+                        setItem.IsVisible = group == null;
++                            addItem(setItem, currentSetItems);
++                            setItem.IsVisible = group == null;
++                        }
 +                    }
++                    else if (header != null && !BeatmapSetsGroupedTogether)
++                        header.NestedItemCount++;
 +
 +                    var beatmapItem = new CarouselItem(new GroupedBeatmap(group, beatmap))
 +                    {
@@ -1973,11 +2019,13 @@ index 0000000000..3e1f73d0fa
 +
 +            static int countSubtree(FolderBuild folder)
 +            {
-+                folder.SubtreeItemCount = folder.Items.Count + folder.Children.Sum(countSubtree);
-+                return folder.SubtreeItemCount;
-+            }
++                int count = folder.Items.Count;
 +
-+            static IEnumerable<FolderBuild> selfAndDescendants(FolderBuild folder) => folder.Children.SelectMany(selfAndDescendants).Prepend(folder);
++                foreach (var child in folder.Children)
++                    count += countSubtree(child);
++
++                return folder.SubtreeItemCount = count;
++            }
 +        }
 +    }
 +
@@ -1995,7 +2043,9 @@ index 0000000000..3e1f73d0fa
 +
 +        public CollectionFolderGroupDefinition? Parent { get; }
 +
-+        public int Depth => Parent == null ? 0 : Parent.Depth + 1;
++        public int Depth { get; }
++
++        public bool HasSubFolders { get; internal set; }
 +
 +        /// <summary>
 +        /// The "Not in collection" folder, which isn't a real collection and can't be edited.
@@ -2013,6 +2063,7 @@ index 0000000000..3e1f73d0fa
 +            Segments = segments;
 +            Path = CollectionFolders.Join(segments);
 +            Parent = parent;
++            Depth = parent == null ? 0 : parent.Depth + 1;
 +            IsNotInCollection = notInCollection;
 +        }
 +
@@ -2034,7 +2085,12 @@ index 0000000000..3e1f73d0fa
 +        }
 +
 +        public bool Equals(CollectionFolderGroupDefinition? other)
-+            => other != null && IsNotInCollection == other.IsNotInCollection && string.Equals(Path, other.Path, StringComparison.Ordinal);
++        {
++            if (ReferenceEquals(this, other))
++                return true;
++
++            return other != null && IsNotInCollection == other.IsNotInCollection && string.Equals(Path, other.Path, StringComparison.Ordinal);
++        }
 +
 +        public override int GetHashCode() => HashCode.Combine(Path, IsNotInCollection);
 +    }
@@ -2091,15 +2147,14 @@ index 6372c31110..930cb92f29 100644
          }
 diff --git a/osu.Game/Screens/Select/FilterControl.CollectionFolders.cs b/osu.Game/Screens/Select/FilterControl.CollectionFolders.cs
 new file mode 100644
-index 0000000000..9ee72eba66
+index 0000000000..dee0162ca0
 --- /dev/null
 +++ b/osu.Game/Screens/Select/FilterControl.CollectionFolders.cs
-@@ -0,0 +1,56 @@
-+// Added by Patchsu
+@@ -0,0 +1,55 @@
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;
-+using System.Linq;
 +using osu.Game.Collections;
 +
 +namespace osu.Game.Screens.Select
@@ -2251,11 +2306,11 @@ index 87a85cf85d..57bcd2d74d 100644
                      collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, manageCollectionsDialog.Show));
 diff --git a/osu.Game/Screens/Select/PanelCollectionFolder.cs b/osu.Game/Screens/Select/PanelCollectionFolder.cs
 new file mode 100644
-index 0000000000..a0a4262018
+index 0000000000..d75898c59f
 --- /dev/null
 +++ b/osu.Game/Screens/Select/PanelCollectionFolder.cs
 @@ -0,0 +1,416 @@
-+// Added by Patchsu
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;

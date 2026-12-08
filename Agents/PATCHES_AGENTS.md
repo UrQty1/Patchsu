@@ -79,6 +79,36 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   - `IncompatibilityDisplayingTooltip.UpdateDisplay` uses `ModUtils.AreIncompatible` (so hovering vanilla mods like `Hidden` shows conflicting patch mods like `Mafham`) and hides unplayable placeholder system mods (`candidate.HasImplementation && (candidate.Type != ModType.System || candidate.UserPlayable)`, hiding `PMR`, `ECH`, `SWG`, `SV2` while keeping `TD`, `AT`, `CN`).
 - Shared mod/beatmap plumbing: `OsuRuleset.cs` trailing commas (`Bloom`, `SingleTap` + marker comment), `SettingSourceAttribute.HideInSettings`,
   and `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty` application order shared by `0500` and `0501`.
+- `IAppliesAfterMods` (`osu.Game/Rulesets/Mods/IAppliesAfterMods.cs`): `WorkingBeatmap.GetPlayableBeatmap` runs the
+  `IApplicableAfterBeatmapConversion` and `IApplicableToBeatmap` loops through `IAppliesAfterMods.InApplicationOrder<T>`. A mod with
+  `AppliesAfter(other) == true` is moved right after the last such mod; selections without such a pair keep their selection order (no
+  allocation then), so existing replays of already allowed combinations are unchanged.
+- Seeded-mod (`IHasSeed`) star rating sync (`BeatmapDifficultyCache`, `PlayerLoader`, `BeatmapMetadataDisplay`, `BeatmapAttributeText`):
+  `BeatmapDifficultyCache.computeDifficulty` clones `key.OrderedMods` with preview `Seed = 0` when any `IHasSeed` mod has `Seed == null`,
+  preventing `ApplyToBeatmap` from mutating the cache key in place and leaking orphan entries. `PlayerLoader` pushes
+  `CurrentPlayer.GameplayState.Mods` to `BeatmapMetadataDisplay.UpdateStarDifficulty` when the player loads with an unseeded mod, and
+  `BeatmapAttributeText` resolves `GameplayState?` to query `difficultyCache.GetDifficultyAsync` using `gameplayState.Mods` during play.
+- Skin editor component groups (`SkinComponentGroupAttribute`, `SkinComponentToolbox`, `SkinEditor`): moved from 0004 into 0001a so any
+  patch can group its skinnable components into a dedicated sidebar section (hidden when no components in that group can be placed on the
+  current layer), ordered alphabetically after the regular "Components" sections. Used by 0003 ("Interface Improvements") and 0004
+  ("Pause reduction patch").
+- `IPreparesInPlayerLoader` (`osu.Game/Rulesets/Mods/IPreparesInPlayerLoader.cs`, `PlayerConfiguration`, `Player`, `PlayerLoader`, `BeatmapMetadataDisplay`):
+  lets a mod run heavy visual/GPU preparation in an invisible `AlwaysPresent` container directly inside `PlayerLoader` before `Player` is pushed
+  (including `QuickRestart`). `PlayerLoader` sets `CurrentPlayer.Configuration.PreparedByLoader = true` (forwarded onto cloned `gameplayMods` in `Player`),
+  compensates `preparationContainer.Height` for `OsuGame.ScreenOffsetContainer.Padding.Top` while the toolbar is visible so prebaked geometry matches
+  full-height `Player` once the toolbar hides, runs each mod's `CreateLoaderPreparation(player, onComplete)` after `LoadComponentAsync`, blocks push until
+  all finish, and cancels/disposes them immediately on `OnExiting`/`OnResuming`/`OnSuspending`. `BeatmapMetadataDisplay.PreparationText` reuses the existing
+  `blockingLoadLayer` with the same 500 ms delay and pulse loop, tinted `YellowDarker` and hiding the loading spinner once faded in; pink `UserBlocked`
+  ("Loading paused...") still takes priority when both are active. Used by `0502` (Mafham).
+- Shared custom mod setting tooltips (`ModPreviewTooltip.cs`, `SettingsItem.cs`, `OsuSliderBar.cs`, `SettingSourceAttribute.cs`):
+  `IHasModSettingPreview` + `ModPreviewTooltip` + `ModPreviewContent` + Argon diagram primitives (`ArgonPreviewCirclePiece`, `ArgonPreviewSliderPiece`,
+  `PreviewBracketPiece`, dotted follow points, and optional `AnimateTransitions` circle/line/label morphing) matching `ModTooltip` surface (`Background6`,
+  `CornerRadius = 7`, feathered `Black.Opacity(0.20f)` shadow, `OverlayColourProvider` `Content1`/`Content2`/`Foreground1` Torus SemiBold typography, `340px`
+  outer width). `SettingSourceExtensions.CreateSettingsControls` attaches the mod source and bindable via `IModPreviewSettingsTarget` to every created
+  `SettingsItem<T>` (stored as `object` rather than `IBindable` so `Drawable.UnbindAllBindables()` never unbinds a mod's master bindable when temporary
+  controls from `ModSettingChangeTracker` are disposed); `SettingsItem<T>` implements `IHasCustomTooltip`, passes its resolved `OverlayColourProvider` to `ModPreviewTooltip`, resolves the selected `WorkingBeatmap` via a bound copy (`previewBeatmap`) and passes it to `IHasModSettingPreview.CreateSettingPreview(IBindable, WorkingBeatmap?)`, invalidates on beatmap change, and caches the preview
+  until `SettingChanged` or subscribed dependencies (`ModPreviewSubscription`) fire, and forwards `IHasCustomTooltip` through `OsuSliderBar<T>` so sliders
+  update live while dragging without breaking standard `OsuTooltip` fallback when `TooltipContent` is `null`. Used by `0500`, `0501`, and `0502`.
 
 ## 0002 · Local profiles
 
@@ -179,9 +209,22 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
   only moves the submenu's own `X`; the framework's placement of the parent's submenu container is left alone, so its
   `positionLayout` stays valid (no per-frame re-layout). A submenu with nested items that has less room on its right than its own
   width (guessed child width) opens left from the start when left fits, so its children follow it left instead of flipping over the root menu.
+- Context menu suppresses carousel reset: `OsuContextMenuContainer.IsMenuOpen` (`menu?.State == MenuState.Open`) is resolved by
+  `LeftSideInteractionContainer`, which skips `resetCarouselPosition` (while still marking `mouseContained = true`) when moving the
+  cursor into the left side of song select while a context menu is open, so deep left-expanding collection submenus don't scroll the
+  carousel back to the selected beatmap.
 - Skip button in breaks (solo plays and replays only): skips to 3 seconds before the break ends, shown when at least 1 s can be
   skipped. Settings → Patchsu → "Patch 3. Interface Improvements" → "Allow skipping breaks longer than 3 seconds" (on by
   default, `PatchsuSettings` "Interface"/"SkipBreaks"). Files: `LocalPriority/LocalInterfaceSettings.cs`, `Screens/Play/Player.cs`.
+- Live Star Rating HUD skin components (`LiveStarRating`, `ArgonLiveStarRating`, `LegacyLiveStarRating`): shows the cumulative star rating
+  of the beatmap up to the current point in the play (2 decimals, invariant dot separator, rolling counter animation). `ArgonLiveStarRating`
+  uses `ArgonCounterTextComponent` with label `"SR"` (`WireframeOpacity` / `ShowLabel` settings, `"##.##"` wireframe); `LegacyLiveStarRating`
+  uses `LegacySpriteText(LegacyFont.Score)` showing the bare number (e.g. `"4.73"`). Listed in the skin editor under `"Interface Improvements"`
+  (via 0001a's `SkinComponentGroupAttribute`), not added to any default skin layout. Updates on `ScoreProcessor.NewJudgement` and
+  `JudgementReverted` (reverting to the previous hit event's end time, or `0` when all judgements are reverted). `GameplayState` owns one
+  lazily started `GetTimedDifficultyAttributesAsync` task (shared with `PerformancePointsCounter`, not tied to any consumer's cancellation
+  token but cancelled in `Player.Dispose`, cloning mods and reusing `GameplayState.Beatmap` via `GameplayWorkingBeatmap`) and a zero-allocation binary search
+  `FindTimedDifficultyAttributes` used by both counters. Handles empty lists, failed tasks (`OnlyOnRanToCompletion`), and non-finite values.
 
 ## 0003b · Search adjustments
 
@@ -247,7 +290,7 @@ Filters by how long ago the play was set, counted back from now:
 
 Optional PP reduction for pausing: ×0.93 per pause (from Ritsu's pause penalty), on every map. Settings → Patchsu →
 "Patch 4. Pause PP penalty". Shown on the results screen (with Ritsu's animation), leaderboard tooltips and the profile.
-Toggling it animates the toolbar PP / rank. Also yoinkes a **pause counter** skin component, listed in its own skin editor section. Needs 0002
+Toggling it animates the toolbar PP / rank. Also yoinkes a **pause counter** skin component, listed in its own skin editor section ("Pause reduction patch", using 0001a's `SkinComponentGroupAttribute`). Needs 0002
 
 Pauses before the first hit object, inside a break (`BreakPeriod.HasEffect` + `Contains`, same as `BreakTracker`) or after the last hit object are free:
 `LocalPausePenalty.CountPenalisedPauses` checks `ScoreInfo.Pauses` timestamps against the beatmap (`GetBeatmap`, set by `LocalProfileManager`;
@@ -334,16 +377,22 @@ acronyms kept as in Ritsu.
 | System | Phrase Mirror (PMR), Echo (ECH), Swing (SWG) |
 
 Patchsu additions: No Sliding length threshold, and scores saved with an unresolved mod (`XX??`)
-resolve to the real mod, as do old acronyms of renamed mods (DCY, HST, HFR, RDV2, RSL, SOT). Own mod icons for Decoy Circles, Miss Challenge and No Sliding (`ritsu-*.png`). Not ported: Directional Flicks, Spacing Adjust replay panel. `0500` looks up `OsuModRandomV2` (`0501`) and `OsuModMafham` (`0502`) dynamically via `OsuModBeatmapVariant.OptionalTypes` so `0500` builds cleanly with or without `0501`/`0502`/`0005`. Compatibility rules synced across variants/custom mods: `CircleGeneration`, `NoSliding`, `SpacingAdjust`, and `SpacingOvertime` exclude `OsuModBeatmapVariant` (and the latter three also optionally exclude `OsuModRandomV2`); `MissChallenge` excludes `ModSuddenDeath`; `DecoyCircles` and `OneEye` optionally exclude `OsuModMafham` (while keeping `CircleGeneration`, `SpacingAdjust`/`SpacingOvertime`, and `HitSounder` combinations allowed where approved).
+resolve to the real mod, as do old acronyms of renamed mods (DCY, HST, HFR, RDV2, RSL, SOT). Own mod icons for Decoy Circles, Miss Challenge and No Sliding (`ritsu-*.png`). Not ported: Directional Flicks, Spacing Adjust replay panel. `0500` looks up `OsuModRandomV2` (`0501`) and `OsuModMafham` (`0502`) dynamically via `OsuModBeatmapVariant.OptionalTypes` so `0500` builds cleanly with or without `0501`/`0502`/`0005`. Compatibility (2026-12-04 pass): `OsuModBeatmapVariant` only excludes `CircleGeneration` and `TargetPractice` (they replace the map) plus the order-dependent variant pairs in `conflicting_variant_pairs`; Mirror, Random, Spacing Adjust/Overtime, Random V2 and No Sliding are allowed with every variant. Order is fixed through `IAppliesAfterMods` (0001a): variants apply after `NoSliding` (same stage), `DecoyCircles` after `OsuModRandom` / `SpacingAdjust` / `SpacingOvertime` / `OsuModRandomV2`, `HitSounder` after `CircleGeneration` / `TargetPractice` (their new circles get key-press hitsounds too). `LegacyHitPolicy` (Classic note lock) skips `DrawableDecoyCircle` like `StartTimeOrderedHitPolicy`, so `DecoyCircles` + Classic is allowed. Still excluded: `DecoyCircles` + Relax / Traceable / Mafham, `CircleGeneration` + `StrictTracking` (kickslider tails are not `StrictTrackingDrawableSliderTail`, `.First()` throws), `NoSliding` + Target Practice, `MissChallenge` + Perfect / Sudden Death / Target Practice, `HitSounder` + Autoplay (Cinema) / Relax, `SpacingAdjust` + `SpacingOvertime`, both + `OsuModRandomV2`. `CircleGeneration` + Hard Rock and Pitch Adjust + Adaptive Speed are allowed now. Kept compatible by earlier maintainer decision (`ModCompatibilitySyncTest`): Circle Generation with Target Practice / Random / Random V2 / No Sliding / Mirror / Spacing Adjust/Overtime / Hit Sounder, Spacing Adjust/Overtime + Target Practice, Random V2 + Random, Mafham + Target Practice.
 The Modosu-derived files are **GPL-3.0** (`LICENCE-Modosu.txt` is added by the patch).
 
 Also includes **Hit Sounder** (HS, osu!) and **Pitch Adjust** (PA, all rulesets), with their own mod icons (`ritsu-*.png`, embedded in osu.Game).
 
-**Streamline** (`OsuModHalfStream`, SL) cuts runs of 1/4 circles (same timing point, at least `max(7, burst + skips + 1)` notes) into
-groups: "Burst size" notes kept, then "Beat skips" notes (1/4 steps) removed, repeating. Burst size 0-16, 0 = Auto (default): the map's
-most common burst length among 1/4 runs of 3-6 circles (ties go to the shorter one, no bursts -> 3); Beat skips 1-8 (default 1).
+**Streamline** (`OsuModHalfStream`, SL) cuts runs of 1/4, 1/6, or 1/8 circles (at least `max(7, burst + skips + 1)` notes, using proportional step tolerance `min(step * 0.12, clamp(step * 0.1, 3, 10))` and per-interval midpoint timing point lookup so integer-rounded timestamps and mid-stream redlines including BPM rescaling do not split runs; trailing sliders stay attached) into
+groups: "Burst size" notes kept, then "Beat skips" notes removed, repeating. Burst size 0-16, 0 = Auto (default): the map's
+most common burst length among 1/4, 1/6, or 1/8 runs of 3-6 circles (ties go to the shorter one, no bursts -> 3); Beat skips 1-8 (default 1).
 Shorter runs are untouched. A removed note's new combo moves to the next kept note (or the object after the run, never a spinner).
 Old Streamline replays (keep every other note) are not kept: maintainer decision, the mod was only played locally.
+
+Visual mod setting tooltips (`RitsuModSettingPreviews.cs`, wired through `0001a`'s `IHasModSettingPreview`): live hover/drag Argon previews for
+Streamline (`BurstSize` and `BeatSkips`, capped to 10 visible slots with inline ellipses at high values; Auto resolves the selected beatmap's real 3-6 burst length via a 1-entry `WeakReference<IBeatmap>` cache so `Auto (N)` and the diagram match the active map), No Sliding (`Conversion` with `[Description]` labels
+"Head only"/"Head and tail", `Target`, `ShortSliderThreshold`, `StopConvertingThreshold`, `BeatDivisor`, `DeathstreamsSlowingDown`, `FastPartsSlowingDown`),
+Decoy Circles (`Style`, `Marking`, `DecoyNumber`, `MatchComboNumber`, aligned directly under Note 2), Spacing Adjust (`ObjectSpacing`, `MaximumJumpDistance`),
+Spacing Overtime (`StartSpacing`, `EndSpacing`), and Circle Generation (`Kickslider`).
 
 ## 0501 · Random V2
 
@@ -354,12 +403,11 @@ RandomV2 settings are reordered (`OrderPosition`: spacing, angles, patterns, See
 `Angle` (Random = `CustomAngle` off, or on with `AngleEnum.Custom` while patterns are selected; picking a pattern turns it on), so
 old scores/replays keep their settings and maps (`RitsuVariantOutputTest` dump identical). Sharpness sliders show only for Random;
 "Pattern mode" dropdown (one list / per note type, copies the selection when switching) replaces "Separate pattern selections";
-Mirrored / Progressive show only with a pattern selected. Hover previews (`OsuModRandomV2.Previews.cs`, `CirclePreviewTooltip`,
-built lazily on hover from the real spacing / angle formulas): rhythm rows for Jump / Stream spacing, the Exponential toggles
-and Stream threshold (sliders update while dragging, `SpacingSliderSetting` + `PreviewSliderBar`), angle path, each pattern's
-shape, mirrored pair, stacks. Exponential spacing returns the distance unchanged at 1.0x and below, so its preview says so there.
-`CirclePreviewTooltip` always animates between contents (reuses circles by index, new ones grow in, extra ones shrink out and
-expire, `PreviewLine`s track their two circles). Pattern checkboxes use padding instead of flow spacing, so moving between them never falls through to the "Patterns" tooltip.
+Mirrored / Progressive show only with a pattern selected. Hover previews (`OsuModRandomV2.Previews.cs`, built on `0001a`'s shared `ModPreviewTooltip`
+with `AnimateTransitions = true`, `OverlayColourProvider` `Background6` surface, and `CultureInfo.InvariantCulture` formatting): rhythm rows for Jump / Stream spacing,
+the Equalize toggles and Stream threshold (sliders update while dragging via `OsuSliderBar<T>` forwarding), angle path, each pattern's shape, mirrored pair,
+and stacks. `ModPreviewTooltip` animates between contents (reuses `ArgonPreviewCirclePiece`s by index, new ones grow in, extra ones shrink out and expire,
+`AnimatedPreviewLine`s track their two circles). Pattern checkboxes are sorted alphabetically column-down (`patterns_by_name`, keeping bit indices `0..15` untouched for saved scores/replays and RNG, with `formatPatternMask` using the same alphabetical order) and use padding instead of flow spacing, so moving between them never falls through to the "Patterns" tooltip.
 Settings are split under section headers "Randomize" (spacing, threshold, angles) and "Patternize" (pattern mode onwards, Remove stacks
 last). "Per note type" is the default pattern mode; scores whose per-type lists are empty keep the old shared selection (`usesSeparatePatterns`).
 "Literal shaped streams" (`LiteralStreamPatterns`, shown only while streams have patterns) traces closed shapes once per chunk with notes
@@ -370,6 +418,17 @@ toggles are now "Equalize" (jumps / streams / bursts): the old curve pulled half
 Spacing tooltips show one row per note type (map in grey above "now Nx", own scale); preview circles use `FastCircle` layers
 (spacing tooltip 102 -> 38 draw calls). `OriginalStateStore` snapshots positions/control points in flat arrays and `Reposition` uses
 struct working objects (no LINQ / per-object allocations).
+Jump patterns (`scanJumpRun` / `fitJumpPattern`): a jump run is circles plus sliders of at most 1 beat (`isJumpObject`), split at
+single 1/4 doubles (`isRapidStep`; a leading double keeps its anchor, trailing 1/4 circles or sliders are carried by their original offset
+with sliders oriented by `orientTrailingSlider`) and at
+`isJumpPatternBoundary` (rest gap measured tail to head). Rapid runs (`isPatternRapidPair`) allow a terminating `Slider` (keeping `left`
+as `HitCircle` so triples, bursts and streams ending in a slider stay intact instead of getting split by an adjacent jump run, with
+`orientTrailingSlider` keeping the ending slider inside playfield bounds and flowing outward). Shapes use their true edge proportions at the run's average map distance
+(sliders get a spacing floor so the next note clears the slider end, and are turned along the shape edge inside bounds by
+`orientSliderInBounds`). Open shapes walk `EdgeVectors`; periodic ones (first edge == last edge) continue seamlessly, wide or
+non-periodic ones are fitted in chunks. Jumps fit with a 24px playfield margin and only shift instead of shrinking below 0.99x
+(`fitStepSequence` `shiftThreshold` / `playfieldMargin`, defaults keep streams and bursts identical). The shared-list path
+(`applyPatterns`, version 1) uses the same jump runs.
 
 ## 0502 · McOsu mods
 
@@ -379,16 +438,33 @@ Two mods from McOsu, osu! ruleset only. Mod select shows a green "from McOsu" pl
 - **Mafham** (MH, Fun), "Maybe infinity IS finite after all?": approach rate is set to negative infinity. Every object except spinners is on screen
   at once, without approach circles, follow points or the "not hittable yet" dim. Gameplay doesn't change: hit windows,
   stacking and autoplay stay the same. Reading doesn't count: the star rating and PP leave out their reading part. Like McOsu, the whole map appears together 3 s before the first
-  object, after a 3 s lead-in in which it's drawn invisibly. Objects that aren't close yet are drawn into cached frame buffers
-  (like McOsu), so a 3-minute map with ~960 objects runs with the same draw calls and frame times as without the mod. The
-  pictures look exactly like the objects, so nothing changes on screen when an object becomes playable (circles, slider ends
-  and repeats don't flash in kiai sections, since pictures can't). A retry of the same map keeps the pictures, so the map appears
-  1 s after a retry instead of 3 s. Song select and the mod select footer show AR as −∞. "Far objects brightness" in Customise
-  darkens the objects that aren't within the normal approach rate yet, so the next ones stand out; below 100% it's shown as a
-  small exponent on that −∞ (−∞^.5 at 50%, down to −∞^.1 at the 10% minimum) that rolls to its new value like the AR number does. While watching a replay,
+  object. When launched through `PlayerLoader` (including `QuickRestart`), cold cache generation runs in `PlayerLoader` via `0001a`'s `IPreparesInPlayerLoader`
+  (`MafhamLoaderPrebaker` mirroring `Player`'s `RulesetSkinProvidingContainer` + `ScalingContainer(ScalingMode.Gameplay)` + `OsuRulesetConfigManager`, showing
+  the delayed yellow `"Generating Mafham layer"` banner and immediately freeing all FBOs/pools without touching caches if cancelled), hands off via
+  `MafhamLayer.AdoptCache()`, and enters `Player` with only the 1 s `RETRY_PREPARE_TIME` lead-in; direct `Player` pushes without `PlayerLoader` keep the
+  3 s–20 s in-game cold lead-in fallback.
+  Pages use unbounded exponential doubling in cost (16, 16, 32, 64, 128... -> O(log N), ~11 pages on a 20-minute map), lazy pooled
+  `FrozenObject`s inside a `FrozenSkinSource` wrapper (preventing O(N²) `ISkinSource.SourceChanged` delegate churn), 64-cost ping-pong
+  chunked building with `PremultipliedOver` blending, proactive background binary splitting, and non-blocking seek/rewind. The
+  pictures look identical to live objects, so nothing changes on screen when an object becomes playable (circles, slider ends
+  and repeats don't flash in kiai sections, since pictures can't). Rendered page pictures are kept in memory (`PictureCache`,
+  drawn directly via `PremultipliedPictureView` with no duplicate per-page FBOs) and compressed via streaming zlib into
+  `<osu data>/patchsu-osu/mafham-cache/{playHash}_{pfW}x{pfH}.mhc` (v2 format: fixed 28-byte header with magic, format/render version, and a 16-byte SHA256
+  digest covering the deterministic FNV-1a play key, cached skin file fingerprint, beatmap skin/colour/`SnakingInSliders`/set hash, playfield pixel size,
+  and 1-bit `IsUvOriginTopLeft`; no assembly MVIDs or renderer class names; skin/setting changes overwrite in place; `Page.SnapshotFits` checks width/height
+  within 1 px and aligns to current top-left so `ScalingPositionX/Y` shifts reuse cached `.mhc`; atomic rename, 512 MB global LRU, max 2 playfield sizes/map,
+  auto-pruning corrupt/stale files), so retries and restarts appear in 1 s (~430 ms prep on 20-minute maps). Song select and the mod select footer show AR as −∞. "Not active brightness" (`FarObjectBrightness`) in Customise
+  darkens the objects that aren't within the normal approach rate yet, so active objects stand out; below 100% it's shown as a
+  small exponent on that −∞ (−∞^.5 at 50%, down to −∞^.1 at the 10% minimum) that rolls to its new value like the AR number does. Both
+  "Not active brightness" and "First object approach circle" show a live `ModPreviewTooltip` (`IHasModSettingPreview`) illustrating note 1
+  ("First" when approach circle is enabled, "Next" when off) and dimmed "Not active" notes 2–5. Three
+  separate Customise toggles (all off by default) restore the normal-AR approach circle on the map's first object ("First object approach circle"),
+  on the first non-spinner object after each effective break ("Approach circle after breaks"), and/or on the next unjudged non-spinner object when
+  pausing ("Approach circle after pause", shown immediately while paused and during the resume circle if already within normal preempt); frozen copies never draw approach circles so cached pages stay unaffected. While watching a replay,
   clicking its icon fades those objects to 10% (each fades in when it becomes playable). Doesn't combine with mods that
   animate or move objects or need approach circles (Hidden, Traceable, Approach Different, Freeze Frame, Transform, Wiggle,
-  Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye via optional type lookup when `0500` is applied).
+  Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye via optional type lookup when `0500` is applied),
+  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures).
 - **Click Control** (CC, Difficulty Increase), McOsu's "Jigsaw 1": a click that doesn't hit anything counts as a miss. It breaks
   combo, lowers accuracy and health and can fail Sudden Death / Perfect. There's no limit (more misses than objects is possible),
   but the map's max combo stays the same. Clicks before the first object, after the last one, in breaks and in gaps over 5 s don't

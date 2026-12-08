@@ -64,11 +64,11 @@ How it works (for later patches):
 
 diff --git a/osu.Game/Screens/Footer/IKeepsSharedFooterButtons.cs b/osu.Game/Screens/Footer/IKeepsSharedFooterButtons.cs
 new file mode 100644
-index 0000000000..8203a9d68a
+index 0000000000..f3c6f0919c
 --- /dev/null
 +++ b/osu.Game/Screens/Footer/IKeepsSharedFooterButtons.cs
 @@ -0,0 +1,12 @@
-+// Added by Patchsu
++//Patched for Patchsu
 +
 +namespace osu.Game.Screens.Footer
 +{
@@ -289,11 +289,11 @@ index 1d1bcc44b4..5e1627cd05 100644
          protected override void LoadComplete()
 diff --git a/osu.Game/Screens/Ranking/Simulation/EditableStatistic.cs b/osu.Game/Screens/Ranking/Simulation/EditableStatistic.cs
 new file mode 100644
-index 0000000000..36293b47ae
+index 0000000000..3312e1394b
 --- /dev/null
 +++ b/osu.Game/Screens/Ranking/Simulation/EditableStatistic.cs
-@@ -0,0 +1,380 @@
-+// Added by Patchsu
+@@ -0,0 +1,403 @@
++//Patched for Patchsu
 +
 +using System;
 +using osu.Framework.Allocation;
@@ -364,6 +364,8 @@ index 0000000000..36293b47ae
 +        private Action<double> setCounter = null!;
 +        private bool appeared;
 +        private bool updatingText;
++        private long lastCounterLayoutId = -1;
++        private float lastBoxTextTop = float.NaN;
 +
 +        public EditableStatistic(LocalisableString header)
 +            : base(header)
@@ -479,6 +481,10 @@ index 0000000000..36293b47ae
 +            {
 +                Box.Alpha = 0;
 +                counterDrawable.Alpha = 1;
++
++                if (suffix != null && suffix.Margin.Left != 0)
++                    suffix.Margin = default;
++
 +                Refresh();
 +            };
 +
@@ -489,15 +495,24 @@ index 0000000000..36293b47ae
 +        {
 +            base.Update();
 +
-+            // the typed number starts exactly where the counter's number starts (and grows to the right).
-+            var counterTopLeft = counterDrawable.ToSpaceOfOtherDrawable(Vector2.Zero, Box.Parent!);
-+            Box.X = counterTopLeft.X - Box.TextLeft;
-+            Box.Y = counterTopLeft.Y - Box.TextTop;
++            long counterLayoutId = counterDrawable.InvalidationID;
++            float boxTextTop = Box.TextTop;
++
++            if (Box.HasFocus || counterLayoutId != lastCounterLayoutId || boxTextTop != lastBoxTextTop)
++            {
++                lastCounterLayoutId = counterLayoutId;
++                lastBoxTextTop = boxTextTop;
++
++                // the typed number starts exactly where the counter's number starts (and grows to the right).
++                var counterTopLeft = counterDrawable.ToSpaceOfOtherDrawable(Vector2.Zero, Box.Parent!);
++                Box.X = counterTopLeft.X - Box.TextLeft;
++                Box.Y = counterTopLeft.Y - boxTextTop;
++            }
 +
 +            // the box (and a typed number longer than the counter's) pushes the "/max" along instead of covering it.
-+            if (suffix != null)
++            if (Box.HasFocus && suffix != null)
 +            {
-+                float push = Box.HasFocus ? Math.Max(0, Box.TextWidth - counterDrawable.DrawWidth) + Box.TextLeft : 0;
++                float push = Math.Max(0, Box.TextWidth - counterDrawable.DrawWidth) + Box.TextLeft;
 +
 +                if (suffix.Margin.Left != push)
 +                    suffix.Margin = new MarginPadding { Left = push };
@@ -598,6 +613,7 @@ index 0000000000..36293b47ae
 +        public float TextWidth => measure.DrawWidth;
 +
 +        private OsuSpriteText measure = null!;
++        private float lastMeasureWidth = -1;
 +
 +        public SimulationNumberBox(bool allowDecimal = false)
 +        {
@@ -638,14 +654,21 @@ index 0000000000..36293b47ae
 +                AlwaysPresent = true,
 +                BypassAutoSizeAxes = Axes.Both,
 +            });
++
++            Current.BindValueChanged(t => measure.Text = string.IsNullOrEmpty(t.NewValue) ? "0" : t.NewValue, true);
 +        }
 +
 +        protected override void Update()
 +        {
 +            base.Update();
 +
-+            measure.Text = string.IsNullOrEmpty(Text) ? "0" : Text;
-+            Width = measure.DrawWidth + LeftRightPadding * 2;
++            float measureWidth = measure.DrawWidth;
++
++            if (measureWidth != lastMeasureWidth)
++            {
++                lastMeasureWidth = measureWidth;
++                Width = measureWidth + LeftRightPadding * 2;
++            }
 +        }
 +
 +        protected override bool OnKeyDown(KeyDownEvent e)
@@ -675,11 +698,11 @@ index 0000000000..36293b47ae
 +}
 diff --git a/osu.Game/Screens/Ranking/Simulation/PerformanceSimulation.cs b/osu.Game/Screens/Ranking/Simulation/PerformanceSimulation.cs
 new file mode 100644
-index 0000000000..7108fa5868
+index 0000000000..014114adb9
 --- /dev/null
 +++ b/osu.Game/Screens/Ranking/Simulation/PerformanceSimulation.cs
-@@ -0,0 +1,628 @@
-+// Added by Patchsu
+@@ -0,0 +1,641 @@
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;
@@ -795,17 +818,17 @@ index 0000000000..7108fa5868
 +            MaximumCombo = Maximum.Where(kvp => kvp.Key.AffectsCombo()).Sum(kvp => kvp.Value);
 +            BasicTotal = Maximum.Where(kvp => kvp.Key.IsBasic()).Sum(kvp => kvp.Value);
 +
-+            BasicResults = ruleset.GetHitResultsForDisplay()
-+                                  .Select(r => r.result)
-+                                  .Where(r => r.IsBasic())
-+                                  .OrderByDescending(r => r.IsHit())
-+                                  .ThenByDescending(processor.GetBaseScoreForResult)
-+                                  .ToArray();
++            var displayResults = ruleset.GetHitResultsForDisplay().Select(r => r.result).ToArray();
 +
-+            TickResults = ruleset.GetHitResultsForDisplay()
-+                                 .Select(r => r.result)
-+                                 .Where(r => missResultFor(r) != null && Maximum.GetValueOrDefault(r) > 0)
-+                                 .ToArray();
++            BasicResults = displayResults
++                           .Where(r => r.IsBasic())
++                           .OrderByDescending(r => r.IsHit())
++                           .ThenByDescending(processor.GetBaseScoreForResult)
++                           .ToArray();
++
++            TickResults = displayResults
++                          .Where(r => missResultFor(r) != null && Maximum.GetValueOrDefault(r) > 0)
++                          .ToArray();
 +
 +            var hits = BasicResults.Where(r => r.IsHit()).ToArray();
 +            topResult = hits.ElementAtOrDefault(0);
@@ -840,7 +863,7 @@ index 0000000000..7108fa5868
 +
 +        public double Accuracy => Score.Accuracy;
 +
-+        public bool IsModified => Score.MaxCombo != initialCombo || !statisticsEqual(Score.Statistics, initialStatistics);
++        public bool IsModified { get; private set; }
 +
 +        /// <summary>
 +        /// The highest combo still possible with the current misses, slider tick misses and slider end misses.
@@ -891,7 +914,7 @@ index 0000000000..7108fa5868
 +        public void SetAccuracy(double accuracy)
 +        {
 +            accuracy = Math.Clamp(accuracy, 0, 1);
-+            distribute(computeAccuracy, accuracy);
++            distribute(() => Score.Accuracy, accuracy);
 +        }
 +
 +        /// <summary>
@@ -918,9 +941,7 @@ index 0000000000..7108fa5868
 +        /// <summary>
 +        /// Whether every judgement, slider tick and slider end is perfect and the combo is full.
 +        /// </summary>
-+        public bool IsPerfect => Score.MaxCombo >= MaximumCombo
-+                                 && (topResult == default || Get(topResult) >= BasicTotal)
-+                                 && TickResults.All(t => Get(t) >= GetMaximum(t));
++        public bool IsPerfect { get; private set; }
 +
 +        /// <summary>
 +        /// Sets everything to a perfect play (spinner bonus is left as it is).
@@ -940,9 +961,7 @@ index 0000000000..7108fa5868
 +        /// <summary>
 +        /// Whether there is nothing left for <see cref="FixChoke"/> to fix: no misses, every slider tick hit and the combo at its limit.
 +        /// </summary>
-+        public bool IsChokeFixed => Get(HitResult.Miss) == 0
-+                                    && Get(HitResult.LargeTickHit) >= GetMaximum(HitResult.LargeTickHit)
-+                                    && Score.MaxCombo >= ComboCap;
++        public bool IsChokeFixed { get; private set; }
 +
 +        /// <summary>
 +        /// The play without its chokes: every miss becomes a 100 (or a 300 with <paramref name="missesBecomeGreat"/>),
@@ -1182,21 +1201,39 @@ index 0000000000..7108fa5868
 +
 +        private void recalculate(bool notify = true)
 +        {
-+            bool modified = IsModified;
++            IsModified = computeIsModified();
++            IsChokeFixed = HasNoComboBreaks && Score.MaxCombo >= ComboCap;
++            IsPerfect = computeIsPerfect();
 +
 +            Score.Accuracy = computeAccuracy();
 +            Score.Rank = StandardisedScoreMigrationTools.ComputeRank(Score.Accuracy, Score.Statistics, Score.Mods, processor);
 +            Score.Passed = true;
 +
 +            // A stable score's PP uses its real score to guess the slider breaks; that only fits while nothing was changed.
-+            Score.LegacyTotalScore = modified ? null : initialLegacyTotalScore;
-+            Score.TotalScore = modified || initialTotalScore <= 0 ? estimateTotalScore() : initialTotalScore;
++            Score.LegacyTotalScore = IsModified ? null : initialLegacyTotalScore;
++            Score.TotalScore = IsModified || initialTotalScore <= 0 ? estimateTotalScore() : initialTotalScore;
 +
 +            Performance = computePerformance();
 +            Score.PP = Performance;
 +
 +            if (notify)
 +                Changed?.Invoke();
++        }
++
++        private bool computeIsModified() => Score.MaxCombo != initialCombo || !statisticsEqual(Score.Statistics, initialStatistics);
++
++        private bool computeIsPerfect()
++        {
++            if (Score.MaxCombo < MaximumCombo || (topResult != default && Get(topResult) < BasicTotal))
++                return false;
++
++            foreach (var t in TickResults)
++            {
++                if (Get(t) < GetMaximum(t))
++                    return false;
++            }
++
++            return true;
 +        }
 +
 +        private double computeAccuracy() => StandardisedScoreMigrationTools.ComputeAccuracy(Score.Statistics, Maximum, processor);
@@ -1290,7 +1327,6 @@ index 0000000000..7108fa5868
 +
 +        private static bool statisticsEqual(Dictionary<HitResult, int> a, Dictionary<HitResult, int> b)
 +        {
-+            // Read every frame (footer buttons), so without allocating.
 +            foreach (var (key, value) in a)
 +            {
 +                if (b.GetValueOrDefault(key) != value)
@@ -1309,11 +1345,11 @@ index 0000000000..7108fa5868
 +}
 diff --git a/osu.Game/Screens/Ranking/Simulation/PerformanceSimulationScreen.cs b/osu.Game/Screens/Ranking/Simulation/PerformanceSimulationScreen.cs
 new file mode 100644
-index 0000000000..dd74e18c53
+index 0000000000..484ea8dcb7
 --- /dev/null
 +++ b/osu.Game/Screens/Ranking/Simulation/PerformanceSimulationScreen.cs
-@@ -0,0 +1,670 @@
-+// Added by Patchsu
+@@ -0,0 +1,683 @@
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;
@@ -1442,6 +1478,7 @@ index 0000000000..dd74e18c53
 +        private ShearedButton? resetToPerfectButton;
 +
 +        private CancellationTokenSource? rebuildCancellation;
++        private bool suppressModRebuild;
 +
 +        /// <summary>
 +        /// The simulation's rules (judgement counts, slider ticks / ends) are written for osu!.
@@ -1527,7 +1564,8 @@ index 0000000000..dd74e18c53
 +                    }
 +                };
 +
-+                rebuild(mods.NewValue, false);
++                if (!suppressModRebuild)
++                    rebuild(mods.NewValue, false);
 +            }, true);
 +        }
 +
@@ -1617,7 +1655,17 @@ index 0000000000..dd74e18c53
 +                return;
 +            }
 +
-+            simulationMods.Value = sourceMods.Select(m => m.DeepClone()).ToArray();
++            suppressModRebuild = true;
++
++            try
++            {
++                simulationMods.Value = sourceMods.Select(m => m.DeepClone()).ToArray();
++            }
++            finally
++            {
++                suppressModRebuild = false;
++            }
++
 +            rebuild(simulationMods.Value, true);
 +        }
 +
@@ -1628,19 +1676,21 @@ index 0000000000..dd74e18c53
 +        {
 +            modSettingRebuild?.Cancel();
 +
-+            Mod[] newMods = mods.Select(m => m.DeepClone()).ToArray();
-+
-+            if (!fromScore && simulation != null && sameModsAndSettings(newMods, simulatedMods))
++            if (!fromScore && simulation != null && sameModsAndSettings(mods, simulatedMods))
 +                return;
 +
++            Mod[] newMods = mods.Select(m => m.DeepClone()).ToArray();
++
 +            rebuildCancellation?.Cancel();
++            rebuildCancellation?.Dispose();
 +            var cancellation = rebuildCancellation = new CancellationTokenSource();
++            var token = cancellation.Token;
 +            var previous = simulation;
 +
 +            Task.Run(async () =>
 +            {
-+                StarDifficulty? difficulty = await difficultyCache.GetDifficultyAsync(beatmapInfo, rulesetInfo, newMods, cancellation.Token).ConfigureAwait(false);
-+                cancellation.Token.ThrowIfCancellationRequested();
++                StarDifficulty? difficulty = await difficultyCache.GetDifficultyAsync(beatmapInfo, rulesetInfo, newMods, token).ConfigureAwait(false);
++                token.ThrowIfCancellationRequested();
 +
 +                var newSimulation = createSimulation(newMods, difficulty);
 +
@@ -1649,7 +1699,7 @@ index 0000000000..dd74e18c53
 +
 +                Schedule(() =>
 +                {
-+                    if (cancellation.IsCancellationRequested)
++                    if (token.IsCancellationRequested)
 +                        return;
 +
 +                    // normally the shown panel just takes the new numbers (they roll to them), without the entrance animation again.
@@ -1662,15 +1712,15 @@ index 0000000000..dd74e18c53
 +
 +                    LoadComponentAsync(createPanel(newSimulation, difficulty), loaded =>
 +                    {
-+                        if (cancellation.IsCancellationRequested)
++                        if (token.IsCancellationRequested)
 +                            return;
 +
 +                        simulation = newSimulation;
 +                        simulatedMods = newMods;
 +                        panelContainer.Child = loaded;
-+                    }, cancellation.Token);
++                    }, token);
 +                });
-+            }, cancellation.Token).ContinueWith(t =>
++            }, token).ContinueWith(t =>
 +            {
 +                if (t.Exception != null)
 +                    Logger.Error(t.Exception, "PP simulation could not be updated for these mods.");
@@ -1785,6 +1835,8 @@ index 0000000000..dd74e18c53
 +        protected override void Dispose(bool isDisposing)
 +        {
 +            rebuildCancellation?.Cancel();
++            rebuildCancellation?.Dispose();
++            rebuildCancellation = null;
 +            modSettingChangeTracker?.Dispose();
 +            modSelectOverlayRegistration?.Dispose();
 +
@@ -1832,9 +1884,6 @@ index 0000000000..dd74e18c53
 +            };
 +        }
 +
-+        /// <summary>
-+        /// A footer "button" that is only text, for the hint in the footer's right corner.
-+        /// </summary>
 +        /// <summary>
 +        /// Left click turns the misses into 100s, right click into 300s.
 +        /// </summary>
@@ -1985,11 +2034,11 @@ index 0000000000..dd74e18c53
 +}
 diff --git a/osu.Game/Screens/Ranking/Simulation/SimulatePerformanceButton.cs b/osu.Game/Screens/Ranking/Simulation/SimulatePerformanceButton.cs
 new file mode 100644
-index 0000000000..ddf8e520a7
+index 0000000000..cf5c41794c
 --- /dev/null
 +++ b/osu.Game/Screens/Ranking/Simulation/SimulatePerformanceButton.cs
 @@ -0,0 +1,24 @@
-+// Added by Patchsu
++//Patched for Patchsu
 +
 +using System;
 +using osu.Framework.Graphics.Sprites;
@@ -2015,11 +2064,11 @@ index 0000000000..ddf8e520a7
 +}
 diff --git a/osu.Game/Screens/Ranking/Simulation/SimulationPanelMiddleContent.cs b/osu.Game/Screens/Ranking/Simulation/SimulationPanelMiddleContent.cs
 new file mode 100644
-index 0000000000..03ae56ad1e
+index 0000000000..a29bffc992
 --- /dev/null
 +++ b/osu.Game/Screens/Ranking/Simulation/SimulationPanelMiddleContent.cs
-@@ -0,0 +1,527 @@
-+// Added by Patchsu
+@@ -0,0 +1,531 @@
++//Patched for Patchsu
 +
 +using System;
 +using System.Collections.Generic;
@@ -2341,6 +2390,7 @@ index 0000000000..03ae56ad1e
 +                    scoreAppeared = true;
 +                    perfectShown = true;
 +                    updateScore();
++                    updatePerfect();
 +
 +                    FinishTransforms(true);
 +                });
@@ -2373,7 +2423,11 @@ index 0000000000..03ae56ad1e
 +                }, AccuracyCircle.ACCURACY_TRANSFORM_DELAY);
 +
 +                // ComboStatistic's "PERFECT" comes in halfway through its roll.
-+                Scheduler.AddDelayed(() => perfectShown = true, AccuracyCircle.ACCURACY_TRANSFORM_DELAY + 200 + AccuracyCircle.ACCURACY_TRANSFORM_DURATION / 2);
++                Scheduler.AddDelayed(() =>
++                {
++                    perfectShown = true;
++                    updatePerfect();
++                }, AccuracyCircle.ACCURACY_TRANSFORM_DELAY + 200 + AccuracyCircle.ACCURACY_TRANSFORM_DURATION / 2);
 +            });
 +        }
 +
@@ -2439,16 +2493,15 @@ index 0000000000..03ae56ad1e
 +                stat.Refresh();
 +
 +            updateScore();
++            updatePerfect();
 +
 +            // rebuilding the circle on every keystroke is wasteful, it only needs to catch up once typing pauses.
 +            accuracyCircleUpdate?.Cancel();
 +            accuracyCircleUpdate = Scheduler.AddDelayed(() => updateAccuracyCircle(false), 100);
 +        }
 +
-+        protected override void Update()
++        private void updatePerfect()
 +        {
-+            base.Update();
-+
 +            bool perfect = perfectShown && simulation.Combo >= simulation.MaximumCombo;
 +
 +            if (perfect == perfectVisible)

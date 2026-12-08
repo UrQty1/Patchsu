@@ -119,10 +119,11 @@ index 18bdc442e1..1b06c1c50e 100644
              string cacheFilePath = storage.GetFullPath(cache_database_name);
 diff --git a/osu.Game/LocalPriority/BanchoPlaySources.cs b/osu.Game/LocalPriority/BanchoPlaySources.cs
 new file mode 100644
-index 0000000000..a11264a5d4
+index 0000000000..a38bceec37
 --- /dev/null
 +++ b/osu.Game/LocalPriority/BanchoPlaySources.cs
-@@ -0,0 +1,285 @@
+@@ -0,0 +1,286 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -410,10 +411,11 @@ index 0000000000..a11264a5d4
 +}
 diff --git a/osu.Game/LocalPriority/BanchoRequestLimiter.cs b/osu.Game/LocalPriority/BanchoRequestLimiter.cs
 new file mode 100644
-index 0000000000..798f208911
+index 0000000000..105787aeaa
 --- /dev/null
 +++ b/osu.Game/LocalPriority/BanchoRequestLimiter.cs
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,45 @@
++//Patched for Patchsu
 +using System;
 +using System.Threading;
 +using System.Threading.Tasks;
@@ -460,10 +462,11 @@ index 0000000000..798f208911
 +}
 diff --git a/osu.Game/LocalPriority/LocalAutoSwitchCondition.cs b/osu.Game/LocalPriority/LocalAutoSwitchCondition.cs
 new file mode 100644
-index 0000000000..8d00dcadab
+index 0000000000..8c405779e9
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalAutoSwitchCondition.cs
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,178 @@
++//Patched for Patchsu
 +// Patched for fun and personal needs. I suggest playing osu!lazer instead of this client. All modifications are done with AI from personal interest.
 +// Peppy openly stated that he does not like using AI and we completely respect it. I only do it for research purposes and to see what features I would love in lazer.
 +// To use it you'll need to compile it on your PC using provided .sh / .cmd files.
@@ -523,13 +526,13 @@ index 0000000000..8d00dcadab
 +        /// </summary>
 +        public static bool MatchesNumber(string? condition, double value)
 +        {
-+            if (Split(condition).Count == 0)
++            if (string.IsNullOrWhiteSpace(condition))
 +                return true;
 +
-+            if (!tryParse(condition!, out var alternatives, out _))
++            if (!tryParse(condition, out var alternatives, out _))
 +                return false;
 +
-+            return alternatives.Any(all => all.All(c => test(c.op, c.value, value)));
++            return alternatives.Count == 0 || alternatives.Any(all => all.All(c => test(c.op, c.value, value)));
 +        }
 +
 +        /// <summary>
@@ -643,10 +646,11 @@ index 0000000000..8d00dcadab
 +}
 diff --git a/osu.Game/LocalPriority/LocalAutoSwitchPopover.cs b/osu.Game/LocalPriority/LocalAutoSwitchPopover.cs
 new file mode 100644
-index 0000000000..a90058c7db
+index 0000000000..9e40cd8c2b
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalAutoSwitchPopover.cs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,261 @@
++//Patched for Patchsu
 +using System;
 +using System.Linq;
 +using osu.Framework.Allocation;
@@ -909,10 +913,11 @@ index 0000000000..a90058c7db
 +}
 diff --git a/osu.Game/LocalPriority/LocalAutoSwitchRules.cs b/osu.Game/LocalPriority/LocalAutoSwitchRules.cs
 new file mode 100644
-index 0000000000..50f8c7b30d
+index 0000000000..f39dcd5ce5
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalAutoSwitchRules.cs
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,243 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -1157,10 +1162,11 @@ index 0000000000..50f8c7b30d
 +}
 diff --git a/osu.Game/LocalPriority/LocalBeatmapTags.cs b/osu.Game/LocalPriority/LocalBeatmapTags.cs
 new file mode 100644
-index 0000000000..ed9a3c4c54
+index 0000000000..7c0e7cc4aa
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalBeatmapTags.cs
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,155 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -1181,6 +1187,12 @@ index 0000000000..ed9a3c4c54
 +    public class LocalBeatmapTags
 +    {
 +        private const string file = LocalProfileStore.DIRECTORY + @"/beatmap-tags.json";
++
++        private static readonly JsonSerializer serializer = JsonSerializer.CreateDefault(new JsonSerializerSettings
++        {
++            Formatting = Formatting.Indented,
++            CheckAdditionalContent = true,
++        });
 +
 +        /// <summary>
 +        /// The tags of the running game (song select's filtering runs on background threads and reads them from here).
@@ -1283,7 +1295,8 @@ index 0000000000..ed9a3c4c54
 +
 +                using (var stream = storage.GetStream(file, FileAccess.Read, FileMode.Open))
 +                using (var reader = new StreamReader(stream))
-+                    return JsonConvert.DeserializeObject<Dictionary<string, string[]>>(reader.ReadToEnd());
++                using (var json = new JsonTextReader(reader))
++                    return serializer.Deserialize<Dictionary<string, string[]>>(json);
 +            }
 +            catch (Exception e)
 +            {
@@ -1299,7 +1312,7 @@ index 0000000000..ed9a3c4c54
 +                using (var stream = storage.CreateFileSafely(file))
 +                using (var writer = new StreamWriter(stream))
 +                using (var json = new JsonTextWriter(writer))
-+                    JsonSerializer.CreateDefault(new JsonSerializerSettings { Formatting = Formatting.Indented }).Serialize(json, tags);
++                    serializer.Serialize(json, tags);
 +            }
 +            catch (Exception e)
 +            {
@@ -1310,10 +1323,11 @@ index 0000000000..ed9a3c4c54
 +}
 diff --git a/osu.Game/LocalPriority/LocalBeatmapTagsDisplay.cs b/osu.Game/LocalPriority/LocalBeatmapTagsDisplay.cs
 new file mode 100644
-index 0000000000..8d2a45c6f5
+index 0000000000..49812fa13d
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalBeatmapTagsDisplay.cs
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,303 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -1618,10 +1632,11 @@ index 0000000000..8d2a45c6f5
 +}
 diff --git a/osu.Game/LocalPriority/LocalFolderSelectScreen.cs b/osu.Game/LocalPriority/LocalFolderSelectScreen.cs
 new file mode 100644
-index 0000000000..1058d6e6b1
+index 0000000000..65c324d1e0
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalFolderSelectScreen.cs
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,45 @@
++//Patched for Patchsu
 +using System;
 +using System.IO;
 +using osu.Framework.Localisation;
@@ -1668,10 +1683,11 @@ index 0000000000..1058d6e6b1
 +}
 diff --git a/osu.Game/LocalPriority/LocalPerformanceExclusions.cs b/osu.Game/LocalPriority/LocalPerformanceExclusions.cs
 new file mode 100644
-index 0000000000..823fb9e9d0
+index 0000000000..eeeff7f2c0
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalPerformanceExclusions.cs
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,165 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -1838,10 +1854,11 @@ index 0000000000..823fb9e9d0
 +}
 diff --git a/osu.Game/LocalPriority/LocalPriorityDiagnostics.cs b/osu.Game/LocalPriority/LocalPriorityDiagnostics.cs
 new file mode 100644
-index 0000000000..7e8f4483a0
+index 0000000000..6cad2ed5bf
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalPriorityDiagnostics.cs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,66 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -1909,10 +1926,11 @@ index 0000000000..7e8f4483a0
 +}
 diff --git a/osu.Game/LocalPriority/LocalPriorityPolicy.Profiles.cs b/osu.Game/LocalPriority/LocalPriorityPolicy.Profiles.cs
 new file mode 100644
-index 0000000000..a7a901b725
+index 0000000000..c057dd3484
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalPriorityPolicy.Profiles.cs
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,301 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -1982,6 +2000,11 @@ index 0000000000..a7a901b725
 +        /// Whether the active player (online account, or a local profile with online lookups on) may reach osu! servers at all.
 +        /// </summary>
 +        public static bool NetworkAllowed => !OfflineProfileActive || LocalProfilesUseOnlineAccount;
++
++        /// <summary>
++        /// Whether online resources (avatars, beatmap covers, audio previews, the beatmap metadata cache) may be fetched.
++        /// </summary>
++        public static bool AllowOnlineResources => NetworkAllowed;
 +
 +        /// <summary>
 +        /// The signed-in online account, kept while a local profile is shown as the player (for supporter / team checks on leaderboards).
@@ -2208,37 +2231,13 @@ index 0000000000..a7a901b725
 +        }
 +    }
 +}
-diff --git a/osu.Game/LocalPriority/LocalPriorityPolicy.cs b/osu.Game/LocalPriority/LocalPriorityPolicy.cs
-new file mode 100644
-index 0000000000..365a4d7a41
---- /dev/null
-+++ b/osu.Game/LocalPriority/LocalPriorityPolicy.cs
-@@ -0,0 +1,19 @@
-+namespace osu.Game.LocalPriority
-+{
-+    /// <summary>
-+    /// Local profiles: whether the network may be used at all. (Which requests may be sent is decided by the online patch,
-+    /// in <see cref="Online.API.APIRequest"/>.)
-+    /// </summary>
-+    public static partial class LocalPriorityPolicy
-+    {
-+        /// <summary>
-+        /// The name of the local profiles feature (its settings tab).
-+        /// </summary>
-+        public const string GAME_NAME = @"Patchsu";
-+
-+        /// <summary>
-+        /// Whether online resources (avatars, beatmap covers, audio previews, the beatmap metadata cache) may be fetched.
-+        /// </summary>
-+        public static bool AllowOnlineResources => NetworkAllowed;
-+    }
-+}
 diff --git a/osu.Game/LocalPriority/LocalPrioritySection.cs b/osu.Game/LocalPriority/LocalPrioritySection.cs
 new file mode 100644
-index 0000000000..9068c827e7
+index 0000000000..676a437a30
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalPrioritySection.cs
-@@ -0,0 +1,758 @@
+@@ -0,0 +1,766 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -2644,12 +2643,22 @@ index 0000000000..9068c827e7
 +        private LocalProfileManager manager { get; set; } = null!;
 +
 +        private Container pickerArea = null!;
-+        private FillFlowContainer preview = null!;
++        private readonly Box[] previewBoxes = new Box[8];
++        private readonly OverlayColourProvider previewColours = new OverlayColourProvider(0);
 +
 +        [BackgroundDependencyLoader]
 +        private void load()
 +        {
 +            LocalCompactColourPicker picker;
++
++            for (int i = 0; i < previewBoxes.Length; i++)
++            {
++                previewBoxes[i] = new Box
++                {
++                    RelativeSizeAxes = Axes.Both,
++                    Width = 1f / previewBoxes.Length,
++                };
++            }
 +
 +            Children = new Drawable[]
 +            {
@@ -2669,13 +2678,14 @@ index 0000000000..9068c827e7
 +                    {
 +                        Current = manager.ProfileColour,
 +                        // The page shades this colour gives (its brightness doesn't matter, the page keeps its own).
-+                        Footer = preview = new FillFlowContainer
++                        Footer = new FillFlowContainer
 +                        {
 +                            RelativeSizeAxes = Axes.X,
 +                            Height = 16,
 +                            Direction = FillDirection.Horizontal,
 +                            Masking = true,
 +                            CornerRadius = 5,
++                            Children = previewBoxes,
 +                        },
 +                    },
 +                },
@@ -2706,20 +2716,16 @@ index 0000000000..9068c827e7
 +        private void updatePreview()
 +        {
 +            var hsv = manager.ProfileColour.Value.ToHSV();
-+            var colours = new OverlayColourProvider((int)MathF.Round(hsv.X * 360) % 360);
-+            colours.ChangeColourScheme(colours.Hue, hsv.Y);
++            previewColours.ChangeColourScheme((int)MathF.Round(hsv.X * 360) % 360, hsv.Y);
 +
-+            var shades = new[]
-+            {
-+                colours.Background5, colours.Background3, colours.Dark3, colours.Colour4, colours.Colour3, colours.Colour1, colours.Light1, colours.Content2,
-+            };
-+
-+            preview.ChildrenEnumerable = shades.Select(c => new Box
-+            {
-+                RelativeSizeAxes = Axes.Both,
-+                Width = 1f / shades.Length,
-+                Colour = c,
-+            });
++            previewBoxes[0].Colour = previewColours.Background5;
++            previewBoxes[1].Colour = previewColours.Background3;
++            previewBoxes[2].Colour = previewColours.Dark3;
++            previewBoxes[3].Colour = previewColours.Colour4;
++            previewBoxes[4].Colour = previewColours.Colour3;
++            previewBoxes[5].Colour = previewColours.Colour1;
++            previewBoxes[6].Colour = previewColours.Light1;
++            previewBoxes[7].Colour = previewColours.Content2;
 +        }
 +    }
 +
@@ -2850,9 +2856,6 @@ index 0000000000..9068c827e7
 +    }
 +
 +    /// <summary>
-+    /// Whether local profiles may use the signed-in online account for read-only lookups (beatmaps, tags, leaderboards).
-+    /// </summary>
-+    /// <summary>
 +    /// The user's own osu! API key: fetching another player's top plays uses it instead of the signed-in account.
 +    /// </summary>
 +    public partial class LocalBanchoApiKeySettings : LocalSettingsGroup
@@ -2892,6 +2895,9 @@ index 0000000000..9068c827e7
 +        }
 +    }
 +
++    /// <summary>
++    /// Whether local profiles may use the signed-in online account for read-only lookups (beatmaps, tags, leaderboards).
++    /// </summary>
 +    public partial class LocalOnlineLookupSettings : LocalSettingsGroup
 +    {
 +        public LocalOnlineLookupSettings()
@@ -2999,10 +3005,11 @@ index 0000000000..9068c827e7
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileAvatar.cs b/osu.Game/LocalPriority/LocalProfileAvatar.cs
 new file mode 100644
-index 0000000000..549a11e9d1
+index 0000000000..68912967cd
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileAvatar.cs
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,54 @@
++//Patched for Patchsu
 +using osu.Framework.Allocation;
 +using osu.Framework.Graphics;
 +using osu.Framework.Graphics.Containers;
@@ -3054,24 +3061,15 @@ index 0000000000..549a11e9d1
 +                Texture = texture ?? textures.Get(@"Online/avatar-guest"),
 +            };
 +        }
-+
-+        /// <summary>
-+        /// Rounded, masked avatar of a given corner radius, convenient for lists.
-+        /// </summary>
-+        public static Container Rounded(string? avatarFile, float cornerRadius = 4) => new Container
-+        {
-+            Masking = true,
-+            CornerRadius = cornerRadius,
-+            Child = new LocalProfileAvatar(avatarFile) { RelativeSizeAxes = Axes.Both },
-+        };
 +    }
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileControls.cs b/osu.Game/LocalPriority/LocalProfileControls.cs
 new file mode 100644
-index 0000000000..a9506dcb7f
+index 0000000000..d6c7bdfe1c
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileControls.cs
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,196 @@
++//Patched for Patchsu
 +using osu.Framework.Allocation;
 +using osu.Framework.Extensions.Color4Extensions;
 +using osu.Framework.Graphics;
@@ -3184,12 +3182,43 @@ index 0000000000..a9506dcb7f
 +    }
 +
 +    /// <summary>
++    /// Clickable container with a translucent white hover tint box. Call <see cref="CreateHoverBox"/> where the tint sits in the child tree.
++    /// </summary>
++    public abstract partial class HoverHighlightButton : OsuClickableContainer
++    {
++        protected virtual float HoverAlpha => 0.1f;
++
++        protected virtual double HoverFadeIn => 100;
++
++        protected virtual double HoverFadeOut => 200;
++
++        private Box? hover;
++
++        protected Box CreateHoverBox() => hover = new Box
++        {
++            RelativeSizeAxes = Axes.Both,
++            Colour = Color4.White.Opacity(HoverAlpha),
++            Alpha = 0,
++        };
++
++        protected override bool OnHover(HoverEvent e)
++        {
++            hover?.FadeIn(HoverFadeIn);
++            return base.OnHover(e);
++        }
++
++        protected override void OnHoverLost(HoverLostEvent e)
++        {
++            hover?.FadeOut(HoverFadeOut);
++            base.OnHoverLost(e);
++        }
++    }
++
++    /// <summary>
 +    /// Compact "new profile with mod rules" button: a plus and the mods icon from song select's "Mods" button.
 +    /// </summary>
-+    public partial class LocalProfileModRulesButton : OsuClickableContainer
++    public partial class LocalProfileModRulesButton : HoverHighlightButton
 +    {
-+        private Box hover = null!;
-+
 +        public LocalProfileModRulesButton()
 +        {
 +            Masking = true;
@@ -3206,12 +3235,7 @@ index 0000000000..a9506dcb7f
 +                    RelativeSizeAxes = Axes.Both,
 +                    Colour = colours.Background2,
 +                },
-+                hover = new Box
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    Colour = Color4.White.Opacity(0.1f),
-+                    Alpha = 0,
-+                },
++                CreateHoverBox(),
 +                new FillFlowContainer
 +                {
 +                    Anchor = Anchor.Centre,
@@ -3239,26 +3263,15 @@ index 0000000000..a9506dcb7f
 +                },
 +            };
 +        }
-+
-+        protected override bool OnHover(HoverEvent e)
-+        {
-+            hover.FadeIn(100);
-+            return base.OnHover(e);
-+        }
-+
-+        protected override void OnHoverLost(HoverLostEvent e)
-+        {
-+            hover.FadeOut(200);
-+            base.OnHoverLost(e);
-+        }
 +    }
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileDeletion.cs b/osu.Game/LocalPriority/LocalProfileDeletion.cs
 new file mode 100644
-index 0000000000..ee69308275
+index 0000000000..add483399d
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileDeletion.cs
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,106 @@
++//Patched for Patchsu
 +using System;
 +using osu.Framework.Graphics.Sprites;
 +using osu.Game.Overlays;
@@ -3366,10 +3379,11 @@ index 0000000000..ee69308275
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileDragReorder.cs b/osu.Game/LocalPriority/LocalProfileDragReorder.cs
 new file mode 100644
-index 0000000000..887ff0d388
+index 0000000000..63b8ed70bf
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileDragReorder.cs
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,70 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -3441,10 +3455,11 @@ index 0000000000..887ff0d388
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileManager.BanchoImport.cs b/osu.Game/LocalPriority/LocalProfileManager.BanchoImport.cs
 new file mode 100644
-index 0000000000..63c329ef79
+index 0000000000..fe2bbf7092
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileManager.BanchoImport.cs
-@@ -0,0 +1,1145 @@
+@@ -0,0 +1,1158 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Globalization;
@@ -3909,7 +3924,6 @@ index 0000000000..63c329ef79
 +            var progress = new float[sets.Count];
 +            int downloaded = 0;
 +            int failed = 0;
-+            int next = -1;
 +            int handled = 0;
 +
 +            void updateNotification()
@@ -3925,63 +3939,54 @@ index 0000000000..63c329ef79
 +
 +            updateNotification();
 +
-+            async Task worker()
++            await runBanchoWorkers(sets, token, async (set, index) =>
 +            {
-+                int i;
++                var plays = playsBySet[set.OnlineID];
++                bool imported = false;
 +
-+                while ((i = Interlocked.Increment(ref next)) < sets.Count && !token.IsCancellationRequested)
++                try
 +                {
-+                    var set = sets[i];
-+                    var plays = playsBySet[set.OnlineID];
-+                    int index = i;
-+                    bool imported = false;
++                    imported = await downloadBanchoBeatmapSet(set, noVideo, p =>
++                    {
++                        progress[index] = p;
++                        updateNotification();
++                    }, token).ConfigureAwait(false);
++                }
++                catch (OperationCanceledException)
++                {
++                    throw;
++                }
++                catch (Exception e)
++                {
++                    Logger.Error(e, $@"Patchsu: importing beatmap set {set.OnlineID} failed.");
++                }
 +
-+                    try
++                progress[index] = 1;
++                Interlocked.Increment(ref imported ? ref downloaded : ref failed);
++                Interlocked.Add(ref handled, plays.Count);
++                updateNotification();
++
++                // Counted and added on the update thread (the run's counters are only changed there).
++                var added = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++
++                Schedule(() =>
++                {
++                    if (!imported)
 +                    {
-+                        imported = await downloadBanchoBeatmapSet(set, noVideo, p =>
-+                        {
-+                            progress[index] = p;
-+                            updateNotification();
-+                        }, token).ConfigureAwait(false);
-+                    }
-+                    catch (OperationCanceledException)
-+                    {
++                        run.Unavailable += plays.Count;
++                        added.TrySetResult(true);
 +                        return;
 +                    }
-+                    catch (Exception e)
-+                    {
-+                        Logger.Error(e, $@"Patchsu: importing beatmap set {set.OnlineID} failed.");
-+                    }
 +
-+                    progress[index] = 1;
-+                    Interlocked.Increment(ref imported ? ref downloaded : ref failed);
-+                    Interlocked.Add(ref handled, plays.Count);
-+                    updateNotification();
++                    var found = findBanchoBeatmaps(plays);
++                    addBanchoScores(run, plays.Where(found.ContainsKey).ToList(), found);
++                    // A beatmap changed since the play was set (or left out of the download) has nothing to attach the play to.
++                    run.Unavailable += plays.Count(p => !found.ContainsKey(p));
++                    added.TrySetResult(true);
++                });
 +
-+                    // Counted and added on the update thread (the run's counters are only changed there).
-+                    var added = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-+
-+                    Schedule(() =>
-+                    {
-+                        if (!imported)
-+                        {
-+                            run.Unavailable += plays.Count;
-+                            added.TrySetResult(true);
-+                            return;
-+                        }
-+
-+                        var found = findBanchoBeatmaps(plays);
-+                        addBanchoScores(run, plays.Where(found.ContainsKey).ToList(), found);
-+                        // A beatmap changed since the play was set (or left out of the download) has nothing to attach the play to.
-+                        run.Unavailable += plays.Count(p => !found.ContainsKey(p));
-+                        added.TrySetResult(true);
-+                    });
-+
-+                    await added.Task.ConfigureAwait(false);
-+                }
-+            }
-+
-+            await Task.WhenAll(Enumerable.Range(0, Math.Min(bancho_parallel_downloads, sets.Count)).Select(_ => Task.Run(worker))).ConfigureAwait(false);
++                await added.Task.ConfigureAwait(false);
++            }).ConfigureAwait(false);
 +
 +            // Cancelled: the plays whose beatmaps weren't downloaded are skipped.
 +            int skipped = missing.Count - Volatile.Read(ref handled);
@@ -4093,7 +4098,13 @@ index 0000000000..63c329ef79
 +                    return;
 +
 +                // The profile's plays on these beatmaps, read once (only the beatmap and date are needed).
-+                var beatmapIds = beatmaps.Where(kv => plays.Contains(kv.Key)).Select(kv => kv.Value).Distinct().ToArray();
++                var beatmapIds = new HashSet<Guid>();
++                foreach (var p in plays)
++                {
++                    if (beatmaps.TryGetValue(p, out var id))
++                        beatmapIds.Add(id);
++                }
++
 +                var existing = new Dictionary<(Guid, long), Guid>();
 +                // Plays whose replay was imported keep osu!'s score IDs (their replay's date can differ from the API's).
 +                var byOnlineId = new Dictionary<long, Guid>();
@@ -4123,11 +4134,23 @@ index 0000000000..63c329ef79
 +
 +                    long seconds = play.EndedAt.ToUnixTimeSeconds();
 +
-+                    var match = Enumerable.Range(-2, 5).Select(d => (beatmapId, seconds + d)).FirstOrDefault(existing.ContainsKey);
++                    Guid found = default;
++                    bool matched = (play.OnlineID > 0 && byOnlineId.TryGetValue(play.OnlineID, out found))
++                                   || (play.LegacyScoreId is ulong legacyId && byLegacyId.TryGetValue((long)legacyId, out found));
 +
-+                    if ((play.OnlineID > 0 && byOnlineId.TryGetValue(play.OnlineID, out var found))
-+                        || (play.LegacyScoreId is ulong legacyId && byLegacyId.TryGetValue((long)legacyId, out found))
-+                        || (match != default && existing.TryGetValue(match, out found)))
++                    if (!matched)
++                    {
++                        for (int d = -2; d <= 2; d++)
++                        {
++                            if (existing.TryGetValue((beatmapId, seconds + d), out found))
++                            {
++                                matched = true;
++                                break;
++                            }
++                        }
++                    }
++
++                    if (matched)
 +                    {
 +                        run.Scores[play] = found;
 +                        run.AlreadyThere++;
@@ -4312,7 +4335,6 @@ index 0000000000..63c329ef79
 +        {
 +            int downloaded = 0;
 +            int failed = 0;
-+            int next = -1;
 +            var token = run.Token;
 +
 +            void updateNotification()
@@ -4327,38 +4349,31 @@ index 0000000000..63c329ef79
 +
 +            updateNotification();
 +
-+            async Task worker()
++            await runBanchoWorkers(replays, token, async (item, _) =>
 +            {
-+                int i;
++                var (play, placeholderId) = (item.Key, item.Value);
++                Guid? importedId = null;
 +
-+                while ((i = Interlocked.Increment(ref next)) < replays.Count && !token.IsCancellationRequested)
++                try
 +                {
-+                    var (play, placeholderId) = (replays[i].Key, replays[i].Value);
-+                    Guid? importedId = null;
-+
-+                    try
-+                    {
-+                        importedId = await downloadBanchoReplay(run.Source, play, token).ConfigureAwait(false);
-+                    }
-+                    catch (OperationCanceledException)
-+                    {
-+                        return;
-+                    }
-+                    catch (Exception e)
-+                    {
-+                        Logger.Error(e, $@"Patchsu: importing the replay of score {play.OnlineID} failed.");
-+                    }
-+
-+                    var attached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-+                    Schedule(() => attached.TrySetResult(importedId is Guid id && attachBanchoReplay(run, placeholderId, id)));
-+
-+                    bool ok = await attached.Task.ConfigureAwait(false);
-+                    Interlocked.Increment(ref ok ? ref downloaded : ref failed);
-+                    updateNotification();
++                    importedId = await downloadBanchoReplay(run.Source, play, token).ConfigureAwait(false);
 +                }
-+            }
++                catch (OperationCanceledException)
++                {
++                    throw;
++                }
++                catch (Exception e)
++                {
++                    Logger.Error(e, $@"Patchsu: importing the replay of score {play.OnlineID} failed.");
++                }
 +
-+            await Task.WhenAll(Enumerable.Range(0, Math.Min(bancho_parallel_downloads, replays.Count)).Select(_ => Task.Run(worker))).ConfigureAwait(false);
++                var attached = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++                Schedule(() => attached.TrySetResult(importedId is Guid id && attachBanchoReplay(run, placeholderId, id)));
++
++                bool ok = await attached.Task.ConfigureAwait(false);
++                Interlocked.Increment(ref ok ? ref downloaded : ref failed);
++                updateNotification();
++            }).ConfigureAwait(false);
 +
 +            int added = Volatile.Read(ref downloaded);
 +            int notDownloaded = replays.Count - added - Volatile.Read(ref failed);
@@ -4369,6 +4384,30 @@ index 0000000000..63c329ef79
 +                run.ReplaysSkipped += notDownloaded;
 +                completeBanchoImport(run, notification);
 +            });
++        }
++
++        private static Task runBanchoWorkers<T>(IReadOnlyList<T> items, CancellationToken token, Func<T, int, Task> work)
++        {
++            int next = -1;
++
++            async Task worker()
++            {
++                int i;
++
++                while ((i = Interlocked.Increment(ref next)) < items.Count && !token.IsCancellationRequested)
++                {
++                    try
++                    {
++                        await work(items[i], i).ConfigureAwait(false);
++                    }
++                    catch (OperationCanceledException)
++                    {
++                        return;
++                    }
++                }
++            }
++
++            return Task.WhenAll(Enumerable.Range(0, Math.Min(bancho_parallel_downloads, items.Count)).Select(_ => Task.Run(worker)));
 +        }
 +
 +        /// <summary>
@@ -4407,20 +4446,8 @@ index 0000000000..63c329ef79
 +
 +                if (imported.RealmUser.OnlineID != profile.UserId)
 +                {
-+                    synced = new SyncedScore
-+                    {
-+                        ScoreId = imported.ID,
-+                        OriginalUserId = imported.RealmUser.OnlineID,
-+                        OriginalUsername = imported.RealmUser.Username,
-+                        OriginalCountry = imported.RealmUser.CountryCode,
-+                    };
-+
-+                    imported.RealmUser = new Models.RealmUser
-+                    {
-+                        OnlineID = profile.UserId,
-+                        Username = profile.Name,
-+                        CountryCode = profile.Country,
-+                    };
++                    synced = SyncedScore.From(imported);
++                    imported.RealmUser = profile.ToRealmUser();
 +                }
 +
 +                imported.DeletePending = false;
@@ -4592,10 +4619,11 @@ index 0000000000..63c329ef79
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileManager.Speedrun.cs b/osu.Game/LocalPriority/LocalProfileManager.Speedrun.cs
 new file mode 100644
-index 0000000000..008e03a7c3
+index 0000000000..80fc362749
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileManager.Speedrun.cs
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,119 @@
++//Patched for Patchsu
 +using System;
 +using System.Diagnostics;
 +using osu.Framework.Threading;
@@ -4716,10 +4744,11 @@ index 0000000000..008e03a7c3
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileManager.StatisticsUpdate.cs b/osu.Game/LocalPriority/LocalProfileManager.StatisticsUpdate.cs
 new file mode 100644
-index 0000000000..1b49fb8cae
+index 0000000000..03f9b97fb3
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileManager.StatisticsUpdate.cs
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,235 @@
++//Patched for Patchsu
 +using System;
 +using System.Threading;
 +using System.Threading.Tasks;
@@ -4784,16 +4813,7 @@ index 0000000000..1b49fb8cae
 +                    var after = toUserStatistics(ppAfter, tracker.Ruleset);
 +
 +                    CheckSpeedrunGoal(tracker.ProfileId, tracker.Ruleset, ppAfter);
-+
-+                    // Plays that give no PP (unranked mods, unranked maps, or simply not a new top play) change nothing: show nothing.
-+                    if (after.PP == before.PP && after.GlobalRank == before.GlobalRank)
-+                        return;
-+
-+                    Schedule(() =>
-+                    {
-+                        if (activeProfile.Value?.Id == tracker.ProfileId)
-+                            latestStatisticsUpdate.Value = new ScoreBasedUserStatisticsUpdate(score, before, after);
-+                    });
++                    publishStatisticsUpdate(tracker.ProfileId, before, after, score);
 +                }
 +                catch (Exception ex)
 +                {
@@ -4869,17 +4889,11 @@ index 0000000000..1b49fb8cae
 +
 +                var after = await calculateUserStatistics(current, ruleset).ConfigureAwait(false);
 +
-+                if (after != null)
-+                    CheckSpeedrunGoal(current.Id, ruleset, (double)(after.PP ?? 0));
-+
-+                if (after == null || (after.PP == before.PP && after.GlobalRank == before.GlobalRank))
++                if (after == null)
 +                    return;
 +
-+                Schedule(() =>
-+                {
-+                    if (activeProfile.Value?.Id == profile.Id)
-+                        latestStatisticsUpdate.Value = new ScoreBasedUserStatisticsUpdate(score ?? new ScoreInfo(), before, after);
-+                });
++                CheckSpeedrunGoal(current.Id, ruleset, (double)(after.PP ?? 0));
++                publishStatisticsUpdate(profile.Id, before, after, score);
 +            });
 +        }
 +
@@ -4907,15 +4921,20 @@ index 0000000000..1b49fb8cae
 +                    return;
 +
 +                CheckSpeedrunGoal(after.Id, ruleset, (double)(newStatistics.PP ?? 0));
++                publishStatisticsUpdate(after.Id, oldStatistics, newStatistics);
++            });
++        }
 +
-+                if (oldStatistics.PP == newStatistics.PP && oldStatistics.GlobalRank == newStatistics.GlobalRank)
-+                    return;
++        private void publishStatisticsUpdate(Guid profileId, UserStatistics before, UserStatistics after, ScoreInfo? score = null)
++        {
++            // Plays that give no PP (unranked mods, unranked maps, or simply not a new top play) change nothing: show nothing.
++            if (after.PP == before.PP && after.GlobalRank == before.GlobalRank)
++                return;
 +
-+                Schedule(() =>
-+                {
-+                    if (activeProfile.Value?.Id == after.Id)
-+                        latestStatisticsUpdate.Value = new ScoreBasedUserStatisticsUpdate(new ScoreInfo(), oldStatistics, newStatistics);
-+                });
++            Schedule(() =>
++            {
++                if (activeProfile.Value?.Id == profileId)
++                    latestStatisticsUpdate.Value = new ScoreBasedUserStatisticsUpdate(score ?? new ScoreInfo(), before, after);
 +            });
 +        }
 +
@@ -4966,10 +4985,11 @@ index 0000000000..1b49fb8cae
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileManager.cs b/osu.Game/LocalPriority/LocalProfileManager.cs
 new file mode 100644
-index 0000000000..c135600ff2
+index 0000000000..c4482c8c61
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileManager.cs
-@@ -0,0 +1,1946 @@
+@@ -0,0 +1,1920 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -5831,9 +5851,6 @@ index 0000000000..c135600ff2
 +        }
 +
 +        /// <summary>
-+        /// When a profile with "select these mods when switching" becomes active (or its rules change), select its mods.
-+        /// </summary>
-+        /// <summary>
 +        /// Diagnostics: profile mod rules turned off (OSU_LOCAL_DISABLE=modrules).
 +        /// </summary>
 +        private static readonly bool mod_rules_off = LocalPriorityDiagnostics.IsDisabled(@"modrules");
@@ -5886,6 +5903,9 @@ index 0000000000..c135600ff2
 +            return true;
 +        }
 +
++        /// <summary>
++        /// When a profile with "select these mods when switching" becomes active (or its rules change), select its mods.
++        /// </summary>
 +        private void applyModRulesIfChanged()
 +        {
 +            // While mods are being previewed, rules wait until the preview ends (it calls this again).
@@ -6172,12 +6192,7 @@ index 0000000000..c135600ff2
 +                    if (score.RealmUser.Username == profile.Name && score.RealmUser.CountryCode == profile.Country)
 +                        continue;
 +
-+                    score.RealmUser = new Models.RealmUser
-+                    {
-+                        OnlineID = profile.UserId,
-+                        Username = profile.Name,
-+                        CountryCode = profile.Country,
-+                    };
++                    score.RealmUser = profile.ToRealmUser();
 +                }
 +            });
 +
@@ -6214,7 +6229,16 @@ index 0000000000..c135600ff2
 +        public void Delete(Guid id, bool deleteScores = false)
 +        {
 +            var profiles = Store.GetProfiles();
-+            int index = profiles.ToList().FindIndex(p => p.Id == id);
++            int index = -1;
++
++            for (int i = 0; i < profiles.Count; i++)
++            {
++                if (profiles[i].Id == id)
++                {
++                    index = i;
++                    break;
++                }
++            }
 +
 +            if (index < 0)
 +                return;
@@ -6302,20 +6326,8 @@ index 0000000000..c135600ff2
 +
 +                    foreach (var score in scores)
 +                    {
-+                        synced.Add(new SyncedScore
-+                        {
-+                            ScoreId = score.ID,
-+                            OriginalUserId = score.RealmUser.OnlineID,
-+                            OriginalUsername = score.RealmUser.Username,
-+                            OriginalCountry = score.RealmUser.CountryCode,
-+                        });
-+
-+                        score.RealmUser = new Models.RealmUser
-+                        {
-+                            OnlineID = profile.UserId,
-+                            Username = profile.Name,
-+                            CountryCode = profile.Country,
-+                        };
++                        synced.Add(SyncedScore.From(score));
++                        score.RealmUser = profile.ToRealmUser();
 +                    }
 +                }
 +            });
@@ -6431,12 +6443,7 @@ index 0000000000..c135600ff2
 +                if (databased.BeatmapInfo != null && rate > 0)
 +                    seconds = databased.BeatmapInfo.Length / 1000 / rate;
 +
-+                databased.RealmUser = new Models.RealmUser
-+                {
-+                    OnlineID = target.UserId,
-+                    Username = target.Name,
-+                    CountryCode = target.Country,
-+                };
++                databased.RealmUser = target.ToRealmUser();
 +            });
 +
 +            // The play moves with the score: +1 play count (its hits and play time) for the profile it goes to,
@@ -6474,17 +6481,16 @@ index 0000000000..c135600ff2
 +            });
 +        });
 +
-+        private List<ScoreInfo> uncalculableScores(Realm r)
++        private IEnumerable<ScoreInfo> uncalculableScores(Realm r)
 +        {
 +            var profileUserIds = Store.GetProfiles().Select(p => p.UserId).ToHashSet();
 +
 +            return Store.GetFailedCalculations()
 +                        .Select(id => r.Find<ScoreInfo>(id))
-+                        .Where(s => s != null && !s.DeletePending && profileUserIds.Contains(s.RealmUser.OnlineID))
-+                        .ToList()!;
++                        .Where(s => s != null && !s.DeletePending && profileUserIds.Contains(s.RealmUser.OnlineID))!;
 +        }
 +
-+        public int CountUncalculableScores() => realm.Run(r => uncalculableScores(r).Count);
++        public int CountUncalculableScores() => realm.Run(r => uncalculableScores(r).Count());
 +
 +        /// <summary>
 +        /// Asks, then deletes local profiles' scores whose beatmap difficulty can't be calculated.
@@ -6506,7 +6512,7 @@ index 0000000000..c135600ff2
 +        {
 +            realm.Run(r =>
 +            {
-+                var scores = uncalculableScores(r);
++                var scores = uncalculableScores(r).ToList();
 +
 +                if (scores.Count > 0)
 +                    scoreManager.Delete(scores);
@@ -6535,7 +6541,7 @@ index 0000000000..c135600ff2
 +        /// </summary>
 +        public static readonly DateTime OLDEST_VALID_PLAY_DATE = new DateTime(2000, 1, 1);
 +
-+        private List<ScoreInfo> scoresBefore2000(Realm r)
++        private IEnumerable<ScoreInfo> scoresBefore2000(Realm r)
 +        {
 +            var profileUserIds = Store.GetProfiles().Select(p => p.UserId).ToHashSet();
 +            var cutoff = new DateTimeOffset(OLDEST_VALID_PLAY_DATE, TimeSpan.Zero);
@@ -6543,15 +6549,14 @@ index 0000000000..c135600ff2
 +            return r.All<ScoreInfo>()
 +                    .Filter($@"{nameof(ScoreInfo.Date)} < $0 AND {nameof(ScoreInfo.DeletePending)} == false", cutoff)
 +                    .AsEnumerable()
-+                    .Where(s => profileUserIds.Contains(s.RealmUser.OnlineID))
-+                    .ToList();
++                    .Where(s => profileUserIds.Contains(s.RealmUser.OnlineID));
 +        }
 +
 +        /// <summary>
 +        /// Local profiles' scores and recorded plays dated before the year 2000.
 +        /// </summary>
 +        public (int Scores, long Plays) CountPlaysBefore2000() =>
-+            (realm.Run(r => scoresBefore2000(r).Count), Store.CountDailyPlaysBefore(OLDEST_VALID_PLAY_DATE));
++            (realm.Run(r => scoresBefore2000(r).Count()), Store.CountDailyPlaysBefore(OLDEST_VALID_PLAY_DATE));
 +
 +        /// <summary>
 +        /// Settings → Patchsu emergency button: deletes local profiles' scores dated before the year 2000
@@ -6561,7 +6566,7 @@ index 0000000000..c135600ff2
 +        {
 +            realm.Run(r =>
 +            {
-+                var scores = scoresBefore2000(r);
++                var scores = scoresBefore2000(r).ToList();
 +
 +                if (scores.Count > 0)
 +                    scoreManager.Delete(scores);
@@ -6670,20 +6675,8 @@ index 0000000000..c135600ff2
 +                        continue;
 +                    }
 +
-+                    synced.Add(new SyncedScore
-+                    {
-+                        ScoreId = score.ID,
-+                        OriginalUserId = score.RealmUser.OnlineID,
-+                        OriginalUsername = score.RealmUser.Username,
-+                        OriginalCountry = score.RealmUser.CountryCode,
-+                    });
-+
-+                    score.RealmUser = new Models.RealmUser
-+                    {
-+                        OnlineID = profile.UserId,
-+                        Username = profile.Name,
-+                        CountryCode = profile.Country,
-+                    };
++                    synced.Add(SyncedScore.From(score));
++                    score.RealmUser = profile.ToRealmUser();
 +                }
 +            });
 +
@@ -6918,10 +6911,11 @@ index 0000000000..c135600ff2
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileMenu.cs b/osu.Game/LocalPriority/LocalProfileMenu.cs
 new file mode 100644
-index 0000000000..6c1b38da09
+index 0000000000..156c8134a6
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileMenu.cs
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,69 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using osu.Framework.Graphics.UserInterface;
@@ -6992,10 +6986,11 @@ index 0000000000..6c1b38da09
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileModRulesOverlay.cs b/osu.Game/LocalPriority/LocalProfileModRulesOverlay.cs
 new file mode 100644
-index 0000000000..c53ec5b03a
+index 0000000000..28a633feff
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileModRulesOverlay.cs
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,485 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -7035,35 +7030,28 @@ index 0000000000..c53ec5b03a
 +        /// Opens the mod rules picker on top of everything (with the game's footer, like song select's mod select).
 +        /// <paramref name="hideOthers"/> closes the screens it was opened from, so the picker has the whole screen.
 +        /// </summary>
-+        internal static void Open(IOverlayManager? overlays, LocalModRules? initial, string title, string confirmText, Action<LocalModRules> confirmed, Action? hideOthers)
-+        {
-+            if (overlays == null)
-+                return;
-+
-+            hideOthers?.Invoke();
-+
-+            var overlay = new LocalProfileModRulesOverlay(initial, null, title, confirmText) { Confirmed = confirmed };
-+            overlay.registration = overlays.RegisterBlockingOverlay(overlay);
-+            overlay.Show();
-+        }
++        internal static void Open(IOverlayManager? overlays, LocalModRules? initial, string title, string confirmText, Action<LocalModRules> confirmed, Action? hideOthers) =>
++            show(overlays, new LocalProfileModRulesOverlay(initial, null, title, confirmText) { Confirmed = confirmed }, hideOthers);
 +
 +        /// <summary>
 +        /// The same picker for an auto-switch rule's mods: "Customise" then holds how the selected mods have to match instead of the profile rules.
 +        /// Picking no mods removes the mod condition. <paramref name="closed"/> runs once the picker goes away (confirmed or not).
 +        /// </summary>
 +        internal static void PickAutoSwitchMods(IOverlayManager? overlays, LocalAutoSwitchRules initial, string title, Action<LocalAutoSwitchRules> confirmed,
-+                                                Action? closed, Action? hideOthers)
++                                                Action? closed, Action? hideOthers) =>
++            show(overlays, new LocalProfileModRulesOverlay(null, initial, title, @"Save mods")
++            {
++                SwitchConfirmed = confirmed,
++                Closed = closed,
++            }, hideOthers);
++
++        private static void show(IOverlayManager? overlays, LocalProfileModRulesOverlay overlay, Action? hideOthers)
 +        {
 +            if (overlays == null)
 +                return;
 +
 +            hideOthers?.Invoke();
 +
-+            var overlay = new LocalProfileModRulesOverlay(null, initial, title, @"Save mods")
-+            {
-+                SwitchConfirmed = confirmed,
-+                Closed = closed,
-+            };
 +            overlay.registration = overlays.RegisterBlockingOverlay(overlay);
 +            overlay.Show();
 +        }
@@ -7278,33 +7266,10 @@ index 0000000000..c53ec5b03a
 +            switchExactSettings.BindValueChanged(_ => updateSummary());
 +
 +            // Only one way of limiting mods at a time; blocking and selecting the same mods don't go together.
-+            blockSelected.BindValueChanged(v =>
-+            {
-+                if (!v.NewValue) return;
-+
-+                onlyAllowSelected.Value = onlyAllowSelectedSettings.Value = applyOnSwitch.Value = false;
-+            });
-+            onlyAllowSelected.BindValueChanged(v =>
-+            {
-+                if (!v.NewValue) return;
-+
-+                blockSelected.Value = onlyAllowSelectedSettings.Value = false;
-+            });
-+            onlyAllowSelectedSettings.BindValueChanged(v =>
-+            {
-+                if (!v.NewValue) return;
-+
-+                blockSelected.Value = onlyAllowSelected.Value = false;
-+            });
-+            applyOnSwitch.BindValueChanged(v =>
-+            {
-+                if (v.NewValue) blockSelected.Value = false;
-+            });
-+
-+            blockSelected.BindValueChanged(_ => updateSummary());
-+            onlyAllowSelected.BindValueChanged(_ => updateSummary());
-+            onlyAllowSelectedSettings.BindValueChanged(_ => updateSummary());
-+            applyOnSwitch.BindValueChanged(_ => updateSummary());
++            exclusive(blockSelected, onlyAllowSelected, onlyAllowSelectedSettings, applyOnSwitch);
++            exclusive(onlyAllowSelected, blockSelected, onlyAllowSelectedSettings);
++            exclusive(onlyAllowSelectedSettings, blockSelected, onlyAllowSelected);
++            exclusive(applyOnSwitch, blockSelected);
 +            SelectedMods.BindValueChanged(_ => updateSummary(), true);
 +            // Over song select the picked mods are applied to the game. Song select's own mod select copies them into its own mod instances,
 +            // so changed settings (e.g. Double Time's speed, Adjust pitch, Difficulty Adjust values) are sent again on every change:
@@ -7319,70 +7284,54 @@ index 0000000000..c53ec5b03a
 +            }, true);
 +        }
 +
-+        private Drawable createRulesSection(OverlayColourProvider colours) => new FillFlowContainer
-+        {
-+            RelativeSizeAxes = Axes.X,
-+            AutoSizeAxes = Axes.Y,
-+            Direction = FillDirection.Vertical,
-+            Spacing = new Vector2(0, 10),
-+            Padding = new MarginPadding { Horizontal = 20 },
-+            Children = new Drawable[]
-+            {
-+                new OsuSpriteText
-+                {
-+                    Text = @"Profile rules",
-+                    Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold),
-+                },
-+                summary = new OsuSpriteText
-+                {
-+                    Font = OsuFont.GetFont(size: 13),
-+                    Colour = colours.Content2,
-+                },
-+                rule(@"Block these mods", blockSelected),
-+                rule(@"Only allow these mods", onlyAllowSelected),
-+                rule(@"Only allow these mods, with these exact settings", onlyAllowSelectedSettings),
-+                new OsuTextFlowContainer(t => t.Font = OsuFont.GetFont(size: 12))
-+                {
-+                    RelativeSizeAxes = Axes.X,
-+                    AutoSizeAxes = Axes.Y,
-+                    Colour = colours.Content2,
-+                    Text = @"e.g. Difficulty Adjust set to CS 9 can then only be used at CS 9.",
-+                },
-+                rule(@"Select these mods whenever switching to this profile", applyOnSwitch),
-+            },
-+        };
++        private Drawable createRulesSection(OverlayColourProvider colours) => createSection(colours, @"Profile rules",
++            rule(@"Block these mods", blockSelected),
++            rule(@"Only allow these mods", onlyAllowSelected),
++            rule(@"Only allow these mods, with these exact settings", onlyAllowSelectedSettings),
++            hint(colours, @"e.g. Difficulty Adjust set to CS 9 can then only be used at CS 9."),
++            rule(@"Select these mods whenever switching to this profile", applyOnSwitch));
 +
-+        private Drawable createSwitchSection(OverlayColourProvider colours) => new FillFlowContainer
++        private Drawable createSwitchSection(OverlayColourProvider colours) => createSection(colours, @"Auto-switch rule",
++            rule(@"Switch when all of these mods are selected (other mods allowed)", switchAll),
++            rule(@"Switch when any of these mods is selected", switchAny),
++            rule(@"Switch only with exactly this mod combination", switchExact),
++            rule(@"Only switch if the settings are exact", switchExactSettings),
++            hint(colours, @"e.g. Double Time set to 1.3x then only switches at 1.3x. The rule's other conditions (tags, star rating...) still have to match too."));
++
++        private Drawable createSection(OverlayColourProvider colours, string heading, params Drawable[] items)
++        {
++            var flow = new FillFlowContainer
++            {
++                RelativeSizeAxes = Axes.X,
++                AutoSizeAxes = Axes.Y,
++                Direction = FillDirection.Vertical,
++                Spacing = new Vector2(0, 10),
++                Padding = new MarginPadding { Horizontal = 20 },
++                Children = new Drawable[]
++                {
++                    new OsuSpriteText
++                    {
++                        Text = heading,
++                        Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold),
++                    },
++                    summary = new OsuSpriteText
++                    {
++                        Font = OsuFont.GetFont(size: 13),
++                        Colour = colours.Content2,
++                    },
++                },
++            };
++
++            flow.AddRange(items);
++            return flow;
++        }
++
++        private static Drawable hint(OverlayColourProvider colours, string text) => new OsuTextFlowContainer(t => t.Font = OsuFont.GetFont(size: 12))
 +        {
 +            RelativeSizeAxes = Axes.X,
 +            AutoSizeAxes = Axes.Y,
-+            Direction = FillDirection.Vertical,
-+            Spacing = new Vector2(0, 10),
-+            Padding = new MarginPadding { Horizontal = 20 },
-+            Children = new Drawable[]
-+            {
-+                new OsuSpriteText
-+                {
-+                    Text = @"Auto-switch rule",
-+                    Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold),
-+                },
-+                summary = new OsuSpriteText
-+                {
-+                    Font = OsuFont.GetFont(size: 13),
-+                    Colour = colours.Content2,
-+                },
-+                rule(@"Switch when all of these mods are selected (other mods allowed)", switchAll),
-+                rule(@"Switch when any of these mods is selected", switchAny),
-+                rule(@"Switch only with exactly this mod combination", switchExact),
-+                rule(@"Only switch if the settings are exact", switchExactSettings),
-+                new OsuTextFlowContainer(t => t.Font = OsuFont.GetFont(size: 12))
-+                {
-+                    RelativeSizeAxes = Axes.X,
-+                    AutoSizeAxes = Axes.Y,
-+                    Colour = colours.Content2,
-+                    Text = @"e.g. Double Time set to 1.3x then only switches at 1.3x. The rule's other conditions (tags, star rating...) still have to match too.",
-+                },
-+            },
++            Colour = colours.Content2,
++            Text = text,
 +        };
 +
 +        private LocalAutoSwitchRules currentSwitchRules()
@@ -7528,10 +7477,11 @@ index 0000000000..c53ec5b03a
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileOverlay.Historical.cs b/osu.Game/LocalPriority/LocalProfileOverlay.Historical.cs
 new file mode 100644
-index 0000000000..80249a74d9
+index 0000000000..706b36cf7b
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileOverlay.Historical.cs
-@@ -0,0 +1,683 @@
+@@ -0,0 +1,553 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -7621,7 +7571,7 @@ index 0000000000..80249a74d9
 +                                AutoSizeAxes = Axes.Y,
 +                                Children = new Drawable[]
 +                                {
-+                                    new HistoricalHeader(@"Play History", null),
++                                    new SubsectionHeader(@"Play History"),
 +                                    new FillFlowContainer
 +                                    {
 +                                        Anchor = Anchor.CentreRight,
@@ -7643,7 +7593,7 @@ index 0000000000..80249a74d9
 +                                AutoSizeAxes = Axes.Y,
 +                                Padding = new MarginPadding { Top = 10, Left = 20, Right = 40, Bottom = 10 },
 +                            },
-+                            new HistoricalHeader(@"Most Played Beatmaps", stats.MostPlayedCount)
++                            new SubsectionHeader(@"Most Played Beatmaps", stats.MostPlayedCount)
 +                            {
 +                                Margin = new MarginPadding { Top = 15 },
 +                            },
@@ -7673,7 +7623,7 @@ index 0000000000..80249a74d9
 +
 +                if (values.Length < 2)
 +                {
-+                    chartContainer.Child = empty(@"Play history appears after your first counted plays.");
++                    chartContainer.Child = createEmptyText(@"Play history appears after your first counted plays.");
 +                    return;
 +                }
 +
@@ -7694,129 +7644,26 @@ index 0000000000..80249a74d9
 +
 +                if (stats.MostPlayed.Count == 0)
 +                {
-+                    mostPlayedFlow.Add(empty(@"No plays yet in this mode."));
++                    mostPlayedFlow.Add(createEmptyText(@"No plays yet in this mode."));
 +                    return;
 +                }
 +
-+                addMostPlayed(0, step);
-+            }
-+
-+            /// <summary>
-+            /// Adds the rows after the first <paramref name="from"/> up to the step's count, then a "show more" button (rows already shown stay).
-+            /// </summary>
-+            private void addMostPlayed(int from, int step)
-+            {
-+                int shown = Math.Min(stats.MostPlayed.Count, expansion_steps[step]);
-+                var adding = stats.MostPlayed.Skip(from).Take(shown - from).ToArray();
-+
-+                // The first rows were loaded with the statistics; "show more" loads the next beatmaps here.
-+                LocalBeatmapEntry.Load(adding, realm);
-+
-+                foreach (var entry in adding)
++                appendPage(mostPlayedFlow, stats.MostPlayed, expansion_steps, 0, step, false, (adding, _, _) =>
 +                {
-+                    var beatmap = entry.Beatmap;
++                    // The first rows were loaded with the statistics; "show more" loads the next beatmaps here.
++                    LocalBeatmapEntry.Load(adding, realm);
 +
-+                    // Beatmaps no longer in the database can't be shown (their plays still count towards the total).
-+                    if (beatmap == null)
-+                        continue;
-+
-+                    mostPlayedFlow.Add(new MostPlayedRow(beatmap, entry.Plays) { Action = () => presentBeatmap(beatmap) });
-+                }
-+
-+                if (shown < stats.MostPlayed.Count && step + 1 < expansion_steps.Length)
-+                {
-+                    ShowMoreButton button = null!;
-+
-+                    mostPlayedFlow.Add(button = new ShowMoreButton
++                    foreach (var entry in adding)
 +                    {
-+                        Anchor = Anchor.TopCentre,
-+                        Origin = Anchor.TopCentre,
-+                        Margin = new MarginPadding { Top = 6 },
-+                        Action = () =>
-+                        {
-+                            mostPlayedFlow.Remove(button, false);
-+                            Schedule(button.Dispose);
-+                            addMostPlayed(shown, step + 1);
-+                        },
-+                    });
-+                }
-+            }
++                        var beatmap = entry.Beatmap;
 +
-+            private static Drawable empty(string text) => new OsuSpriteText
-+            {
-+                Text = text,
-+                Font = OsuFont.GetFont(size: 14),
-+                Alpha = 0.7f,
-+                Margin = new MarginPadding { Left = 10, Vertical = 6 },
-+            };
-+        }
++                        // Beatmaps no longer in the database can't be shown (their plays still count towards the total).
++                        if (beatmap == null)
++                            continue;
 +
-+        /// <summary>
-+        /// Accent bar + title (+ counter), the same size as the Ranks section's headers.
-+        /// </summary>
-+        private partial class HistoricalHeader : CompositeDrawable
-+        {
-+            private readonly string text;
-+            private readonly int? count;
-+
-+            public HistoricalHeader(string text, int? count)
-+            {
-+                this.text = text;
-+                this.count = count;
-+
-+                AutoSizeAxes = Axes.Both;
-+                Padding = new MarginPadding { Vertical = 10 };
-+            }
-+
-+            [BackgroundDependencyLoader]
-+            private void load(OverlayColourProvider colours)
-+            {
-+                var flow = new FillFlowContainer
-+                {
-+                    AutoSizeAxes = Axes.Both,
-+                    Direction = FillDirection.Horizontal,
-+                    Spacing = new Vector2(10, 0),
-+                    Children = new Drawable[]
-+                    {
-+                        new OsuSpriteText
-+                        {
-+                            Anchor = Anchor.CentreLeft,
-+                            Origin = Anchor.CentreLeft,
-+                            Text = text,
-+                            Font = OsuFont.GetFont(size: 18, weight: FontWeight.Bold),
-+                        },
-+                    },
-+                };
-+
-+                if (count != null)
-+                {
-+                    flow.Add(new CounterPill
-+                    {
-+                        Anchor = Anchor.CentreLeft,
-+                        Origin = Anchor.CentreLeft,
-+                        Current = { Value = count.Value },
-+                    });
-+                }
-+
-+                InternalChildren = new Drawable[]
-+                {
-+                    new CircularContainer
-+                    {
-+                        RelativeSizeAxes = Axes.Y,
-+                        Height = 0.75f,
-+                        Width = 3,
-+                        Masking = true,
-+                        Anchor = Anchor.CentreLeft,
-+                        Origin = Anchor.CentreRight,
-+                        Margin = new MarginPadding { Right = 10 },
-+                        Child = new Box
-+                        {
-+                            RelativeSizeAxes = Axes.Both,
-+                            Colour = colours.Highlight1,
-+                        },
-+                    },
-+                    flow,
-+                };
++                        mostPlayedFlow.Add(new MostPlayedRow(beatmap, entry.Plays) { Action = () => presentBeatmap(beatmap) });
++                    }
++                }, a => Schedule(a));
 +            }
 +        }
 +
@@ -7894,12 +7741,12 @@ index 0000000000..80249a74d9
 +        /// <summary>
 +        /// One most played beatmap: background, "title [difficulty] by artist", "mapped by …", and ▶ play count. Click: show it in song select.
 +        /// </summary>
-+        private partial class MostPlayedRow : OsuClickableContainer
++        private partial class MostPlayedRow : ProfileListRow
 +        {
++            protected override float HoverAlpha => 0.06f;
++
 +            private readonly BeatmapInfo beatmap;
 +            private readonly long plays;
-+
-+            private Box hover = null!;
 +
 +            public MostPlayedRow(BeatmapInfo beatmap, long plays)
 +            {
@@ -7911,17 +7758,6 @@ index 0000000000..80249a74d9
 +                Masking = true;
 +                CornerRadius = 8;
 +                TooltipText = @"Show in song select";
-+            }
-+
-+            private bool childrenUpdatedOnce;
-+
-+            // Out of view a row is neither drawn nor updated inside, except once right after it is made (see ScoreRow).
-+            protected override bool RequiresChildrenUpdate => !childrenUpdatedOnce || base.RequiresChildrenUpdate;
-+
-+            protected override void UpdateAfterChildren()
-+            {
-+                base.UpdateAfterChildren();
-+                childrenUpdatedOnce = true;
 +            }
 +
 +            [BackgroundDependencyLoader]
@@ -7941,12 +7777,7 @@ index 0000000000..80249a74d9
 +                            RelativeSizeAxes = Axes.Both,
 +                            Colour = colours.Background2,
 +                        },
-+                        hover = new Box
-+                        {
-+                            RelativeSizeAxes = Axes.Both,
-+                            Colour = Color4.White.Opacity(0.06f),
-+                            Alpha = 0,
-+                        },
++                        CreateHoverBox(),
 +                        new GridContainer
 +                        {
 +                            RelativeSizeAxes = Axes.Both,
@@ -8045,20 +7876,8 @@ index 0000000000..80249a74d9
 +                    },
 +                };
 +            }
-+
-+            protected override bool OnHover(HoverEvent e)
-+            {
-+                hover.FadeIn(100);
-+                return base.OnHover(e);
-+            }
-+
-+            protected override void OnHoverLost(HoverLostEvent e)
-+            {
-+                hover.FadeOut(200);
-+                base.OnHoverLost(e);
-+            }
 +        }
-+    
++
 +        /// <summary>
 +        /// The mapper's name; clicking it opens their profile (needs the online account for lookups when a local profile is active).
 +        /// </summary>
@@ -8217,10 +8036,11 @@ index 0000000000..80249a74d9
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileOverlay.cs b/osu.Game/LocalPriority/LocalProfileOverlay.cs
 new file mode 100644
-index 0000000000..9d1e2e59ec
+index 0000000000..8edda6696d
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileOverlay.cs
-@@ -0,0 +1,4308 @@
+@@ -0,0 +1,4254 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -8444,7 +8264,7 @@ index 0000000000..9d1e2e59ec
 +                    },
 +                    },
 +                },
-+                lastLookFade = new BufferedContainer { RelativeSizeAxes = Axes.Both },
++                lastLookFade = new BufferedContainer { RelativeSizeAxes = Axes.Both, Alpha = 0 },
 +                // The countdown stays red over the grey: it is drawn here, above the fading page.
 +                countdownLayer = new Container { RelativeSizeAxes = Axes.Both },
 +                loading = new LoadingLayer(true),
@@ -8516,9 +8336,6 @@ index 0000000000..9d1e2e59ec
 +        /// </summary>
 +        private Guid? displayedProfileId;
 +
-+        /// <summary>
-+        /// Opens the page of any local profile (clicking a local profile's picture on a leaderboard / results screen).
-+        /// </summary>
 +        /// <summary>
 +        /// A profile whose auto-switch rules editor opens once its page has finished loading (requested from the switcher).
 +        /// </summary>
@@ -8645,7 +8462,7 @@ index 0000000000..9d1e2e59ec
 +                return Quad.FromRectangle(new RectangleF(rect.X, rect.Y, MathF.Round(rect.Width), MathF.Round(rect.Height)));
 +            }
 +
-+            private Drawable[] contents = Array.Empty<Drawable>();
++            private readonly List<Drawable> contents = new List<Drawable>();
 +            private double contentsListedAt = double.NegativeInfinity;
 +            private long lastVersion;
 +
@@ -8656,14 +8473,21 @@ index 0000000000..9d1e2e59ec
 +                // The list of what is inside is refreshed now and then (content added later, e.g. a thumbnail finishing loading).
 +                if (Time.Current - contentsListedAt > 1000)
 +                {
-+                    contents = this.ChildrenOfType<Drawable>().Where(d => d != this).ToArray();
++                    contents.Clear();
++
++                    foreach (var d in this.ChildrenOfType<Drawable>())
++                    {
++                        if (d != this)
++                            contents.Add(d);
++                    }
++
 +                    contentsListedAt = Time.Current;
 +                }
 +
-+                long version = contents.Length;
++                long version = contents.Count;
 +
-+                foreach (var d in contents)
-+                    version += d.InvalidationID;
++                for (int i = 0; i < contents.Count; i++)
++                    version += contents[i].InvalidationID;
 +
 +                if (version == lastVersion)
 +                    return;
@@ -8721,6 +8545,8 @@ index 0000000000..9d1e2e59ec
 +        /// </summary>
 +        private void usePageBuffer(bool buffered)
 +        {
++            lastLookFade.Alpha = buffered ? 1 : 0;
++
 +            Container<Drawable> target = buffered ? lastLookFade : pageHolder;
 +
 +            if (pageContent.Parent == target)
@@ -9007,6 +8833,7 @@ index 0000000000..9d1e2e59ec
 +            private readonly Action<IReadOnlyList<ProfileSection>> reordered;
 +
 +            private FillFlowContainer<SectionTab> flow = null!;
++            private readonly List<SectionTab> orderedTabs = new List<SectionTab>();
 +
 +            public SectionTabs(IReadOnlyList<ProfileSection> profileSections, Action<ProfileSection> scrollTo, Action<IReadOnlyList<ProfileSection>> reordered)
 +            {
@@ -9038,9 +8865,10 @@ index 0000000000..9d1e2e59ec
 +                    {
 +                        Action = () => scrollTo(section),
 +                        Dragging = dragTo,
-+                        DragEnded = () => reordered(flow.FlowingChildren.Cast<SectionTab>().Select(t => t.Section).ToArray()),
++                        DragEnded = () => reordered(orderedTabs.Select(t => t.Section).ToArray()),
 +                    };
 +
++                    orderedTabs.Add(tab);
 +                    flow.Add(tab);
 +                    flow.SetLayoutPosition(tab, i);
 +                }
@@ -9061,24 +8889,22 @@ index 0000000000..9d1e2e59ec
 +            /// </summary>
 +            private void dragTo(SectionTab dragged, Vector2 screenSpaceMouse)
 +            {
-+                var tabs = flow.FlowingChildren.Cast<SectionTab>().ToList();
-+                int from = tabs.IndexOf(dragged);
++                int from = orderedTabs.IndexOf(dragged);
 +
-+                foreach (var other in tabs)
++                for (int to = 0; to < orderedTabs.Count; to++)
 +                {
-+                    if (other == dragged)
++                    if (to == from)
 +                        continue;
 +
-+                    int to = tabs.IndexOf(other);
-+                    float middle = other.ScreenSpaceDrawQuad.Centre.X;
++                    float middle = orderedTabs[to].ScreenSpaceDrawQuad.Centre.X;
 +
 +                    if ((to > from && screenSpaceMouse.X > middle) || (to < from && screenSpaceMouse.X < middle))
 +                    {
-+                        tabs.RemoveAt(from);
-+                        tabs.Insert(to, dragged);
++                        orderedTabs.RemoveAt(from);
++                        orderedTabs.Insert(to, dragged);
 +
-+                        for (int i = 0; i < tabs.Count; i++)
-+                            flow.SetLayoutPosition(tabs[i], i);
++                        for (int i = 0; i < orderedTabs.Count; i++)
++                            flow.SetLayoutPosition(orderedTabs[i], i);
 +
 +                        return;
 +                    }
@@ -9154,7 +8980,6 @@ index 0000000000..9d1e2e59ec
 +        }
 +
 +        private TopSection? currentTop;
-+        private DetailSection? currentDetail;
 +        private string? currentTopSignature;
 +
 +        /// <summary>
@@ -9313,7 +9138,7 @@ index 0000000000..9d1e2e59ec
 +                currentTop.SetLastPlayed(stats?.Plays.LastPlayed);
 +                currentTop.CountdownEnd = profile.Id == dyingProfileId ? manager.LastLookEndTime : null;
 +                updateLastLookFade(currentTop.CountdownEnd);
-+                currentTop.DetailSlot.Child = currentDetail = new DetailSection(profile, manager, stats, localRank, profileRuleset.Value);
++                currentTop.DetailSlot.Child = new DetailSection(profile, manager, stats, localRank, profileRuleset.Value);
 +            }
 +            else
 +            {
@@ -9348,7 +9173,7 @@ index 0000000000..9d1e2e59ec
 +
 +                showCountdownAboveFade(currentTop);
 +                updateLastLookFade(currentTop.CountdownEnd);
-+                currentTop.DetailSlot.Child = currentDetail = new DetailSection(profile, manager, stats, localRank, profileRuleset.Value);
++                currentTop.DetailSlot.Child = new DetailSection(profile, manager, stats, localRank, profileRuleset.Value);
 +            }
 +
 +            holdPageHeight();
@@ -9475,6 +9300,43 @@ index 0000000000..9d1e2e59ec
 +        }
 +
 +        /// <summary>
++        /// Opens song select on <paramref name="beatmap"/> in <paramref name="targetRuleset"/>, then runs <paramref name="after"/> (if any).
++        /// </summary>
++        private void presentInSongSelect(BeatmapInfo beatmap, RulesetInfo targetRuleset, Action? after = null)
++        {
++            if (game == null)
++                return;
++
++            game.PerformFromScreen(screen =>
++            {
++                var ruleset = rulesets.GetRuleset(targetRuleset.ShortName) ?? targetRuleset;
++                var working = beatmaps.GetWorkingBeatmap(beatmap);
++
++                if (screen is SoloSongSelect songSelect)
++                {
++                    // Same path as "show in song select" elsewhere in the game (leaves a scoped beatmap set, cancels pending selection).
++                    ((IHandlePresentBeatmap)songSelect).PresentBeatmap(working, ruleset);
++                }
++                else
++                {
++                    // Main menu: open song select already on this difficulty.
++                    mutableRuleset.Value = ruleset;
++                    gameBeatmap.Value = working;
++                    screen.Push(new SoloSongSelect());
++                }
++
++                // The target ruleset wins (converted plays).
++                if (!mutableRuleset.Value.Equals(ruleset))
++                    mutableRuleset.Value = ruleset;
++
++                if (!gameBeatmap.Value.BeatmapInfo.Equals(beatmap))
++                    gameBeatmap.Value = working;
++
++                after?.Invoke();
++            }, new[] { typeof(SoloSongSelect) });
++        }
++
++        /// <summary>
 +        /// Shows a score (results or replay) from song select, at the score's own beatmap, difficulty and ruleset,
 +        /// so leaving the results / replay lands in the song list on that difficulty instead of the main menu.
 +        /// With no <paramref name="type"/>, only song select is opened on that difficulty.
@@ -9493,63 +9355,14 @@ index 0000000000..9d1e2e59ec
 +                return;
 +            }
 +
-+            game.PerformFromScreen(screen =>
-+            {
-+                var ruleset = rulesets.GetRuleset(score.Ruleset.ShortName) ?? score.Ruleset;
-+                var working = beatmaps.GetWorkingBeatmap(beatmap);
-+
-+                if (screen is SoloSongSelect songSelect)
-+                {
-+                    // Same path as "show in song select" elsewhere in the game (leaves a scoped beatmap set, cancels pending selection).
-+                    ((IHandlePresentBeatmap)songSelect).PresentBeatmap(working, ruleset);
-+                }
-+                else
-+                {
-+                    // Main menu: open song select already on this difficulty.
-+                    mutableRuleset.Value = ruleset;
-+                    gameBeatmap.Value = working;
-+                    screen.Push(new SoloSongSelect());
-+                }
-+
-+                // The score's ruleset wins (converted plays).
-+                if (!mutableRuleset.Value.Equals(ruleset))
-+                    mutableRuleset.Value = ruleset;
-+
-+                if (!gameBeatmap.Value.BeatmapInfo.Equals(beatmap))
-+                    gameBeatmap.Value = working;
-+
-+                // Beatmap and ruleset now match, so the game shows the score on top of song select (once it has loaded).
-+                if (type != null)
-+                    game.PresentScore(score, type.Value);
-+            }, new[] { typeof(SoloSongSelect) });
++            // Beatmap and ruleset now match, so the game shows the score on top of song select (once it has loaded).
++            presentInSongSelect(beatmap, score.Ruleset, type != null ? () => game.PresentScore(score, type.Value) : null);
 +        }
 +
 +        /// <summary>
 +        /// "Most Played Beatmaps": opens song select on that difficulty, in the mode shown on the profile page.
 +        /// </summary>
-+        private void presentBeatmap(BeatmapInfo beatmap)
-+        {
-+            if (game == null)
-+                return;
-+
-+            game.PerformFromScreen(screen =>
-+            {
-+                var ruleset = rulesets.GetRuleset((profileRuleset.Value ?? beatmap.Ruleset).ShortName) ?? beatmap.Ruleset;
-+                var working = beatmaps.GetWorkingBeatmap(beatmap);
-+
-+                if (screen is SoloSongSelect songSelect)
-+                {
-+                    mutableRuleset.Value = ruleset;
-+                    ((IHandlePresentBeatmap)songSelect).PresentBeatmap(working, ruleset);
-+                }
-+                else
-+                {
-+                    mutableRuleset.Value = ruleset;
-+                    gameBeatmap.Value = working;
-+                    screen.Push(new SoloSongSelect());
-+                }
-+            }, new[] { typeof(SoloSongSelect) });
-+        }
++        private void presentBeatmap(BeatmapInfo beatmap) => presentInSongSelect(beatmap, profileRuleset.Value ?? beatmap.Ruleset);
 +
 +        private partial class DeleteScoreDialog : DeletionDialog
 +        {
@@ -9625,8 +9438,6 @@ index 0000000000..9d1e2e59ec
 +            /// </summary>
 +            public Action? CreateSpeedrunProfile;
 +
-+            private EditableName nameDisplay = null!;
-+
 +            private OsuSpriteText countdown = null!;
 +
 +            /// <summary>
@@ -9645,11 +9456,15 @@ index 0000000000..9d1e2e59ec
 +                    countdownEnd = value;
 +
 +                    if (value == null)
++                    {
++                        lastCountdownHundredths = -1;
 +                        stopCountdownSounds();
++                    }
 +                }
 +            }
 +
 +            private double? countdownEnd;
++            private int lastCountdownHundredths = -1;
 +
 +            protected override void Update()
 +            {
@@ -9668,14 +9483,21 @@ index 0000000000..9d1e2e59ec
 +
 +                    countdown.Alpha = 0;
 +                    lastSecondsLeft = null;
++                    lastCountdownHundredths = -1;
 +                    stopCountdownSounds();
 +                    return;
 +                }
 +
 +                // seconds:hundredths, no minutes even for the longer timer: 60:00 (or 30:00) → 12:42 → 00:00.
 +                double remainingMs = Math.Max(0, end - Time.Current);
-+                var remaining = TimeSpan.FromMilliseconds(remainingMs);
-+                countdown.Text = $@"{(int)remaining.TotalSeconds:00}:{remaining.Milliseconds / 10:00}";
++                int hundredths = (int)(remainingMs / 10);
++
++                if (hundredths != lastCountdownHundredths)
++                {
++                    lastCountdownHundredths = hundredths;
++                    countdown.Text = $@"{hundredths / 100:00}:{hundredths % 100:00}";
++                }
++
 +                countdown.Alpha = 1;
 +
 +                // Every whole second (as the display reaches xx:00): the last 3 get a sound and a small pulse.
@@ -9824,7 +9646,7 @@ index 0000000000..9d1e2e59ec
 +
 +            private readonly Dictionary<Guid, (ProfileChip Chip, string Name)> chipsById = new Dictionary<Guid, (ProfileChip, string)>();
 +
-+            private static string chipText(string name, Guid id, IReadOnlyDictionary<Guid, double>? ppByProfile) =>
++            private static string chipText(Guid id, IReadOnlyDictionary<Guid, double>? ppByProfile) =>
 +                ppByProfile != null && ppByProfile.TryGetValue(id, out double value) ? $@" · {value:N0}pp" : string.Empty;
 +
 +            /// <summary>
@@ -9833,7 +9655,7 @@ index 0000000000..9d1e2e59ec
 +            public void SetPerformance(IReadOnlyDictionary<Guid, double>? ppByProfile)
 +            {
 +                foreach (var (id, (chip, name)) in chipsById)
-+                    chip.SetText($@"{name}{chipText(name, id, ppByProfile)}");
++                    chip.SetText($@"{name}{chipText(id, ppByProfile)}");
 +            }
 +
 +            /// <summary>
@@ -9904,7 +9726,7 @@ index 0000000000..9d1e2e59ec
 +                {
 +                    Guid id = p.Id;
 +                    var snapshot = p;
-+                    string pp = chipText(p.Name, id, ppByProfile);
++                    string pp = chipText(id, ppByProfile);
 +
 +                    ProfileChip? chipRef = null;
 +
@@ -10028,7 +9850,7 @@ index 0000000000..9d1e2e59ec
 +                                                            Origin = Anchor.CentreLeft,
 +                                                            Children = new Drawable[]
 +                                                            {
-+                                                                nameDisplay = new EditableName(profile, manager),
++                                                                new EditableName(profile, manager),
 +                                                                new FillFlowContainer
 +                                                                {
 +                                                                    AutoSizeAxes = Axes.Both,
@@ -10348,7 +10170,6 @@ index 0000000000..9d1e2e59ec
 +            private readonly LocalProfile profile;
 +            private readonly LocalProfileManager manager;
 +
-+            private Container nameContainer = null!;
 +            private OsuSpriteText nameText = null!;
 +            private NameTextBox textBox = null!;
 +            private IconButton pen = null!;
@@ -10379,7 +10200,7 @@ index 0000000000..9d1e2e59ec
 +                    Spacing = new Vector2(6, 0),
 +                    Children = new Drawable[]
 +                    {
-+                        nameContainer = new Container
++                        new Container
 +                        {
 +                            AutoSizeAxes = Axes.Both,
 +                            Anchor = Anchor.CentreLeft,
@@ -10608,11 +10429,9 @@ index 0000000000..9d1e2e59ec
 +                ScheduleAfterChildren(() => GetContainingFocusManager()?.ChangeFocus(search));
 +            }
 +
-+            private partial class CountryRow : OsuClickableContainer, IFilterable
++            private partial class CountryRow : HoverHighlightButton, IFilterable
 +            {
 +                private readonly CountryCode country;
-+
-+                private Box hover = null!;
 +
 +                public CountryRow(CountryCode country, Action action)
 +                {
@@ -10630,12 +10449,7 @@ index 0000000000..9d1e2e59ec
 +                {
 +                    Children = new Drawable[]
 +                    {
-+                        hover = new Box
-+                        {
-+                            RelativeSizeAxes = Axes.Both,
-+                            Colour = Color4.White.Opacity(0.1f),
-+                            Alpha = 0,
-+                        },
++                        CreateHoverBox(),
 +                        new FillFlowContainer
 +                        {
 +                            RelativeSizeAxes = Axes.Both,
@@ -10671,22 +10485,10 @@ index 0000000000..9d1e2e59ec
 +                }
 +
 +                public bool FilteringActive { set { } }
-+
-+                protected override bool OnHover(HoverEvent e)
-+                {
-+                    hover.FadeIn(100);
-+                    return base.OnHover(e);
-+                }
-+
-+                protected override void OnHoverLost(HoverLostEvent e)
-+                {
-+                    hover.FadeOut(200);
-+                    base.OnHoverLost(e);
-+                }
 +            }
 +        }
 +
-+        private partial class ProfileChip : OsuClickableContainer, IHasContextMenu, IReorderableProfileItem, IHasPopover
++        private partial class ProfileChip : HoverHighlightButton, IHasContextMenu, IReorderableProfileItem, IHasPopover
 +        {
 +            private OsuSpriteText? textSprite;
 +
@@ -10706,8 +10508,6 @@ index 0000000000..9d1e2e59ec
 +            private readonly string? text;
 +            private readonly bool isActive;
 +            private readonly IconUsage? icon;
-+
-+            private Box hover = null!;
 +
 +            public MenuItem[]? ContextMenuItems { get; init; }
 +
@@ -10763,12 +10563,7 @@ index 0000000000..9d1e2e59ec
 +                        RelativeSizeAxes = Axes.Both,
 +                        Colour = isActive ? colours.Highlight1 : colours.Background2,
 +                    },
-+                    hover = new Box
-+                    {
-+                        RelativeSizeAxes = Axes.Both,
-+                        Colour = Color4.White.Opacity(0.1f),
-+                        Alpha = 0,
-+                    },
++                    CreateHoverBox(),
 +                    iconOnly
 +                        ? label
 +                        : new Container
@@ -10805,18 +10600,6 @@ index 0000000000..9d1e2e59ec
 +                this.ScaleTo(1, 200, Easing.OutQuint).FadeTo(1, 200);
 +                DragEnded?.Invoke();
 +            }
-+
-+            protected override bool OnHover(HoverEvent e)
-+            {
-+                hover.FadeIn(100);
-+                return base.OnHover(e);
-+            }
-+
-+            protected override void OnHoverLost(HoverLostEvent e)
-+            {
-+                hover.FadeOut(200);
-+                base.OnHoverLost(e);
-+            }
 +        }
 +
 +        // IconSize: osu! mod glyphs have empty space around them, so they need a bigger size to look as big as a FontAwesome icon.
@@ -10826,11 +10609,9 @@ index 0000000000..9d1e2e59ec
 +        /// Round "⋮" button next to "+" (like the "more" button on a website profile). A left click opens a menu with the other kinds
 +        /// of profile that can be created.
 +        /// </summary>
-+        private partial class MoreCreateOptionsButton : OsuClickableContainer, IHasPopover
++        private partial class MoreCreateOptionsButton : HoverHighlightButton, IHasPopover
 +        {
 +            private readonly Func<IEnumerable<CreateOption>> options;
-+
-+            private Box hover = null!;
 +
 +            public MoreCreateOptionsButton(Func<IEnumerable<CreateOption>> options)
 +            {
@@ -10883,12 +10664,7 @@ index 0000000000..9d1e2e59ec
 +                        RelativeSizeAxes = Axes.Both,
 +                        Colour = colours.Background2,
 +                    },
-+                    hover = new Box
-+                    {
-+                        RelativeSizeAxes = Axes.Both,
-+                        Colour = Color4.White.Opacity(0.1f),
-+                        Alpha = 0,
-+                    },
++                    CreateHoverBox(),
 +                    new SpriteIcon
 +                    {
 +                        Anchor = Anchor.Centre,
@@ -10908,18 +10684,6 @@ index 0000000000..9d1e2e59ec
 +                        popoverClosedAt = Time.Current;
 +                });
 +                return popover = created;
-+            }
-+
-+            protected override bool OnHover(HoverEvent e)
-+            {
-+                hover.FadeIn(100);
-+                return base.OnHover(e);
-+            }
-+
-+            protected override void OnHoverLost(HoverLostEvent e)
-+            {
-+                hover.FadeOut(200);
-+                base.OnHoverLost(e);
 +            }
 +        }
 +
@@ -10959,11 +10723,9 @@ index 0000000000..9d1e2e59ec
 +            }
 +        }
 +
-+        private partial class CreateOptionRow : OsuClickableContainer
++        private partial class CreateOptionRow : HoverHighlightButton
 +        {
 +            private readonly CreateOption option;
-+
-+            private Box hover = null!;
 +
 +            public CreateOptionRow(CreateOption option, Action action)
 +            {
@@ -10980,12 +10742,7 @@ index 0000000000..9d1e2e59ec
 +            {
 +                Children = new Drawable[]
 +                {
-+                    hover = new Box
-+                    {
-+                        RelativeSizeAxes = Axes.Both,
-+                        Colour = Color4.White.Opacity(0.1f),
-+                        Alpha = 0,
-+                    },
++                    CreateHoverBox(),
 +                    new SpriteIcon
 +                    {
 +                        // Centred where a 15 px icon's centre is, whatever its size.
@@ -11004,18 +10761,6 @@ index 0000000000..9d1e2e59ec
 +                        Font = OsuFont.GetFont(size: 15, weight: FontWeight.SemiBold),
 +                    },
 +                };
-+            }
-+
-+            protected override bool OnHover(HoverEvent e)
-+            {
-+                hover.FadeIn(100);
-+                return base.OnHover(e);
-+            }
-+
-+            protected override void OnHoverLost(HoverLostEvent e)
-+            {
-+                hover.FadeOut(200);
-+                base.OnHoverLost(e);
 +            }
 +        }
 +
@@ -11782,104 +11527,130 @@ index 0000000000..9d1e2e59ec
 +
 +                if (scores.Length == 0)
 +                {
-+                    flow.Add(empty(emptyText));
++                    flow.Add(createEmptyText(emptyText));
 +                    return;
 +                }
 +
-+                addRows(flow, scores, 0, step, rows);
-+            }
-+
-+            /// <summary>
-+            /// Adds the rows after the first <paramref name="from"/> up to the step's count, then a "show more" button that adds the next ones
-+            /// (rows already shown stay as they are).
-+            /// </summary>
-+            private void addRows(FillFlowContainer flow, LocalScoreEntry[] scores, int from, int step, List<ScoreRow>? rows = null)
-+            {
-+                int shown = ShowAll ? scores.Length : Math.Min(scores.Length, expansion_steps[step]);
-+                var adding = scores.Skip(from).Take(shown - from).ToArray();
-+
-+                // The first rows were loaded with the statistics; "show more" loads the next ones here.
-+                LocalScoreEntry.Load(adding, realm);
-+
-+                foreach (var s in adding)
++                appendPage(flow, scores, expansion_steps, 0, step, ShowAll, (adding, from, currentStep) =>
 +                {
-+                    var score = s.Score;
++                    // The first rows were loaded with the statistics; "show more" loads the next ones here.
++                    LocalScoreEntry.Load(adding, realm);
 +
-+                    if (score == null)
-+                        continue;
-+
-+                    // Failed / quit plays aren't saved scores: no results to open and no right-click menu (like on the website), but a click
-+                    // still goes to the beatmap they were played on, if it's still there.
-+                    if (s.Unfinished != null)
++                    foreach (var s in adding)
 +                    {
-+                        var showBeatmap = ShowBeatmap;
-+                        flow.Add(new ScoreRow(score, null, null, score.BeatmapInfo != null && showBeatmap != null ? () => showBeatmap(score) : null));
-+                        continue;
++                        var score = s.Score;
++
++                        if (score == null)
++                            continue;
++
++                        // Failed / quit plays aren't saved scores: no results to open and no right-click menu (like on the website), but a click
++                        // still goes to the beatmap they were played on, if it's still there.
++                        if (s.Unfinished != null)
++                        {
++                            var showBeatmap = ShowBeatmap;
++                            flow.Add(new ScoreRow(score, null, null, score.BeatmapInfo != null && showBeatmap != null ? () => showBeatmap(score) : null));
++                            continue;
++                        }
++
++                        var row = new ScoreRow(score, s.PP, s.Weight, () => present(score))
++                        {
++                            // Built when the menu opens (it looks up every profile), not for every row shown.
++                            CreateContextMenuItems = () => menu(score),
++                            NoPerformanceReason = s.NoPerformanceReason,
++                        };
++
++                        flow.Add(row);
++                        rows?.Add(row);
 +                    }
 +
-+                    var row = new ScoreRow(score, s.PP, s.Weight, () => present(score))
++                    // Expanded past the first scores: every best score shows its place in the list, all at once (animated after "show more",
++                    // rows shown and rows just added alike).
++                    if (rows != null && currentStep > 0)
 +                    {
-+                        // Built when the menu opens (it looks up every profile), not for every row shown.
-+                        CreateContextMenuItems = () => menu(score),
-+                        NoPerformanceReason = s.NoPerformanceReason,
-+                    };
-+
-+                    flow.Add(row);
-+                    rows?.Add(row);
-+                }
-+
-+                // Expanded past the first scores: every best score shows its place in the list, all at once (animated after "show more",
-+                // rows shown and rows just added alike).
-+                if (rows != null && step > 0)
-+                {
-+                    for (int i = 0; i < rows.Count; i++)
-+                        rows[i].ShowPlacement(i + 1, animate: from > 0);
-+                }
-+
-+                if (shown < scores.Length && step + 1 < expansion_steps.Length)
-+                {
-+                    ShowMoreButton button = null!;
-+
-+                    flow.Add(button = new ShowMoreButton
-+                    {
-+                        Anchor = Anchor.TopCentre,
-+                        Origin = Anchor.TopCentre,
-+                        Margin = new MarginPadding { Top = 6 },
-+                        Action = () =>
-+                        {
-+                            flow.Remove(button, false);
-+                            Schedule(button.Dispose);
-+                            addRows(flow, scores, shown, step + 1, rows);
-+                        },
-+                    });
-+                }
++                        for (int i = 0; i < rows.Count; i++)
++                            rows[i].ShowPlacement(i + 1, animate: from > 0);
++                    }
++                }, a => Schedule(a));
 +            }
++        }
 +
-+            private static Drawable empty(string text) => new OsuSpriteText
++        private static Drawable createEmptyText(string text) => new OsuSpriteText
++        {
++            Text = text,
++            Font = OsuFont.GetFont(size: 14),
++            Alpha = 0.7f,
++            Margin = new MarginPadding { Left = 10, Vertical = 6 },
++        };
++
++        /// <summary>
++        /// Adds the rows after the first <paramref name="from"/> up to the step's count, then a "show more" button that adds the next ones
++        /// (rows already shown stay as they are).
++        /// </summary>
++        private static void appendPage<T>(FillFlowContainer flow, IReadOnlyList<T> items, int[] steps, int from, int step, bool showAll,
++                                          Action<T[], int, int> addBatch, Action<Action> schedule)
++        {
++            int shown = showAll ? items.Count : Math.Min(items.Count, steps[step]);
++            var batch = new T[shown - from];
++            for (int i = 0; i < batch.Length; i++)
++                batch[i] = items[from + i];
++
++            addBatch(batch, from, step);
++
++            if (shown < items.Count && step + 1 < steps.Length)
 +            {
-+                Text = text,
-+                Font = OsuFont.GetFont(size: 14),
-+                Alpha = 0.7f,
-+                Margin = new MarginPadding { Left = 10, Vertical = 6 },
-+            };
++                ShowMoreButton button = null!;
++
++                flow.Add(button = new ShowMoreButton
++                {
++                    Anchor = Anchor.TopCentre,
++                    Origin = Anchor.TopCentre,
++                    Margin = new MarginPadding { Top = 6 },
++                    Action = () =>
++                    {
++                        flow.Remove(button, false);
++                        schedule(button.Dispose);
++                        appendPage(flow, items, steps, shown, step + 1, showAll, addBatch, schedule);
++                    },
++                });
++            }
 +        }
 +
 +        /// <summary>
-+        /// "Best Performance" / "Recent Plays": like the player profile's subsection header (accent bar, title, counter), with a larger title.
++        /// A row in a long profile list: out of view it is neither drawn nor updated inside, except once right after it is made,
++        /// so everything in it has finished loading (colours, texts) before it first scrolls into view.
++        /// </summary>
++        private abstract partial class ProfileListRow : HoverHighlightButton
++        {
++            private bool childrenUpdatedOnce;
++
++            protected override bool RequiresChildrenUpdate => !childrenUpdatedOnce || base.RequiresChildrenUpdate;
++
++            protected override void UpdateAfterChildren()
++            {
++                base.UpdateAfterChildren();
++                childrenUpdatedOnce = true;
++            }
++        }
++
++        /// <summary>
++        /// Accent bar + title (+ optional counter), like the player profile's subsection header, with a larger title.
 +        /// </summary>
 +        private partial class SubsectionHeader : CompositeDrawable
 +        {
 +            private readonly string text;
++            private readonly bool showCount;
 +
 +            /// <summary>
 +            /// The counter next to the title (a dying profile's best scores count down as they go).
 +            /// </summary>
 +            public readonly BindableInt Count = new BindableInt();
 +
-+            public SubsectionHeader(string text, int count)
++            public SubsectionHeader(string text, int? count = null)
 +            {
 +                this.text = text;
-+                Count.Value = count;
++                showCount = count != null;
++                if (count != null)
++                    Count.Value = count.Value;
 +
 +                AutoSizeAxes = Axes.Both;
 +                Padding = new MarginPadding { Vertical = 10 };
@@ -11888,6 +11659,33 @@ index 0000000000..9d1e2e59ec
 +            [BackgroundDependencyLoader]
 +            private void load(OverlayColourProvider colours)
 +            {
++                var flow = new FillFlowContainer
++                {
++                    AutoSizeAxes = Axes.Both,
++                    Direction = FillDirection.Horizontal,
++                    Spacing = new Vector2(10, 0),
++                    Children = new Drawable[]
++                    {
++                        new OsuSpriteText
++                        {
++                            Anchor = Anchor.CentreLeft,
++                            Origin = Anchor.CentreLeft,
++                            Text = text,
++                            Font = OsuFont.GetFont(size: 18, weight: FontWeight.Bold),
++                        },
++                    },
++                };
++
++                if (showCount)
++                {
++                    flow.Add(new CounterPill
++                    {
++                        Anchor = Anchor.CentreLeft,
++                        Origin = Anchor.CentreLeft,
++                        Current = { BindTarget = Count },
++                    });
++                }
++
 +                InternalChildren = new Drawable[]
 +                {
 +                    new CircularContainer
@@ -11905,28 +11703,7 @@ index 0000000000..9d1e2e59ec
 +                            Colour = colours.Highlight1,
 +                        },
 +                    },
-+                    new FillFlowContainer
-+                    {
-+                        AutoSizeAxes = Axes.Both,
-+                        Direction = FillDirection.Horizontal,
-+                        Spacing = new Vector2(10, 0),
-+                        Children = new Drawable[]
-+                        {
-+                            new OsuSpriteText
-+                            {
-+                                Anchor = Anchor.CentreLeft,
-+                                Origin = Anchor.CentreLeft,
-+                                Text = text,
-+                                Font = OsuFont.GetFont(size: 18, weight: FontWeight.Bold),
-+                            },
-+                            new CounterPill
-+                            {
-+                                Anchor = Anchor.CentreLeft,
-+                                Origin = Anchor.CentreLeft,
-+                                Current = { BindTarget = Count },
-+                            },
-+                        },
-+                    },
++                    flow,
 +                };
 +            }
 +        }
@@ -11936,7 +11713,7 @@ index 0000000000..9d1e2e59ec
 +        /// mods, accuracy (with weighted PP for best scores), and the PP in a box on the right.
 +        /// Click: results over song select. Right-click: options. Hover: combo and hit counts.
 +        /// </summary>
-+        private partial class ScoreRow : OsuClickableContainer, IHasContextMenu, IHasCustomTooltip<ScoreRowTooltipContent>
++        private partial class ScoreRow : ProfileListRow, IHasContextMenu, IHasCustomTooltip<ScoreRowTooltipContent>
 +        {
 +            private const float row_height = 40;
 +            private const float performance_width = 100;
@@ -12001,18 +11778,6 @@ index 0000000000..9d1e2e59ec
 +
 +                RelativeSizeAxes = Axes.X;
 +                Height = row_height;
-+            }
-+
-+            private bool childrenUpdatedOnce;
-+
-+            // Out of view a row is neither drawn nor updated inside, except once right after it is made, so everything in it has finished
-+            // loading (colours, texts) before it first scrolls into view.
-+            protected override bool RequiresChildrenUpdate => !childrenUpdatedOnce || base.RequiresChildrenUpdate;
-+
-+            protected override void UpdateAfterChildren()
-+            {
-+                base.UpdateAfterChildren();
-+                childrenUpdatedOnce = true;
 +            }
 +
 +            [BackgroundDependencyLoader]
@@ -12531,10 +12296,11 @@ index 0000000000..9d1e2e59ec
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileScoreTransfer.cs b/osu.Game/LocalPriority/LocalProfileScoreTransfer.cs
 new file mode 100644
-index 0000000000..cfabcfaa0d
+index 0000000000..75ddfe06cd
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileScoreTransfer.cs
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
++//Patched for Patchsu
 +using System;
 +using System.Linq;
 +using osu.Framework.Graphics.UserInterface;
@@ -12574,10 +12340,11 @@ index 0000000000..cfabcfaa0d
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileStatistics.cs b/osu.Game/LocalPriority/LocalProfileStatistics.cs
 new file mode 100644
-index 0000000000..81e2dab972
+index 0000000000..9291595b29
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileStatistics.cs
-@@ -0,0 +1,861 @@
+@@ -0,0 +1,1063 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -12591,6 +12358,7 @@ index 0000000000..81e2dab972
 +using osu.Game.Online.API.Requests.Responses;
 +using osu.Game.Rulesets;
 +using osu.Game.Rulesets.Difficulty;
++using osu.Game.Rulesets.Mods;
 +using osu.Game.Rulesets.Scoring;
 +using osu.Game.Scoring;
 +using osu.Game.Scoring.Legacy;
@@ -12693,12 +12461,32 @@ index 0000000000..81e2dab972
 +        /// </summary>
 +        private static (IReadOnlyList<LocalBeatmapEntry>, int) calculateMostPlayed(LocalPlayStatistics plays, IReadOnlyList<ScoreSummary> scores, HashSet<string> hiddenBeatmaps)
 +        {
-+            var perBeatmap = new Dictionary<string, long>(plays.BeatmapPlays.Where(p => p.Value > 0 && !hiddenBeatmaps.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value));
++            var perBeatmap = new Dictionary<string, long>(plays.BeatmapPlays.Count);
++
++            foreach (var (md5, count) in plays.BeatmapPlays)
++            {
++                if (count > 0 && !hiddenBeatmaps.Contains(md5))
++                    perBeatmap[md5] = count;
++            }
 +
 +            // Plays are counted per beatmap MD5 hash. Beatmaps that only have scores (synced / imported / from before Patchsu counted plays)
 +            // count one play per score.
-+            foreach (var group in scores.Where(s => !string.IsNullOrEmpty(s.BeatmapMD5)).GroupBy(s => s.BeatmapMD5!))
-+                perBeatmap[group.Key] = Math.Max(perBeatmap.GetValueOrDefault(group.Key), group.Count());
++            var scoreCounts = new Dictionary<string, long>();
++
++            foreach (var s in scores)
++            {
++                if (string.IsNullOrEmpty(s.BeatmapMD5))
++                    continue;
++
++                scoreCounts.TryGetValue(s.BeatmapMD5, out long existing);
++                scoreCounts[s.BeatmapMD5] = existing + 1;
++            }
++
++            foreach (var (md5, count) in scoreCounts)
++            {
++                if (!perBeatmap.TryGetValue(md5, out long existing) || count > existing)
++                    perBeatmap[md5] = count;
++            }
 +
 +            var ordered = perBeatmap.OrderByDescending(p => p.Value).ToArray();
 +
@@ -12993,6 +12781,7 @@ index 0000000000..81e2dab972
 +
 +            // PP comes from the cache; only scores never calculated before are loaded in full (once) to calculate it.
 +            var performance = new Dictionary<Guid, double?>();
++            var rulesets = new Dictionary<string, Ruleset>();
 +            var newlyCalculated = new Dictionary<Guid, double?>();
 +            var difficulties = new Dictionary<string, DifficultyAttributes?>();
 +
@@ -13007,7 +12796,7 @@ index 0000000000..81e2dab972
 +                }
 +
 +                var score = realm.Run(r => r.Find<ScoreInfo>(summary.ID)?.Detach());
-+                var (pp, failed) = score == null ? (null, false) : await calculatePerformance(score, beatmaps, difficulties, cancellationToken).ConfigureAwait(false);
++                var (pp, failed) = score == null ? (null, false) : await calculatePerformance(score, beatmaps, difficulties, cancellationToken, rulesets).ConfigureAwait(false);
 +                performance[summary.ID] = pp;
 +
 +                // Scores on missing beatmaps are retried once the beatmap is imported; beatmaps that fail to calculate are remembered
@@ -13021,37 +12810,123 @@ index 0000000000..81e2dab972
 +            bool countsForPerformance(ScoreSummary s) => s.GrantsPerformance && performance.GetValueOrDefault(s.ID) != null;
 +
 +            // Best PP per beatmap.
-+            var byBeatmap = scores.Where(s => !string.IsNullOrEmpty(s.BeatmapHash)).GroupBy(s => s.BeatmapHash).ToArray();
++            var perBeatmap = new Dictionary<string, BeatmapAggregate>();
++            long totalScore = 0;
++            long totalScoreClassic = 0;
++            int maxCombo = 0;
 +
-+            var best = byBeatmap
-+                       .Select(g => g.Where(countsForPerformance).OrderByDescending(s => performance[s.ID]).FirstOrDefault())
-+                       .Where(s => s != null)
-+                       .Select(s => (Score: s!, PP: performance[s!.ID]!.Value))
-+                       .OrderByDescending(s => s.PP)
-+                       .ToArray();
++            foreach (var s in scores)
++            {
++                if (full)
++                {
++                    totalScore += s.TotalScore;
++                    totalScoreClassic += s.ClassicScore;
 +
-+            double totalPP = WeightedTotal(best.Select(b => b.PP).ToArray());
++                    if (s.MaxCombo > maxCombo)
++                        maxCombo = s.MaxCombo;
++                }
++
++                if (string.IsNullOrEmpty(s.BeatmapHash))
++                    continue;
++
++                if (!perBeatmap.TryGetValue(s.BeatmapHash, out var agg))
++                    perBeatmap[s.BeatmapHash] = agg = new BeatmapAggregate();
++
++                double? pp = performance.GetValueOrDefault(s.ID);
++
++                if (countsForPerformance(s))
++                {
++                    double value = pp!.Value;
++
++                    if (agg.BestCounted == null || value > agg.BestCountedPP)
++                    {
++                        agg.BestCounted = s;
++                        agg.BestCountedPP = value;
++                    }
++
++                    if (!full && leaveOut != null && s.ID != leaveOut && (!agg.HasWithoutLeftOut || value > agg.BestWithoutLeftOutPP))
++                    {
++                        agg.HasWithoutLeftOut = true;
++                        agg.BestWithoutLeftOutPP = value;
++                    }
++                }
++
++                if (full)
++                {
++                    if (agg.TopScore == null || s.TotalScore > agg.TopScore.TotalScore)
++                        agg.TopScore = s;
++
++                    if (options.ShowNonCountingScores && !s.GrantsPerformance && pp != null
++                        && (agg.BestNonCounting == null || pp.Value > agg.BestNonCountingPP))
++                    {
++                        agg.BestNonCounting = s;
++                        agg.BestNonCountingPP = pp.Value;
++                    }
++                }
++            }
++
++            var bestList = new List<(ScoreSummary Score, double PP)>(perBeatmap.Count);
++            List<double>? withoutLeftOutPPs = !full && leaveOut != null ? new List<double>(perBeatmap.Count) : null;
++            List<LocalScoreEntry>? nonCounting = full && options.ShowNonCountingScores ? new List<LocalScoreEntry>() : null;
++
++            long rankedScore = 0;
++            long rankedScoreClassic = 0;
++            int countSSH = 0, countSS = 0, countSH = 0, countS = 0, countA = 0;
++
++            foreach (var agg in perBeatmap.Values)
++            {
++                if (agg.BestCounted != null)
++                    bestList.Add((agg.BestCounted, agg.BestCountedPP));
++
++                if (withoutLeftOutPPs != null && agg.HasWithoutLeftOut)
++                    withoutLeftOutPPs.Add(agg.BestWithoutLeftOutPP);
++
++                if (full)
++                {
++                    var top = agg.TopScore!;
++
++                    if (top.GrantsPerformance)
++                    {
++                        rankedScore += top.TotalScore;
++                        rankedScoreClassic += top.ClassicScore;
++                    }
++
++                    switch (top.Rank)
++                    {
++                        case ScoreRank.XH: countSSH++; break;
++                        case ScoreRank.X: countSS++; break;
++                        case ScoreRank.SH: countSH++; break;
++                        case ScoreRank.S: countS++; break;
++                        case ScoreRank.A: countA++; break;
++                    }
++
++                    if (nonCounting != null && agg.BestNonCounting != null
++                        && (agg.BestCounted == null || agg.BestNonCountingPP > agg.BestCountedPP))
++                    {
++                        nonCounting.Add(new LocalScoreEntry(agg.BestNonCounting.ID, agg.BestNonCountingPP, null, agg.BestNonCounting.NoPerformanceReason));
++                    }
++                }
++            }
++
++            var best = bestList.OrderByDescending(b => b.PP).ToArray();
++            double[] bestPPs = new double[best.Length];
++            for (int i = 0; i < best.Length; i++)
++                bestPPs[i] = best[i].PP;
++
++            double totalPP = WeightedTotal(bestPPs);
 +
 +            if (!full)
 +            {
 +                double? withoutLeftOut = null;
 +
-+                if (leaveOut != null)
++                if (withoutLeftOutPPs != null)
 +                {
-+                    withoutLeftOut = WeightedTotal(byBeatmap.Select(g => g.Where(s => s.ID != leaveOut && countsForPerformance(s))
-+                                                                          .Select(s => performance[s.ID]!.Value)
-+                                                                          .DefaultIfEmpty(double.NaN)
-+                                                                          .Max())
-+                                                            .Where(pp => !double.IsNaN(pp))
-+                                                            .OrderByDescending(pp => pp)
-+                                                            .ToArray());
++                    withoutLeftOutPPs.Sort((a, b) => b.CompareTo(a));
++                    withoutLeftOut = WeightedTotal(withoutLeftOutPPs);
 +                }
 +
 +                return new LocalProfileStatistics { PP = totalPP, ppWithoutLeftOut = withoutLeftOut };
 +            }
-+
-+            // Best score per beatmap (by total score) for grades / ranked score.
-+            var topScorePerBeatmap = byBeatmap.Select(g => g.OrderByDescending(s => s.TotalScore).First()).ToArray();
 +
 +            double accuracy = 0;
 +
@@ -13071,10 +12946,12 @@ index 0000000000..81e2dab972
 +            }
 +
 +            double weight = 1;
-+            var weightedBest = new List<LocalScoreEntry>();
++            int weightedLimit = Math.Min(best.Length, BEST_SCORE_LIMIT);
++            var weightedBest = new List<LocalScoreEntry>(weightedLimit);
 +
-+            foreach (var b in best.Take(BEST_SCORE_LIMIT))
++            for (int i = 0; i < weightedLimit; i++)
 +            {
++                var b = best[i];
 +                weightedBest.Add(new LocalScoreEntry(b.Score.ID, b.PP, weight));
 +                weight *= 0.95;
 +            }
@@ -13099,24 +12976,12 @@ index 0000000000..81e2dab972
 +
 +            // Settings → Patchsu "Do not hide unranked scores": per beatmap, the best score that gives no PP is listed too
 +            // (faded, not weighted) when it would beat the beatmap's counted score.
-+            IReadOnlyList<LocalScoreEntry> bestScores = weightedBest;
-+
-+            if (options.ShowNonCountingScores)
-+            {
-+                var countedPP = best.ToDictionary(b => b.Score.BeatmapHash, b => b.PP);
-+
-+                var nonCounting = byBeatmap
-+                                  .Select(g => g.Where(s => !s.GrantsPerformance && performance.GetValueOrDefault(s.ID) != null)
-+                                                .OrderByDescending(s => performance[s.ID])
-+                                                .FirstOrDefault())
-+                                  .Where(s => s != null && (!countedPP.TryGetValue(s.BeatmapHash, out double counted) || performance[s.ID]!.Value > counted))
-+                                  .Select(s => new LocalScoreEntry(s!.ID, performance[s.ID], null, s.NoPerformanceReason));
-+
-+                bestScores = weightedBest.Concat(nonCounting)
-+                                         .OrderByDescending(e => e.PP ?? 0)
-+                                         .Take(BEST_SCORE_LIMIT)
-+                                         .ToArray();
-+            }
++            IReadOnlyList<LocalScoreEntry> bestScores = nonCounting != null && nonCounting.Count > 0
++                ? weightedBest.Concat(nonCounting)
++                              .OrderByDescending(e => e.PP ?? 0)
++                              .Take(BEST_SCORE_LIMIT)
++                              .ToArray()
++                : weightedBest;
 +
 +            // PP history: replay the PP-giving scores in the order they were set and recompute the weighted total after each.
 +            var history = new List<(DateTimeOffset, double)>();
@@ -13152,6 +13017,13 @@ index 0000000000..81e2dab972
 +            LocalScoreEntry.Load(bestScores.Take(PRELOADED_ROWS).Concat(recent.Take(PRELOADED_ROWS)), realm);
 +            LocalBeatmapEntry.Load(mostPlayed.Take(PRELOADED_ROWS), realm);
 +
++            int uncalculatedScores = 0;
++            foreach (double? pp in performance.Values)
++            {
++                if (pp == null)
++                    uncalculatedScores++;
++            }
++
 +            return new LocalProfileStatistics
 +            {
 +                MostPlayed = mostPlayed,
@@ -13166,20 +13038,31 @@ index 0000000000..81e2dab972
 +                Plays = plays,
 +                SavedScoreCount = scores.Count,
 +                RecentPlayCount = scores.Count + unfinished.Length,
-+                RankedScore = topScorePerBeatmap.Where(s => s.GrantsPerformance).Sum(s => s.TotalScore),
-+                TotalScore = scores.Sum(s => s.TotalScore),
-+                RankedScoreClassic = topScorePerBeatmap.Where(s => s.GrantsPerformance).Sum(s => s.ClassicScore),
-+                TotalScoreClassic = scores.Sum(s => s.ClassicScore),
-+                MaxCombo = scores.Select(s => s.MaxCombo).DefaultIfEmpty().Max(),
-+                CountSSH = topScorePerBeatmap.Count(s => s.Rank == ScoreRank.XH),
-+                CountSS = topScorePerBeatmap.Count(s => s.Rank == ScoreRank.X),
-+                CountSH = topScorePerBeatmap.Count(s => s.Rank == ScoreRank.SH),
-+                CountS = topScorePerBeatmap.Count(s => s.Rank == ScoreRank.S),
-+                CountA = topScorePerBeatmap.Count(s => s.Rank == ScoreRank.A),
++                RankedScore = rankedScore,
++                TotalScore = totalScore,
++                RankedScoreClassic = rankedScoreClassic,
++                TotalScoreClassic = totalScoreClassic,
++                MaxCombo = maxCombo,
++                CountSSH = countSSH,
++                CountSS = countSS,
++                CountSH = countSH,
++                CountS = countS,
++                CountA = countA,
 +                BestScores = bestScores,
 +                RecentScores = recent,
-+                UncalculatedScores = performance.Count(p => p.Value == null),
++                UncalculatedScores = uncalculatedScores,
 +            };
++        }
++
++        private sealed class BeatmapAggregate
++        {
++            public ScoreSummary? BestCounted;
++            public double BestCountedPP;
++            public bool HasWithoutLeftOut;
++            public double BestWithoutLeftOutPP;
++            public ScoreSummary? TopScore;
++            public ScoreSummary? BestNonCounting;
++            public double BestNonCountingPP;
 +        }
 +
 +        /// <summary>
@@ -13280,7 +13163,7 @@ index 0000000000..81e2dab972
 +        /// </summary>
 +        /// <returns>The PP (null without), and whether the beatmap's difficulty failed to calculate (as opposed to the beatmap being missing).</returns>
 +        private static async Task<(double? PP, bool Failed)> calculatePerformance(ScoreInfo score, BeatmapManager beatmaps, Dictionary<string, DifficultyAttributes?> difficulties,
-+                                                                                   CancellationToken cancellationToken)
++                                                                                   CancellationToken cancellationToken, Dictionary<string, Ruleset>? rulesets = null)
 +        {
 +            if (score.BeatmapInfo == null || score.BeatmapInfo.Hash != score.BeatmapHash)
 +                return (null, false);
@@ -13291,14 +13174,26 @@ index 0000000000..81e2dab972
 +                // PP calculators read them many times): build them once.
 +                score.Mods = score.Mods;
 +
-+                var ruleset = score.Ruleset.CreateInstance();
++                Ruleset ruleset;
++
++                if (rulesets != null)
++                {
++                    if (!rulesets.TryGetValue(score.Ruleset.ShortName, out ruleset!))
++                        rulesets[score.Ruleset.ShortName] = ruleset = score.Ruleset.CreateInstance();
++                }
++                else
++                {
++                    ruleset = score.Ruleset.CreateInstance();
++                }
++
 +                var calculator = ruleset.CreatePerformanceCalculator();
 +
 +                if (calculator == null)
 +                    return (null, false);
 +
 +                // Same beatmap, mode and mods: the same difficulty (calculated once per statistics run).
-+                string key = $@"{score.BeatmapInfo.ID}|{score.Ruleset.ShortName}|{string.Join(@",", score.Mods.Select(m => Newtonsoft.Json.JsonConvert.SerializeObject(new APIMod(m))).OrderBy(m => m))}";
++                string modsKey = buildModsKey(score.Mods);
++                string key = $@"{score.BeatmapInfo.ID}|{score.Ruleset.ShortName}|{modsKey}";
 +
 +                if (!difficulties.TryGetValue(key, out var attributes))
 +                {
@@ -13335,6 +13230,28 @@ index 0000000000..81e2dab972
 +                Logger.Log($@"Patchsu: could not calculate PP for score {score.ID}: {e.Message}");
 +                return (null, true);
 +            }
++        }
++
++        private static string buildModsKey(Mod[] mods)
++        {
++            if (mods.Length == 0)
++                return string.Empty;
++
++            if (mods.Length == 1)
++                return modKey(mods[0]);
++
++            string[] parts = new string[mods.Length];
++            for (int i = 0; i < mods.Length; i++)
++                parts[i] = modKey(mods[i]);
++
++            Array.Sort(parts, StringComparer.Ordinal);
++            return string.Join(',', parts);
++        }
++
++        private static string modKey(Mod mod)
++        {
++            var apiMod = new APIMod(mod);
++            return apiMod.Settings.Count == 0 ? apiMod.Acronym : Newtonsoft.Json.JsonConvert.SerializeObject(apiMod);
 +        }
 +    }
 +
@@ -13386,9 +13303,60 @@ index 0000000000..81e2dab972
 +
 +            realm.Run(r =>
 +            {
++                Dictionary<string, BeatmapInfo>? unfinishedBeatmaps = null;
++                Dictionary<string, RulesetInfo>? rulesets = null;
++                Dictionary<Guid, ScoreInfo?>? loadedScores = null;
++
++                var unfinishedHashes = new HashSet<string>();
++
 +                foreach (var entry in missing)
 +                {
-+                    entry.Score = entry.Unfinished != null ? entry.Unfinished.ToScore(r) : r.Find<ScoreInfo>(entry.ID)?.Detach();
++                    if (entry.Unfinished != null && !string.IsNullOrEmpty(entry.Unfinished.BeatmapMD5))
++                        unfinishedHashes.Add(entry.Unfinished.BeatmapMD5);
++                }
++
++                if (unfinishedHashes.Count > 0)
++                {
++                    unfinishedBeatmaps = new Dictionary<string, BeatmapInfo>(unfinishedHashes.Count);
++                    string[] hashes = unfinishedHashes.ToArray();
++                    string filter = string.Join(@" OR ", hashes.Select((_, i) => $@"{nameof(BeatmapInfo.MD5Hash)} == ${i}"));
++                    var args = new QueryArgument[hashes.Length];
++                    for (int i = 0; i < hashes.Length; i++)
++                        args[i] = hashes[i];
++
++                    foreach (var beatmap in r.All<BeatmapInfo>().Filter(filter, args))
++                    {
++                        if (!unfinishedBeatmaps.ContainsKey(beatmap.MD5Hash))
++                            unfinishedBeatmaps[beatmap.MD5Hash] = beatmap.Detach();
++                    }
++                }
++
++                foreach (var entry in missing)
++                {
++                    if (entry.Unfinished != null)
++                    {
++                        rulesets ??= new Dictionary<string, RulesetInfo>();
++                        string shortName = entry.Unfinished.Ruleset;
++
++                        if (!rulesets.TryGetValue(shortName, out var ruleset))
++                            rulesets[shortName] = ruleset = r.Find<RulesetInfo>(shortName)?.Detach() ?? new RulesetInfo { ShortName = shortName };
++
++                        BeatmapInfo? beatmap = null;
++                        if (unfinishedBeatmaps != null && !string.IsNullOrEmpty(entry.Unfinished.BeatmapMD5))
++                            unfinishedBeatmaps.TryGetValue(entry.Unfinished.BeatmapMD5, out beatmap);
++
++                        entry.Score = entry.Unfinished.ToScore(beatmap, ruleset);
++                    }
++                    else
++                    {
++                        loadedScores ??= new Dictionary<Guid, ScoreInfo?>();
++
++                        if (!loadedScores.TryGetValue(entry.ID, out var score))
++                            loadedScores[entry.ID] = score = r.Find<ScoreInfo>(entry.ID)?.Detach();
++
++                        entry.Score = score;
++                    }
++
 +                    entry.loaded = true;
 +                }
 +            });
@@ -13441,10 +13409,11 @@ index 0000000000..81e2dab972
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileStore.cs b/osu.Game/LocalPriority/LocalProfileStore.cs
 new file mode 100644
-index 0000000000..fc456cd6a6
+index 0000000000..7886b49854
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileStore.cs
 @@ -0,0 +1,1680 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -13475,6 +13444,12 @@ index 0000000000..fc456cd6a6
 +        private const string profiles_file = DIRECTORY + @"/profiles.json";
 +        private const string performance_file = DIRECTORY + @"/performance-cache.json";
 +        private const string settings_section = @"LocalProfiles";
++
++        private static readonly JsonSerializer serializer = JsonSerializer.CreateDefault(new JsonSerializerSettings
++        {
++            Formatting = Formatting.Indented,
++            CheckAdditionalContent = true,
++        });
 +
 +        public const int MAX_NAME_LENGTH = 32;
 +
@@ -13704,58 +13679,51 @@ index 0000000000..fc456cd6a6
 +            Changed?.Invoke();
 +        }
 +
-+        /// <summary>
-+        /// Sets (or with null, removes) when the profile is switched to automatically.
-+        /// </summary>
-+        public void SetAutoSwitch(Guid id, LocalAutoSwitchRules? rules)
++        private void mutateProfile(Guid id, Func<LocalProfile, bool> mutate, bool notify = true)
 +        {
 +            lock (sync)
 +            {
 +                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+                if (profile == null)
++                if (profile == null || !mutate(profile))
 +                    return;
 +
-+                profile.AutoSwitch = rules?.Clone();
 +                save();
 +            }
 +
-+            Changed?.Invoke();
++            if (notify)
++                Changed?.Invoke();
 +        }
++
++        /// <summary>
++        /// Sets (or with null, removes) when the profile is switched to automatically.
++        /// </summary>
++        public void SetAutoSwitch(Guid id, LocalAutoSwitchRules? rules) =>
++            mutateProfile(id, p =>
++            {
++                p.AutoSwitch = rules?.Clone();
++                return true;
++            });
 +
 +        /// <summary>
 +        /// Remembers the order of the profile page's sections. The page reorders itself, so no change notification is sent
 +        /// (that would recalculate the page's statistics).
 +        /// </summary>
-+        public void SetSectionOrder(Guid id, IEnumerable<string> order)
-+        {
-+            lock (sync)
++        public void SetSectionOrder(Guid id, IEnumerable<string> order) =>
++            mutateProfile(id, p =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+                if (profile == null)
-+                    return;
-+
-+                profile.SectionOrder = order.ToList();
-+                save();
-+            }
-+        }
++                p.SectionOrder = order.ToList();
++                return true;
++            }, notify: false);
 +
 +        /// <summary>
 +        /// Sets (or with null, removes) the profile's mod rules.
 +        /// </summary>
-+        public void SetModRules(Guid id, LocalModRules? rules)
-+        {
-+            lock (sync)
++        public void SetModRules(Guid id, LocalModRules? rules) =>
++            mutateProfile(id, p =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+                if (profile == null)
-+                    return;
-+
-+                profile.ModRules = rules?.Clone();
-+                save();
-+            }
-+
-+            Changed?.Invoke();
-+        }
++                p.ModRules = rules?.Clone();
++                return true;
++            });
 +
 +        public void SetActiveProfile(Guid? id)
 +        {
@@ -13788,11 +13756,10 @@ index 0000000000..fc456cd6a6
 +            {
 +                name = validateName(name, null);
 +
-+                var random = new Random();
 +                int userId;
 +
 +                do
-+                    userId = LocalPriorityPolicy.LOCAL_PROFILE_ID_CEILING - random.Next(0, 1_000_000_000);
++                    userId = LocalPriorityPolicy.LOCAL_PROFILE_ID_CEILING - Random.Shared.Next(0, 1_000_000_000);
 +                while (data.Profiles.Any(p => p.UserId == userId));
 +
 +                profile = new LocalProfile
@@ -13901,14 +13868,11 @@ index 0000000000..fc456cd6a6
 +        /// Saves a running Speedrun profile's time (<paramref name="completed"/>: the goal was reached and the time is final).
 +        /// Doesn't raise <see cref="Changed"/>: the time is saved every minute while the run goes on, which shouldn't recalculate anything.
 +        /// </summary>
-+        public void SetSpeedrunTime(Guid id, double seconds, bool completed)
-+        {
-+            lock (sync)
++        public void SetSpeedrunTime(Guid id, double seconds, bool completed) =>
++            mutateProfile(id, profile =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+
-+                if (profile?.Speedrun == null || profile.Speedrun.Completed != null)
-+                    return;
++                if (profile.Speedrun == null || profile.Speedrun.Completed != null)
++                    return false;
 +
 +                // Replaced, not changed in place: a save in progress may be writing the old one.
 +                var run = profile.Speedrun.Clone();
@@ -13918,9 +13882,8 @@ index 0000000000..fc456cd6a6
 +                    run.Completed = DateTimeOffset.Now;
 +
 +                profile.Speedrun = run;
-+                save();
-+            }
-+        }
++                return true;
++            }, notify: false);
 +
 +        /// <summary>
 +        /// How many Sudden Death / Perfect Death profiles were created (they number the next ones).
@@ -13961,21 +13924,15 @@ index 0000000000..fc456cd6a6
 +        /// A Sudden Death / Perfect Death profile failed a play: it is deleted once its last look at its scores is over.
 +        /// Saved right away, so the profile still goes if the game is closed before that (see <see cref="LocalProfileManager"/>).
 +        /// </summary>
-+        public void MarkDied(Guid id)
-+        {
-+            lock (sync)
++        public void MarkDied(Guid id) =>
++            mutateProfile(id, profile =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+
-+                if (profile == null || profile.Died)
-+                    return;
++                if (profile.Died)
++                    return false;
 +
 +                profile.Died = true;
-+                save();
-+            }
-+
-+            Changed?.Invoke();
-+        }
++                return true;
++            });
 +
 +        public void RenameProfile(Guid id, string name)
 +        {
@@ -13989,50 +13946,32 @@ index 0000000000..fc456cd6a6
 +            Changed?.Invoke();
 +        }
 +
-+        public void SetCountry(Guid id, CountryCode country)
-+        {
-+            lock (sync)
++        public void SetCountry(Guid id, CountryCode country) =>
++            mutateProfile(id, profile =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+                if (profile == null || profile.Country == country)
-+                    return;
++                if (profile.Country == country)
++                    return false;
 +
 +                profile.Country = country;
-+                save();
-+            }
++                return true;
++            });
 +
-+            Changed?.Invoke();
-+        }
-+
-+        public void SetRankingOptions(Guid id, bool? includeRelaxAutopilot = null, bool? countAllAsRanked = null, bool? ignoreUnrankedMods = null)
-+        {
-+            lock (sync)
++        public void SetRankingOptions(Guid id, bool? includeRelaxAutopilot = null, bool? countAllAsRanked = null, bool? ignoreUnrankedMods = null) =>
++            mutateProfile(id, profile =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+                if (profile == null)
-+                    return;
-+
 +                profile.IncludeRelaxAutopilot = includeRelaxAutopilot ?? profile.IncludeRelaxAutopilot;
 +                profile.CountAllAsRanked = countAllAsRanked ?? profile.CountAllAsRanked;
 +                profile.IgnoreUnrankedMods = ignoreUnrankedMods ?? profile.IgnoreUnrankedMods;
-+                save();
-+            }
-+
-+            Changed?.Invoke();
-+        }
++                return true;
++            });
 +
 +        /// <summary>
 +        /// Remembers scores that were synced (moved) to the profile, with who they belonged to before, so they can be given back.
 +        /// Also forgets the given old-style linked owners (their scores are now moved instead of linked).
 +        /// </summary>
-+        public void AddSyncedScores(Guid id, IEnumerable<SyncedScore> scores, IEnumerable<LinkedScoreOwner>? migratedOwners = null)
-+        {
-+            lock (sync)
++        public void AddSyncedScores(Guid id, IEnumerable<SyncedScore> scores, IEnumerable<LinkedScoreOwner>? migratedOwners = null) =>
++            mutateProfile(id, profile =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+                if (profile == null)
-+                    return;
-+
 +                var known = profile.SyncedScores.Select(s => s.ScoreId).ToHashSet();
 +                // Lists are replaced, never changed in place: profile copies handed out by the store share them.
 +                profile.SyncedScores = profile.SyncedScores.Concat(scores.Where(s => known.Add(s.ScoreId)).Select(s => s.Clone())).ToList();
@@ -14040,24 +13979,16 @@ index 0000000000..fc456cd6a6
 +                if (migratedOwners != null)
 +                    profile.LinkedOwners = profile.LinkedOwners.Where(o => !migratedOwners.Contains(o)).ToList();
 +
-+                save();
-+            }
-+
-+            Changed?.Invoke();
-+        }
++                return true;
++            });
 +
 +        /// <summary>
 +        /// Remembers plays fetched from osu! without a replay (see <see cref="LocalProfile.BanchoScores"/>), and forgets
 +        /// <paramref name="forget"/> (plays whose replay took their place).
 +        /// </summary>
-+        public void UpdateBanchoScores(Guid id, IEnumerable<Guid> add, IEnumerable<Guid>? forget = null)
-+        {
-+            lock (sync)
++        public void UpdateBanchoScores(Guid id, IEnumerable<Guid> add, IEnumerable<Guid>? forget = null) =>
++            mutateProfile(id, profile =>
 +            {
-+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
-+                if (profile == null)
-+                    return;
-+
 +                var scores = profile.BanchoScores.ToHashSet();
 +                int countBefore = scores.Count;
 +                bool changed = false;
@@ -14069,15 +14000,12 @@ index 0000000000..fc456cd6a6
 +                    scores.ExceptWith(forget);
 +
 +                if (!changed && scores.Count == countBefore)
-+                    return;
++                    return false;
 +
 +                // Replaced, never changed in place: profile copies handed out by the store share the list.
 +                profile.BanchoScores = scores.ToList();
-+                save();
-+            }
-+
-+            Changed?.Invoke();
-+        }
++                return true;
++            });
 +
 +        /// <summary>
 +        /// One-time updates of saved data: true (once) if the profiles were saved by a build older than <paramref name="version"/>.
@@ -14118,9 +14046,6 @@ index 0000000000..fc456cd6a6
 +            return taken;
 +        }
 +
-+        /// <summary>
-+        /// Copies an image into the avatar folder and uses it as the profile picture. Pass null to remove the picture.
-+        /// </summary>
 +        /// <summary>
 +        /// Profile pictures are stored at most this many pixels wide / high. Avatars are drawn small everywhere,
 +        /// and full-size photos made every leaderboard reload decode megabytes of pixels (stutters when changing beatmaps).
@@ -14201,6 +14126,9 @@ index 0000000000..fc456cd6a6
 +            }
 +        }
 +
++        /// <summary>
++        /// Copies an image into the avatar folder and uses it as the profile picture. Pass null to remove the picture.
++        /// </summary>
 +        public void SetAvatar(Guid id, FileInfo? image)
 +        {
 +            string? newFile = null;
@@ -14329,22 +14257,8 @@ index 0000000000..fc456cd6a6
 +                if (unfinished != null)
 +                    UnfinishedPlays.Add(unfinished);
 +
-+                if (!profile.Stats.TryGetValue(ruleset, out var stats))
-+                    profile.Stats[ruleset] = stats = new LocalPlayStatistics();
-+
-+                stats.PlayCount++;
-+                stats.PlayTimeSeconds += Math.Max(0, playSeconds);
-+                stats.LastPlayed = DateTimeOffset.Now;
-+                stats.AddPlay(beatmapHash, DateTimeOffset.Now, 1);
-+
-+                foreach (var (result, count) in hits)
-+                {
-+                    if (count <= 0)
-+                        continue;
-+
-+                    stats.Hits.TryGetValue(result, out long existing);
-+                    stats.Hits[result] = existing + count;
-+                }
++                var now = DateTimeOffset.Now;
++                addPlayStats(profile, ruleset, playSeconds, hits, beatmapHash, now).LastPlayed = now;
 +
 +                save();
 +            }
@@ -14352,11 +14266,27 @@ index 0000000000..fc456cd6a6
 +            Changed?.Invoke();
 +        }
 +
-+        /// <summary>
-+        /// A score transferred between profiles takes its play with it: one play (its hits and play time) is added to the profile it goes to,
-+        /// and taken off the local profile it came from (never below zero). A synced play leaving its profile is just forgotten there,
-+        /// since it was counted from the score rather than recorded as an attempt.
-+        /// </summary>
++        private static LocalPlayStatistics addPlayStats(LocalProfile profile, string ruleset, double playSeconds, IReadOnlyDictionary<HitResult, int> hits, string? beatmapHash, DateTimeOffset date)
++        {
++            if (!profile.Stats.TryGetValue(ruleset, out var stats))
++                profile.Stats[ruleset] = stats = new LocalPlayStatistics();
++
++            stats.PlayCount++;
++            stats.PlayTimeSeconds += Math.Max(0, playSeconds);
++            stats.AddPlay(beatmapHash, date, 1);
++
++            foreach (var (result, count) in hits)
++            {
++                if (count <= 0)
++                    continue;
++
++                stats.Hits.TryGetValue(result, out long existing);
++                stats.Hits[result] = existing + count;
++            }
++
++            return stats;
++        }
++
 +        /// <summary>
 +        /// Plays recorded on days before <paramref name="cutoff"/> (every profile and ruleset), as counted in the play history.
 +        /// </summary>
@@ -14405,6 +14335,11 @@ index 0000000000..fc456cd6a6
 +            DateTime.TryParseExact(day, LocalPlayStatistics.DAY_FORMAT, System.Globalization.CultureInfo.InvariantCulture,
 +                System.Globalization.DateTimeStyles.None, out var date) && date < cutoff;
 +
++        /// <summary>
++        /// A score transferred between profiles takes its play with it: one play (its hits and play time) is added to the profile it goes to,
++        /// and taken off the local profile it came from (never below zero). A synced play leaving its profile is just forgotten there,
++        /// since it was counted from the score rather than recorded as an attempt.
++        /// </summary>
 +        public void MovePlay(Guid scoreId, int fromUserId, Guid toProfileId, string ruleset, double playSeconds, IReadOnlyDictionary<HitResult, int> hits, string? beatmapHash, DateTimeOffset date)
 +        {
 +            lock (sync)
@@ -14437,23 +14372,7 @@ index 0000000000..fc456cd6a6
 +                var target = data.Profiles.FirstOrDefault(p => p.Id == toProfileId);
 +
 +                if (target != null)
-+                {
-+                    if (!target.Stats.TryGetValue(ruleset, out var targetStats))
-+                        target.Stats[ruleset] = targetStats = new LocalPlayStatistics();
-+
-+                    targetStats.PlayCount++;
-+                    targetStats.AddPlay(beatmapHash, date, 1);
-+                    targetStats.PlayTimeSeconds += Math.Max(0, playSeconds);
-+
-+                    foreach (var (result, count) in hits)
-+                    {
-+                        if (count <= 0)
-+                            continue;
-+
-+                        targetStats.Hits.TryGetValue(result, out long existing);
-+                        targetStats.Hits[result] = existing + count;
-+                    }
-+                }
++                    addPlayStats(target, ruleset, playSeconds, hits, beatmapHash, date);
 +
 +                save();
 +            }
@@ -14581,7 +14500,8 @@ index 0000000000..fc456cd6a6
 +
 +                using (var stream = storage.GetStream(filename, FileAccess.Read, FileMode.Open))
 +                using (var reader = new StreamReader(stream))
-+                    return JsonConvert.DeserializeObject<T>(reader.ReadToEnd());
++                using (var json = new JsonTextReader(reader))
++                    return serializer.Deserialize<T>(json);
 +            }
 +            catch (Exception e)
 +            {
@@ -14605,7 +14525,7 @@ index 0000000000..fc456cd6a6
 +        private bool performanceSavePending;
 +
 +        /// <summary>
-+        /// Keeps writes of the same files in order (the PP cache is written outside <see cref="sync"/>).
++        /// Keeps writes of the same files in order (the PP cache and profiles.json are written outside <see cref="sync"/>).
 +        /// </summary>
 +        private readonly object writeLock = new object();
 +
@@ -14640,6 +14560,7 @@ index 0000000000..fc456cd6a6
 +        {
 +            lock (writeLock)
 +            {
++                MemoryStream? profilesBuffer = null;
 +                Dictionary<Guid, double?>? performanceSnapshot = null;
 +
 +                lock (sync)
@@ -14652,7 +14573,19 @@ index 0000000000..fc456cd6a6
 +                    if (profilesSavePending)
 +                    {
 +                        profilesSavePending = false;
-+                        write(profiles_file, data);
++
++                        try
++                        {
++                            var buffer = new MemoryStream();
++                            using (var writer = new StreamWriter(buffer, leaveOpen: true))
++                            using (var json = new JsonTextWriter(writer))
++                                serializer.Serialize(json, data);
++                            profilesBuffer = buffer;
++                        }
++                        catch (Exception e)
++                        {
++                            Logger.Error(e, $@"Could not save {profiles_file}");
++                        }
 +                    }
 +
 +                    if (performanceSavePending)
@@ -14662,8 +14595,30 @@ index 0000000000..fc456cd6a6
 +                    }
 +                }
 +
++                if (profilesBuffer != null)
++                {
++                    using (profilesBuffer)
++                        writeBuffer(profiles_file, profilesBuffer);
++                }
++
 +                if (performanceSnapshot != null)
 +                    write(performance_file, performanceSnapshot);
++            }
++        }
++
++        private void writeBuffer(string filename, MemoryStream buffer)
++        {
++            try
++            {
++                using (var stream = storage.CreateFileSafely(filename))
++                {
++                    buffer.Position = 0;
++                    buffer.CopyTo(stream);
++                }
++            }
++            catch (Exception e)
++            {
++                Logger.Error(e, $@"Could not save {filename}");
 +            }
 +        }
 +
@@ -14675,7 +14630,7 @@ index 0000000000..fc456cd6a6
 +                using (var stream = storage.CreateFileSafely(filename))
 +                using (var writer = new StreamWriter(stream))
 +                using (var json = new JsonTextWriter(writer))
-+                    JsonSerializer.CreateDefault(new JsonSerializerSettings { Formatting = Formatting.Indented }).Serialize(json, value);
++                    serializer.Serialize(json, value);
 +            }
 +            catch (Exception e)
 +            {
@@ -14812,6 +14767,13 @@ index 0000000000..fc456cd6a6
 +        public APIUser ToUser() => new APIUser
 +        {
 +            Id = UserId,
++            Username = Name,
++            CountryCode = Country,
++        };
++
++        public Models.RealmUser ToRealmUser() => new Models.RealmUser
++        {
++            OnlineID = UserId,
 +            Username = Name,
 +            CountryCode = Country,
 +        };
@@ -15035,6 +14997,14 @@ index 0000000000..fc456cd6a6
 +
 +        public CountryCode OriginalCountry { get; set; }
 +
++        public static SyncedScore From(Scoring.ScoreInfo score) => new SyncedScore
++        {
++            ScoreId = score.ID,
++            OriginalUserId = score.RealmUser.OnlineID,
++            OriginalUsername = score.RealmUser.Username,
++            OriginalCountry = score.RealmUser.CountryCode,
++        };
++
 +        public SyncedScore Clone() => (SyncedScore)MemberwiseClone();
 +    }
 +
@@ -15046,8 +15016,6 @@ index 0000000000..fc456cd6a6
 +        public int UserId { get; set; }
 +
 +        public string Username { get; set; } = string.Empty;
-+
-+        public LinkedScoreOwner Clone() => new LinkedScoreOwner { UserId = UserId, Username = Username };
 +
 +        public bool Equals(LinkedScoreOwner? other) => other != null && other.UserId == UserId && other.Username == Username;
 +
@@ -15127,10 +15095,11 @@ index 0000000000..fc456cd6a6
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileSwitcher.cs b/osu.Game/LocalPriority/LocalProfileSwitcher.cs
 new file mode 100644
-index 0000000000..3295427a5c
+index 0000000000..50472a0dc1
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileSwitcher.cs
-@@ -0,0 +1,539 @@
+@@ -0,0 +1,522 @@
++//Patched for Patchsu
 +using System;
 +using osu.Framework.Allocation;
 +using osu.Framework.Bindables;
@@ -15438,8 +15407,9 @@ index 0000000000..3295427a5c
 +            FadeEdgeEffectTo(0, WaveContainer.DISAPPEAR_DURATION, Easing.In);
 +        }
 +
-+        private partial class ProfileRow : OsuClickableContainer, IReorderableProfileItem, IHasContextMenu
++        private partial class ProfileRow : HoverHighlightButton, IReorderableProfileItem, IHasContextMenu
 +        {
++            protected override float HoverAlpha => 0.08f;
 +            public MenuItem[]? ContextMenuItems { get; init; }
 +
 +            public Drawable? Avatar { get; init; }
@@ -15476,8 +15446,6 @@ index 0000000000..3295427a5c
 +            private readonly string name;
 +            private readonly bool isActive;
 +
-+            private Box hover = null!;
-+
 +            public ProfileRow(string kind, string name, bool isActive, Action action)
 +            {
 +                this.kind = kind;
@@ -15501,12 +15469,7 @@ index 0000000000..3295427a5c
 +                        RelativeSizeAxes = Axes.Both,
 +                        Colour = isActive ? colours.Background2 : colours.Background5,
 +                    },
-+                    hover = new Box
-+                    {
-+                        RelativeSizeAxes = Axes.Both,
-+                        Colour = Color4.White.Opacity(0.08f),
-+                        Alpha = 0,
-+                    },
++                    CreateHoverBox(),
 +                    new FillFlowContainer
 +                    {
 +                        RelativeSizeAxes = Axes.Both,
@@ -15598,18 +15561,6 @@ index 0000000000..3295427a5c
 +                    });
 +                }
 +            }
-+
-+            protected override bool OnHover(HoverEvent e)
-+            {
-+                hover.FadeIn(100);
-+                return base.OnHover(e);
-+            }
-+
-+            protected override void OnHoverLost(HoverLostEvent e)
-+            {
-+                hover.FadeOut(200);
-+                base.OnHoverLost(e);
-+            }
 +        }
 +
 +        /// <summary>
@@ -15672,10 +15623,11 @@ index 0000000000..3295427a5c
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileSyncDialog.cs b/osu.Game/LocalPriority/LocalProfileSyncDialog.cs
 new file mode 100644
-index 0000000000..dde162cdd0
+index 0000000000..d5b3c456f8
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileSyncDialog.cs
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,106 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.Linq;
@@ -15783,10 +15735,11 @@ index 0000000000..dde162cdd0
 +}
 diff --git a/osu.Game/LocalPriority/LocalSpeedrun.cs b/osu.Game/LocalPriority/LocalSpeedrun.cs
 new file mode 100644
-index 0000000000..393ca8d27b
+index 0000000000..80a0af3dca
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalSpeedrun.cs
-@@ -0,0 +1,557 @@
+@@ -0,0 +1,563 @@
++//Patched for Patchsu
 +using System;
 +using System.Diagnostics.CodeAnalysis;
 +using System.Globalization;
@@ -16260,11 +16213,12 @@ index 0000000000..393ca8d27b
 +        private readonly OsuSpriteText centiseconds;
 +
 +        private long shown = -1;
++        private long shownSeconds = -1;
 +
 +        /// <summary>
 +        /// The time as shown.
 +        /// </summary>
-+        public string Text { get; private set; } = string.Empty;
++        public string Text => shown < 0 ? string.Empty : LocalSpeedrun.FormatCentiseconds(shown);
 +
 +        public LocalSpeedrunTimeDisplay()
 +        {
@@ -16302,15 +16256,19 @@ index 0000000000..393ca8d27b
 +            shown = totalCentiseconds;
 +
 +            long totalSeconds = totalCentiseconds / 100;
-+            long h = totalSeconds / 3600;
 +
-+            hours.Alpha = hoursColon.Alpha = h > 0 ? 1 : 0;
-+            hours.Text = h.ToString(CultureInfo.InvariantCulture);
-+            minutes.Text = h > 0 ? $@"{totalSeconds / 60 % 60:00}" : $@"{totalSeconds / 60 % 60}";
-+            seconds.Text = $@"{totalSeconds % 60:00}";
++            if (totalSeconds != shownSeconds)
++            {
++                shownSeconds = totalSeconds;
++                long h = totalSeconds / 3600;
++
++                hours.Alpha = hoursColon.Alpha = h > 0 ? 1 : 0;
++                hours.Text = h.ToString(CultureInfo.InvariantCulture);
++                minutes.Text = h > 0 ? $@"{totalSeconds / 60 % 60:00}" : $@"{totalSeconds / 60 % 60}";
++                seconds.Text = $@"{totalSeconds % 60:00}";
++            }
++
 +            centiseconds.Text = $@"{totalCentiseconds % 100:00}";
-+
-+            Text = LocalSpeedrun.FormatCentiseconds(totalCentiseconds);
 +        }
 +    }
 +
@@ -16346,10 +16304,11 @@ index 0000000000..393ca8d27b
 +}
 diff --git a/osu.Game/LocalPriority/LocalUnfinishedPlays.cs b/osu.Game/LocalPriority/LocalUnfinishedPlays.cs
 new file mode 100644
-index 0000000000..37a860c0f1
+index 0000000000..42d6b9593e
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalUnfinishedPlays.cs
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,202 @@
++//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
 +using System.IO;
@@ -16375,6 +16334,12 @@ index 0000000000..37a860c0f1
 +        public static readonly TimeSpan KEEP_FOR = TimeSpan.FromHours(24);
 +
 +        private const string file = LocalProfileStore.DIRECTORY + @"/unfinished-plays.json";
++
++        private static readonly JsonSerializer serializer = JsonSerializer.CreateDefault(new JsonSerializerSettings
++        {
++            Formatting = Formatting.Indented,
++            CheckAdditionalContent = true,
++        });
 +
 +        private readonly Storage storage;
 +        private readonly object sync = new object();
@@ -16441,7 +16406,8 @@ index 0000000000..37a860c0f1
 +
 +                using (var stream = storage.GetStream(file, FileAccess.Read, FileMode.Open))
 +                using (var reader = new StreamReader(stream))
-+                    return JsonConvert.DeserializeObject<List<LocalUnfinishedPlay>>(reader.ReadToEnd());
++                using (var json = new JsonTextReader(reader))
++                    return serializer.Deserialize<List<LocalUnfinishedPlay>>(json);
 +            }
 +            catch (Exception e)
 +            {
@@ -16457,7 +16423,8 @@ index 0000000000..37a860c0f1
 +            {
 +                using (var stream = storage.CreateFileSafely(file))
 +                using (var writer = new StreamWriter(stream))
-+                    writer.Write(JsonConvert.SerializeObject(plays, Formatting.Indented));
++                using (var json = new JsonTextWriter(writer))
++                    serializer.Serialize(json, plays);
 +            }
 +            catch (Exception e)
 +            {
@@ -16513,7 +16480,14 @@ index 0000000000..37a860c0f1
 +        {
 +            var ruleset = realm.Find<RulesetInfo>(Ruleset)?.Detach() ?? new RulesetInfo { ShortName = Ruleset };
 +            var beatmap = string.IsNullOrEmpty(BeatmapMD5) ? null : realm.All<BeatmapInfo>().FirstOrDefault(b => b.MD5Hash == BeatmapMD5)?.Detach();
++            return ToScore(beatmap, ruleset);
++        }
 +
++        /// <summary>
++        /// A score (not in the database) for the Recent Plays row, using a pre-fetched beatmap and ruleset.
++        /// </summary>
++        public ScoreInfo ToScore(BeatmapInfo? beatmap, RulesetInfo ruleset)
++        {
 +            var score = new ScoreInfo(beatmap, ruleset)
 +            {
 +                Rank = ScoreRank.F,

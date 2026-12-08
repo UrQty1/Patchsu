@@ -106,5 +106,73 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             var mod = new OsuModHalfStream { BurstSize = { Value = 16 }, BeatSkips = { Value = 8 } };
             Assert.That(pattern(map(40), mod), Is.EqualTo(new string('x', 16) + new string('_', 8) + new string('x', 16)));
         }
+
+        [Test]
+        public void TestIntegerRoundedTimestampsStayOneStream()
+        {
+            // 185 BPM (1/4 = 81.081ms) with integer-rounded 80/81/82/83ms gaps.
+            var beatmap = new OsuBeatmap();
+            beatmap.ControlPointInfo.Add(1135, new TimingControlPoint { BeatLength = 324.324324324324 });
+            int[] times = { 1783, 1864, 1945, 2026, 2107, 2188, 2270, 2350, 2432, 2513, 2594, 2675, 2756, 2839, 2919, 3000 };
+            beatmap.HitObjects = times.Select(t => (OsuHitObject)new HitCircle { StartTime = t }).ToList();
+
+            var mod = new OsuModHalfStream { BurstSize = { Value = 3 } };
+            Assert.That(pattern(beatmap, mod), Is.EqualTo("xxx_xxx_xxx_xxx_"));
+        }
+
+        [Test]
+        public void TestMidStreamRedlineDoesNotSplitRun()
+        {
+            var beatmap = new OsuBeatmap();
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 333.333333 }); // 180 BPM (1/4 = 83.33ms)
+            beatmap.ControlPointInfo.Add(500, new TimingControlPoint { BeatLength = 329.67033 }); // 182 BPM (1/4 = 82.42ms)
+            beatmap.ControlPointInfo.Add(995, new TimingControlPoint { BeatLength = 666.666667 }); // 90 BPM (1/8 = 83.33ms)
+
+            int[] times = { 0, 83, 167, 250, 333, 417, 500, 582, 665, 747, 830, 912, 995, 1078, 1162, 1245 };
+            beatmap.HitObjects = times.Select(t => (OsuHitObject)new HitCircle { StartTime = t }).ToList();
+
+            var mod = new OsuModHalfStream { BurstSize = { Value = 3 } };
+            Assert.That(pattern(beatmap, mod), Is.EqualTo("xxx_xxx_xxx_xxx_"));
+        }
+
+        [TestCase(6, 500)] // 120 BPM 1/6 = 83.33ms
+        [TestCase(8, 600)] // 100 BPM 1/8 = 75ms
+        public void TestSixthAndEighthStreamsCut(int divisor, double beatLength)
+        {
+            var beatmap = new OsuBeatmap();
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = beatLength });
+            double step = beatLength / divisor;
+            beatmap.HitObjects = Enumerable.Range(0, 12)
+                                           .Select(i => (OsuHitObject)new HitCircle { StartTime = (int)(i * step) })
+                                           .ToList();
+
+            var mod = new OsuModHalfStream { BurstSize = { Value = 3 } };
+            Assert.That(pattern(beatmap, mod), Is.EqualTo("xxx_xxx_xxx_"));
+        }
+
+        [TestCase(2, 500)] // 120 BPM 1/2 jumps
+        [TestCase(3, 420)] // 143 BPM 1/3 jumps
+        public void TestHalfAndThirdJumpsUntouched(int divisor, double beatLength)
+        {
+            var beatmap = new OsuBeatmap();
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = beatLength });
+            double step = beatLength / divisor;
+            beatmap.HitObjects = Enumerable.Range(0, 12)
+                                           .Select(i => (OsuHitObject)new HitCircle { StartTime = (int)(i * step) })
+                                           .ToList();
+
+            var mod = new OsuModHalfStream { BurstSize = { Value = 3 } };
+            Assert.That(pattern(beatmap, mod), Is.EqualTo(new string('x', 12)));
+        }
+
+        [Test]
+        public void TestTrailingSliderStaysAttached()
+        {
+            var beatmap = map(11);
+            beatmap.HitObjects.Add(new Slider { StartTime = 11 * 125 });
+
+            var mod = new OsuModHalfStream { BurstSize = { Value = 3 } };
+            Assert.That(pattern(beatmap, mod), Is.EqualTo("xxx_xxx_xxxx"));
+        }
     }
 }
