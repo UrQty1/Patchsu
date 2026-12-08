@@ -435,10 +435,10 @@ index 5dd25d4846..ad070fbff8 100644
  }
 diff --git a/osu.Game/Screens/Select/FilterControl.PerformanceOptions.cs b/osu.Game/Screens/Select/FilterControl.PerformanceOptions.cs
 new file mode 100644
-index 0000000000..2db84ed241
+index 0000000000..1538d9fce6
 --- /dev/null
 +++ b/osu.Game/Screens/Select/FilterControl.PerformanceOptions.cs
-@@ -0,0 +1,556 @@
+@@ -0,0 +1,562 @@
 +// Added by Patchsu
 +
 +// Patchsu: perfect-play PP options in song select ("PP max" range, "PP step", "PP calc"), ported from Ritsu.
@@ -603,9 +603,12 @@ index 0000000000..2db84ed241
 +            // perfect-play PP depends on every mod (and its settings), not only the ones that change star rating.
 +            mods.BindValueChanged(m =>
 +            {
-+                trackPerformanceModSettings(m.NewValue);
++                var newFiltered = m.NewValue.Where(static mod => mod is not INoPerformanceMod).ToArray();
++                var oldFiltered = m.OldValue.Where(static mod => mod is not INoPerformanceMod).ToArray();
 +
-+                if (m.NewValue.SequenceEqual(m.OldValue) || !performanceCriteriaActive)
++                trackPerformanceModSettings(newFiltered);
++
++                if (newFiltered.SequenceEqual(oldFiltered) || !performanceCriteriaActive)
 +                    return;
 +
 +                // already updated by the main mods handler.
@@ -649,6 +652,9 @@ index 0000000000..2db84ed241
 +
 +        private void applyPerformanceCriteria(FilterCriteria criteria)
 +        {
++            if (criteria.Mods?.Any(static m => m is INoPerformanceMod) == true)
++                criteria.Mods = criteria.Mods.Where(static m => m is not INoPerformanceMod).ToArray();
++
 +            criteria.PerformanceGroupInterval = performanceIntervalDropdown.Current.Value;
 +            criteria.CalculateMapPerformance = performanceCalculationToggle.Active.Value;
 +            criteria.PerformanceGroupCap = performanceUncapped.Value ? null : performance_cap;
@@ -1100,7 +1106,7 @@ index 1c70132850..1e723aa640 100644
                  default:
 diff --git a/osu.Game/Screens/Select/PerfectPerformanceCache.cs b/osu.Game/Screens/Select/PerfectPerformanceCache.cs
 new file mode 100644
-index 0000000000..0e7b00a357
+index 0000000000..d603f600aa
 --- /dev/null
 +++ b/osu.Game/Screens/Select/PerfectPerformanceCache.cs
 @@ -0,0 +1,396 @@
@@ -1203,7 +1209,7 @@ index 0000000000..0e7b00a357
 +        /// e.g. Hidden and No Fail change the PP of a perfect play.
 +        /// </summary>
 +        public static string GetModsKey(IEnumerable<Mod>? mods)
-+            => JsonConvert.SerializeObject((mods ?? Array.Empty<Mod>()).Select(m => new APIMod(m)).OrderBy(m => m.Acronym, StringComparer.Ordinal));
++            => JsonConvert.SerializeObject((mods ?? Array.Empty<Mod>()).Where(static m => m is not INoPerformanceMod).Select(m => new APIMod(m)).OrderBy(m => m.Acronym, StringComparer.Ordinal));
 +
 +        private readonly Storage gameStorage;
 +        private readonly Storage storage;
@@ -1439,7 +1445,7 @@ index 0000000000..0e7b00a357
 +                this.difficultyCache = difficultyCache;
 +                this.ruleset = ruleset;
 +
-+                this.mods = (mods ?? Array.Empty<Mod>()).Select(m => m.DeepClone()).ToArray();
++                this.mods = (mods ?? Array.Empty<Mod>()).Where(static m => m is not INoPerformanceMod).Select(m => m.DeepClone()).ToArray();
 +                modsKey = GetModsKey(this.mods);
 +            }
 +

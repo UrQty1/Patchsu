@@ -28,6 +28,7 @@ Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods 
 | 0008 | Mod compatability | 0001a | |
 | 0009 | No Fail disable | 0002 | |
 | 0010 | Collection folders | 0001a | |
+| 0011 | Practice mode | 0001a | osu!std section looping, live preview, .osz export, isolated Practice scores |
 | 0500 | Ritsu mods | 0001a | Modosu parts are GPL-3.0; replay toggles with 0005 |
 | 0501 | Random V2 | 0001a | standalone RandomV2 mod (`0.7x` multiplier), Modosu-derived parts are GPL-3.0 |
 | 0502 | McOsu mods | 0001a | osu! ruleset only |
@@ -82,7 +83,14 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
 - `IAppliesAfterMods` (`osu.Game/Rulesets/Mods/IAppliesAfterMods.cs`): `WorkingBeatmap.GetPlayableBeatmap` runs the
   `IApplicableAfterBeatmapConversion` and `IApplicableToBeatmap` loops through `IAppliesAfterMods.InApplicationOrder<T>`. A mod with
   `AppliesAfter(other) == true` is moved right after the last such mod; selections without such a pair keep their selection order (no
-  allocation then), so existing replays of already allowed combinations are unchanged.
+  allocation then), so existing replays of already allowed combinations are unchanged. Also defines `IAppliesBeforeMods` to stably move
+  a mod (e.g. Practice) to the front before `IAppliesAfterMods` runs.
+- `INoPerformanceMod` / `NoPerformanceMods` (`osu.Game/Rulesets/Mods/INoPerformanceMod.cs`): marks mods excluded from PP totals, local
+  profiles, PP simulation, PP carousel sorting, leaderboard mod filter, gameplay leaderboard, and personal bests. `OsuGameBase` registers
+  acronyms via `GetAllModsFor` (`Ruleset.GetExtraSystemMods()` avoids System mod array collisions), and `"PR"` is pre-seeded so shared
+  Realm databases exclude Practice scores even in builds without `0011`.
+- `OsuMenuItem.CustomColour` (`OsuMenuItem.cs`, `DrawableOsuMenuItem.cs`, `FooterButtonOptions.Popover.cs`), `ScoreProcessor` custom
+  total score hook (`HasCustomTotalScore` / `SetCustomTotalScoreCalculator`, honoured in `Legacy/ScoreInfoExtensions.cs`), `partial record LeaderboardCriteria` + `BeatmapLeaderboardWedge.createLeaderboardCriteria`, and `ScoreInfoExtensions` demotion of `INoPerformanceMod` scores.
 - Seeded-mod (`IHasSeed`) star rating sync (`BeatmapDifficultyCache`, `PlayerLoader`, `BeatmapMetadataDisplay`, `BeatmapAttributeText`):
   `BeatmapDifficultyCache.computeDifficulty` clones `key.OrderedMods` with preview `Seed = 0` when any `IHasSeed` mod has `Seed == null`,
   preventing `ApplyToBeatmap` from mutating the cache key in place and leaking orphan entries. `PlayerLoader` pushes
@@ -362,6 +370,23 @@ collections and removing the patch loses nothing.
   itself), "Rename", "New sub-collection". Holding right-click 500 ms drags a see-through copy: middle of a row = merge into it
   (yellow border), top edge = move next to it, bottom edge = move inside it (yellow line, indented where it lands).
   Merging flattens the collection and its sub-collections into the target, without asking; moving keeps sub-collections.
+
+## 0011 · Practice mode
+
+In-game section practice for osu!std (needs `0001a`; applies cleanly alone or with the full stack):
+
+- Accessed from Song Select beatmap options / context menu ("Practice", mint-teal `#60DEAD`).
+- `PracticeSetupOverlay` (`osu.Game/Practice/PracticeSetupOverlay*.cs`) + `PracticeSummaryTimeline` + `PracticePreviewPlayfield`:
+  interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount` + fade style),
+  "Play intro" / "Play gaps between parts" / "Continue after loops" toggles, target length spread, live playfield preview with audio,
+  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz`).
+- `ModPractice` / `OsuModPractice` (`PR`, `INoPerformanceMod`, `IAppliesBeforeMods`, incompatible with `OsuModTargetPractice` and `OsuModMafham` when `0502` is present):
+  unrolls selected sections into a playable beatmap with `PracticeAudioCache` crossfaded looped audio (Cut, OutIn, Smooth, Beat, Stagger, Blend)
+  and custom Practice score calculation (`round(stars^4 * notesPlayed^0.4 * rankWeight * accuracy^4)`).
+- Scores are saved with a variant beatmap hash (`practice:<originalHash>:<settingsDigest>`) so vanilla osu!lazer sharing the Realm
+  never lists them. Shown after normal scores in the local leaderboard with mint-teal `P` + sub-rank badges (`PracticeRankBadge`),
+  toggleable via right-click on the Selected Mods filter ("Show practice scores"), with "Use this practice" context menu action, and
+  excluded from PP totals, local profiles (`0002`), PP simulation (`0006`), and PP carousel sorting (`0007`).
 
 ## 0500 · Ritsu mods
 

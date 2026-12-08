@@ -534,7 +534,7 @@ index 0000000000..6813502d75
 +    }
 +}
 diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
-index d4a258a307..a21dad5c67 100644
+index d4a258a307..7f85f4a176 100644
 --- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 +++ b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 @@ -5,6 +5,8 @@
@@ -626,7 +626,7 @@ index d4a258a307..a21dad5c67 100644
                      };
                      newRequest.Failure += ex =>
                      {
-@@ -192,10 +210,90 @@ private void localScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? c
+@@ -192,10 +210,96 @@ private void localScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? c
                  }
              }
  
@@ -661,14 +661,18 @@ index d4a258a307..a21dad5c67 100644
 +                scores.Value = createResult(unsorted.OrderByCriteria(criteria.Sorting, criteria.SortReversed).ToArray());
 +            }), CancellationToken.None);
 +        }
- 
--            var newScoresArray = newScores.ToArray();
--            scores.Value = LeaderboardScores.Success(newScoresArray, scoresRequested: newScoresArray.Length, totalScores: newScoresArray.Length, null);
++
 +        private async Task fillPerformance(IEnumerable<ScoreInfo> scoresToFill, CancellationToken cancellationToken)
 +        {
 +            foreach (var score in scoresToFill.Where(s => s.PP == null))
 +            {
 +                cancellationToken.ThrowIfCancellationRequested();
++
++                if (Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(score))
++                {
++                    score.PP = null;
++                    continue;
++                }
 +
 +                string key = score.OnlineID > 0 ? $@"online:{score.OnlineID}" : $@"local:{score.ID}";
 +
@@ -686,7 +690,9 @@ index d4a258a307..a21dad5c67 100644
 +                try
 +                {
 +                    var calculator = score.Ruleset.CreateInstance().CreatePerformanceCalculator();
-+
+ 
+-            var newScoresArray = newScores.ToArray();
+-            scores.Value = LeaderboardScores.Success(newScoresArray, scoresRequested: newScoresArray.Length, totalScores: newScoresArray.Length, null);
 +                    if (difficultyCache != null && calculator != null && score.BeatmapInfo != null)
 +                    {
 +                        var difficulty = await difficultyCache.GetDifficultyAsync(score.BeatmapInfo, score.Ruleset, score.Mods, cancellationToken).ConfigureAwait(false);
@@ -720,7 +726,7 @@ index d4a258a307..a21dad5c67 100644
          }
  
          protected override void Dispose(bool isDisposing)
-@@ -203,6 +301,7 @@ protected override void Dispose(bool isDisposing)
+@@ -203,6 +307,7 @@ protected override void Dispose(bool isDisposing)
              base.Dispose(isDisposing);
  
              localScoreSubscription?.Dispose();
@@ -728,7 +734,7 @@ index d4a258a307..a21dad5c67 100644
          }
      }
  
-@@ -211,7 +310,8 @@ public record LeaderboardCriteria(
+@@ -211,7 +316,8 @@ public record LeaderboardCriteria(
          RulesetInfo? Ruleset,
          BeatmapLeaderboardScope Scope,
          Mod[]? ExactMods,
@@ -934,13 +940,14 @@ index e6ffc1ad5e..bc539fe9fb 100644
  
          protected override bool OnKeyDown(KeyDownEvent e)
 diff --git a/osu.Game/Scoring/ScoreInfoExtensions.cs b/osu.Game/Scoring/ScoreInfoExtensions.cs
-index 4d7685aec9..581ef3d830 100644
+index 9c60178e3b..d7dbc5b0fa 100644
 --- a/osu.Game/Scoring/ScoreInfoExtensions.cs
 +++ b/osu.Game/Scoring/ScoreInfoExtensions.cs
-@@ -38,12 +38,28 @@ public static IEnumerable<ScoreInfo> OrderByTotalScore(this IEnumerable<ScoreInf
+@@ -40,7 +40,17 @@ public static IEnumerable<ScoreInfo> OrderByTotalScore(this IEnumerable<ScoreInf
          /// <param name="leaderboardSortMode">The attribute to sort the scores by.</param>
          /// <returns>The given <paramref name="scores"/> ordered by the selected mode.</returns>
          public static IEnumerable<ScoreInfo> OrderByCriteria(this IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
+-            => NoPerformanceMods.DemoteScores(orderByCriteriaCore(scores, leaderboardSortMode));
 +            => OrderByCriteria(scores, leaderboardSortMode, false);
 +
 +        /// <summary>
@@ -948,14 +955,14 @@ index 4d7685aec9..581ef3d830 100644
 +        /// </summary>
 +        public static IEnumerable<ScoreInfo> OrderByCriteria(this IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode, bool reversed)
 +        {
-+            var ordered = orderByCriteria(scores, leaderboardSortMode);
-+            return reversed ? ordered.Reverse() : ordered;
++            var ordered = orderByCriteriaCore(scores, leaderboardSortMode);
++            ordered = reversed ? ordered.Reverse() : ordered;
++            return NoPerformanceMods.DemoteScores(ordered);
 +        }
-+
-+        private static IEnumerable<ScoreInfo> orderByCriteria(IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
+ 
+         private static IEnumerable<ScoreInfo> orderByCriteriaCore(IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
          {
-             switch (leaderboardSortMode)
-             {
+@@ -49,6 +59,10 @@ private static IEnumerable<ScoreInfo> orderByCriteriaCore(IEnumerable<ScoreInfo>
                  case LeaderboardSortMode.Score:
                      return scores.OrderByDescending(s => s.TotalScore);
  
@@ -1832,7 +1839,7 @@ index ff34c9ef38..2dac8bef8b 100644
                              Colour = colourProvider.Content2,
                              Text = name,
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs b/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
-index 83b3842dc3..e193d51d54 100644
+index d247d9417e..e20a1e7fcc 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
 @@ -47,6 +47,8 @@ public partial class BeatmapLeaderboardWedge : VisibilityContainer
@@ -1852,7 +1859,7 @@ index 83b3842dc3..e193d51d54 100644
              FilterBySelectedMods.BindValueChanged(_ => RefetchScores());
              beatmap.BindValueChanged(_ => RefetchScores());
              ruleset.BindValueChanged(_ => RefetchScores());
-@@ -261,12 +264,13 @@ public void RefetchScores()
+@@ -261,7 +264,8 @@ public void RefetchScores()
              {
                  var fetchBeatmapInfo = beatmap.Value.BeatmapInfo;
                  var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
@@ -1862,12 +1869,15 @@ index 83b3842dc3..e193d51d54 100644
  
                  // For now, we forcefully refresh to keep things simple.
                  // In the future, removing this requirement may be deemed useful, but will need ample testing of edge case scenarios
-                 // (like returning from gameplay after setting a new score, returning to song select after main menu).
--                leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? mods.Value.ToArray() : null, fetchSorting),
-+                leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? mods.Value.ToArray() : null, fetchSorting, SortReversed.Value),
-                     forceRefresh: true);
+@@ -283,7 +287,7 @@ public void RefetchScores()
+         }
  
-                 if (!initialFetchComplete)
+         private LeaderboardCriteria createLeaderboardCriteria(BeatmapInfo beatmapInfo, RulesetInfo rulesetInfo, BeatmapLeaderboardScope scope, Mod[]? exactMods, LeaderboardSortMode sorting) =>
+-            new LeaderboardCriteria(beatmapInfo, rulesetInfo, scope, exactMods, sorting);
++            new LeaderboardCriteria(beatmapInfo, rulesetInfo, scope, exactMods, sorting, SortReversed.Value);
+ 
+         private void updateScores()
+         {
 diff --git a/osu.Game/Screens/Select/Filter/SortMode.cs b/osu.Game/Screens/Select/Filter/SortMode.cs
 index 5dd25d4846..3326cd4358 100644
 --- a/osu.Game/Screens/Select/Filter/SortMode.cs

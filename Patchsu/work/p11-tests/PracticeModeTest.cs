@@ -1,0 +1,2207 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using NUnit.Framework;
+using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.Beatmaps.Formats;
+using osu.Game.Beatmaps.Legacy;
+using osu.Game.IO;
+using osu.Game.LocalPriority;
+using osu.Game.Online.API;
+using osu.Game.Online.Leaderboards;
+using osu.Game.Practice;
+using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Osu;
+using osu.Game.Rulesets.Osu.Mods;
+using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Scoring;
+using osu.Game.Scoring;
+using osu.Game.Tests.Beatmaps;
+using osuTK;
+using Realms;
+
+namespace osu.Game.Tests.NonVisual
+{
+    [TestFixture]
+    public class PracticeModeTest
+    {
+        private static readonly string real_1502044_osu =
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".local/share/osu/files/1/15/153d4d5ecc168e721136d2ef880284c2c28390bfced5bedbb94d1c91111c9745");
+
+        private static Beatmap decodeBeatmap(string path)
+        {
+            using var stream = File.OpenRead(path);
+            using var reader = new LineBufferedReader(stream);
+            return osu.Game.Beatmaps.Formats.Decoder.GetDecoder<Beatmap>(reader).Decode(reader);
+        }
+
+        [Test]
+        public void TestUnrollReal1502044PreservesAllSlidersAndExactSeamTimestamps()
+        {
+            if (!File.Exists(real_1502044_osu))
+                Assert.Ignore("Beatmap 1502044 not present locally.");
+
+            var raw = decodeBeatmap(real_1502044_osu);
+            var working = new TestWorkingBeatmap(raw);
+            var ruleset = new OsuRuleset();
+
+            // 51114 = 4-note burst before Kiai slider (51408); 71996 = right after post-Kiai spinner (70305..71849).
+            var mod = new OsuModPractice
+            {
+                StartTime = { Value = 51114 },
+                EndTime = { Value = 71996 },
+                LoopCount = { Value = 4 },
+                PlayIntro = { Value = true },
+                ContinueAfterLoop = { Value = true },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+
+            var section = ModPractice.AnalyzeSection(raw, 51114, 71996, 4, true, true);
+            Assert.That(section.ClippedObjectCount, Is.EqualTo(0));
+            Assert.That(section.LoopObjectCount, Is.GreaterThan(50));
+
+            var playable = working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+
+            Assert.That(playable.HitObjects.Count, Is.EqualTo(section.TotalObjectCount));
+
+            // Verify all 32 sliders in the Kiai loop survived (4 copies = 128 loop sliders + intro/outro sliders).
+            int totalSliders = playable.HitObjects.OfType<Slider>().Count();
+            Assert.That(totalSliders, Is.GreaterThanOrEqualTo(128));
+
+            // Verify 4 copies of the 4-note burst at 51114 + i * 20882 and spinner at 70305 + i * 20882.
+            const double len = 71996 - 51114;
+
+            for (int i = 0; i < 4; i++)
+            {
+                double burstStart = 51114 + i * len;
+                double kiaiSliderStart = 51408 + i * len;
+                double spinnerStart = 70305 + i * len;
+
+                var burstObj = playable.HitObjects.FirstOrDefault(o => Math.Abs(o.StartTime - burstStart) < 0.5);
+                Assert.That(burstObj, Is.InstanceOf<HitCircle>(), $"Missing burst note on loop {i}");
+                if (i >= 1)
+                    Assert.That(((OsuHitObject)burstObj!).NewCombo, Is.True, $"Loop {i} first object must force NewCombo");
+
+                var kiaiSlider = playable.HitObjects.FirstOrDefault(o => Math.Abs(o.StartTime - kiaiSliderStart) < 0.5);
+                Assert.That(kiaiSlider, Is.InstanceOf<Slider>(), $"Missing Kiai slider on loop {i}");
+                Assert.That(playable.ControlPointInfo.EffectPointAt(kiaiSliderStart + 10).KiaiMode, Is.True, $"Kiai lost on loop {i}");
+
+                var spinner = playable.HitObjects.FirstOrDefault(o => Math.Abs(o.StartTime - spinnerStart) < 0.5);
+                Assert.That(spinner, Is.InstanceOf<Spinner>(), $"Missing post-Kiai spinner on loop {i}");
+                Assert.That(playable.ControlPointInfo.EffectPointAt(spinnerStart + 10).KiaiMode, Is.False, $"Kiai should turn off before spinner on loop {i}");
+            }
+
+            // Verify outro slider (original 71996) shifted by 3 * len = 62646 -> 134642.
+            double outroSliderStart = 71996 + 3 * len;
+            var outroSlider = playable.HitObjects.FirstOrDefault(o => Math.Abs(o.StartTime - outroSliderStart) < 0.5);
+            Assert.That(outroSlider, Is.InstanceOf<Slider>(), "Missing shifted outro slider");
+
+            // Verify LegacyControlPointInfo preserved (needed by 0500 OsuModHitSounder).
+            Assert.That(playable.ControlPointInfo, Is.InstanceOf<LegacyControlPointInfo>());
+        }
+
+        [Test]
+        public void TestHardRockDeepCopiesSliderPathsAcrossEvenLoopCount()
+        {
+            if (!File.Exists(real_1502044_osu))
+                Assert.Ignore("Beatmap 1502044 not present locally.");
+
+            var raw = decodeBeatmap(real_1502044_osu);
+            var working = new TestWorkingBeatmap(raw);
+            var ruleset = new OsuRuleset();
+
+            var practice = new OsuModPractice
+            {
+                StartTime = { Value = 51114 },
+                EndTime = { Value = 71996 },
+                LoopCount = { Value = 4 }, // even count — shared SliderPath would double-flip back to unflipped!
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+
+            var baseline = working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { practice });
+            var withHR = working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { new OsuModHardRock(), practice });
+
+            const double len = 71996 - 51114;
+
+            for (int i = 0; i < 4; i++)
+            {
+                double t = 51408 + i * len;
+                var sBase = (Slider)baseline.HitObjects.First(o => Math.Abs(o.StartTime - t) < 0.5);
+                var sHR = (Slider)withHR.HitObjects.First(o => Math.Abs(o.StartTime - t) < 0.5);
+
+                // Every copy's slider path Y must be flipped relative to baseline (never double-flipped back).
+                Assert.That(sHR.Path.ControlPoints[1].Position.Y, Is.EqualTo(-sBase.Path.ControlPoints[1].Position.Y).Within(0.01f),
+                    $"Slider path double-flipped on loop {i}");
+            }
+        }
+
+        [Test]
+        public void TestTargetDurationCalculatorAndWavCap()
+        {
+            const int byteRate441 = 44100 * 2 * sizeof(short);
+            // 2-minute map (120s), 30s section (30s..60s), target 1 hour (3600s) -> outside = 90s, (3600-90)/30 = 117 loops.
+            int loops = ModPractice.ComputeLoopCountForTargetDuration(120_000, 30_000, 60_000, true, true, 3_600_000, 1.0, byteRate441);
+            Assert.That(loops, Is.EqualTo(117));
+
+            double totalMs = ModPractice.ComputePlayableDurationMs(120_000, 30_000, 60_000, loops, true, true, 1.0);
+            Assert.That(totalMs, Is.EqualTo(3_600_000).Within(1.0));
+
+            // With 1.5x DT, target 1 hour real-time = 1.5h unadjusted (5400s) -> (5400-90)/30 = 177 loops.
+            int dtLoops = ModPractice.ComputeLoopCountForTargetDuration(120_000, 30_000, 60_000, true, true, 3_600_000, 1.5, byteRate441);
+            Assert.That(dtLoops, Is.EqualTo(177));
+
+            // Cap must stay strictly below int.MaxValue bytes even at 48kHz stereo.
+            const int byteRate48 = 48000 * 2 * sizeof(short);
+            int max48 = ModPractice.ComputeMaxLoopsForWavCap(120_000, 30_000, 60_000, true, byteRate48);
+            long dataBytes = (long)(ModPractice.ComputePlayableDurationMs(120_000, 30_000, 60_000, max48, true, true, 1.0) / 1000.0 * byteRate48);
+            Assert.That(dataBytes + 44, Is.LessThan(int.MaxValue));
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamZeroCopyUnalignedReadsAndCrossfade()
+        {
+            const int sr = 1000; // 1 frame = 1 ms for crystal-clear assertions
+            const int channels = 2;
+            const int totalSrcFrames = 2000;
+            short[] samples = new short[totalSrcFrames * channels];
+
+            // Distinct constant levels: [0..400)=1000, [400..1000)=10000, [1000..2000)=20000
+            for (int f = 0; f < totalSrcFrames; f++)
+            {
+                short v = f < 400 ? (short)1000 : f < 1000 ? (short)10000 : (short)20000;
+                samples[f * 2] = v;
+                samples[f * 2 + 1] = v;
+            }
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            var section = new ModPractice.PracticeSection(400, 1000, 4, true, true, 1, 1, 1, 0);
+
+            using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 20);
+            Assert.That(stream, Is.InstanceOf<MemoryStream>());
+            Assert.That(stream.Length, Is.EqualTo(44 + (2000 + 3 * 600) * 4));
+
+            // Read via odd unaligned chunk sizes using Read(Span<byte>) and compare against full single-shot read.
+            byte[] full = new byte[stream.Length];
+            int fullRead = stream.Read(full.AsSpan());
+            Assert.That(fullRead, Is.EqualTo(full.Length));
+            Assert.That(Encoding.ASCII.GetString(full, 0, 4), Is.EqualTo("RIFF"));
+            Assert.That(Encoding.ASCII.GetString(full, 8, 4), Is.EqualTo("WAVE"));
+
+            stream.Position = 0;
+            byte[] chunked = new byte[stream.Length];
+            int pos = 0;
+
+            while (pos < chunked.Length)
+            {
+                int take = Math.Min(13, chunked.Length - pos); // prime unaligned chunk size straddling header & samples
+                int n = stream.Read(chunked.AsSpan(pos, take));
+                Assert.That(n, Is.GreaterThan(0));
+                pos += n;
+            }
+
+            Assert.That(chunked, Is.EqualTo(full));
+
+            // Verify pre-seam InCubic crossfade at frame 990 (t ~= 0.52 -> t^3 ~= 0.14): blends gently toward 1000 (~8700).
+            short sampleAt990 = BitConverter.ToInt16(full, 44 + 990 * 4);
+            Assert.That(sampleAt990, Is.InRange((short)7500, (short)9500));
+
+            // Verify near-seam frame 998 (t ~= 0.90 -> t^3 ~= 0.74): mostly incoming (~3300).
+            short sampleAt998 = BitConverter.ToInt16(full, 44 + 998 * 4);
+            Assert.That(sampleAt998, Is.InRange((short)2000, (short)4500));
+
+            // Verify downbeat at seam 1000 hits full amplitude of sourceStartFrame (10000).
+            short sampleAt1000 = BitConverter.ToInt16(full, 44 + 1000 * 4);
+            Assert.That(sampleAt1000, Is.EqualTo((short)10000));
+
+            // Verify Seek out of range returns -1.
+            Assert.That(stream.Seek(-1, SeekOrigin.Begin), Is.EqualTo(-1));
+            Assert.That(stream.Seek(stream.Length + 1, SeekOrigin.Begin), Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamSeamPcmContinuityAndEqualGain()
+        {
+            const int sr = 44100;
+            const int channels = 2;
+            const int totalSrcFrames = sr * 6; // 6 seconds
+            short[] samples = new short[totalSrcFrames * channels];
+
+            // Two contrasting continuous sine waves:
+            //   around S (1.0s): +20000 * cos(2*pi*220*t)  -> at S (1.0s), sample = +20000
+            //   around E (3.0s): -20000 * cos(2*pi*220*t)  -> at E (3.0s), sample = -20000
+            // A hard cut from E-1 to S would jump by ~40,000 in a single sample!
+            for (int f = 0; f < totalSrcFrames; f++)
+            {
+                double t = (double)f / sr;
+                double sign = f < sr * 2 ? 1.0 : -1.0;
+                short v = (short)Math.Round(sign * 20000.0 * Math.Cos(2.0 * Math.PI * 220.0 * t));
+                samples[f * 2] = v;
+                samples[f * 2 + 1] = v;
+            }
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            var section = new ModPractice.PracticeSection(1000, 3000, 3, true, true, 1, 1, 1, 0);
+
+            using var stream = new VirtualLoopedWavStream(pcm, section, ModPractice.CROSSFADE_DURATION_MS);
+            byte[] wav = new byte[stream.Length];
+            int totalRead = stream.Read(wav.AsSpan());
+            Assert.That(totalRead, Is.EqualTo(wav.Length));
+
+            // Hard-cut baseline jump across source E-1 -> S.
+            int hardCutJump = Math.Abs(samples[sr * 1 * channels] - samples[(sr * 3 - 1) * channels]);
+            Assert.That(hardCutJump, Is.GreaterThan(35_000));
+
+            // Check both loop seams (seam 1 at 3.0s = frame 3*sr, seam 2 at 5.0s = frame 5*sr).
+            int crossfadeFrames = (int)Math.Round(ModPractice.CROSSFADE_DURATION_MS / 1000.0 * sr);
+            // Normal 220Hz sine peak per-sample step at 44.1kHz is 20000 * 2*pi*220/44100 ~= 627.
+            const int max_allowed_step = 1200;
+
+            foreach (int seamFrame in new[] { 3 * sr, 5 * sr })
+            {
+                int worstStep = 0;
+
+                for (int f = seamFrame - crossfadeFrames - 2; f <= seamFrame + 2; f++)
+                {
+                    short prev = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + (f - 1) * channels * sizeof(short));
+                    short curr = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + f * channels * sizeof(short));
+                    int diff = Math.Abs(curr - prev);
+                    if (diff > worstStep)
+                        worstStep = diff;
+                }
+
+                Assert.That(worstStep, Is.LessThan(max_allowed_step),
+                    $"Discontinuity at seam frame {seamFrame}: max sample-to-sample jump was {worstStep} (hard cut would be {hardCutJump}).");
+            }
+
+            // Complementary InCubic no-clip check: a constant +12000 signal (fully correlated across the seam) must keep unity gain (no dip, no boost/clip).
+            short[] constantSamples = new short[totalSrcFrames * channels];
+            Array.Fill(constantSamples, (short)12000);
+            var constantPcm = new DecodedPcmAudio(constantSamples, sr, channels);
+            using var constStream = new VirtualLoopedWavStream(constantPcm, section, ModPractice.CROSSFADE_DURATION_MS);
+            byte[] constWav = new byte[constStream.Length];
+            Assert.That(constStream.Read(constWav.AsSpan()), Is.EqualTo(constWav.Length));
+
+            for (int f = 3 * sr - crossfadeFrames; f <= 3 * sr; f++)
+            {
+                short s = BitConverter.ToInt16(constWav, VirtualLoopedWavStream.WAV_HEADER_SIZE + f * channels * sizeof(short));
+                Assert.That(s, Is.InRange((short)11999, (short)12001), $"Unexpected gain drift at frame {f}");
+            }
+
+            // Start-at-zero (S = 0 < crossfadeMs) check: crossfade must still apply (fade out to silence) with no hard cut into frame 0.
+            short[] startZeroSamples = new short[totalSrcFrames * channels];
+            for (int f = 0; f < totalSrcFrames; f++)
+            {
+                // Ramp up from 0 at frame 0, steady +20000 by end of section at 2.0s.
+                short v = f < 100 ? (short)(f * 200) : (short)20000;
+                startZeroSamples[f * 2] = v;
+                startZeroSamples[f * 2 + 1] = v;
+            }
+
+            var startZeroPcm = new DecodedPcmAudio(startZeroSamples, sr, channels);
+            var startZeroSection = new ModPractice.PracticeSection(0, 2000, 2, true, true, 0, 1, 1, 0);
+            using var startZeroStream = new VirtualLoopedWavStream(startZeroPcm, startZeroSection, ModPractice.CROSSFADE_DURATION_MS);
+            byte[] startZeroWav = new byte[startZeroStream.Length];
+            Assert.That(startZeroStream.Read(startZeroWav.AsSpan()), Is.EqualTo(startZeroWav.Length));
+
+            short beforeZeroSeam = BitConverter.ToInt16(startZeroWav, VirtualLoopedWavStream.WAV_HEADER_SIZE + (2 * sr - 1) * channels * sizeof(short));
+            short atZeroSeam = BitConverter.ToInt16(startZeroWav, VirtualLoopedWavStream.WAV_HEADER_SIZE + (2 * sr) * channels * sizeof(short));
+            Assert.That(Math.Abs(atZeroSeam - beforeZeroSeam), Is.LessThan(500),
+                $"Hard cut at S=0 seam: before={beforeZeroSeam}, at={atZeroSeam}");
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamEqualPowerCrossfadeKeepsUncorrelatedLoudness()
+        {
+            const int sr = 44100;
+            const int channels = 2;
+            int totalSrcFrames = sr * 4;
+
+            var rng = new Random(1234);
+            short[] samples = new short[totalSrcFrames * channels];
+
+            for (int f = 0; f < totalSrcFrames; f++)
+            {
+                short v = (short)rng.Next(-8000, 8001);
+                samples[f * 2] = v;
+                samples[f * 2 + 1] = v;
+            }
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            var section = new ModPractice.PracticeSection(1000, 3000, 2, true, true, 1, 1, 1, 0);
+
+            using var stream = new VirtualLoopedWavStream(pcm, section, ModPractice.CROSSFADE_DURATION_MS);
+            Assert.That(ModPractice.CROSSFADE_DURATION_MS, Is.EqualTo(160.0));
+            Assert.That(stream.PreFadeFrames, Is.EqualTo((long)Math.Round(ModPractice.CROSSFADE_DURATION_MS / 1000.0 * sr)));
+
+            byte[] wav = new byte[stream.Length];
+            Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+            double rms(int start, int end)
+            {
+                double sum = 0;
+                for (int f = start; f < end; f++)
+                {
+                    double v = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + f * channels * sizeof(short));
+                    sum += v * v;
+                }
+
+                return Math.Sqrt(sum / (end - start));
+            }
+
+            double baseline = rms(sr / 2, sr);
+            int seam = 3 * sr;
+            int window = sr / 100;
+
+            for (int f = seam - (int)stream.PreFadeFrames; f + window <= seam; f += window)
+            {
+                double db = 20 * Math.Log10(rms(f, f + window) / baseline);
+                // Complementary InCubic (gainOut + gainIn = 1) never boosts above 0 dB and dips at most ~3 dB on uncorrelated noise.
+                Assert.That(db, Is.InRange(-3.6, 0.8), $"Loudness changed by {db:0.00} dB at frame {f}");
+            }
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamAdaptiveOverlapPreventsSilentGap()
+        {
+            const int sr = 44100;
+            const int channels = 2;
+
+            static double measureWavWindowRms(byte[] wav, int startFrame, int endFrame)
+            {
+                double sumSq = 0;
+                int count = 0;
+
+                for (int f = startFrame; f < endFrame; f++)
+                {
+                    for (int ch = 0; ch < channels; ch++)
+                    {
+                        short s = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + (f * channels + ch) * sizeof(short));
+                        sumSq += (double)s * s;
+                        count++;
+                    }
+                }
+
+                return count > 0 ? Math.Sqrt(sumSq / count) / 32767.0 : 0;
+            }
+
+            static int maxSampleStep(byte[] wav, int startFrame, int endFrame)
+            {
+                int worst = 0;
+
+                for (int f = Math.Max(1, startFrame); f <= endFrame; f++)
+                {
+                    short prev = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + (f - 1) * channels * sizeof(short));
+                    short curr = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + f * channels * sizeof(short));
+                    int diff = Math.Abs(curr - prev);
+                    if (diff > worst)
+                        worst = diff;
+                }
+
+                return worst;
+            }
+
+            // Case A: Silent pre-start lead-in (like Entire map S=820ms), audio starts right at S and continues past E.
+            {
+                int totalFrames = sr * 6;
+                short[] samples = new short[totalFrames * channels];
+
+                for (int f = sr; f < totalFrames; f++)
+                {
+                    double t = (double)f / sr;
+                    double amp = f < 4 * sr ? 20000.0 : 16000.0;
+                    short v = (short)Math.Round(amp * Math.Sin(2.0 * Math.PI * 220.0 * t));
+                    samples[f * 2] = v;
+                    samples[f * 2 + 1] = v;
+                }
+
+                var pcm = new DecodedPcmAudio(samples, sr, channels);
+                var section = new ModPractice.PracticeSection(1000, 4000, 3, true, true, 0, 1, 1, 0);
+
+                using var stream = new VirtualLoopedWavStream(pcm, section, ModPractice.CROSSFADE_DURATION_MS);
+                Assert.That(stream.PreFadeFrames, Is.EqualTo(0));
+                Assert.That(stream.PostFadeFrames, Is.GreaterThan(0));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+                int seam = 4 * sr;
+                int binFrames = sr / 50; // 20 ms bins
+
+                for (int f = seam - sr / 4; f < seam + sr / 4; f += binFrames)
+                {
+                    double rms = measureWavWindowRms(wav, f, f + binFrames);
+                    Assert.That(rms, Is.GreaterThan(0.15), $"Silent dip detected near seam at offset {(f - seam) * 1000.0 / sr:F0} ms (rms={rms:F4})");
+                }
+
+                Assert.That(maxSampleStep(wav, seam - 10, seam + (int)stream.PostFadeFrames + 10), Is.LessThan(1200));
+            }
+
+            // Case B: Silent lead-in continuing AFTER S (e.g. S=0 with 600ms silent intro), audio tail continues past E.
+            {
+                int totalFrames = sr * 6;
+                short[] samples = new short[totalFrames * channels];
+                int musicStart = (int)(0.6 * sr);
+
+                for (int f = musicStart; f < totalFrames; f++)
+                {
+                    double t = (double)f / sr;
+                    short v = (short)Math.Round(18000.0 * Math.Sin(2.0 * Math.PI * 220.0 * t));
+                    samples[f * 2] = v;
+                    samples[f * 2 + 1] = v;
+                }
+
+                var pcm = new DecodedPcmAudio(samples, sr, channels);
+                var section = new ModPractice.PracticeSection(0, 4000, 2, true, true, 0, 1, 1, 0);
+
+                using var stream = new VirtualLoopedWavStream(pcm, section, ModPractice.CROSSFADE_DURATION_MS);
+                Assert.That(stream.PreFadeFrames, Is.EqualTo(0));
+                Assert.That(stream.PostFadeFrames, Is.GreaterThan((long)(0.5 * sr)));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+                int seam = 4 * sr;
+                int binFrames = sr / 20; // 50 ms bins across the 600 ms silent lead-in
+
+                for (int f = seam - sr / 5; f < seam + (int)(0.5 * sr); f += binFrames)
+                {
+                    double rms = measureWavWindowRms(wav, f, f + binFrames);
+                    Assert.That(rms, Is.GreaterThan(0.05), $"Silent gap in lead-in at offset {(f - seam) * 1000.0 / sr:F0} ms (rms={rms:F4})");
+                }
+
+                Assert.That(maxSampleStep(wav, seam - 10, seam + (int)stream.PostFadeFrames + 10), Is.LessThan(1200));
+            }
+
+            // Case C: Silent outgoing tail BEFORE E, loud audio BEFORE S -> extended pre-seam fade-in fills gap.
+            {
+                int totalFrames = sr * 6;
+                short[] samples = new short[totalFrames * channels];
+                int silenceStart = (int)(3.4 * sr);
+
+                for (int f = 0; f < silenceStart; f++)
+                {
+                    double t = (double)f / sr;
+                    short v = (short)Math.Round(18000.0 * Math.Sin(2.0 * Math.PI * 220.0 * t));
+                    samples[f * 2] = v;
+                    samples[f * 2 + 1] = v;
+                }
+
+                var pcm = new DecodedPcmAudio(samples, sr, channels);
+                var section = new ModPractice.PracticeSection(1500, 4000, 2, true, true, 1, 1, 1, 0);
+
+                using var stream = new VirtualLoopedWavStream(pcm, section, ModPractice.CROSSFADE_DURATION_MS);
+                Assert.That(stream.PostFadeFrames, Is.EqualTo(0));
+                Assert.That(stream.PreFadeFrames, Is.GreaterThan((long)(0.5 * sr)));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+                int seam = 4 * sr;
+                int binFrames = sr / 20;
+
+                // Last 400 ms before seam (which was dead silence in source) should now carry faded-in audio.
+                for (int f = seam - (int)(0.4 * sr); f < seam; f += binFrames)
+                {
+                    double rms = measureWavWindowRms(wav, f, f + binFrames);
+                    Assert.That(rms, Is.GreaterThan(0.05), $"Silent gap before E at offset {(f - seam) * 1000.0 / sr:F0} ms (rms={rms:F4})");
+                }
+
+                Assert.That(maxSampleStep(wav, seam - (int)stream.PreFadeFrames - 10, seam + 10), Is.LessThan(1200));
+            }
+        }
+
+        [Test]
+        public void TestMapPracticeTimeToOriginalIntroLoopOutroAndPlayIntroOff()
+        {
+            // PlayIntro = true: S=10s, E=25s, L=15s, 4 loops -> loops end at 10s + 60s = 70s.
+            var withIntro = new ModPractice.PracticeSection(10_000, 25_000, 4, true, true, 10, 20, 10, 0);
+
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(4_200, withIntro), Is.EqualTo(4_200).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(10_000, withIntro), Is.EqualTo(10_000).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(17_500, withIntro), Is.EqualTo(17_500).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(25_000, withIntro), Is.EqualTo(10_000).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(32_500, withIntro), Is.EqualTo(17_500).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(55_000, withIntro), Is.EqualTo(10_000).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(69_500, withIntro), Is.EqualTo(24_500).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(70_000, withIntro), Is.EqualTo(25_000).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(75_500, withIntro), Is.EqualTo(30_500).Within(0.01));
+
+            // PlayIntro = false: ModPractice keeps loop 0 in [S, E) coordinates; overrideStart starts just before S.
+            var withoutIntro = new ModPractice.PracticeSection(51_408, 70_231, 3, false, false, 0, 50, 0, 0);
+            const double kiaiLen = 70_231 - 51_408;
+
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(50_408, withoutIntro), Is.EqualTo(50_408).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(55_000, withoutIntro), Is.EqualTo(55_000).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(51_408 + 2 * kiaiLen + 3_000, withoutIntro), Is.EqualTo(54_408).Within(0.01));
+            // 2.5s results delay past last loop end maps into original song after E.
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(70_231 + 2 * kiaiLen + 2_500, withoutIntro), Is.EqualTo(72_731).Within(0.01));
+
+            // Edge cases: negative, NaN, single loop.
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(-500, withIntro), Is.EqualTo(0));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(double.NaN, withIntro), Is.EqualTo(0));
+
+            var singleLoop = new ModPractice.PracticeSection(10_000, 25_000, 1, true, true, 10, 20, 10, 0);
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(40_000, singleLoop), Is.EqualTo(40_000).Within(0.01));
+        }
+
+        [Test]
+        public void TestPracticeRankHelpersInformationalPPAndLeaderboardDemotion()
+        {
+            var ruleset = new OsuRuleset();
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo =
+                {
+                    Ruleset = ruleset.RulesetInfo,
+                    Length = 30_000,
+                    Status = BeatmapOnlineStatus.Ranked,
+                },
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 250 });
+
+            for (int t = 1000; t <= 25_000; t += 250)
+            {
+                beatmap.HitObjects.Add(new HitCircle
+                {
+                    StartTime = t,
+                    Position = new Vector2(100 + (t / 250 % 4) * 90, 100 + (t / 500 % 3) * 80),
+                });
+            }
+
+            var working = new TestWorkingBeatmap(beatmap);
+
+            var practiceMod = new OsuModPractice
+            {
+                StartTime = { Value = 4000 },
+                EndTime = { Value = 12000 },
+                LoopCount = { Value = 3 },
+                PlayIntro = { Value = true },
+                ContinueAfterLoop = { Value = true },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+
+            var playableLooped = working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { practiceMod });
+            var scoreProcessor = ruleset.CreateScoreProcessor();
+            scoreProcessor.Mods.Value = new Mod[] { practiceMod };
+            scoreProcessor.ApplyBeatmap(playableLooped);
+
+            var practicePass = new ScoreInfo(beatmap.BeatmapInfo, ruleset.RulesetInfo)
+            {
+                Passed = true,
+                Rank = ScoreRank.S,
+                Accuracy = 0.99,
+                MaxCombo = scoreProcessor.MaximumCombo,
+                TotalScore = 1_000_000,
+                Mods = new Mod[] { practiceMod },
+                Statistics = new Dictionary<HitResult, int>
+                {
+                    [HitResult.Great] = playableLooped.HitObjects.Count - 2,
+                    [HitResult.Ok] = 2,
+                    [HitResult.Miss] = 0,
+                },
+                MaximumStatistics = scoreProcessor.MaximumStatistics,
+            };
+            var practiceFail = new ScoreInfo(beatmap.BeatmapInfo, ruleset.RulesetInfo)
+            {
+                Rank = ScoreRank.F,
+                TotalScore = 500_000,
+                Mods = new Mod[] { practiceMod },
+            };
+            var normalScore = new ScoreInfo(beatmap.BeatmapInfo, ruleset.RulesetInfo)
+            {
+                Rank = ScoreRank.A,
+                TotalScore = 600_000,
+                Mods = Array.Empty<Mod>(),
+            };
+
+            Assert.That(NoPerformanceMods.IsNoPerformanceScore(practicePass), Is.True);
+            Assert.That(NoPerformanceMods.IsNoPerformanceScore(normalScore), Is.False);
+            Assert.That(LocalPriorityPolicy.HasUnrankedMods(practicePass, countAllAsRanked: true, countRelaxAutopilot: true), Is.True);
+            Assert.That(PracticeScoreHelper.ShouldDisplayPracticeRank(practicePass), Is.True);
+            Assert.That(PracticeScoreHelper.ShouldDisplayPracticeRank(practiceFail), Is.False);
+            Assert.That(PracticeScoreHelper.GetSubRankLetter(ScoreRank.XH), Is.EqualTo("SS"));
+            Assert.That(PracticeScoreHelper.GetSubRankLetter(ScoreRank.S), Is.EqualTo("S"));
+            Assert.That(PracticeScoreHelper.GetSubRankLetter(ScoreRank.A), Is.EqualTo("A"));
+
+            // PerformanceCalculator calculates non-zero informational PP on the practice-transformed (looped) beatmap.
+            var diffAttrs = ruleset.CreateDifficultyCalculator(working).Calculate(practicePass.Mods);
+            var perfCalc = ruleset.CreatePerformanceCalculator()!;
+            var perfAttrs = perfCalc.Calculate(practicePass, diffAttrs);
+            Assert.That(perfAttrs.Total, Is.GreaterThan(0));
+
+            // Leaderboard ordering must demote Practice below normal scores (even when reversed!).
+            var ordered = new[] { practicePass, normalScore }.OrderByTotalScore().ToArray();
+            Assert.That(ordered[0], Is.SameAs(normalScore));
+            Assert.That(ordered[1], Is.SameAs(practicePass));
+
+            var reversed = new[] { practicePass, normalScore }.OrderByCriteria(LeaderboardSortMode.Score, reversed: true).ToArray();
+            Assert.That(reversed[0], Is.SameAs(normalScore));
+            Assert.That(reversed[1], Is.SameAs(practicePass));
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamChunkedReadMatchesReferencePerFrame()
+        {
+            const int sr = 1000;
+            const int channels = 2;
+
+            static byte[] renderReferencePerFrame(DecodedPcmAudio pcm, ModPractice.PracticeSection section, double crossfadeMs, long preFade, long postFade)
+            {
+                int chCount = pcm.Channels;
+                int blockAlign = chCount * sizeof(short);
+                short[] src = pcm.Samples;
+                long srcFrames = pcm.FrameCount;
+                double s = section.StartTime;
+                double e = section.EndTime;
+                double len = section.SectionLength;
+                int loops = section.LoopCount;
+                long srcStart = Math.Max(0, (long)Math.Round(s / 1000.0 * pcm.SampleRate));
+                long srcEnd = Math.Max(srcStart + 1, (long)Math.Round(e / 1000.0 * pcm.SampleRate));
+
+                long[] seams = new long[loops + 1];
+                for (int i = 0; i <= loops; i++)
+                    seams[i] = Math.Max(0, (long)Math.Round((s + i * len) / 1000.0 * pcm.SampleRate));
+
+                long outroFrames = section.ContinueAfterLoop
+                    ? Math.Max(0, srcFrames - srcEnd)
+                    : Math.Min(Math.Max(0, srcFrames - srcEnd), (long)Math.Round(1.5 * pcm.SampleRate));
+
+                long totalFrames = seams[loops] + outroFrames;
+                byte[] output = new byte[totalFrames * blockAlign];
+
+                for (long vf = 0; vf < totalFrames; vf++)
+                {
+                    long fA;
+                    long fB = -1;
+                    float gA = 1f;
+                    float gB = 0f;
+
+                    if (vf < seams[1])
+                    {
+                        fA = vf;
+                        if (loops > 1 && preFade > 0)
+                        {
+                            long dist = seams[1] - vf;
+                            if (dist > 0 && dist <= preFade)
+                            {
+                                long into = preFade - dist;
+                                fB = srcStart - preFade + into;
+                                float t = Math.Clamp((float)(into + 1) / (preFade + 1), 0f, 1f);
+                                float t3 = t * t * t;
+                                gA = 1f - t3;
+                                gB = t3;
+                            }
+                        }
+                    }
+                    else if (vf < seams[loops])
+                    {
+                        int loopIdx = 1;
+                        while (loopIdx < loops - 1 && vf >= seams[loopIdx + 1])
+                            loopIdx++;
+
+                        long off = vf - seams[loopIdx];
+                        fA = srcStart + off;
+
+                        if (postFade > 0 && off < postFade)
+                        {
+                            fB = srcEnd + off;
+                            float angle = Math.Clamp((float)(off + 1) / (postFade + 1), 0f, 1f) * (MathF.PI / 2);
+                            float c = MathF.Cos(angle);
+                            float sv = MathF.Sin(angle);
+                            gB = c * c;
+                            gA = sv * sv;
+                        }
+                        else if (loopIdx < loops - 1 && preFade > 0)
+                        {
+                            long dist = seams[loopIdx + 1] - vf;
+                            if (dist > 0 && dist <= preFade)
+                            {
+                                long into = preFade - dist;
+                                fB = srcStart - preFade + into;
+                                float t = Math.Clamp((float)(into + 1) / (preFade + 1), 0f, 1f);
+                                float t3 = t * t * t;
+                                gA = 1f - t3;
+                                gB = t3;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        fA = srcEnd + (vf - seams[loops]);
+                    }
+
+                    for (int ch = 0; ch < chCount; ch++)
+                    {
+                        int a = fA >= 0 && fA < srcFrames ? src[fA * chCount + ch] : 0;
+                        short sample;
+
+                        if (gB <= 0f && gA >= 1f)
+                            sample = (short)a;
+                        else
+                        {
+                            int b = fB >= 0 && fB < srcFrames ? src[fB * chCount + ch] : 0;
+                            sample = (short)Math.Clamp((int)Math.Round(a * gA + b * gB), short.MinValue, short.MaxValue);
+                        }
+
+                        long dst = vf * blockAlign + ch * sizeof(short);
+                        output[dst] = (byte)(sample & 0xFF);
+                        output[dst + 1] = (byte)((sample >> 8) & 0xFF);
+                    }
+                }
+
+                return output;
+            }
+
+            // Case 1: pre-fade with varied L/R synthetic waveforms across intro, 4 loops, outro, and various chunk sizes.
+            {
+                const int totalFrames = 2000;
+                short[] samples = new short[totalFrames * channels];
+
+                for (int f = 0; f < totalFrames; f++)
+                {
+                    samples[f * 2] = (short)(Math.Sin(f * 0.13) * 18000);
+                    samples[f * 2 + 1] = (short)(Math.Cos(f * 0.09) * 15000);
+                }
+
+                var pcm = new DecodedPcmAudio(samples, sr, channels);
+                var section = new ModPractice.PracticeSection(300, 900, 4, true, true, 1, 1, 1, 0);
+
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 60, smartSeam: false);
+                Assert.That(stream.PreFadeFrames, Is.GreaterThan(0));
+                Assert.That(stream.PostFadeFrames, Is.EqualTo(0));
+
+                byte[] expectedPcm = renderReferencePerFrame(pcm, section, 60, stream.PreFadeFrames, stream.PostFadeFrames);
+
+                foreach (int chunkSize in new[] { 1, 7, 13, 64, 513, 4096 })
+                {
+                    stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE;
+                    byte[] actualPcm = new byte[expectedPcm.Length];
+                    int offset = 0;
+
+                    while (offset < actualPcm.Length)
+                    {
+                        int n = stream.Read(actualPcm, offset, Math.Min(chunkSize, actualPcm.Length - offset));
+                        Assert.That(n, Is.GreaterThan(0));
+                        offset += n;
+                    }
+
+                    Assert.That(actualPcm, Is.EqualTo(expectedPcm), $"Mismatch with chunkSize={chunkSize} on pre-fade stream");
+                }
+            }
+
+            // Case 2: S < crossfadeMs (out-of-bounds negative sourceFrameB during pre-fade).
+            {
+                const int totalFrames = 1200;
+                short[] samples = new short[totalFrames * channels];
+
+                for (int f = 0; f < totalFrames; f++)
+                {
+                    samples[f * 2] = (short)(Math.Sin(f * 0.2) * 14000);
+                    samples[f * 2 + 1] = (short)(Math.Cos(f * 0.15) * 14000);
+                }
+
+                var pcm = new DecodedPcmAudio(samples, sr, channels);
+                var section = new ModPractice.PracticeSection(10, 500, 3, true, false, 0, 1, 1, 0);
+
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 80, smartSeam: false);
+                byte[] expectedPcm = renderReferencePerFrame(pcm, section, 80, stream.PreFadeFrames, stream.PostFadeFrames);
+
+                stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE;
+                byte[] actualPcm = new byte[expectedPcm.Length];
+                int read = stream.Read(actualPcm.AsSpan());
+                Assert.That(read, Is.EqualTo(expectedPcm.Length));
+                Assert.That(actualPcm, Is.EqualTo(expectedPcm));
+            }
+
+            // Case 3: adaptive post-fade (quiet pre-start, loud post-start, loud continuation after E).
+            {
+                const int totalFrames = 2400;
+                short[] samples = new short[totalFrames * channels];
+
+                for (int f = 400; f < totalFrames; f++)
+                {
+                    samples[f * 2] = (short)(Math.Sin(f * 0.11) * 19000);
+                    samples[f * 2 + 1] = (short)(Math.Cos(f * 0.17) * 17000);
+                }
+
+                var pcm = new DecodedPcmAudio(samples, sr, channels);
+                var section = new ModPractice.PracticeSection(400, 1200, 3, true, true, 0, 1, 1, 0);
+
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 80, smartSeam: false);
+                Assert.That(stream.PreFadeFrames, Is.EqualTo(0));
+                Assert.That(stream.PostFadeFrames, Is.GreaterThan(0));
+
+                byte[] expectedPcm = renderReferencePerFrame(pcm, section, 80, stream.PreFadeFrames, stream.PostFadeFrames);
+
+                stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE;
+                byte[] actualPcm = new byte[expectedPcm.Length];
+                int pos = 0;
+
+                while (pos < actualPcm.Length)
+                    pos += stream.Read(actualPcm.AsSpan(pos, Math.Min(19, actualPcm.Length - pos)));
+
+                Assert.That(actualPcm, Is.EqualTo(expectedPcm));
+            }
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamAdaptivePostFadeDoesNotClipSharpAttack()
+        {
+            const int sr = 44100;
+            const int channels = 2;
+            int totalFrames = sr * 6;
+            short[] samples = new short[totalFrames * channels];
+
+            // Silent before S (1s), full-scale sharp attack at S and loud continuation past E (4s).
+            for (int f = sr; f < totalFrames; f++)
+            {
+                samples[f * 2] = 30_000;
+                samples[f * 2 + 1] = 30_000;
+            }
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            var section = new ModPractice.PracticeSection(1000, 4000, 2, true, true, 0, 1, 1, 0);
+
+            using var stream = new VirtualLoopedWavStream(pcm, section, ModPractice.CROSSFADE_DURATION_MS);
+            Assert.That(stream.PreFadeFrames, Is.EqualTo(0));
+            Assert.That(stream.PostFadeFrames, Is.GreaterThan(0));
+
+            byte[] wav = new byte[stream.Length];
+            Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+            int seam = 4 * sr;
+
+            for (int f = seam; f < seam + (int)stream.PostFadeFrames; f++)
+            {
+                short s = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + f * channels * sizeof(short));
+                Assert.That(s, Is.InRange((short)29_998, (short)30_002), $"Post-fade frame {f - seam} clipped or dipped: {s}");
+            }
+        }
+
+        [Test]
+        public void TestControlPointsAtLoopEdgesSurviveOnEveryLoop()
+        {
+            static Beatmap buildEdgeControlPointBeatmap()
+            {
+                var ruleset = new OsuRuleset();
+                var beatmap = new Beatmap
+                {
+                    BeatmapInfo =
+                    {
+                        Ruleset = ruleset.RulesetInfo,
+                        Length = 30_000,
+                    },
+                    ControlPointInfo = new LegacyControlPointInfo(),
+                };
+
+                var cpi = (LegacyControlPointInfo)beatmap.ControlPointInfo;
+                cpi.Add(0, new TimingControlPoint { BeatLength = 500 });
+                cpi.Add(10_000.0, new TimingControlPoint { BeatLength = 400 }); // exact S
+                cpi.Add(10_000.5, new EffectControlPoint { KiaiMode = true });  // (S, S + 1ms]
+                cpi.Add(19_999.5, new EffectControlPoint { KiaiMode = false }); // [E - 1ms, E)
+                cpi.Add(20_000.0, new TimingControlPoint { BeatLength = 300 }); // exact E
+                cpi.Add(20_000.5, new EffectControlPoint { KiaiMode = true });  // (E, E + 1ms]
+
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 5_000, Position = new Vector2(100, 100) });
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 12_000, Position = new Vector2(200, 100) });
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 18_000, Position = new Vector2(300, 100) });
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 25_000, Position = new Vector2(400, 100) });
+
+                return beatmap;
+            }
+
+            var ruleset = new OsuRuleset();
+            const double s = 10_000;
+            const double e = 20_000;
+            const double len = e - s;
+            const int loops = 4;
+
+            // Current format version is 1 (exact boundaries keep all edge points on every loop and outro).
+            Assert.That(ModPractice.CURRENT_FORMAT_VERSION, Is.EqualTo(1));
+            var mod = new OsuModPractice
+            {
+                StartTime = { Value = s },
+                EndTime = { Value = e },
+                LoopCount = { Value = loops },
+                PlayIntro = { Value = true },
+                ContinueAfterLoop = { Value = true },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+
+            var playable = new TestWorkingBeatmap(buildEdgeControlPointBeatmap()).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+            var cpi = playable.ControlPointInfo;
+
+            for (int i = 0; i < loops; i++)
+            {
+                double offset = i * len;
+                Assert.That(cpi.TimingPointAt(s + offset).BeatLength, Is.EqualTo(400).Within(0.01), $"Loop {i} start timing point");
+                Assert.That(cpi.EffectPoints.Any(ep => Math.Abs(ep.Time - (10_000.5 + offset)) < 0.01 && ep.KiaiMode), Is.True, $"Loop {i} missing (S, S+1ms] effect point");
+                Assert.That(cpi.EffectPoints.Any(ep => Math.Abs(ep.Time - (19_999.5 + offset)) < 0.01 && !ep.KiaiMode), Is.True, $"Loop {i} missing [E-1ms, E) effect point");
+            }
+
+            double outroOffset = (loops - 1) * len;
+            Assert.That(cpi.TimingPointAt(e + outroOffset).BeatLength, Is.EqualTo(300).Within(0.01), "Outro E timing point");
+            Assert.That(cpi.EffectPoints.Any(ep => Math.Abs(ep.Time - (20_000.5 + outroOffset)) < 0.01 && ep.KiaiMode), Is.True, "Outro missing (E, E+1ms] effect point");
+        }
+
+        [Test]
+        public void TestApplyToBeatmapClampsLoopCountToWavCap()
+        {
+            var ruleset = new OsuRuleset();
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo =
+                {
+                    Ruleset = ruleset.RulesetInfo,
+                    Length = 60_000,
+                },
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 15_000, Position = new Vector2(200, 200) });
+
+            var mod = new OsuModPractice
+            {
+                StartTime = { Value = 10_000 },
+                EndTime = { Value = 40_000 },
+                LoopCount = { Value = 2000 },
+                PlayIntro = { Value = true },
+                ContinueAfterLoop = { Value = true },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+
+            Assert.That(mod.TryResolveSection(beatmap.BeatmapInfo, beatmap, out var section), Is.True);
+            int expectedCap = ModPractice.ComputeMaxLoopsForWavCap(60_000, 10_000, 40_000, true, ModPractice.DEFAULT_WAV_CAP_BYTE_RATE);
+            Assert.That(section.LoopCount, Is.EqualTo(expectedCap));
+            Assert.That(section.LoopCount, Is.LessThan(2000));
+
+            var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+            Assert.That(playable.HitObjects.Count, Is.EqualTo(expectedCap));
+
+            // VirtualLoopedWavStream at 48kHz stereo agrees on the exact same loop count.
+            var pcm48 = new DecodedPcmAudio(new short[48000 * 2 * 60], 48000, 2);
+            using var wav = new VirtualLoopedWavStream(pcm48, section);
+            Assert.That(wav.LoopCount, Is.EqualTo(expectedCap));
+        }
+
+        [Test]
+        public void Generate1502044KiaiLoopOsz()
+        {
+            if (Environment.GetEnvironmentVariable("PATCHSU_GENERATE_1502044") != "1")
+                Assert.Ignore("Set PATCHSU_GENERATE_1502044=1 to generate test .osz.");
+
+            string osuData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share/osu");
+            string realmSrc = Path.Combine(osuData, "client.realm");
+            string outDir = Environment.GetEnvironmentVariable("PATCHSU_OUTPUT_DIR")
+                            ?? Path.Combine(Path.GetTempPath(), "p11-output");
+            Directory.CreateDirectory(outDir);
+
+            // Copy client.realm read-only into /tmp to read file hashes without touching live osu! data.
+            string tmpDir = Path.Combine(Path.GetTempPath(), "p11-ro-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tmpDir);
+
+            try
+            {
+                string realmCopy = Path.Combine(tmpDir, "client.realm");
+                File.Copy(realmSrc, realmCopy, overwrite: true);
+
+                string? audioHash = null;
+                string? bgHash = null;
+                string? osuHash = null;
+
+                var realmConfig = new RealmConfiguration(realmCopy)
+                {
+                    IsReadOnly = true,
+                    SchemaVersion = 52,
+                };
+
+                using (var realm = Realm.GetInstance(realmConfig))
+                {
+                    var set = realm.All<BeatmapSetInfo>().FirstOrDefault(s => s.OnlineID == 659776);
+                    Assert.That(set, Is.Not.Null, "BeatmapSet 659776 not found in local Realm copy.");
+
+                    foreach (var f in set!.Files)
+                    {
+                        if (string.Equals(f.Filename, "audio (2).mp3", StringComparison.OrdinalIgnoreCase))
+                            audioHash = f.File.Hash;
+                        else if (string.Equals(f.Filename, "haruka.jpg", StringComparison.OrdinalIgnoreCase))
+                            bgHash = f.File.Hash;
+                        else if (f.Filename.Contains("Kizuna", StringComparison.OrdinalIgnoreCase) && f.Filename.EndsWith(".osu", StringComparison.OrdinalIgnoreCase))
+                            osuHash = f.File.Hash;
+                    }
+                }
+
+                Assert.That(audioHash, Is.Not.Null, "Could not locate audio (2).mp3 hash");
+                string audioPath = Path.Combine(osuData, "files", audioHash![..1], audioHash[..2], audioHash);
+                string? bgPath = bgHash != null ? Path.Combine(osuData, "files", bgHash[..1], bgHash[..2], bgHash) : null;
+                string osuPath = osuHash != null ? Path.Combine(osuData, "files", osuHash[..1], osuHash[..2], osuHash) : real_1502044_osu;
+
+                Assert.That(File.Exists(audioPath), Is.True, $"Missing audio file {audioPath}");
+
+                // Decode source MP3 to raw 16-bit 44.1kHz stereo PCM via ffmpeg (works headless without audio hardware).
+                string rawPcmPath = Path.Combine(tmpDir, "src.pcm");
+                runProcess("ffmpeg", $"-y -v error -i \"{audioPath}\" -f s16le -acodec pcm_s16le -ac 2 -ar 44100 \"{rawPcmPath}\"");
+
+                byte[] pcmBytes = File.ReadAllBytes(rawPcmPath);
+                short[] pcmSamples = new short[pcmBytes.Length / 2];
+                Buffer.BlockCopy(pcmBytes, 0, pcmSamples, 0, pcmSamples.Length * 2);
+                var decodedPcm = new DecodedPcmAudio(pcmSamples, 44100, 2);
+
+                // Unroll beatmap using our exact OsuModPractice (51114..71996, 4x loops, PlayIntro + ContinueAfterLoop).
+                var rawBeatmap = decodeBeatmap(osuPath);
+                var working = new TestWorkingBeatmap(rawBeatmap);
+                var ruleset = new OsuRuleset();
+
+                var practiceMod = new OsuModPractice
+                {
+                    StartTime = { Value = 51114 },
+                    EndTime = { Value = 71996 },
+                    LoopCount = { Value = 4 },
+                    PlayIntro = { Value = true },
+                    ContinueAfterLoop = { Value = true },
+                    TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+                };
+
+                Assert.That(practiceMod.TryResolveSection(rawBeatmap.BeatmapInfo, rawBeatmap, out var section), Is.True);
+                var playable = working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { practiceMod });
+
+                // Render crossfaded looped audio through our exact VirtualLoopedWavStream (150ms pre-seam InCubic crossfade).
+                string loopedWavPath = Path.Combine(tmpDir, "looped.wav");
+                using (var wavStream = new VirtualLoopedWavStream(decodedPcm, section, ModPractice.CROSSFADE_DURATION_MS))
+                using (var outFs = File.Create(loopedWavPath))
+                    wavStream.CopyTo(outFs);
+
+                string loopedOggPath = Path.Combine(tmpDir, "audio-practice-kiai-x4.ogg");
+                runProcess("ffmpeg", $"-y -v error -i \"{loopedWavPath}\" -c:a libvorbis -q:a 6 \"{loopedOggPath}\"");
+
+                // Encode unrolled beatmap with LegacyBeatmapEncoder.
+                playable.BeatmapInfo.DifficultyName = "Kizuna [Practice Kiai x4]";
+                playable.BeatmapInfo.Metadata.AudioFile = "audio-practice-kiai-x4.ogg";
+                playable.BeatmapInfo.OnlineID = -1;
+                if (playable.BeatmapInfo.BeatmapSet != null)
+                    playable.BeatmapInfo.BeatmapSet.OnlineID = -1;
+
+                string unrolledOsuPath = Path.Combine(tmpDir, "Horie Yui - True truly love (Riana) [Kizuna Practice Kiai x4].osu");
+                using (var sw = new StreamWriter(unrolledOsuPath, false, new UTF8Encoding(false)))
+                    new LegacyBeatmapEncoder(playable, null, null).Encode(sw);
+
+                // Package generated .osz.
+                string generatedOsz = Path.Combine(outDir, "659776-True-truly-love-Kizuna-Practice-Kiai-x4.osz");
+                if (File.Exists(generatedOsz)) File.Delete(generatedOsz);
+
+                using (var zip = ZipFile.Open(generatedOsz, ZipArchiveMode.Create))
+                {
+                    zip.CreateEntryFromFile(unrolledOsuPath, Path.GetFileName(unrolledOsuPath));
+                    zip.CreateEntryFromFile(loopedOggPath, "audio-practice-kiai-x4.ogg");
+                    if (bgPath != null && File.Exists(bgPath))
+                        zip.CreateEntryFromFile(bgPath, "haruka.jpg");
+                }
+
+                // Also package clean original 1502044 .osz so the isolated test game can test in-game Practice Mode directly on it!
+                string originalOsz = Path.Combine(outDir, "659776-True-truly-love-Kizuna-Original.osz");
+                if (File.Exists(originalOsz)) File.Delete(originalOsz);
+
+                using (var zip = ZipFile.Open(originalOsz, ZipArchiveMode.Create))
+                {
+                    zip.CreateEntryFromFile(osuPath, "Horie Yui - True truly love (Riana) [Kizuna].osu");
+                    zip.CreateEntryFromFile(audioPath, "audio (2).mp3");
+                    if (bgPath != null && File.Exists(bgPath))
+                        zip.CreateEntryFromFile(bgPath, "haruka.jpg");
+                }
+
+                Assert.That(new System.IO.FileInfo(generatedOsz).Length, Is.GreaterThan(100_000));
+                Assert.That(new System.IO.FileInfo(originalOsz).Length, Is.GreaterThan(100_000));
+                TestContext.Out.WriteLine($"GENERATED OSZ: {generatedOsz} ({new System.IO.FileInfo(generatedOsz).Length:N0} bytes)");
+                TestContext.Out.WriteLine($"ORIGINAL OSZ:  {originalOsz} ({new System.IO.FileInfo(originalOsz).Length:N0} bytes)");
+                TestContext.Out.WriteLine($"Unrolled objects: {playable.HitObjects.Count}, Sliders: {playable.HitObjects.OfType<Slider>().Count()}, Duration: {playable.GetLastObjectTime():F0} ms");
+            }
+            finally
+            {
+                try { Directory.Delete(tmpDir, recursive: true); } catch { }
+            }
+        }
+
+        private static void runProcess(string fileName, string args)
+        {
+            using var proc = Process.Start(new ProcessStartInfo(fileName, args)
+            {
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            })!;
+            string stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+            Assert.That(proc.ExitCode, Is.EqualTo(0), $"{fileName} failed: {stderr}");
+        }
+
+        [TestCase("00:15:250", true, 15_250)]
+        [TestCase("01:12:448", true, 72_448)]
+        [TestCase("00:22.500", true, 22_500)]
+        [TestCase("0:30", true, 30_000)]
+        [TestCase("1:02", true, 62_000)]
+        [TestCase("12345", true, 12_345)]
+        [TestCase("0", true, 0)]
+        [TestCase("01:12:448 (1,2,3) - ", true, 72_448)]
+        [TestCase("00:10:000 (1,2,3) -", true, 10_000)]
+        [TestCase("  00:05:100  ", true, 5_100)]
+        [TestCase("", false, 0)]
+        [TestCase("   ", false, 0)]
+        [TestCase(null, false, 0)]
+        [TestCase("-100", false, 0)]
+        [TestCase("-1:00", false, 0)]
+        [TestCase("1:-5", false, 0)]
+        [TestCase("1:92", false, 0)]
+        [TestCase("1:60", false, 0)]
+        [TestCase("0:60:000", false, 0)]
+        [TestCase("1:00:-5", false, 0)]
+        [TestCase("NaN", false, 0)]
+        [TestCase("Infinity", false, 0)]
+        [TestCase("not-a-time", false, 0)]
+        public void TestTryParseTimeMs(string? input, bool expectedSuccess, double expectedMs)
+        {
+            bool ok = PracticeSetupOverlay.TryParseTimeMs(input, out double ms);
+            Assert.That(ok, Is.EqualTo(expectedSuccess));
+
+            if (expectedSuccess)
+                Assert.That(ms, Is.EqualTo(expectedMs).Within(0.001));
+        }
+
+        [TestCase("10:00", true, 600_000)]
+        [TestCase("01:14", true, 74_000)]
+        [TestCase("1:00:00", true, 3_600_000)]
+        [TestCase("1:05:30", true, 3_930_000)]
+        [TestCase("90", true, 90_000)]
+        [TestCase("1:60:00", false, 0)]
+        [TestCase("1:00:60", false, 0)]
+        [TestCase("1:-5:00", false, 0)]
+        [TestCase("1:00:-5", false, 0)]
+        [TestCase("1:-5", false, 0)]
+        [TestCase("1:92", false, 0)]
+        [TestCase("-10", false, 0)]
+        public void TestTryParseTimeMsDurationMode(string? input, bool expectedSuccess, double expectedMs)
+        {
+            bool ok = PracticeSetupOverlay.TryParseTimeMs(input, out double ms, allowHours: true, bareNumberIsSeconds: true);
+            Assert.That(ok, Is.EqualTo(expectedSuccess));
+
+            if (expectedSuccess)
+                Assert.That(ms, Is.EqualTo(expectedMs).Within(0.001));
+        }
+
+        [Test]
+        public void TestMultiPartParsingAndValidation()
+        {
+            var mod = new OsuModPractice
+            {
+                StartTime = { Value = 10_000 },
+                EndTime = { Value = 20_000 },
+                LoopCount = { Value = 2 },
+                ExtraParts = { Value = "90000:115000:3;140000:150000:4" },
+            };
+
+            var parts = mod.GetParts();
+            Assert.That(parts.Count, Is.EqualTo(3));
+            Assert.That(parts[0], Is.EqualTo(new ModPractice.PracticePart(10_000, 20_000, 2)));
+            Assert.That(parts[1], Is.EqualTo(new ModPractice.PracticePart(90_000, 115_000, 3)));
+            Assert.That(parts[2], Is.EqualTo(new ModPractice.PracticePart(140_000, 150_000, 4)));
+
+            // Unsorted extra parts (including one earlier than part 1) are returned sorted by start.
+            mod.StartTime.Value = 50_000;
+            mod.EndTime.Value = 60_000;
+            mod.LoopCount.Value = 2;
+            mod.ExtraParts.Value = "80000:90000:5;10000:20000:3";
+            parts = mod.GetParts();
+            Assert.That(parts.Count, Is.EqualTo(3));
+            Assert.That(parts[0].StartTime, Is.EqualTo(10_000));
+            Assert.That(parts[1].StartTime, Is.EqualTo(50_000));
+            Assert.That(parts[2].StartTime, Is.EqualTo(80_000));
+
+            // Touching parts are allowed (end == next start).
+            mod.StartTime.Value = 10_000;
+            mod.EndTime.Value = 20_000;
+            mod.LoopCount.Value = 2;
+            mod.ExtraParts.Value = "20000:30000:3;30000:40000:1";
+            parts = mod.GetParts();
+            Assert.That(parts.Count, Is.EqualTo(3));
+
+            // Overlapping extras and malformed entries fall back safely without dropping part 1 or valid extras.
+            mod.StartTime.Value = 10_000;
+            mod.EndTime.Value = 20_000;
+            mod.LoopCount.Value = 2;
+            mod.ExtraParts.Value = "garbage;15000:25000:3;5000:12000:2;30000:30000:2;40000:35000:2;-100:5000:2;50000:60000:0;50000:60000:3;55000:65000:2;NaN:70000:2";
+            parts = mod.GetParts();
+            Assert.That(parts.Count, Is.EqualTo(2));
+            Assert.That(parts[0], Is.EqualTo(new ModPractice.PracticePart(10_000, 20_000, 2)));
+            Assert.That(parts[1], Is.EqualTo(new ModPractice.PracticePart(50_000, 60_000, 3)));
+
+            // Cap at MAX_PARTS (8) total.
+            mod.StartTime.Value = 1_000;
+            mod.EndTime.Value = 2_000;
+            mod.LoopCount.Value = 1;
+            mod.ExtraParts.Value = string.Join(';', Enumerable.Range(2, 10).Select(i => $"{i * 2000}:{i * 2000 + 1000}:2"));
+            parts = mod.GetParts();
+            Assert.That(parts.Count, Is.EqualTo(ModPractice.MAX_PARTS));
+
+            // Invalid part 1 falls back to empty even if ExtraParts has data.
+            mod.StartTime.Value = 0;
+            mod.EndTime.Value = 0;
+            Assert.That(mod.GetParts().Count, Is.EqualTo(0));
+
+            // SetParts sorts, validates, writes part 1 to StartTime/EndTime/LoopCount and extras to ExtraParts.
+            mod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(40_000, 50_000, 3),
+                new ModPractice.PracticePart(10_000, 20_000, 2),
+                new ModPractice.PracticePart(15_000, 25_000, 4), // overlaps -> dropped
+            });
+            Assert.That(mod.StartTime.Value, Is.EqualTo(10_000));
+            Assert.That(mod.EndTime.Value, Is.EqualTo(20_000));
+            Assert.That(mod.LoopCount.Value, Is.EqualTo(2));
+            Assert.That(mod.ExtraParts.Value, Is.EqualTo("40000:50000:3:0"));
+            Assert.That(mod.GetParts().Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TestSinglePartMatchesOriginalSinglePartBehaviourExactly()
+        {
+            var ruleset = new OsuRuleset();
+            var beatmap = buildMultiPartTestBeatmap(ruleset);
+
+            var mod = new OsuModPractice
+            {
+                StartTime = { Value = 10_000 },
+                EndTime = { Value = 20_000 },
+                LoopCount = { Value = 3 },
+                PlayIntro = { Value = true },
+                PlayGaps = { Value = true },
+                ContinueAfterLoop = { Value = true },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+
+            Assert.That(mod.TryResolveSection(beatmap.BeatmapInfo, beatmap, out var section), Is.True);
+            Assert.That(section.Parts.Count, Is.EqualTo(1));
+            Assert.That(section.StartTime, Is.EqualTo(10_000));
+            Assert.That(section.EndTime, Is.EqualTo(20_000));
+            Assert.That(section.LoopCount, Is.EqualTo(3));
+            Assert.That(section.SectionLength, Is.EqualTo(10_000));
+            Assert.That(section.ExtraDuration, Is.EqualTo(20_000));
+
+            var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+
+            // Intro: 2000, 6000; Part 1 [10000, 20000): 12000, 16000 (x3 -> +0, +10000, +20000);
+            // Everything >= 20000 shifted by +20000: 22000->42000, 26000->46000, 32000->52000, 36000->56000, 42000->62000, 46000->66000, 52000->72000, 56000->76000.
+            double[] expectedTimes = { 2_000, 6_000, 12_000, 16_000, 22_000, 26_000, 32_000, 36_000, 42_000, 46_000, 52_000, 56_000, 62_000, 66_000, 72_000, 76_000 };
+            Assert.That(playable.HitObjects.Select(o => o.StartTime).ToArray(), Is.EqualTo(expectedTimes));
+
+            // Time mapping matches exact 1-part formulas both ways.
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(5_000, section), Is.EqualTo(5_000).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(25_000, section), Is.EqualTo(15_000).Within(0.01));
+            Assert.That(ModPractice.MapPracticeTimeToOriginal(45_000, section), Is.EqualTo(25_000).Within(0.01));
+            Assert.That(ModPractice.MapOriginalTimeToPractice(5_000, section), Is.EqualTo(5_000).Within(0.01));
+            Assert.That(ModPractice.MapOriginalTimeToPractice(15_000, section), Is.EqualTo(15_000).Within(0.01));
+            Assert.That(ModPractice.MapOriginalTimeToPractice(25_000, section), Is.EqualTo(45_000).Within(0.01));
+        }
+
+        [Test]
+        public void TestTwoPartsWithGapsOnAndOff()
+        {
+            var ruleset = new OsuRuleset();
+
+            // Part 1: [10_000, 20_000) x 2 (len 10s)
+            // Gap 1:  [20_000, 30_000)     (len 10s)
+            // Part 2: [30_000, 40_000) x 3 (len 10s)
+            // Outro:  [40_000, 60_000)
+            // --- Gaps ON ---
+            {
+                var beatmap = buildMultiPartTestBeatmap(ruleset);
+                var mod = new OsuModPractice
+                {
+                    PlayIntro = { Value = true },
+                    PlayGaps = { Value = true },
+                    ContinueAfterLoop = { Value = true },
+                    TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+                };
+                mod.SetParts(new[]
+                {
+                    new ModPractice.PracticePart(10_000, 20_000, 2),
+                    new ModPractice.PracticePart(30_000, 40_000, 3),
+                });
+
+                Assert.That(mod.TryResolveSection(beatmap.BeatmapInfo, beatmap, out var section), Is.True);
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+
+                // Intro: 2k, 6k
+                // Part 1 loop 0 [10k,20k): 12k, 16k
+                // Part 1 loop 1 [20k,30k): 22k, 26k
+                // Gap 1 [30k,40k) from [20k,30k) (+10k): 32k, 36k
+                // Part 2 loop 0 [40k,50k) from [30k,40k) (+10k): 42k, 46k
+                // Part 2 loop 1 [50k,60k) from [30k,40k) (+20k): 52k, 56k
+                // Part 2 loop 2 [60k,70k) from [30k,40k) (+30k): 62k, 66k
+                // Outro [70k,90k) from [40k,60k) (+30k): 72k, 76k, 82k, 86k
+                double[] expectedTimes =
+                {
+                    2_000, 6_000,
+                    12_000, 16_000, 22_000, 26_000,
+                    32_000, 36_000,
+                    42_000, 46_000, 52_000, 56_000, 62_000, 66_000,
+                    72_000, 76_000, 82_000, 86_000,
+                };
+                Assert.That(playable.HitObjects.Select(o => o.StartTime).ToArray(), Is.EqualTo(expectedTimes));
+                Assert.That(playable.HitObjects.Count, Is.EqualTo(section.TotalObjectCount));
+
+                // Control points: Part 1 BPM=400 Kiai=true, Gap 1 BPM=500 Kiai=false, Part 2 BPM=300 Kiai=true, Outro BPM=600 Kiai=false.
+                var cpi = playable.ControlPointInfo;
+                Assert.That(cpi.TimingPointAt(12_000).BeatLength, Is.EqualTo(400).Within(0.01));
+                Assert.That(cpi.TimingPointAt(22_000).BeatLength, Is.EqualTo(400).Within(0.01));
+                Assert.That(cpi.EffectPointAt(22_000).KiaiMode, Is.True);
+                Assert.That(cpi.TimingPointAt(32_000).BeatLength, Is.EqualTo(500).Within(0.01));
+                Assert.That(cpi.EffectPointAt(32_000).KiaiMode, Is.False);
+                Assert.That(cpi.TimingPointAt(42_000).BeatLength, Is.EqualTo(300).Within(0.01));
+                Assert.That(cpi.EffectPointAt(42_000).KiaiMode, Is.True);
+                Assert.That(cpi.TimingPointAt(52_000).BeatLength, Is.EqualTo(300).Within(0.01));
+                Assert.That(cpi.TimingPointAt(62_000).BeatLength, Is.EqualTo(300).Within(0.01));
+                Assert.That(cpi.TimingPointAt(72_000).BeatLength, Is.EqualTo(600).Within(0.01));
+                Assert.That(cpi.EffectPointAt(72_000).KiaiMode, Is.False);
+
+                // Time mapping both ways.
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(5_000, section), Is.EqualTo(5_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(23_000, section), Is.EqualTo(13_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(34_000, section), Is.EqualTo(24_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(55_000, section), Is.EqualTo(35_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(65_000, section), Is.EqualTo(35_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(75_000, section), Is.EqualTo(45_000).Within(0.01));
+
+                Assert.That(ModPractice.MapOriginalTimeToPractice(5_000, section), Is.EqualTo(5_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(13_000, section), Is.EqualTo(13_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(24_000, section), Is.EqualTo(34_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(35_000, section), Is.EqualTo(45_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(45_000, section), Is.EqualTo(75_000).Within(0.01));
+            }
+
+            // --- Gaps OFF ---
+            {
+                var beatmap = buildMultiPartTestBeatmap(ruleset);
+                var mod = new OsuModPractice
+                {
+                    PlayIntro = { Value = true },
+                    PlayGaps = { Value = false },
+                    ContinueAfterLoop = { Value = true },
+                    TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+                };
+                mod.SetParts(new[]
+                {
+                    new ModPractice.PracticePart(10_000, 20_000, 2),
+                    new ModPractice.PracticePart(30_000, 40_000, 3),
+                });
+
+                Assert.That(mod.TryResolveSection(beatmap.BeatmapInfo, beatmap, out var section), Is.True);
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+
+                // Intro: 2k, 6k
+                // Part 1 loop 0 [10k,20k): 12k, 16k
+                // Part 1 loop 1 [20k,30k): 22k, 26k
+                // (Gap 1 skipped!)
+                // Part 2 loop 0 [30k,40k) from [30k,40k) (+0): 32k, 36k  (forces NewCombo on first note after jump)
+                // Part 2 loop 1 [40k,50k) from [30k,40k) (+10k): 42k, 46k
+                // Part 2 loop 2 [50k,60k) from [30k,40k) (+20k): 52k, 56k
+                // Outro [60k,80k) from [40k,60k) (+20k): 62k, 66k, 72k, 76k
+                double[] expectedTimes =
+                {
+                    2_000, 6_000,
+                    12_000, 16_000, 22_000, 26_000,
+                    32_000, 36_000, 42_000, 46_000, 52_000, 56_000,
+                    62_000, 66_000, 72_000, 76_000,
+                };
+                Assert.That(playable.HitObjects.Select(o => o.StartTime).ToArray(), Is.EqualTo(expectedTimes));
+                Assert.That(playable.HitObjects.Count, Is.EqualTo(section.TotalObjectCount));
+
+                var part2FirstObj = (OsuHitObject)playable.HitObjects.First(o => Math.Abs(o.StartTime - 32_000) < 0.5);
+                Assert.That(part2FirstObj.NewCombo, Is.True, "Part 2 first note must force NewCombo after skipped gap");
+
+                // Control points switch cleanly to Part 2 BPM=300 at 30_000 despite skipped gap.
+                var cpi = playable.ControlPointInfo;
+                Assert.That(cpi.TimingPointAt(29_500).BeatLength, Is.EqualTo(400).Within(0.01));
+                Assert.That(cpi.TimingPointAt(30_000).BeatLength, Is.EqualTo(300).Within(0.01));
+                Assert.That(cpi.TimingPointAt(40_000).BeatLength, Is.EqualTo(300).Within(0.01));
+                Assert.That(cpi.TimingPointAt(50_000).BeatLength, Is.EqualTo(300).Within(0.01));
+                Assert.That(cpi.TimingPointAt(60_000).BeatLength, Is.EqualTo(600).Within(0.01));
+
+                // Time mapping both ways (skipped gap [20k, 30k) maps forward to seam at 30k).
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(29_900, section), Is.EqualTo(19_900).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(30_000, section), Is.EqualTo(30_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(45_000, section), Is.EqualTo(35_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(65_000, section), Is.EqualTo(45_000).Within(0.01));
+
+                Assert.That(ModPractice.MapOriginalTimeToPractice(15_000, section), Is.EqualTo(15_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(25_000, section), Is.EqualTo(30_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(35_000, section), Is.EqualTo(35_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(45_000, section), Is.EqualTo(65_000).Within(0.01));
+            }
+        }
+
+        [Test]
+        public void TestThreePartsWithGapsOnAndOff()
+        {
+            var ruleset = new OsuRuleset();
+            var threeParts = new[]
+            {
+                new ModPractice.PracticePart(10_000, 15_000, 2), // [10k,15k) -> obj 12k
+                new ModPractice.PracticePart(20_000, 25_000, 3), // [20k,25k) -> obj 22k
+                new ModPractice.PracticePart(40_000, 45_000, 2), // [40k,45k) -> obj 42k
+            };
+
+            // Gaps ON: Intro [0,10k) -> P1x2 [10k,20k) -> G1 [20k,25k) (orig [15k,20k), obj 16k->21k)
+            // -> P2x3 [25k,40k) (obj 22k -> 27k,32k,37k) -> G2 [40k,55k) (orig [25k,40k), objs 26k,32k,36k -> 41k,47k,51k)
+            // -> P3x2 [55k,65k) (obj 42k -> 57k,62k) -> Outro [65k,80k) (orig [45k,60k), objs 46k,52k,56k -> 66k,72k,76k)
+            {
+                var beatmap = buildMultiPartTestBeatmap(ruleset);
+                var mod = new OsuModPractice
+                {
+                    PlayIntro = { Value = true },
+                    PlayGaps = { Value = true },
+                    ContinueAfterLoop = { Value = true },
+                    TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+                };
+                mod.SetParts(threeParts);
+
+                Assert.That(mod.TryResolveSection(beatmap.BeatmapInfo, beatmap, out var section), Is.True);
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+
+                double[] expectedOn =
+                {
+                    2_000, 6_000,
+                    12_000, 17_000,
+                    21_000,
+                    27_000, 32_000, 37_000,
+                    41_000, 47_000, 51_000,
+                    57_000, 62_000,
+                    66_000, 72_000, 76_000,
+                };
+                Assert.That(playable.HitObjects.Select(o => o.StartTime).ToArray(), Is.EqualTo(expectedOn));
+
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(21_000, section), Is.EqualTo(16_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(37_000, section), Is.EqualTo(22_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(47_000, section), Is.EqualTo(32_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(62_000, section), Is.EqualTo(42_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(72_000, section), Is.EqualTo(52_000).Within(0.01));
+
+                Assert.That(ModPractice.MapOriginalTimeToPractice(16_000, section), Is.EqualTo(21_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(22_000, section), Is.EqualTo(27_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(32_000, section), Is.EqualTo(47_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(42_000, section), Is.EqualTo(57_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(52_000, section), Is.EqualTo(72_000).Within(0.01));
+            }
+
+            // Gaps OFF: Intro [0,10k) -> P1x2 [10k,20k) -> P2x3 [20k,35k) -> P3x2 [35k,45k) -> Outro [45k,60k)
+            // Notice cumulative offset is 0 at Outro (20s of extra loops - 20s of skipped gaps = 0)!
+            {
+                var beatmap = buildMultiPartTestBeatmap(ruleset);
+                var mod = new OsuModPractice
+                {
+                    PlayIntro = { Value = true },
+                    PlayGaps = { Value = false },
+                    ContinueAfterLoop = { Value = true },
+                    TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+                };
+                mod.SetParts(threeParts);
+
+                Assert.That(mod.TryResolveSection(beatmap.BeatmapInfo, beatmap, out var section), Is.True);
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+
+                double[] expectedOff =
+                {
+                    2_000, 6_000,
+                    12_000, 17_000,
+                    22_000, 27_000, 32_000,
+                    37_000, 42_000,
+                    46_000, 52_000, 56_000,
+                };
+                Assert.That(playable.HitObjects.Select(o => o.StartTime).ToArray(), Is.EqualTo(expectedOff));
+                Assert.That(section.ExtraDuration, Is.EqualTo(0).Within(0.01));
+
+                // Control points across all 3 parts and outro.
+                var cpi = playable.ControlPointInfo;
+                Assert.That(cpi.TimingPointAt(12_000).BeatLength, Is.EqualTo(400).Within(0.01)); // Part 1
+                Assert.That(cpi.TimingPointAt(22_000).BeatLength, Is.EqualTo(500).Within(0.01)); // Part 2
+                Assert.That(cpi.TimingPointAt(37_000).BeatLength, Is.EqualTo(600).Within(0.01)); // Part 3 (40k..45k)
+                Assert.That(cpi.TimingPointAt(46_000).BeatLength, Is.EqualTo(600).Within(0.01)); // Outro
+
+                // Time mapping both ways.
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(37_000, section), Is.EqualTo(42_000).Within(0.01));
+                Assert.That(ModPractice.MapPracticeTimeToOriginal(42_000, section), Is.EqualTo(42_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(18_000, section), Is.EqualTo(20_000).Within(0.01)); // skipped gap 1 -> P2 seam
+                Assert.That(ModPractice.MapOriginalTimeToPractice(30_000, section), Is.EqualTo(35_000).Within(0.01)); // skipped gap 2 -> P3 seam
+                Assert.That(ModPractice.MapOriginalTimeToPractice(42_000, section), Is.EqualTo(37_000).Within(0.01));
+                Assert.That(ModPractice.MapOriginalTimeToPractice(52_000, section), Is.EqualTo(52_000).Within(0.01));
+            }
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamMultiPartSeamPositionsAndContinuity()
+        {
+            const int sr = 1000; // 1 frame = 1 ms
+            const int channels = 2;
+            const int totalSrcFrames = 10_000;
+            short[] samples = new short[totalSrcFrames * channels];
+
+            // Distinct non-silent levels per 1s band so every seam & continuous region is verifiable.
+            for (int f = 0; f < totalSrcFrames; f++)
+            {
+                short v = (short)(3000 + (f / 1000) * 2000);
+                samples[f * 2] = v;
+                samples[f * 2 + 1] = v;
+            }
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            var twoParts = new[]
+            {
+                new ModPractice.PracticePart(1000, 3000, 2), // [1000,3000) x 2 -> virtual [1000,5000)
+                new ModPractice.PracticePart(5000, 7000, 2), // [5000,7000) x 2
+            };
+
+            // Gaps ON: seams ONLY at repeat boundaries (3000 and 9000); part->gap (5000) and gap->part (7000) are continuous!
+            {
+                var sectionOn = new ModPractice.PracticeSection(twoParts, true, playGaps: true, true, 1, new[] { 1, 1 }, new[] { 1 }, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, sectionOn, crossfadeMs: 40);
+
+                // Total frames = 10000 + 2000 (P1 extra) + 2000 (P2 extra) = 14000.
+                Assert.That(stream.TotalFrames, Is.EqualTo(14_000));
+                Assert.That(stream.SeamFrames, Is.EqualTo(new long[] { 3000, 9000 }));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+                // Around part 1 -> gap 1 (virtual 5000, source 3000): ZERO crossfade blending; exact source samples!
+                for (int offset = -50; offset < 50; offset++)
+                {
+                    int vf = 5000 + offset;
+                    int sf = 3000 + offset;
+                    short actual = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + vf * channels * sizeof(short));
+                    Assert.That(actual, Is.EqualTo(samples[sf * channels]), $"Unexpected alteration across continuous part->gap at offset {offset}");
+                }
+
+                // Around gap 1 -> part 2 (virtual 7000, source 5000): exact source samples!
+                for (int offset = -50; offset < 50; offset++)
+                {
+                    int vf = 7000 + offset;
+                    int sf = 5000 + offset;
+                    short actual = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + vf * channels * sizeof(short));
+                    Assert.That(actual, Is.EqualTo(samples[sf * channels]), $"Unexpected alteration across continuous gap->part at offset {offset}");
+                }
+            }
+
+            // Gaps OFF: seams at part 1 repeat (3000), part 1 -> part 2 jump (5000), and part 2 repeat (7000)!
+            {
+                var sectionOff = new ModPractice.PracticeSection(twoParts, true, playGaps: false, true, 1, new[] { 1, 1 }, new[] { 1 }, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, sectionOff, crossfadeMs: 40);
+
+                // Total frames = 10000 + 2000 + 2000 - 2000 (skipped gap) = 12000.
+                Assert.That(stream.TotalFrames, Is.EqualTo(12_000));
+                Assert.That(stream.SeamFrames, Is.EqualTo(new long[] { 3000, 5000, 7000 }));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+                // At virtual 4990 (pre-fade before part1->part2 jump seam at 5000): outgoing is band 2 (7000), incoming pre-start is band 4 (11000).
+                short blended = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + 4990 * channels * sizeof(short));
+                Assert.That(blended, Is.InRange((short)7100, (short)10900), "Part-to-part jump with gaps off must crossfade");
+
+                // Right at virtual 5000 (downbeat of part 2): full source frame 5000 (band 5 = 13000).
+                short atJump = BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + 5000 * channels * sizeof(short));
+                Assert.That(atJump, Is.EqualTo(samples[5000 * channels]));
+            }
+
+            // Touching parts [1000,3000) x 2 and [3000,5000) x 2 with Gaps OFF: NO seam at 5000 (continuous)!
+            {
+                var touching = new[]
+                {
+                    new ModPractice.PracticePart(1000, 3000, 2),
+                    new ModPractice.PracticePart(3000, 5000, 2),
+                };
+                var sectionTouching = new ModPractice.PracticeSection(touching, true, playGaps: false, true, 1, new[] { 1, 1 }, new[] { 0 }, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, sectionTouching, crossfadeMs: 40);
+
+                Assert.That(stream.SeamFrames, Is.EqualTo(new long[] { 3000, 7000 }));
+            }
+        }
+
+        [Test]
+        public void TestWavCapAndLoopClampingOverSeveralParts()
+        {
+            const int byteRate48 = 48000 * 2 * sizeof(short);
+            const double trackMs = 120_000;
+
+            var parts = new[]
+            {
+                new ModPractice.PracticePart(10_000, 30_000, 400), // 20s x 400 = 8000s
+                new ModPractice.PracticePart(40_000, 70_000, 400), // 30s x 400 = 12000s
+                new ModPractice.PracticePart(80_000, 100_000, 200), // 20s x 200 = 4000s
+            };
+
+            // ComputeMaxLoopsForWavCap for part 0 accounts for parts 1 and 2 already using budget.
+            int singlePartCap = ModPractice.ComputeMaxLoopsForWavCap(trackMs, 10_000, 30_000, true, byteRate48);
+            int multiPartCap0 = ModPractice.ComputeMaxLoopsForWavCap(trackMs, new[]
+            {
+                new ModPractice.PracticePart(10_000, 30_000, 1),
+                new ModPractice.PracticePart(40_000, 70_000, 100), // 3000s used by part 2
+            }, 0, playGaps: true, continueAfterLoop: true, byteRate48);
+            Assert.That(multiPartCap0, Is.LessThan(singlePartCap));
+
+            // ClampPartsToWavCap scales down all parts so total WAV stays strictly below int.MaxValue bytes.
+            var clamped = ModPractice.ClampPartsToWavCap(trackMs, parts, playGaps: true, continueAfterLoop: true, byteRate48);
+            Assert.That(clamped.Length, Is.EqualTo(3));
+            Assert.That(clamped.All(p => p.LoopCount >= 1), Is.True);
+
+            double totalAudioMs = ModPractice.ComputePlayableDurationMs(trackMs, clamped, playIntro: true, playGaps: true, continueAfterLoop: true, rate: 1.0);
+            long totalDataBytes = (long)(totalAudioMs / 1000.0 * byteRate48);
+            Assert.That(totalDataBytes + VirtualLoopedWavStream.WAV_HEADER_SIZE, Is.LessThan(int.MaxValue));
+
+            // Proportions roughly preserved (part 0 and part 1 had 400 loops vs part 2's 200 loops -> ~2:1).
+            Assert.That(clamped[0].LoopCount, Is.GreaterThan(clamped[2].LoopCount));
+            Assert.That(clamped[1].LoopCount, Is.GreaterThan(clamped[2].LoopCount));
+
+            // VirtualLoopedWavStream clamps identically and produces valid RIFF length < int.MaxValue.
+            var pcm48 = new DecodedPcmAudio(new short[48000 * 2 * 120], 48000, 2);
+            var section = new ModPractice.PracticeSection(parts, true, playGaps: true, true, 1, new[] { 1, 1, 1 }, new[] { 1, 1 }, 1, 0);
+            using var wav = new VirtualLoopedWavStream(pcm48, section);
+            Assert.That(wav.Length, Is.LessThan(int.MaxValue));
+            Assert.That(wav.PartLoopCounts, Is.EqualTo(clamped.Select(p => p.LoopCount).ToArray()));
+        }
+
+        [Test]
+        public void TestMultiPartPlayableDurationAndTargetLengthSpread()
+        {
+            const int byteRate48 = 48000 * 2 * sizeof(short);
+            const double trackMs = 120_000;
+
+            // Playable duration with intro, 2 parts, gap, outro, and rate.
+            var parts = new[]
+            {
+                new ModPractice.PracticePart(10_000, 20_000, 2), // 10s x 2 = 20s
+                new ModPractice.PracticePart(40_000, 60_000, 4), // 20s x 4 = 80s
+            };
+            // Intro=10s, P1=20s, Gap=20s, P2=80s, Outro=60s -> 190s (with gaps), 170s (without gaps).
+            Assert.That(ModPractice.ComputePlayableDurationMs(trackMs, parts, true, true, true, 1.0), Is.EqualTo(190_000).Within(0.01));
+            Assert.That(ModPractice.ComputePlayableDurationMs(trackMs, parts, true, false, true, 1.0), Is.EqualTo(170_000).Within(0.01));
+            Assert.That(ModPractice.ComputePlayableDurationMs(trackMs, parts, false, false, false, 1.0), Is.EqualTo(100_000).Within(0.01));
+            Assert.That(ModPractice.ComputePlayableDurationMs(trackMs, parts, false, false, false, 2.0), Is.EqualTo(50_000).Within(0.01));
+
+            // Exact proportional spread: parts=100s (2:4), target parts=250s (no intro/gaps/outro) -> scale 2.5 -> (5, 10).
+            var scaled = ModPractice.ComputeLoopCountsForTargetDuration(trackMs, parts, false, false, false, 250_000, 1.0, byteRate48);
+            Assert.That(scaled, Is.EqualTo(new[] { 5, 10 }));
+
+            // Rounding refinement: two equal 10s parts at (1, 1), target 30s -> total must be 30s (one 2, one 1), not 40s (2, 2).
+            var equalParts = new[]
+            {
+                new ModPractice.PracticePart(10_000, 20_000, 1),
+                new ModPractice.PracticePart(30_000, 40_000, 1),
+            };
+            var refined = ModPractice.ComputeLoopCountsForTargetDuration(trackMs, equalParts, false, false, false, 30_000, 1.0, byteRate48);
+            Assert.That(refined.Sum(), Is.EqualTo(3));
+            Assert.That(refined.All(c => c >= 1), Is.True);
+
+            // Floor-at-1 rebalance: (1, 10) of 10s each = 110s, target 50s -> part 0 stays 1 (10s), part 1 becomes 4 (40s) -> exact 50s.
+            var unbalanced = new[]
+            {
+                new ModPractice.PracticePart(10_000, 20_000, 1),
+                new ModPractice.PracticePart(30_000, 40_000, 10),
+            };
+            var rebalanced = ModPractice.ComputeLoopCountsForTargetDuration(trackMs, unbalanced, false, false, false, 50_000, 1.0, byteRate48);
+            Assert.That(rebalanced, Is.EqualTo(new[] { 1, 4 }));
+
+            // Tiny target clamps every part to 1.
+            var tiny = ModPractice.ComputeLoopCountsForTargetDuration(trackMs, parts, false, false, false, 5_000, 1.0, byteRate48);
+            Assert.That(tiny, Is.EqualTo(new[] { 1, 1 }));
+
+            // Huge target respects WAV cap.
+            var huge = ModPractice.ComputeLoopCountsForTargetDuration(trackMs, parts, true, true, true, 10 * 3_600_000.0, 1.0, byteRate48);
+            var hugeParts = new[] { parts[0] with { LoopCount = huge[0] }, parts[1] with { LoopCount = huge[1] } };
+            double hugeAudioMs = ModPractice.ComputePlayableDurationMs(trackMs, hugeParts, true, true, true, 1.0);
+            Assert.That((long)(hugeAudioMs / 1000.0 * byteRate48) + VirtualLoopedWavStream.WAV_HEADER_SIZE, Is.LessThan(int.MaxValue));
+        }
+
+        [Test]
+        public void TestAdjustRangeForStartAndEndCrossing()
+        {
+            const double mapLen = 60_000;
+
+            // Normal resize without crossing.
+            Assert.That(PracticeSetupOverlay.AdjustRangeForStartChange(10_000, 20_000, 14_000, mapLen), Is.EqualTo((14_000.0, 20_000.0)));
+            Assert.That(PracticeSetupOverlay.AdjustRangeForEndChange(10_000, 20_000, 25_000, mapLen), Is.EqualTo((10_000.0, 25_000.0)));
+
+            // Approaching within MIN_SECTION_MS without crossing keeps the minimum gap.
+            Assert.That(PracticeSetupOverlay.AdjustRangeForStartChange(10_000, 20_000, 19_950, mapLen), Is.EqualTo((19_900.0, 20_000.0)));
+            Assert.That(PracticeSetupOverlay.AdjustRangeForEndChange(10_000, 20_000, 10_050, mapLen), Is.EqualTo((10_000.0, 10_100.0)));
+
+            // Moving start past end shifts the whole section forward keeping its 10s length.
+            Assert.That(PracticeSetupOverlay.AdjustRangeForStartChange(10_000, 20_000, 30_000, mapLen), Is.EqualTo((30_000.0, 40_000.0)));
+            Assert.That(PracticeSetupOverlay.AdjustRangeForStartChange(10_000, 20_000, 20_000, mapLen), Is.EqualTo((20_000.0, 30_000.0)));
+
+            // Moving start past end near map end lands start at target and clamps end to map range.
+            Assert.That(PracticeSetupOverlay.AdjustRangeForStartChange(10_000, 20_000, 55_000, mapLen), Is.EqualTo((55_000.0, 60_000.0)));
+            Assert.That(PracticeSetupOverlay.AdjustRangeForStartChange(10_000, 20_000, 59_950, mapLen), Is.EqualTo((59_900.0, 60_000.0)));
+
+            // Moving end before start shifts the whole section backward keeping its 10s length.
+            Assert.That(PracticeSetupOverlay.AdjustRangeForEndChange(30_000, 40_000, 20_000, mapLen), Is.EqualTo((10_000.0, 20_000.0)));
+            Assert.That(PracticeSetupOverlay.AdjustRangeForEndChange(30_000, 40_000, 30_000, mapLen), Is.EqualTo((20_000.0, 30_000.0)));
+
+            // Moving end before start near 0 lands end at target and clamps start to 0.
+            Assert.That(PracticeSetupOverlay.AdjustRangeForEndChange(30_000, 40_000, 5_000, mapLen), Is.EqualTo((0.0, 5_000.0)));
+            Assert.That(PracticeSetupOverlay.AdjustRangeForEndChange(30_000, 40_000, 50, mapLen), Is.EqualTo((0.0, 100.0)));
+        }
+
+        private static Beatmap buildMultiPartTestBeatmap(OsuRuleset ruleset)
+        {
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo =
+                {
+                    Ruleset = ruleset.RulesetInfo,
+                    Length = 60_000,
+                },
+                ControlPointInfo = new LegacyControlPointInfo(),
+            };
+
+            var cpi = (LegacyControlPointInfo)beatmap.ControlPointInfo;
+            cpi.Add(0, new TimingControlPoint { BeatLength = 500 });
+            cpi.Add(0, new EffectControlPoint { KiaiMode = false });
+            cpi.Add(10_000, new TimingControlPoint { BeatLength = 400 });
+            cpi.Add(10_000, new EffectControlPoint { KiaiMode = true });
+            cpi.Add(20_000, new TimingControlPoint { BeatLength = 500 });
+            cpi.Add(20_000, new EffectControlPoint { KiaiMode = false });
+            cpi.Add(30_000, new TimingControlPoint { BeatLength = 300 });
+            cpi.Add(30_000, new EffectControlPoint { KiaiMode = true });
+            cpi.Add(40_000, new TimingControlPoint { BeatLength = 600 });
+            cpi.Add(40_000, new EffectControlPoint { KiaiMode = false });
+
+            // Two HitCircles in every 10s band: at +2000 and +6000.
+            for (int band = 0; band < 6; band++)
+            {
+                beatmap.HitObjects.Add(new HitCircle { StartTime = band * 10_000 + 2_000, Position = new Vector2(150, 150) });
+                beatmap.HitObjects.Add(new HitCircle { StartTime = band * 10_000 + 6_000, Position = new Vector2(300, 150) });
+            }
+
+            return beatmap;
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamFadeStyles()
+        {
+            const int sr = 10000;
+            const int channels = 2;
+            int totalFrames = sr * 4;
+            short[] samples = new short[totalFrames * channels];
+
+            for (int f = 0; f < totalFrames; f++)
+            {
+                short v = (short)(f < sr * 2 ? 12000 : 18000);
+                samples[f * 2] = v;
+                samples[f * 2 + 1] = v;
+            }
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+
+            ModPractice.PracticeSection makeSection(ModPractice.PracticeFadeStyle style) => new ModPractice.PracticeSection(
+                new[] { new ModPractice.PracticePart(1000, 3000, 2, style) },
+                playIntro: true,
+                playGaps: true,
+                continueAfterLoop: true,
+                introObjectCount: 1,
+                partObjectCounts: new[] { 1 },
+                gapObjectCounts: Array.Empty<int>(),
+                outroObjectCount: 1,
+                clippedObjectCount: 0);
+
+            using var punchy = new VirtualLoopedWavStream(pcm, makeSection(ModPractice.PracticeFadeStyle.Punchy));
+            using var smooth = new VirtualLoopedWavStream(pcm, makeSection(ModPractice.PracticeFadeStyle.Smooth));
+            using var cut = new VirtualLoopedWavStream(pcm, makeSection(ModPractice.PracticeFadeStyle.Cut));
+
+            Assert.That(punchy.PreFadeFrames, Is.EqualTo((long)Math.Round(ModPractice.CROSSFADE_DURATION_MS / 1000.0 * sr)));
+            Assert.That(smooth.PreFadeFrames, Is.EqualTo((long)Math.Round(ModPractice.SMOOTH_CROSSFADE_DURATION_MS / 1000.0 * sr)));
+            Assert.That(cut.PreFadeFrames, Is.EqualTo(0));
+            Assert.That(cut.PostFadeFrames, Is.EqualTo(0));
+
+            // Smooth never exceeds unity gain on a constant full-amplitude signal.
+            short[] constSamples = new short[totalFrames * channels];
+            Array.Fill(constSamples, (short)20000);
+            var constPcm = new DecodedPcmAudio(constSamples, sr, channels);
+
+            using var smoothConst = new VirtualLoopedWavStream(constPcm, makeSection(ModPractice.PracticeFadeStyle.Smooth));
+            byte[] smoothWav = new byte[smoothConst.Length];
+            Assert.That(smoothConst.Read(smoothWav.AsSpan()), Is.EqualTo(smoothWav.Length));
+
+            int seam = 3 * sr;
+            for (int f = seam - (int)smoothConst.PreFadeFrames; f <= seam; f++)
+            {
+                short s = BitConverter.ToInt16(smoothWav, VirtualLoopedWavStream.WAV_HEADER_SIZE + f * channels * sizeof(short));
+                Assert.That(s, Is.LessThanOrEqualTo(20001));
+            }
+
+            // Cut preserves exact outgoing sample right before the seam and incoming sample at the seam.
+            byte[] cutWav = new byte[cut.Length];
+            Assert.That(cut.Read(cutWav.AsSpan()), Is.EqualTo(cutWav.Length));
+            short beforeCut = BitConverter.ToInt16(cutWav, VirtualLoopedWavStream.WAV_HEADER_SIZE + (seam - 1) * channels * sizeof(short));
+            short atCut = BitConverter.ToInt16(cutWav, VirtualLoopedWavStream.WAV_HEADER_SIZE + seam * channels * sizeof(short));
+            Assert.That(beforeCut, Is.EqualTo(18000));
+            Assert.That(atCut, Is.EqualTo(12000));
+        }
+
+        private static DecodedPcmAudio makeStepPcm(int sr, int channels, int seconds)
+        {
+            short[] samples = new short[sr * seconds * channels];
+
+            for (int f = 0; f < sr * seconds; f++)
+            {
+                short v = (short)(f < sr * 2 ? 12000 : 18000);
+                for (int ch = 0; ch < channels; ch++)
+                    samples[f * channels + ch] = v;
+            }
+
+            return new DecodedPcmAudio(samples, sr, channels);
+        }
+
+        private static ModPractice.PracticeSection makeFadeSection(ModPractice.PracticeFadeStyle style) => new ModPractice.PracticeSection(
+            new[] { new ModPractice.PracticePart(1000, 3000, 2, style) },
+            playIntro: true,
+            playGaps: true,
+            continueAfterLoop: true,
+            introObjectCount: 1,
+            partObjectCounts: new[] { 1 },
+            gapObjectCounts: Array.Empty<int>(),
+            outroObjectCount: 1,
+            clippedObjectCount: 0);
+
+        private static short readWavSample(byte[] wav, int frame, int channels)
+            => BitConverter.ToInt16(wav, VirtualLoopedWavStream.WAV_HEADER_SIZE + frame * channels * sizeof(short));
+
+        [Test]
+        public void TestBeatFadeFollowsTimingPoints()
+        {
+            const int sr = 10000;
+            const int channels = 2;
+            var pcm = makeStepPcm(sr, channels, 4);
+            var section = makeFadeSection(ModPractice.PracticeFadeStyle.Beat);
+
+            var cpi150 = new ControlPointInfo();
+            cpi150.Add(0, new TimingControlPoint { BeatLength = 400 });
+
+            // 400 BPM folds into 300 ms (two beats).
+            var cpi400 = new ControlPointInfo();
+            cpi400.Add(0, new TimingControlPoint { BeatLength = 150 });
+
+            using var noTiming = new VirtualLoopedWavStream(pcm, section);
+            using var bpm150 = new VirtualLoopedWavStream(pcm, section, controlPoints: cpi150);
+            using var bpm400 = new VirtualLoopedWavStream(pcm, section, controlPoints: cpi400);
+
+            Assert.That(noTiming.PreFadeFrames, Is.EqualTo(5000));
+            Assert.That(bpm150.PreFadeFrames, Is.EqualTo(4000));
+            Assert.That(bpm400.PreFadeFrames, Is.EqualTo(3000));
+            Assert.That(bpm150.PostFadeFrames, Is.EqualTo(0));
+
+            // Equal-power: both sides at ~0.707 in the middle of the fade.
+            byte[] wav = new byte[bpm150.Length];
+            Assert.That(bpm150.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+            int seam = 3 * sr;
+            Assert.That(readWavSample(wav, seam - 2000, channels), Is.EqualTo((short)Math.Round((12000 + 18000) * Math.Sqrt(0.5))).Within(60));
+            Assert.That(readWavSample(wav, seam, channels), Is.EqualTo(12000));
+            Assert.That(readWavSample(wav, seam - 4100, channels), Is.EqualTo(18000));
+        }
+
+        [Test]
+        public void TestOutInFadeNeverOverlapsParts()
+        {
+            const int sr = 10000;
+            const int channels = 2;
+            var pcm = makeStepPcm(sr, channels, 4);
+
+            using var stream = new VirtualLoopedWavStream(pcm, makeFadeSection(ModPractice.PracticeFadeStyle.OutIn));
+
+            // Default 500 ms beat: half a beat out, a quarter beat in.
+            Assert.That(stream.PreFadeFrames, Is.EqualTo(2500));
+            Assert.That(stream.PostFadeFrames, Is.EqualTo(1250));
+
+            byte[] wav = new byte[stream.Length];
+            Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+            int seam = 3 * sr;
+            Assert.That(readWavSample(wav, seam - 2600, channels), Is.EqualTo(18000));
+            // Only the outgoing part is heard while it fades out (incoming 12000 would push this above 9000).
+            Assert.That(readWavSample(wav, seam - 1250, channels), Is.EqualTo(9000).Within(30));
+            Assert.That(Math.Abs((int)readWavSample(wav, seam - 1, channels)), Is.LessThan(200));
+            Assert.That(Math.Abs((int)readWavSample(wav, seam, channels)), Is.LessThan(200));
+            Assert.That(readWavSample(wav, seam + 1250, channels), Is.EqualTo(12000));
+        }
+
+        [Test]
+        public void TestSmartSeamMovesFadeToMatchingAudio()
+        {
+            const int sr = 10000;
+            const int channels = 2;
+            const int frames = sr * 4;
+            var rng = new Random(1234);
+            short[] samples = new short[frames * channels];
+
+            for (int f = 0; f < frames; f++)
+            {
+                short v = (short)rng.Next(-10000, 10000);
+                samples[f * channels] = v;
+                samples[f * channels + 1] = v;
+            }
+
+            // Section 1000–3000 ms: the jump goes from frame 30000 back to 10000. Make the audio one beat (500 ms) before both
+            // edges identical, so the 160 ms swap should land there instead of right at the jump.
+            const int source_start = 10000;
+            const int source_end = 30000;
+            Array.Copy(samples, (source_start - 6600) * channels, samples, (source_end - 6600) * channels, 1600 * channels);
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            using var stream = new VirtualLoopedWavStream(pcm, makeFadeSection(ModPractice.PracticeFadeStyle.Punchy));
+
+            Assert.That(stream.PreFadeFrames, Is.EqualTo(6600));
+            Assert.That(stream.PostFadeFrames, Is.EqualTo(0));
+
+            byte[] wav = new byte[stream.Length];
+            Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+            // Between the moved swap and the jump, the incoming part's lead-in plays untouched, so the jump itself is seamless.
+            int seam = 3 * sr;
+            for (int d = 1; d <= 4900; d += 7)
+                Assert.That(readWavSample(wav, seam - d, channels), Is.EqualTo(samples[(source_start - d) * channels]));
+
+            Assert.That(readWavSample(wav, seam, channels), Is.EqualTo(samples[source_start * channels]));
+            Assert.That(readWavSample(wav, seam - 6700, channels), Is.EqualTo(samples[(source_end - 6700) * channels]));
+        }
+
+        // Part 4000–10000 ms: long enough for the full band fades at the default 500 ms beat, with real audio in the 2.5 s lead-in.
+        private static ModPractice.PracticeSection makeLongFadeSection(ModPractice.PracticeFadeStyle style) => new ModPractice.PracticeSection(
+            new[] { new ModPractice.PracticePart(4000, 10000, 2, style) },
+            playIntro: true,
+            playGaps: true,
+            continueAfterLoop: true,
+            introObjectCount: 1,
+            partObjectCounts: new[] { 1 },
+            gapObjectCounts: Array.Empty<int>(),
+            outroObjectCount: 1,
+            clippedObjectCount: 0);
+
+        [TestCase(ModPractice.PracticeFadeStyle.Stagger, 9250, 0)]
+        [TestCase(ModPractice.PracticeFadeStyle.Blend, 10000, 2500)]
+        public void TestBandFadeKeepsIdenticalAudioUnchanged(ModPractice.PracticeFadeStyle style, int expectedPre, int expectedPost)
+        {
+            const int sr = 10000;
+            const int channels = 2;
+            short[] samples = new short[sr * 13 * channels];
+            Array.Fill(samples, (short)20000);
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+
+            using var stream = new VirtualLoopedWavStream(pcm, makeLongFadeSection(style));
+
+            Assert.That(stream.PreFadeFrames, Is.EqualTo(expectedPre));
+            Assert.That(stream.PostFadeFrames, Is.EqualTo(expectedPost));
+
+            byte[] wav = new byte[stream.Length];
+            Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+            // Same audio on both sides: the bands add back up to the original, whatever each band does.
+            int seam = 10 * sr;
+            for (int f = seam - expectedPre - 10; f < seam + expectedPost + 10; f++)
+                Assert.That(readWavSample(wav, f, channels), Is.EqualTo(20000).Within(3), $"frame {f}");
+        }
+
+        [Test]
+        public void TestStaggerSwapsVocalsBeforeHighsAndBass()
+        {
+            const int sr = 48000;
+            const int channels = 2;
+            const int frames = sr * 13;
+            short[] samples = new short[frames * channels];
+
+            // Incoming side (before 7 s): 1 kHz tone (mid band). Outgoing side (after 7 s): 80 Hz tone (bass).
+            for (int f = 0; f < frames; f++)
+            {
+                double v = f < sr * 7 ? Math.Sin(2 * Math.PI * 1000 * f / sr) : Math.Sin(2 * Math.PI * 80 * f / sr);
+                samples[f * channels] = samples[f * channels + 1] = (short)(v * 8000);
+            }
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            using var stream = new VirtualLoopedWavStream(pcm, makeLongFadeSection(ModPractice.PracticeFadeStyle.Stagger));
+            byte[] wav = new byte[stream.Length];
+            Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+
+            // Default 500 ms beat: mids blend over 1.35 beats (0.925 s to 0.25 s before the jump), highs and bass over the last 0.5 beat (0.25 s).
+            Assert.That(stream.PreFadeFrames, Is.EqualTo((long)Math.Round(sr * 0.925)));
+
+            int seam = 10 * sr;
+
+            double level(int from, int to, double hz)
+            {
+                double re = 0, im = 0;
+
+                for (int f = from; f < to; f++)
+                {
+                    double t = 2 * Math.PI * hz * f / sr;
+                    re += readWavSample(wav, f, channels) * Math.Cos(t);
+                    im += readWavSample(wav, f, channels) * Math.Sin(t);
+                }
+
+                return 2 * Math.Sqrt(re * re + im * im) / (to - from);
+            }
+
+            // Before the fade: only the outgoing bass, played untouched.
+            int before = seam - (int)(1.0 * sr);
+            Assert.That(readWavSample(wav, before, channels), Is.EqualTo(samples[(10 * sr - (int)(1.0 * sr)) * channels]));
+            Assert.That(level(seam - (int)(1.3 * sr), before, 80), Is.EqualTo(8000).Within(150));
+
+            // Halfway through the vocal blend (midpoint of 0.925 s..0.25 s is 0.5875 s).
+            Assert.That(level(seam - (int)(0.6875 * sr), seam - (int)(0.4875 * sr), 1000), Is.EqualTo(8000 * Math.Sqrt(0.5)).Within(500));
+
+            // Vocals have switched, bass has not started yet.
+            Assert.That(level(seam - (int)(0.25 * sr), seam - (int)(0.22 * sr), 1000), Is.EqualTo(8000).Within(400));
+            Assert.That(level(seam - (int)(0.25 * sr), seam - (int)(0.22 * sr), 80), Is.EqualTo(8000).Within(600));
+
+            // Right before the jump the outgoing bass is almost gone.
+            Assert.That(level(seam - (int)(0.06 * sr), seam - (int)(0.01 * sr), 80), Is.LessThan(800));
+        }
+
+        [Test]
+        public void TestAutosaveRoundTripInvalidFallbackAndTwentyCap()
+        {
+            var settings = osu.Game.LocalPriority.PatchsuSettings.Current;
+            var backup = settings.Get<Dictionary<string, PracticeSetupOverlay.SavedPracticeSetup>>(
+                PracticeSetupOverlay.AUTOSAVE_SETTINGS_SECTION, PracticeSetupOverlay.AUTOSAVE_SETTINGS_KEY);
+
+            try
+            {
+                settings.Set(
+                    PracticeSetupOverlay.AUTOSAVE_SETTINGS_SECTION,
+                    PracticeSetupOverlay.AUTOSAVE_SETTINGS_KEY,
+                    new Dictionary<string, PracticeSetupOverlay.SavedPracticeSetup>());
+
+                var parts = new[]
+                {
+                    new ModPractice.PracticePart(5_000, 15_000, 3, ModPractice.PracticeFadeStyle.Smooth),
+                    new ModPractice.PracticePart(25_000, 35_000, 2, ModPractice.PracticeFadeStyle.Cut),
+                };
+
+                PracticeSetupOverlay.SaveAutosaveSetup(settings, "md5-roundtrip", parts, activeIndex: 1, intro: false, gaps: false, outro: false);
+
+                bool loaded = PracticeSetupOverlay.TryLoadAutosaveSetup(
+                    settings, "md5-roundtrip", mapLengthMs: 60_000,
+                    out var restored, out int activeIndex, out bool intro, out bool gaps, out bool outro);
+
+                Assert.That(loaded, Is.True);
+                Assert.That(restored, Is.EqualTo(parts));
+                Assert.That(activeIndex, Is.EqualTo(1));
+                Assert.That(intro, Is.False);
+                Assert.That(gaps, Is.False);
+                Assert.That(outro, Is.False);
+
+                // Invalid against a shorter beatmap falls back to default.
+                Assert.That(PracticeSetupOverlay.TryLoadAutosaveSetup(
+                    settings, "md5-roundtrip", mapLengthMs: 20_000,
+                    out _, out _, out _, out _, out _), Is.False);
+
+                // Cap at 20 most recent beatmaps (oldest evicted).
+                for (int i = 0; i < 25; i++)
+                {
+                    PracticeSetupOverlay.SaveAutosaveSetup(
+                        settings, $"md5-cap-{i}",
+                        new[] { new ModPractice.PracticePart(1_000, 5_000, 1) },
+                        activeIndex: 0, intro: true, gaps: true, outro: true);
+                }
+
+                var stored = settings.Get<Dictionary<string, PracticeSetupOverlay.SavedPracticeSetup>>(
+                    PracticeSetupOverlay.AUTOSAVE_SETTINGS_SECTION, PracticeSetupOverlay.AUTOSAVE_SETTINGS_KEY);
+
+                Assert.That(stored, Is.Not.Null);
+                Assert.That(stored!.Count, Is.EqualTo(PracticeSetupOverlay.MAX_AUTOSAVE_ENTRIES));
+                Assert.That(stored.ContainsKey("md5-roundtrip"), Is.False);
+                Assert.That(stored.ContainsKey("md5-cap-4"), Is.False);
+                Assert.That(stored.ContainsKey("md5-cap-5"), Is.True);
+                Assert.That(stored.ContainsKey("md5-cap-24"), Is.True);
+            }
+            finally
+            {
+                settings.Set(
+                    PracticeSetupOverlay.AUTOSAVE_SETTINGS_SECTION,
+                    PracticeSetupOverlay.AUTOSAVE_SETTINGS_KEY,
+                    backup ?? new Dictionary<string, PracticeSetupOverlay.SavedPracticeSetup>());
+            }
+        }
+
+        [Test]
+        public void TestClippedObjectWarningText()
+        {
+            Assert.That(new[] { 1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112 }.Select(ModPractice.FormatOrdinal),
+                Is.EqualTo(new[] { "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th", "112th" }));
+
+            var onePart = new List<ModPractice.ClippedObject>
+            {
+                new ModPractice.ClippedObject(0, 30_500),
+                new ModPractice.ClippedObject(1, 38_200),
+                new ModPractice.ClippedObject(1, 41_000),
+            };
+
+            Assert.That(ModPractice.BuildClippedObjectWarning(onePart, 1), Is.EqualTo(
+                "1 slider/spinner(s) at 0:30 cross the start section boundary and will be skipped.\n"
+                + "2 slider/spinner(s) at 0:38, 0:41 cross the end section boundary and will be skipped."));
+
+            var multiPart = new List<ModPractice.ClippedObject>
+            {
+                new ModPractice.ClippedObject(3, 38_000),
+                new ModPractice.ClippedObject(4, 50_000),
+            };
+
+            Assert.That(ModPractice.BuildClippedObjectWarning(multiPart, 3), Is.EqualTo(
+                "1 slider/spinner(s) at 0:38 cross the end section boundary of 2nd and will be skipped.\n"
+                + "1 slider/spinner(s) at 0:50 cross the start section boundary of 3rd and will be skipped."));
+
+            Assert.That(ModPractice.BuildClippedObjectWarning(new List<ModPractice.ClippedObject>(), 2), Is.Empty);
+        }
+
+        [Test]
+        public void TestCollectClippedObjectsByBoundary()
+        {
+            var beatmap = new Beatmap { BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo } };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            beatmap.HitObjects.Add(new Spinner { StartTime = 1_000, EndTime = 6_000 }); // intro, crosses part 1 start
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 7_000 });
+            beatmap.HitObjects.Add(new Spinner { StartTime = 9_000, EndTime = 12_000 }); // part 1, crosses part 1 end
+            beatmap.HitObjects.Add(new Spinner { StartTime = 13_000, EndTime = 16_000 }); // gap, crosses part 2 start
+            beatmap.HitObjects.Add(new Spinner { StartTime = 17_000, EndTime = 18_000 }); // inside part 2
+
+            var parts = new[]
+            {
+                new ModPractice.PracticePart(5_000, 10_000, 1),
+                new ModPractice.PracticePart(15_000, 20_000, 1),
+            };
+
+            var result = new List<ModPractice.ClippedObject>();
+            ModPractice.CollectClippedObjects(beatmap, parts, result);
+
+            Assert.That(result, Is.EqualTo(new[]
+            {
+                new ModPractice.ClippedObject(0, 1_000),
+                new ModPractice.ClippedObject(1, 9_000),
+                new ModPractice.ClippedObject(2, 13_000),
+            }));
+
+            Assert.That(ModPractice.BuildClippedObjectWarning(result, parts.Length), Is.EqualTo(
+                "1 slider/spinner(s) at 0:01 cross the start section boundary of 1st and will be skipped.\n"
+                + "1 slider/spinner(s) at 0:09 cross the end section boundary of 1st and will be skipped.\n"
+                + "1 slider/spinner(s) at 0:13 cross the start section boundary of 2nd and will be skipped."));
+
+            var section = ModPractice.AnalyzeSection(beatmap, parts, playIntro: true, playGaps: true, continueAfterLoop: true);
+            Assert.That(result.Count, Is.EqualTo(section.ClippedObjectCount));
+        }
+    }
+}

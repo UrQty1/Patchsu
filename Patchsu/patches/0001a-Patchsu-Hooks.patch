@@ -436,10 +436,10 @@ index ca544aa332..dfd600d06b 100644
          }
  
 diff --git a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
-index deb2a18b28..e2330ef401 100644
+index deb2a18b28..ce0ddaccf0 100644
 --- a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
 +++ b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
-@@ -101,6 +101,10 @@ private void updateText()
+@@ -101,10 +101,17 @@ private void updateText()
                  case MenuItemType.Highlighted:
                      text.Colour = Color4Extensions.FromHex(@"ffcc22");
                      break;
@@ -450,6 +450,13 @@ index deb2a18b28..e2330ef401 100644
              }
  
              hotkey.Hotkey = osuMenuItem?.Hotkey ?? default;
+             hotkey.Alpha = EqualityComparer<Hotkey>.Default.Equals(hotkey.Hotkey, default) ? 0 : 1;
++
++            if (osuMenuItem?.CustomColour is Color4 customColour)
++                text.Colour = customColour;
+         }
+ 
+         protected override void UpdateAfterChildren()
 diff --git a/osu.Game/Graphics/UserInterface/MenuItemType.cs b/osu.Game/Graphics/UserInterface/MenuItemType.cs
 index 0269f2cb57..051fc64bb5 100644
 --- a/osu.Game/Graphics/UserInterface/MenuItemType.cs
@@ -465,6 +472,30 @@ index 0269f2cb57..051fc64bb5 100644
 +        Positive,
      }
  }
+diff --git a/osu.Game/Graphics/UserInterface/OsuMenuItem.cs b/osu.Game/Graphics/UserInterface/OsuMenuItem.cs
+index 0fbe4bf877..a68e7de978 100644
+--- a/osu.Game/Graphics/UserInterface/OsuMenuItem.cs
++++ b/osu.Game/Graphics/UserInterface/OsuMenuItem.cs
+@@ -5,6 +5,7 @@
+ using osu.Framework.Graphics.Sprites;
+ using osu.Framework.Graphics.UserInterface;
+ using osu.Framework.Localisation;
++using osuTK.Graphics;
+ 
+ namespace osu.Game.Graphics.UserInterface
+ {
+@@ -16,6 +17,11 @@ public class OsuMenuItem : MenuItem
+ 
+         public IconUsage Icon { get; init; }
+ 
++        /// <summary>
++        /// Patchsu: optional custom colour override for menu items without adding a new <see cref="MenuItemType"/>.
++        /// </summary>
++        public Color4? CustomColour { get; init; }
++
+         public OsuMenuItem(LocalisableString text, MenuItemType type = MenuItemType.Standard)
+             : this(text, type, null)
+         {
 diff --git a/osu.Game/LocalPriority/PatchSettings.cs b/osu.Game/LocalPriority/PatchSettings.cs
 new file mode 100644
 index 0000000000..d2669cdba4
@@ -894,8 +925,17 @@ index 0000000000..507d893adb
 +        }
 +    }
 +}
+diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
+index d4a258a307..39cfde3bf2 100644
+--- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
++++ b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
+@@ -208,3 +208,3 @@ protected override void Dispose(bool isDisposing)
+ 
+-    public record LeaderboardCriteria(
++    public partial record LeaderboardCriteria(
+         BeatmapInfo? Beatmap,
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index a5e1f93176..948a5cf4de 100644
+index a5e1f93176..1718ea8c3a 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -551,6 +551,9 @@ public override void SetHost(GameHost host)
@@ -908,7 +948,26 @@ index a5e1f93176..948a5cf4de 100644
              LocalConfig ??= UseDevelopmentServer
                  ? new DevelopmentOsuConfigManager(Storage)
                  : new OsuConfigManager(Storage);
-@@ -797,6 +800,7 @@ protected override void Dispose(bool isDisposing)
+@@ -735,11 +738,17 @@ private void onRulesetChanged(ValueChangedEvent<RulesetInfo> r)
+             {
+                 foreach (ModType type in Enum.GetValues<ModType>())
+                 {
+-                    dict[type] = instance.GetModsFor(type)
++                    dict[type] = instance.GetAllModsFor(type)
+                                          // Rulesets should never return null mods, but let's be defensive just in case.
+                                          // ReSharper disable once ConditionIsAlwaysTrueOrFalse
+                                          .Where(mod => mod != null)
+                                          .ToList();
++
++                    foreach (var mod in dict[type])
++                    {
++                        if (mod is INoPerformanceMod)
++                            NoPerformanceMods.RegisterAcronym(mod.Acronym);
++                    }
+                 }
+             }
+             catch (Exception e)
+@@ -797,6 +806,7 @@ protected override void Dispose(bool isDisposing)
  
              RulesetStore?.Dispose();
              LocalConfig?.Dispose();
@@ -916,8 +975,21 @@ index a5e1f93176..948a5cf4de 100644
  
              beatmapUpdater?.Dispose();
  
+diff --git a/osu.Game/Overlays/BeatmapSet/LeaderboardModSelector.cs b/osu.Game/Overlays/BeatmapSet/LeaderboardModSelector.cs
+index 9c8f810607..6413a1a97c 100644
+--- a/osu.Game/Overlays/BeatmapSet/LeaderboardModSelector.cs
++++ b/osu.Game/Overlays/BeatmapSet/LeaderboardModSelector.cs
+@@ -65,7 +65,7 @@ private void onRulesetChanged(ValueChangedEvent<IRulesetInfo> ruleset)
+                 return;
+ 
+             modsContainer.Add(new ModButton(new ModNoMod()));
+-            modsContainer.AddRange(rulesetInstance.AllMods.Where(m => m.UserPlayable).Select(m => new ModButton(m)));
++            modsContainer.AddRange(rulesetInstance.AllMods.Where(m => m.UserPlayable && m is not INoPerformanceMod).Select(m => new ModButton(m)));
+ 
+             modsContainer.ForEach(button =>
+             {
 diff --git a/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs b/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs
-index 3ac541eaa3..675ce90b9c 100644
+index 3ac541eaa3..e45d4fb3e4 100644
 --- a/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs
 +++ b/osu.Game/Overlays/Mods/IncompatibilityDisplayingTooltip.cs
 @@ -11,6 +11,7 @@
@@ -942,7 +1014,7 @@ index 3ac541eaa3..675ce90b9c 100644
 +            incompatibleMods.Value = allMods.Where(m => m is Mod candidate
 +                                                        && candidate.GetType() != mod.GetType()
 +                                                        && candidate.HasImplementation
-+                                                        && (candidate.Type != ModType.System || candidate.UserPlayable)
++                                                        && (candidate.Type != ModType.System || (candidate.UserPlayable && candidate is not INoPerformanceMod))
 +                                                        && ModUtils.AreIncompatible(mod, candidate))
 +                                            .Select(m => m.CreateInstance())
 +                                            .ToList();
@@ -1252,10 +1324,10 @@ index 42b520ab26..6e381153a1 100644
          /// </summary>
 diff --git a/osu.Game/Rulesets/Mods/IAppliesAfterMods.cs b/osu.Game/Rulesets/Mods/IAppliesAfterMods.cs
 new file mode 100644
-index 0000000000..5df7e3064a
+index 0000000000..271e18feea
 --- /dev/null
 +++ b/osu.Game/Rulesets/Mods/IAppliesAfterMods.cs
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,70 @@
 +// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 +// See the LICENCE file in the repository root for full licence text.
 +
@@ -1264,6 +1336,13 @@ index 0000000000..5df7e3064a
 +
 +namespace osu.Game.Rulesets.Mods
 +{
++    /// <summary>
++    /// Patchsu: marks a mod that must run before other mods of the same stage, whatever order they were selected in.
++    /// </summary>
++    public interface IAppliesBeforeMods
++    {
++    }
++
 +    /// <summary>
 +    /// Patchsu: a mod that has to be applied after some other mods of the same stage, whatever order they were selected in.
 +    /// Only a selection that holds such a pair is reordered; every other selection keeps its order.
@@ -1275,10 +1354,28 @@ index 0000000000..5df7e3064a
 +        static IEnumerable<T> InApplicationOrder<T>(IReadOnlyList<Mod> mods)
 +            where T : class
 +        {
-+            if (!mods.Any(static m => m is IAppliesAfterMods and T))
++            if (!mods.Any(static m => m is (IAppliesAfterMods or IAppliesBeforeMods) and T))
 +                return mods.OfType<T>();
 +
 +            var ordered = mods.Where(static m => m is T).ToList();
++
++            // Move IAppliesBeforeMods mods stably to the front before applying IAppliesAfterMods rules.
++            int frontInsert = 0;
++
++            for (int i = 0; i < ordered.Count; i++)
++            {
++                if (ordered[i] is not IAppliesBeforeMods)
++                    continue;
++
++                if (i != frontInsert)
++                {
++                    var moved = ordered[i];
++                    ordered.RemoveAt(i);
++                    ordered.Insert(frontInsert, moved);
++                }
++
++                frontInsert++;
++            }
 +
 +            // Move each such mod right after the last mod it has to follow. Bounded, in case two mods ask to follow each other.
 +            for (int i = 0, moves = 0; i < ordered.Count && moves <= ordered.Count * ordered.Count; i++)
@@ -1334,6 +1431,112 @@ index 0000000000..3edae007de
 +        }
 +    }
 +}
+diff --git a/osu.Game/Rulesets/Mods/INoPerformanceMod.cs b/osu.Game/Rulesets/Mods/INoPerformanceMod.cs
+new file mode 100644
+index 0000000000..e8f3416fe7
+--- /dev/null
++++ b/osu.Game/Rulesets/Mods/INoPerformanceMod.cs
+@@ -0,0 +1,100 @@
++// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
++// See the LICENCE file in the repository root for full licence text.
++
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading;
++using osu.Game.Scoring;
++
++namespace osu.Game.Rulesets.Mods
++{
++    /// <summary>
++    /// Patchsu: marks a mod that awards no performance points and must be excluded from aggregated totals,
++    /// profiles, PP sorting, carousel top-rank, and personal bests (e.g. Practice mode),
++    /// while individual score views may still calculate and display informational PP.
++    /// </summary>
++    public interface INoPerformanceMod : IMod
++    {
++    }
++
++    /// <summary>
++    /// Patchsu: lock-free fast lookup for <see cref="INoPerformanceMod"/> acronyms across Realm scores and UI paths.
++    /// </summary>
++    public static class NoPerformanceMods
++    {
++        private static readonly Lock registration_lock = new Lock();
++        private const string practice_acronym = @"PR";
++        private static readonly HashSet<string> registered_acronyms = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { practice_acronym };
++
++        private static volatile string[] acronymSnapshot = new[] { practice_acronym };
++        private static volatile string[] jsonTokenSnapshot = new[] { $"\"acronym\":\"{practice_acronym}\"" };
++
++        public static void RegisterAcronym(string acronym)
++        {
++            if (string.IsNullOrWhiteSpace(acronym))
++                return;
++
++            lock (registration_lock)
++            {
++                if (!registered_acronyms.Add(acronym))
++                    return;
++
++                acronymSnapshot = registered_acronyms.ToArray();
++                jsonTokenSnapshot = registered_acronyms.Select(a => $"\"acronym\":\"{a}\"").ToArray();
++            }
++        }
++
++        public static bool IsNoPerformanceAcronym(string? acronym)
++        {
++            if (string.IsNullOrEmpty(acronym))
++                return false;
++
++            string[] snapshot = acronymSnapshot;
++
++            for (int i = 0; i < snapshot.Length; i++)
++            {
++                if (string.Equals(snapshot[i], acronym, StringComparison.OrdinalIgnoreCase))
++                    return true;
++            }
++
++            return false;
++        }
++
++        public static bool IsNoPerformanceModsJson(string? modsJson)
++        {
++            if (string.IsNullOrEmpty(modsJson) || modsJson == "[]")
++                return false;
++
++            string[] tokens = jsonTokenSnapshot;
++
++            for (int i = 0; i < tokens.Length; i++)
++            {
++                if (modsJson.Contains(tokens[i], StringComparison.OrdinalIgnoreCase))
++                    return true;
++            }
++
++            return false;
++        }
++
++        public static bool IsNoPerformanceScore(IScoreInfo? score)
++        {
++            if (score == null)
++                return false;
++
++            if (score is ScoreInfo scoreInfo)
++                return IsNoPerformanceModsJson(scoreInfo.ModsJson);
++
++            foreach (var mod in score.Mods)
++            {
++                if (IsNoPerformanceAcronym(mod.Acronym))
++                    return true;
++            }
++
++            return false;
++        }
++
++        public static IEnumerable<ScoreInfo> DemoteScores(IEnumerable<ScoreInfo> scores)
++            => scores.OrderBy(s => IsNoPerformanceScore(s) ? 1 : 0);
++    }
++}
 diff --git a/osu.Game/Rulesets/Mods/IPreparesInPlayerLoader.cs b/osu.Game/Rulesets/Mods/IPreparesInPlayerLoader.cs
 new file mode 100644
 index 0000000000..be70406128
@@ -1376,14 +1579,221 @@ index 0000000000..be70406128
 +        Drawable? CreateLoaderPreparation(Player player, Action onComplete);
 +    }
 +}
+diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
+index 3ff18386ef..00798e50d1 100644
+--- a/osu.Game/Rulesets/Ruleset.cs
++++ b/osu.Game/Rulesets/Ruleset.cs
+@@ -96,7 +96,7 @@ public IEnumerable<IMod> AllMods
+         /// </remarks>
+         public IEnumerable<Mod> CreateAllMods() => Enum.GetValues<ModType>()
+                                                        // Confine all mods of each mod type into a single IEnumerable<Mod>
+-                                                       .SelectMany(GetModsFor)
++                                                       .SelectMany(GetAllModsFor)
+                                                        // Filter out all null mods
+                                                        // This is to handle old rulesets which were doing mods bad. Can be removed at some point we are sure nulls will not appear here.
+                                                        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+@@ -132,6 +132,17 @@ public IEnumerable<Mod> CreateAllMods() => Enum.GetValues<ModType>()
+         /// </remarks>
+         public abstract IEnumerable<Mod> GetModsFor(ModType type);
+ 
++        /// <summary>
++        /// Patchsu: extra system mods registered outside <see cref="GetModsFor"/> so feature patches don't collide on its System array.
++        /// </summary>
++        protected virtual IEnumerable<Mod> GetExtraSystemMods() => Array.Empty<Mod>();
++
++        /// <summary>
++        /// Patchsu: returns all mods for <paramref name="type"/>, including <see cref="GetExtraSystemMods"/> for <see cref="ModType.System"/>.
++        /// </summary>
++        public IEnumerable<Mod> GetAllModsFor(ModType type) =>
++            type == ModType.System ? GetModsFor(type).Concat(GetExtraSystemMods()) : GetModsFor(type);
++
+         /// <summary>
+         /// Converts mods from legacy enum values. Do not override if you're not a legacy ruleset.
+         /// </summary>
+diff --git a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
+index 0dbb5b2000..5b5056e818 100644
+--- a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
++++ b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
+@@ -201,6 +201,31 @@ public Dictionary<HitResult, int> MaximumStatistics
+         private readonly List<HitEvent> hitEvents = new List<HitEvent>();
+         private HitObject? lastHitObject;
+ 
++        // Patchsu: optional custom total score override (e.g. Practice mode), using judged top-level hit objects, current rank and accuracy.
++        private Func<int, ScoreRank, double, long>? customTotalScoreCalculator;
++        private HashSet<HitObject>? topLevelHitObjects;
++        private int judgedTopLevelHitObjects;
++
++        internal bool HasCustomTotalScore => customTotalScoreCalculator != null;
++
++        internal void SetCustomTotalScoreCalculator(Func<int, ScoreRank, double, long>? calculator)
++        {
++            customTotalScoreCalculator = calculator;
++            rebuildTopLevelHitObjects();
++            updateScore();
++        }
++
++        private void rebuildTopLevelHitObjects()
++        {
++            if (customTotalScoreCalculator == null || Beatmap.Value == null)
++            {
++                topLevelHitObjects = null;
++                return;
++            }
++
++            topLevelHitObjects = new HashSet<HitObject>(Beatmap.Value.HitObjects, ReferenceEqualityComparer.Instance);
++        }
++
+         public bool ApplyNewJudgementsWhenFailed { get; set; }
+ 
+         public ScoreProcessor(Ruleset ruleset)
+@@ -231,6 +256,7 @@ public override void ApplyBeatmap(IBeatmap beatmap)
+             // failing to calculate the correct score multiplier *before* autoplay simulation would result in
+             // storing the incorrect value of `MaximumTotalScore`.
+             Beatmap.Value = beatmap;
++            rebuildTopLevelHitObjects();
+ 
+             base.ApplyBeatmap(beatmap);
+             beatmapApplied = true;
+@@ -244,6 +270,9 @@ protected sealed override void ApplyResultInternal(JudgementResult result)
+             if (result.FailedAtJudgement && !ApplyNewJudgementsWhenFailed)
+                 return;
+ 
++            if (topLevelHitObjects != null && result.Judgement.GetType().Name != @"ExtraJudgement" && topLevelHitObjects.Contains(result.HitObject))
++                judgedTopLevelHitObjects++;
++
+             ScoreResultCounts[result.Type] = ScoreResultCounts.GetValueOrDefault(result.Type) + 1;
+ 
+             if (result.Type.IncreasesCombo())
+@@ -306,6 +335,9 @@ protected sealed override void RevertResultInternal(JudgementResult result)
+             if (result.FailedAtJudgement && !ApplyNewJudgementsWhenFailed)
+                 return;
+ 
++            if (topLevelHitObjects != null && result.Judgement.GetType().Name != @"ExtraJudgement" && topLevelHitObjects.Contains(result.HitObject))
++                judgedTopLevelHitObjects = Math.Max(0, judgedTopLevelHitObjects - 1);
++
+             ScoreResultCounts[result.Type] = ScoreResultCounts.GetValueOrDefault(result.Type) - 1;
+ 
+             if (result.Judgement.MaxResult.AffectsAccuracy())
+@@ -394,6 +426,15 @@ private void updateScore()
+             MinimumAccuracy.Value = maximumBaseScore > 0 ? currentBaseScore / maximumBaseScore : 0;
+             MaximumAccuracy.Value = maximumBaseScore > 0 ? (currentBaseScore + (maximumBaseScore - currentMaximumBaseScore)) / maximumBaseScore : 1;
+ 
++            if (customTotalScoreCalculator != null)
++            {
++                updateRank();
++                long customScore = customTotalScoreCalculator(judgedTopLevelHitObjects, rank.Value, Accuracy.Value);
++                TotalScoreWithoutMods.Value = customScore;
++                TotalScore.Value = customScore;
++                return;
++            }
++
+             double comboProgress = maximumComboPortion > 0 ? currentComboPortion / maximumComboPortion : 1;
+             double accuracyProgress = maximumAccuracyJudgementCount > 0 ? (double)currentAccuracyJudgementCount / maximumAccuracyJudgementCount : 1;
+ 
+@@ -466,6 +507,7 @@ protected override void Reset(bool storeResults)
+             currentAccuracyJudgementCount = 0;
+             currentComboPortion = 0;
+             currentBonusPortion = 0;
++            judgedTopLevelHitObjects = 0;
+ 
+             TotalScore.Value = 0;
+             Accuracy.Value = 1;
+@@ -528,6 +570,19 @@ public override void ResetFromReplayFrame(ReplayFrame frame)
+ 
+             SetScoreProcessorStatistics(frame.Header.ScoreProcessorStatistics);
+ 
++            if (customTotalScoreCalculator != null)
++            {
++                int basicJudgements = 0;
++
++                foreach ((HitResult hitResult, int count) in frame.Header.Statistics)
++                {
++                    if (hitResult.IsBasic())
++                        basicJudgements += count;
++                }
++
++                judgedTopLevelHitObjects = basicJudgements;
++            }
++
+             updateScore();
+ 
+             OnResetFromReplayFrame?.Invoke();
+diff --git a/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs b/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs
+index bdc9964828..11519b80d2 100644
+--- a/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs
++++ b/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs
+@@ -5,6 +5,7 @@
+ using System.Collections.Generic;
+ using System.Linq;
+ using osu.Game.Online.Rooms;
++using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Scoring;
+ 
+ namespace osu.Game.Scoring.Legacy
+@@ -12,10 +13,20 @@ namespace osu.Game.Scoring.Legacy
+     public static class ScoreInfoExtensions
+     {
+         public static long GetDisplayScore(this ScoreProcessor scoreProcessor, ScoringMode mode)
+-            => getDisplayScore(scoreProcessor.Ruleset.RulesetInfo.OnlineID, scoreProcessor.TotalScore.Value, mode, scoreProcessor.MaximumStatistics);
++        {
++            if (scoreProcessor.HasCustomTotalScore)
++                return scoreProcessor.TotalScore.Value;
++
++            return getDisplayScore(scoreProcessor.Ruleset.RulesetInfo.OnlineID, scoreProcessor.TotalScore.Value, mode, scoreProcessor.MaximumStatistics);
++        }
+ 
+         public static long GetDisplayScore(this IScoreInfo scoreInfo, ScoringMode mode)
+-            => getDisplayScore(scoreInfo.Ruleset.OnlineID, scoreInfo.TotalScore, mode, scoreInfo.MaximumStatistics);
++        {
++            if (NoPerformanceMods.IsNoPerformanceScore(scoreInfo))
++                return scoreInfo.TotalScore;
++
++            return getDisplayScore(scoreInfo.Ruleset.OnlineID, scoreInfo.TotalScore, mode, scoreInfo.MaximumStatistics);
++        }
+ 
+         // TODO: implement `IScoreInfo` on `MultiplayerScore` and remove this overload
+         public static long GetDisplayScore(this MultiplayerScore multiplayerScore, ScoringMode mode)
+diff --git a/osu.Game/Scoring/ScoreInfoExtensions.cs b/osu.Game/Scoring/ScoreInfoExtensions.cs
+index 4d7685aec9..9c60178e3b 100644
+--- a/osu.Game/Scoring/ScoreInfoExtensions.cs
++++ b/osu.Game/Scoring/ScoreInfoExtensions.cs
+@@ -8,6 +8,7 @@
+ using osu.Game.Models;
+ using osu.Game.Online.API.Requests.Responses;
+ using osu.Game.Online.Leaderboards;
++using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Scoring;
+ using Realms;
+ 
+@@ -26,7 +27,8 @@ public static class ScoreInfoExtensions
+         /// <param name="scores">The array of <see cref="ScoreInfo"/>s to reorder.</param>
+         /// <returns>The given <paramref name="scores"/> ordered by decreasing total score.</returns>
+         public static IEnumerable<ScoreInfo> OrderByTotalScore(this IEnumerable<ScoreInfo> scores)
+-            => scores.OrderByDescending(s => s.TotalScore)
++            => scores.OrderBy(NoPerformanceMods.IsNoPerformanceScore)
++                     .ThenByDescending(s => s.TotalScore)
+                      .ThenBy(s => s.OnlineID)
+                      // Local scores may not have an online ID. Fall back to date in these cases.
+                      .ThenBy(s => s.Date);
+@@ -38,6 +40,9 @@ public static IEnumerable<ScoreInfo> OrderByTotalScore(this IEnumerable<ScoreInf
+         /// <param name="leaderboardSortMode">The attribute to sort the scores by.</param>
+         /// <returns>The given <paramref name="scores"/> ordered by the selected mode.</returns>
+         public static IEnumerable<ScoreInfo> OrderByCriteria(this IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
++            => NoPerformanceMods.DemoteScores(orderByCriteriaCore(scores, leaderboardSortMode));
++
++        private static IEnumerable<ScoreInfo> orderByCriteriaCore(IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
+         {
+             switch (leaderboardSortMode)
+             {
 diff --git a/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs b/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs
-index fedeadcb35..82a2bbe55a 100644
+index fedeadcb35..6a760a6551 100644
 --- a/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs
 +++ b/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs
-@@ -4,8 +4,10 @@
+@@ -4,8 +4,11 @@
  #nullable disable
  
  using System.Collections.Generic;
++using System.Linq;
 +using System.Threading;
  using osu.Framework.Allocation;
  using osu.Framework.Bindables;
@@ -1391,7 +1801,7 @@ index fedeadcb35..82a2bbe55a 100644
  using osu.Framework.Graphics;
  using osu.Framework.Graphics.Containers;
  using osu.Framework.Graphics.Shapes;
-@@ -18,6 +20,7 @@
+@@ -18,6 +21,7 @@
  using osu.Game.Graphics.UserInterface;
  using osu.Game.Localisation;
  using osu.Game.Resources.Localisation.Web;
@@ -1399,7 +1809,7 @@ index fedeadcb35..82a2bbe55a 100644
  using osu.Game.Rulesets.Mods;
  using osu.Game.Screens.Play.HUD;
  using osuTK;
-@@ -35,6 +38,12 @@ public partial class BeatmapMetadataDisplay : Container
+@@ -35,6 +39,12 @@ public partial class BeatmapMetadataDisplay : Container
          private readonly Drawable logoFacade;
          private LoadingSpinner loading;
          private Drawable blockingLoadLayer;
@@ -1412,7 +1822,7 @@ index fedeadcb35..82a2bbe55a 100644
  
          public IBindable<IReadOnlyList<Mod>> Mods => mods;
  
-@@ -42,13 +51,22 @@ public bool Loading
+@@ -42,13 +52,22 @@ public bool Loading
          {
              set
              {
@@ -1439,7 +1849,7 @@ index fedeadcb35..82a2bbe55a 100644
          private bool userBlocked;
  
          public bool UserBlocked
-@@ -59,22 +77,75 @@ public bool UserBlocked
+@@ -59,22 +78,75 @@ public bool UserBlocked
                      return;
  
                  userBlocked = value;
@@ -1478,14 +1888,14 @@ index fedeadcb35..82a2bbe55a 100644
 +                blockingLoadBackground.Colour = colours.YellowDarker;
 +                blockingLoadText.Text = preparationText.Value;
 +            }
- 
--                if (userBlocked)
++
 +            if (shouldShow == blockingLayerShown)
 +                return;
 +
 +            blockingLayerShown = shouldShow;
 +            blockingLoadLayer.ClearTransforms();
-+
+ 
+-                if (userBlocked)
 +            if (shouldShow)
 +            {
 +                using (BeginDelayedSequence(500))
@@ -1527,17 +1937,21 @@ index fedeadcb35..82a2bbe55a 100644
              }
          }
  
-@@ -87,7 +158,9 @@ public BeatmapMetadataDisplay(IWorkingBeatmap beatmap, Bindable<IReadOnlyList<Mo
+@@ -87,7 +159,13 @@ public BeatmapMetadataDisplay(IWorkingBeatmap beatmap, Bindable<IReadOnlyList<Mo
              this.mods.BindTo(mods);
          }
  
++        [Resolved(CanBeNull = true)]
++        private IBindable<RulesetInfo> ruleset { get; set; }
++
 +        private BeatmapDifficultyCache difficultyCache;
          private IBindable<StarDifficulty> starDifficulty;
 +        private CancellationTokenSource difficultyCancellationSource;
++        private bool useExplicitModsDifficulty;
  
          private FillFlowContainer versionFlow;
          private StarRatingDisplay starRatingDisplay;
-@@ -95,6 +168,8 @@ public BeatmapMetadataDisplay(IWorkingBeatmap beatmap, Bindable<IReadOnlyList<Mo
+@@ -95,6 +173,8 @@ public BeatmapMetadataDisplay(IWorkingBeatmap beatmap, Bindable<IReadOnlyList<Mo
          [BackgroundDependencyLoader]
          private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours)
          {
@@ -1546,7 +1960,7 @@ index fedeadcb35..82a2bbe55a 100644
              var metadata = beatmap.BeatmapInfo.Metadata;
  
              AutoSizeAxes = Axes.Both;
-@@ -156,13 +231,13 @@ private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours)
+@@ -156,13 +236,13 @@ private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours)
                                      Alpha = 0,
                                      Children = new Drawable[]
                                      {
@@ -1562,33 +1976,41 @@ index fedeadcb35..82a2bbe55a 100644
                                          {
                                              Anchor = Anchor.Centre,
                                              Origin = Anchor.Centre,
-@@ -238,7 +313,8 @@ private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours)
+@@ -238,7 +318,15 @@ private void load(BeatmapDifficultyCache difficultyCache, OsuColour colours)
                  }
              };
  
 -            starDifficulty = difficultyCache.GetBindableDifficulty(beatmap.BeatmapInfo);
-+            difficultyCancellationSource = new CancellationTokenSource();
-+            starDifficulty = difficultyCache.GetBindableDifficulty(beatmap.BeatmapInfo, difficultyCancellationSource.Token);
++            // Patchsu: tracked bindables filter out INoPerformanceMod (e.g. Practice) to avoid invalidating song-select
++            // carousel stars; in PlayerLoader compute directly with the active mods so the practice-transformed SR shows.
++            useExplicitModsDifficulty = mods.Value != null && mods.Value.Any(static m => m is INoPerformanceMod);
++
++            if (!useExplicitModsDifficulty)
++            {
++                difficultyCancellationSource = new CancellationTokenSource();
++                starDifficulty = difficultyCache.GetBindableDifficulty(beatmap.BeatmapInfo, difficultyCancellationSource.Token);
++            }
  
              Loading = true;
          }
-@@ -247,15 +323,47 @@ protected override void LoadComplete()
+@@ -247,15 +335,50 @@ protected override void LoadComplete()
          {
              base.LoadComplete();
  
 -            starDifficulty.BindValueChanged(d =>
 -            {
 -                starRatingDisplay.Current.Value = d.NewValue;
-+            starDifficulty.BindValueChanged(d => applyStarDifficulty(d.NewValue), true);
++            if (useExplicitModsDifficulty)
++                UpdateStarDifficulty(ruleset?.Value ?? beatmap.BeatmapInfo.Ruleset, mods.Value);
++            else
++                starDifficulty.BindValueChanged(d => applyStarDifficulty(d.NewValue), true);
 +        }
 +
 +        internal void UpdateStarDifficulty(IRulesetInfo ruleset, IReadOnlyList<Mod> gameplayMods)
 +        {
 +            if (difficultyCache == null)
 +                return;
- 
--                versionFlow.AutoSizeDuration = 300;
--                versionFlow.AutoSizeEasing = Easing.OutQuint;
++
 +            starDifficulty?.UnbindAll();
 +            starDifficulty = null;
 +
@@ -1604,7 +2026,9 @@ index fedeadcb35..82a2bbe55a 100644
 +                                   applyStarDifficulty(difficulty);
 +                           }), CancellationToken.None);
 +        }
-+
+ 
+-                versionFlow.AutoSizeDuration = 300;
+-                versionFlow.AutoSizeEasing = Easing.OutQuint;
 +        private void applyStarDifficulty(StarDifficulty difficulty)
 +        {
 +            starRatingDisplay.Current.Value = difficulty;
@@ -1627,6 +2051,20 @@ index fedeadcb35..82a2bbe55a 100644
          }
  
          private partial class MetadataLineLabel : OsuSpriteText
+diff --git a/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs b/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
+index 62d1220c50..ff15dea75e 100644
+--- a/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
++++ b/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
+@@ -40,6 +40,9 @@ protected override void LoadComplete()
+             {
+                 foreach (var topScore in globalScores.AllScores.OrderByTotalScore())
+                 {
++                    if (Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(topScore))
++                        continue;
++
+                     newScores.Add(new GameplayLeaderboardScore(topScore, false, GameplayLeaderboardScore.ComboDisplayMode.Highest));
+                 }
+             }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
 index 084401c5dd..832b2723ec 100644
 --- a/osu.Game/Screens/Play/Player.cs
@@ -1879,6 +2317,88 @@ index 4a1a08ba92..d893657913 100644
                  // if the player never got pushed, we should explicitly dispose it.
                  DisposalTask = LoadTask?.ContinueWith(_ => CurrentPlayer?.Dispose());
              }
+diff --git a/osu.Game/Screens/Ranking/ScorePanelList.cs b/osu.Game/Screens/Ranking/ScorePanelList.cs
+index b0e1c89121..2ad165be5e 100644
+--- a/osu.Game/Screens/Ranking/ScorePanelList.cs
++++ b/osu.Game/Screens/Ranking/ScorePanelList.cs
+@@ -328,7 +328,8 @@ private partial class Flow : FillFlowContainer<ScorePanelTrackingContainer>
+             public ScoreInfo? GetNextScore(ScoreInfo score) => applySorting(Children).SkipWhile(s => !s.Panel.Score.Equals(score)).ElementAtOrDefault(1)?.Panel.Score;
+ 
+             private IEnumerable<ScorePanelTrackingContainer> applySorting(IEnumerable<Drawable> drawables) => drawables.OfType<ScorePanelTrackingContainer>()
+-                                                                                                                       .OrderByDescending(GetLayoutPosition)
++                                                                                                                       .OrderBy(s => Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(s.Panel.Score) ? 1 : 0)
++                                                                                                                       .ThenByDescending(GetLayoutPosition)
+                                                                                                                        .ThenBy(s => s.Panel.Score.OnlineID);
+         }
+ 
+diff --git a/osu.Game/Screens/Ranking/SoloResultsScreen.cs b/osu.Game/Screens/Ranking/SoloResultsScreen.cs
+index 1ed6f70f23..ca1e08a02e 100644
+--- a/osu.Game/Screens/Ranking/SoloResultsScreen.cs
++++ b/osu.Game/Screens/Ranking/SoloResultsScreen.cs
+@@ -105,7 +105,7 @@ protected override async Task<ScoreInfo[]> FetchScores()
+                     bool presentingLocalUserScore = Score.UserID == api.LocalUser.Value.OnlineID;
+                     bool presentedLocalUserScoreIsBetter = presentingLocalUserScore && clonedScore.UserID == api.LocalUser.Value.OnlineID && clonedScore.TotalScore < Score.TotalScore;
+ 
+-                    if (isOnlineLeaderboard && presentedLocalUserScoreIsBetter)
++                    if (isOnlineLeaderboard && presentedLocalUserScoreIsBetter && !Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(Score))
+                         continue;
+ 
+                     sortedScores.Add(clonedScore);
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs b/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
+index 83b3842dc3..d247d9417e 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
+@@ -266,8 +266,9 @@ public void RefetchScores()
+                 // For now, we forcefully refresh to keep things simple.
+                 // In the future, removing this requirement may be deemed useful, but will need ample testing of edge case scenarios
+                 // (like returning from gameplay after setting a new score, returning to song select after main menu).
+-                leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? mods.Value.ToArray() : null, fetchSorting),
+-                    forceRefresh: true);
++                var criteria = createLeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? mods.Value.ToArray() : null, fetchSorting);
++
++                leaderboardManager.FetchWithCriteria(criteria, forceRefresh: true);
+ 
+                 if (!initialFetchComplete)
+                 {
+@@ -281,6 +282,9 @@ public void RefetchScores()
+             }, initialFetchComplete && fetchScope != BeatmapLeaderboardScope.Local ? 300 : 0);
+         }
+ 
++        private LeaderboardCriteria createLeaderboardCriteria(BeatmapInfo beatmapInfo, RulesetInfo rulesetInfo, BeatmapLeaderboardScope scope, Mod[]? exactMods, LeaderboardSortMode sorting) =>
++            new LeaderboardCriteria(beatmapInfo, rulesetInfo, scope, exactMods, sorting);
++
+         private void updateScores()
+         {
+             var scores = fetchedScores.Value;
+diff --git a/osu.Game/Screens/Select/FilterControl.cs b/osu.Game/Screens/Select/FilterControl.cs
+index a8202987de..4d45dbcf2d 100644
+--- a/osu.Game/Screens/Select/FilterControl.cs
++++ b/osu.Game/Screens/Select/FilterControl.cs
+@@ -237,7 +237,10 @@ protected override void LoadComplete()
+                 // // Updating the criteria here so early triggers a re-ordering of panels on song select, via... some mechanism.
+                 // // Todo: Investigate/fix and potentially remove this.
+                 // TODO: this might be simply removable with the new song select & carousel code.
+-                if (m.NewValue.SequenceEqual(m.OldValue))
++                var newFiltered = m.NewValue.Where(static mod => mod is not INoPerformanceMod);
++                var oldFiltered = m.OldValue.Where(static mod => mod is not INoPerformanceMod);
++
++                if (newFiltered.SequenceEqual(oldFiltered))
+                     return;
+ 
+                 var rulesetCriteria = currentCriteria.RulesetCriteria;
+diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+index 8ed7ab585e..c755c14bf4 100644
+--- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
++++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+@@ -84,7 +84,7 @@ private void load(OsuColour colours)
+                         continue;
+                     }
+ 
+-                    addButton(item.Text.Value, item.Icon, item.Action.Value, item.Type == MenuItemType.Destructive ? colours.Red1 : null);
++                    addButton(item.Text.Value, item.Icon, item.Action.Value, item.CustomColour ?? (item.Type == MenuItemType.Destructive ? colours.Red1 : null));
+                 }
+             }
+ 
 diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 index e20938f910..3c610d8b72 100644
 --- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs

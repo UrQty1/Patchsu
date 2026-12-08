@@ -1926,10 +1926,10 @@ index 0000000000..6cad2ed5bf
 +}
 diff --git a/osu.Game/LocalPriority/LocalPriorityPolicy.Profiles.cs b/osu.Game/LocalPriority/LocalPriorityPolicy.Profiles.cs
 new file mode 100644
-index 0000000000..c057dd3484
+index 0000000000..979eaaec3f
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalPriorityPolicy.Profiles.cs
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,305 @@
 +//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
@@ -2056,16 +2056,20 @@ index 0000000000..c057dd3484
 +        /// Same rule as the results screen: classic mod on legacy (imported) scores doesn't make a score unranked.
 +        /// </summary>
 +        public static bool HasUnrankedMods(ScoreInfo score, bool countAllAsRanked, bool countRelaxAutopilot, bool ignoreUnrankedMods = false) =>
-+            // Counting everything as ranked: no need to build the score's mods at all.
-+            !countAllAsRanked && HasUnrankedMods(score.Mods, score.IsLegacyScore, false, countRelaxAutopilot, ignoreUnrankedMods);
++            NoPerformanceMods.IsNoPerformanceScore(score)
++            || (!countAllAsRanked && HasUnrankedMods(score.Mods, score.IsLegacyScore, false, countRelaxAutopilot, ignoreUnrankedMods));
 +
 +        /// <inheritdoc cref="HasUnrankedMods(ScoreInfo, bool, bool, bool)"/>
 +        public static bool HasUnrankedMods(IEnumerable<Mod> mods, bool isLegacyScore, bool countAllAsRanked, bool countRelaxAutopilot, bool ignoreUnrankedMods = false) =>
-+            !countAllAsRanked && mods.Where(m => !(isLegacyScore && m is ModClassic))
-+                                     .Any(m => !isModRanked(m, false, countRelaxAutopilot, ignoreUnrankedMods));
++            mods.Any(static m => m is INoPerformanceMod)
++            || (!countAllAsRanked && mods.Where(m => !(isLegacyScore && m is ModClassic))
++                                         .Any(m => !isModRanked(m, false, countRelaxAutopilot, ignoreUnrankedMods)));
 +
 +        private static bool isModRanked(IMod mod, bool countAllAsRanked, bool countRelaxAutopilot, bool ignoreUnrankedMods)
 +        {
++            if (mod is INoPerformanceMod)
++                return false;
++
 +            if (countAllAsRanked)
 +                return true;
 +
@@ -12340,10 +12344,10 @@ index 0000000000..75ddfe06cd
 +}
 diff --git a/osu.Game/LocalPriority/LocalProfileStatistics.cs b/osu.Game/LocalPriority/LocalProfileStatistics.cs
 new file mode 100644
-index 0000000000..9291595b29
+index 0000000000..c9c4eaff96
 --- /dev/null
 +++ b/osu.Game/LocalPriority/LocalProfileStatistics.cs
-@@ -0,0 +1,1063 @@
+@@ -0,0 +1,1070 @@
 +//Patched for Patchsu
 +using System;
 +using System.Collections.Generic;
@@ -12743,6 +12747,9 @@ index 0000000000..9291595b29
 +                        continue;
 +
 +                    var facts = modFacts.Get(score, countAll, profile);
++                    if (facts.NoPerformance)
++                        continue;
++
 +                    string? noPerformanceReason = exclusions.GetReason(score) ?? getNoPerformanceReason(score, profile, countAll, facts);
 +
 +                    var summary = new ScoreSummary
@@ -13114,7 +13121,7 @@ index 0000000000..9291595b29
 +        /// <summary>
 +        /// What the statistics need from a score's mods.
 +        /// </summary>
-+        private readonly record struct ModFacts(bool RelaxOrAutopilot, bool Unranked, double Rate);
++        private readonly record struct ModFacts(bool RelaxOrAutopilot, bool Unranked, bool NoPerformance, double Rate);
 +
 +        /// <summary>
 +        /// Works out <see cref="ModFacts"/> once per different set of mods in one statistics run: scores share a handful of mod
@@ -13122,7 +13129,7 @@ index 0000000000..9291595b29
 +        /// </summary>
 +        private sealed class ModFactsCache
 +        {
-+            private static readonly ModFacts no_mods = new ModFacts(false, false, 1);
++            private static readonly ModFacts no_mods = new ModFacts(false, false, false, 1);
 +
 +            private readonly RulesetInfo rulesetInfo;
 +            private readonly Dictionary<(string Mods, bool Legacy), ModFacts> facts = new Dictionary<(string, bool), ModFacts>();
@@ -13146,6 +13153,9 @@ index 0000000000..9291595b29
 +                if (facts.TryGetValue(key, out var known))
 +                    return known;
 +
++                if (NoPerformanceMods.IsNoPerformanceModsJson(json))
++                    return facts[key] = new ModFacts(false, true, true, 1);
++
 +                ruleset ??= rulesetInfo.CreateInstance();
 +
 +                var mods = score.APIMods.Select(m => m.ToMod(ruleset)).ToArray();
@@ -13153,6 +13163,7 @@ index 0000000000..9291595b29
 +                return facts[key] = new ModFacts(
 +                    mods.Any(LocalPriorityPolicy.IsRelaxOrAutopilot),
 +                    LocalPriorityPolicy.HasUnrankedMods(mods, score.IsLegacyScore, countAll, profile.IncludeRelaxAutopilot, profile.IgnoreUnrankedMods),
++                    mods.Any(static m => m is INoPerformanceMod),
 +                    ModUtils.CalculateRateWithMods(mods));
 +            }
 +        }
@@ -17472,7 +17483,7 @@ index e5df7a65dc..82b16c7fd2 100644
  
          private partial class Statistic<T> : CompositeDrawable
 diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
-index 1330620555..f5717290e1 100644
+index 1330620555..d7b2b9e6e9 100644
 --- a/osu.Game/Screens/Play/SubmittingPlayer.cs
 +++ b/osu.Game/Screens/Play/SubmittingPlayer.cs
 @@ -10,12 +10,14 @@
@@ -17533,7 +17544,7 @@ index 1330620555..f5717290e1 100644
  
              spectatorClient.BeginPlaying(token, GameplayState, Score);
 +
-+            if (!LocalPriorityDiagnostics.IsDisabled(@"recording"))
++            if (!LocalPriorityDiagnostics.IsDisabled(@"recording") && !GameplayState.Mods.Any(static m => m is INoPerformanceMod))
 +                localStatisticsUpdate = localProfiles?.BeginStatisticsUpdate(Ruleset.Value);
 +        }
 +
@@ -17558,7 +17569,7 @@ index 1330620555..f5717290e1 100644
 +        {
 +            // Patchsu: failing as a Sudden Death / Perfect Death profile ends the profile. The fail screen still shows, but without
 +            // retrying or restarting on fail; then its scores are shown one last time and it is deleted (see LocalProfileOverlay).
-+            if (localProfiles?.BeginProfileDeath(Score.ScoreInfo.UserID) == true)
++            if (!GameplayState.Mods.Any(static m => m is INoPerformanceMod) && localProfiles?.BeginProfileDeath(Score.ScoreInfo.UserID) == true)
 +            {
 +                Configuration.AllowRestart = false;
 +
@@ -17772,7 +17783,7 @@ index e1fe77f386..cd81e2bb5b 100644
              }
  
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-index ff34c9ef38..4ae07eb97e 100644
+index ff34c9ef38..711efd2d6f 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 @@ -81,6 +81,12 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
@@ -17788,7 +17799,7 @@ index ff34c9ef38..4ae07eb97e 100644
          private const float expanded_right_content_width = 200;
          private const float grade_width = 35;
          private const float username_min_width = 120;
-@@ -612,6 +618,31 @@ private DisplayMode getCurrentDisplayMode()
+@@ -612,6 +618,32 @@ private DisplayMode getCurrentDisplayMode()
          ScoreInfo IHasCustomTooltip<ScoreInfo>.TooltipContent => Score;
  
          MenuItem[] IHasContextMenu.ContextMenuItems
@@ -17809,7 +17820,8 @@ index ff34c9ef38..4ae07eb97e 100644
 +                    withLocal.Add(new OsuMenuItemSpacer());
 +
 +                withLocal.Add(osu.Game.LocalPriority.LocalProfileScoreTransfer.CreateMenuItem(localProfiles, Score));
-+                withLocal.Add(osu.Game.LocalPriority.LocalPerformanceExclusions.CreateScoreMenuItem(localProfiles, Score));
++                if (!NoPerformanceMods.IsNoPerformanceScore(Score))
++                    withLocal.Add(osu.Game.LocalPriority.LocalPerformanceExclusions.CreateScoreMenuItem(localProfiles, Score));
 +                withLocal.Add(new OsuMenuItem(Resources.Localisation.Web.CommonStrings.ButtonsDelete, MenuItemType.Destructive, () => dialogOverlay?.Push(new LocalScoreDeleteDialog(Score))));
 +
 +                return withLocal.ToArray();
@@ -17820,7 +17832,7 @@ index ff34c9ef38..4ae07eb97e 100644
          {
              get
              {
-@@ -634,6 +665,14 @@ MenuItem[] IHasContextMenu.ContextMenuItems
+@@ -634,6 +666,15 @@ MenuItem[] IHasContextMenu.ContextMenuItems
                  if (ShowReplay != null)
                      items.Add(new OsuMenuItem(SongSelectStrings.WatchReplay, MenuItemType.Standard, () => ShowReplay.Invoke(Score)));
                  items.Add(new OsuMenuItem(CommonStrings.Export, MenuItemType.Standard, () => scoreManager.Export(Score)));
@@ -17829,7 +17841,8 @@ index ff34c9ef38..4ae07eb97e 100644
 +                if (localProfiles != null)
 +                {
 +                    items.Add(osu.Game.LocalPriority.LocalProfileScoreTransfer.CreateMenuItem(localProfiles, Score));
-+                    items.Add(osu.Game.LocalPriority.LocalPerformanceExclusions.CreateScoreMenuItem(localProfiles, Score));
++                    if (!NoPerformanceMods.IsNoPerformanceScore(Score))
++                        items.Add(osu.Game.LocalPriority.LocalPerformanceExclusions.CreateScoreMenuItem(localProfiles, Score));
 +                }
 +
                  items.Add(new OsuMenuItem(Resources.Localisation.Web.CommonStrings.ButtonsDelete, MenuItemType.Destructive, () => dialogOverlay?.Push(new LocalScoreDeleteDialog(Score))));

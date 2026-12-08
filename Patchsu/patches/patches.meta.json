@@ -20,7 +20,7 @@
       "needs": [
         "0001"
       ],
-      "description": "Shared Patchsu hooks: Settings -> Patchsu tab, PatchsuSettings.json, green MenuItemType.Positive, build info footer, skin editor component groups, one-way mod compatibility, seeded-mod star rating sync, PlayerLoader mod preparation hook, shared custom mod setting preview tooltips, and beatmap-variant/mod plumbing."
+      "description": "Shared Patchsu hooks: Settings -> Patchsu tab, PatchsuSettings.json, green MenuItemType.Positive, custom OsuMenuItem colour, build info footer, skin editor component groups, one-way mod compatibility, IAppliesBeforeMods/IAppliesAfterMods ordering, INoPerformanceMod plumbing, GetExtraSystemMods, seeded-mod star rating sync, PlayerLoader mod preparation hook, shared custom mod setting preview tooltips, and beatmap-variant/mod plumbing."
     },
     {
       "id": "0002",
@@ -120,6 +120,15 @@
         "0001a"
       ],
       "description": "Sub-collections: a collection named \"Parent/Child\" sits inside \"Parent\". Nested submenus in beatmap menus, a tree in Manage collections with right-click merge, and hold right-click to drag a collection to merge or move it."
+    },
+    {
+      "id": "0011",
+      "file": "0011-Practice-Mode.patch",
+      "name": "Practice mode",
+      "needs": [
+        "0001a"
+      ],
+      "description": "In-game Practice mode (osu!std): open Practice from Song Select beatmap options to loop one or more sections of a beatmap with crossfaded audio, strain timeline, live preview, Save as beatmap (.osz), and isolated Practice scores."
     },
     {
       "id": "0500",

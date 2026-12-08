@@ -244,7 +244,7 @@ index 6c43b3398f..88363993f5 100644
              }
          }
 diff --git a/osu.Game/Screens/Ranking/ResultsScreen.cs b/osu.Game/Screens/Ranking/ResultsScreen.cs
-index 1d1bcc44b4..5e1627cd05 100644
+index 1d1bcc44b4..e67551c992 100644
 --- a/osu.Game/Screens/Ranking/ResultsScreen.cs
 +++ b/osu.Game/Screens/Ranking/ResultsScreen.cs
 @@ -231,6 +231,39 @@ private void load(AudioManager audio)
@@ -253,7 +253,7 @@ index 1d1bcc44b4..5e1627cd05 100644
                  buttons.Add(new FavouriteButton(Score.BeatmapInfo.BeatmapSet));
 +
 +            // Patchsu: PP simulation, starting from the score that is shown.
-+            if (Score?.BeatmapInfo != null && Simulation.PerformanceSimulationScreen.IsSupported(Score.Ruleset))
++            if (Score?.BeatmapInfo != null && !Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(Score) && Simulation.PerformanceSimulationScreen.IsSupported(Score.Ruleset))
 +                buttons.Add(new Simulation.SimulatePerformanceButton(openPerformanceSimulation));
 +        }
 +
@@ -261,7 +261,7 @@ index 1d1bcc44b4..5e1627cd05 100644
 +        {
 +            var score = SelectedScore.Value ?? Score;
 +
-+            if (!this.IsCurrentScreen() || Score?.BeatmapInfo == null || score == null || !Simulation.PerformanceSimulationScreen.IsSupported(score.Ruleset))
++            if (!this.IsCurrentScreen() || Score?.BeatmapInfo == null || score == null || Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(score) || !Simulation.PerformanceSimulationScreen.IsSupported(score.Ruleset))
 +                return;
 +
 +            // the simulation's panel takes over from the shown one (same place, values already shown) instead of animating in again.
@@ -1345,7 +1345,7 @@ index 0000000000..014114adb9
 +}
 diff --git a/osu.Game/Screens/Ranking/Simulation/PerformanceSimulationScreen.cs b/osu.Game/Screens/Ranking/Simulation/PerformanceSimulationScreen.cs
 new file mode 100644
-index 0000000000..484ea8dcb7
+index 0000000000..95d5cfcce3
 --- /dev/null
 +++ b/osu.Game/Screens/Ranking/Simulation/PerformanceSimulationScreen.cs
 @@ -0,0 +1,683 @@
@@ -1505,7 +1505,7 @@ index 0000000000..484ea8dcb7
 +        private void load()
 +        {
 +            rulesetInfo = sourceScore?.Ruleset ?? Ruleset.Value;
-+            simulatedMods = (sourceScore != null ? sourceMods : Mods.Value.ToArray()).Select(m => m.DeepClone()).ToArray();
++            simulatedMods = (sourceScore != null ? sourceMods : Mods.Value.ToArray()).Where(static m => m is not INoPerformanceMod).Select(m => m.DeepClone()).ToArray();
 +            simulationMods.Value = simulatedMods;
 +
 +            StarDifficulty? difficulty = difficultyCache.GetDifficultyAsync(beatmapInfo, rulesetInfo, simulatedMods).GetResultSafely();
@@ -2600,7 +2600,7 @@ index 0000000000..a29bffc992
 +    }
 +}
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-index ff34c9ef38..268adcb177 100644
+index ff34c9ef38..cab5f37969 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 @@ -16,6 +16,7 @@
@@ -2616,7 +2616,7 @@ index ff34c9ef38..268adcb177 100644
                      items.Add(new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => game?.CopyToClipboard($@"{api.Endpoints.WebsiteUrl}/scores/{Score.OnlineID}")));
  
 +                // Patchsu: PP simulation starting from this score.
-+                if (Score.BeatmapInfo != null && Ranking.Simulation.PerformanceSimulationScreen.IsSupported(Score.Ruleset) && this.FindClosestParent<SongSelect>() is SongSelect songSelectScreen)
++                if (!NoPerformanceMods.IsNoPerformanceScore(Score) && Score.BeatmapInfo != null && Ranking.Simulation.PerformanceSimulationScreen.IsSupported(Score.Ruleset) && this.FindClosestParent<SongSelect>() is SongSelect songSelectScreen)
 +                {
 +                    items.Add(new OsuMenuItem("Simulate PP", MenuItemType.Standard, () =>
 +                    {
@@ -2629,7 +2629,7 @@ index ff34c9ef38..268adcb177 100644
  
                  if (items.Count > 0)
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index 8ed7ab585e..0c3ad9a9a3 100644
+index c755c14bf4..840b959538 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -11,6 +11,7 @@
@@ -2642,7 +2642,7 @@ index 8ed7ab585e..0c3ad9a9a3 100644
  using osu.Game.Graphics.Containers;
 @@ -86,6 +87,16 @@ private void load(OsuColour colours)
  
-                     addButton(item.Text.Value, item.Icon, item.Action.Value, item.Type == MenuItemType.Destructive ? colours.Red1 : null);
+                     addButton(item.Text.Value, item.Icon, item.Action.Value, item.CustomColour ?? (item.Type == MenuItemType.Destructive ? colours.Red1 : null));
                  }
 +
 +                // Patchsu: PP simulation for the selected difficulty with the selected mods.

@@ -1,5 +1,21 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-08 · 0001a/0002/0003/0006/0007/0009/0011 Practice mode (Patch 11)
+
+- **0001a** (`INoPerformanceMod.cs`, `IAppliesAfterMods.cs`, `OsuMenuItem.cs`, `DrawableOsuMenuItem.cs`, `FooterButtonOptions.Popover.cs`,
+  `Ruleset.cs`, `OsuGameBase.cs`, `ScoreProcessor.cs`, `ScoreInfoExtensions.cs`, `Legacy/ScoreInfoExtensions.cs`, `LeaderboardManager.cs`,
+  `BeatmapLeaderboardWedge.cs`, `FilterControl.cs`, `IncompatibilityDisplayingTooltip.cs`, `LeaderboardModSelector.cs`, `BeatmapMetadataDisplay.cs`,
+  `SoloGameplayLeaderboardProvider.cs`, `ScorePanelList.cs`, `SoloResultsScreen.cs`):
+  - Added shared `INoPerformanceMod` / `NoPerformanceMods` (pre-seeded with `"PR"` so shared Realms exclude Practice scores even without `0011`),
+    `IAppliesBeforeMods`, `OsuMenuItem.CustomColour`, `Ruleset.GetExtraSystemMods()` / `GetAllModsFor()`, `ScoreProcessor` custom total score hook
+    (decoupled from `0502`'s `ExtraJudgement`), `partial record LeaderboardCriteria` + `createLeaderboardCriteria`, and score demotion/filtering hooks.
+- **0002 / 0003 / 0006 / 0007 / 0009**:
+  - Added `INoPerformanceMod` / `NoPerformanceMods` exclusion guards in local profile statistics & death/recording (`0002`), leaderboard PP sorting (`0003`),
+    PP simulation (`0006`), PP-aware carousel (`0007`), and rebased `0009` cleanly onto `0001a`'s updated score/results hooks.
+- **0011** (`0011-Practice-Mode.patch`, `needs: ["0001a"]`):
+  - Extracted Patch 11 (Practice mode for osu!std) from `Patchsu/work/p11`: `ModPractice`, `OsuModPractice` (dynamically resolves `OsuModMafham` so `0011` builds without `0502`), `PracticeSetupOverlay` (multi-part timeline, live preview, fade styles, target length spread, autosave, Save as beatmap `.osz`), `PracticeAudioCache`, `PracticeGameplaySession`, variant beatmap hashes (`practice:<hash>:<digest>`), mint-teal `P` + sub-rank badges, and "Show practice scores" / "Use this practice" song-select integration. Dropped debug `PATCHSU_NO_IPC` env check from `osu.Desktop/Program.cs`.
+- Tests & verification: copied 8 test files to `Patchsu/work/p11-tests/` (updated 2 Stagger `PreFadeFrames` expectations in `PracticeModeTest.cs` to match `stagger_mids_beats = 1.35` / `stagger_rhythm_beats = 0.5`). Verified plain `git apply` (no 3-way) and 0-warning Release builds (`-p:TreatWarningsAsErrors=true`) for `0001+0001a+0011`, `Vanilla+`, `0500+0501+0502` without `0005`, `0002+0004+0009` without `0011`, and the full 17-patch stack (`0001..0502` + `9000-Rebrand.patch` dry-run). Full-stack headless tests pass: `osu.Game.Tests` 450/450 (2 skipped), `osu.Game.Rulesets.Osu.Tests` 185/185.
+
 ## 2026-12-06 · 0001a/0500 Beatmap-aware Streamline Auto tooltip preview
 
 - **0001a** (`ModPreviewTooltip.cs`, `SettingsItem.cs`):
