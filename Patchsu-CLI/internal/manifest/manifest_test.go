@@ -37,13 +37,13 @@ func TestEnablePullsInNeeds(t *testing.T) {
 
 func TestDisableRemovesDependents(t *testing.T) {
 	m := load(t)
-	s := m.PresetSelection(m.Preset("Local play"))
+	s := m.PresetSelection(m.Preset("Patchsu"))
 	removed := m.Disable(s, "0005")
 	if len(removed) != 0 {
 		t.Fatalf("removed %v, want nothing (0500 doesn't need 0005)", removed)
 	}
 	removed = m.Disable(s, "0002")
-	if want := []string{"0004", "0009"}; !reflect.DeepEqual(removed, want) {
+	if want := []string{"0002b", "0004", "0009"}; !reflect.DeepEqual(removed, want) {
 		t.Fatalf("removed %v, want %v", removed, want)
 	}
 	if m.Disable(s, "0001") != nil || !s["0001"] {
@@ -71,16 +71,9 @@ func TestPresets(t *testing.T) {
 	for _, p := range m.ListPatches() {
 		all = append(all, p.ID)
 	}
-	want["Local play"] = strings.Join(all, " ") // every patch, whatever the release contains
-	if p := m.Preset("Custom server"); p == nil || !p.Server {
-		t.Fatal(`"Custom server" preset missing or not a server preset`)
-	} else if got := strings.Join(m.IDs(m.PresetSelection(p)), " "); got != want["Vanilla+"] {
-		t.Errorf("Custom server = %s, want Vanilla+ plus the server's patches", got)
-	}
-	if p := m.Preset("Custom server + local play"); p == nil || !p.Server {
-		t.Fatal(`"Custom server + local play" preset missing or not a server preset`)
-	} else if got := strings.Join(m.IDs(m.PresetSelection(p)), " "); got != want["Local play"] {
-		t.Errorf("Custom server + local play = %s, want every patch plus the server's patches", got)
+	want["Patchsu"] = strings.Join(all, " ") // every patch, whatever the release contains
+	if !strings.Contains(want["Patchsu"], "0011") {
+		t.Errorf("Patchsu preset missing 0011: %s", want["Patchsu"])
 	}
 	for name, ids := range want {
 		p := m.Preset(name)

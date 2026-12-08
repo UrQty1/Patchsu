@@ -33,8 +33,8 @@ func TestPickerFlow(t *testing.T) {
 	if v := show("start"); !strings.Contains(v, "‹ Vanilla+ ›") || !strings.Contains(v, "builds Patchsu") {
 		t.Fatal("first preset not selected")
 	}
-	// Cursor to 0004 (row 5, after 0003b) and select it: 0002 gets pulled in.
-	for i := 0; i < 5; i++ {
+	// Cursor starts on Preset row; 7 downs lands on 0004 (0001, 0001a, 0002, 0002b, 0003, 0003b, 0004) and pulls in 0002.
+	for i := 0; i < 7; i++ {
 		key("down")
 	}
 	key(" ")
@@ -42,7 +42,7 @@ func TestPickerFlow(t *testing.T) {
 		t.Fatalf("notice/custom missing:\n%s", v)
 	}
 	// Cursor to 0002 (row 2) and deselect: 0004 goes too.
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		key("k")
 	}
 	key(" ")
@@ -51,24 +51,12 @@ func TestPickerFlow(t *testing.T) {
 		t.Fatalf("disable notice / preset missing:\n%s", v)
 	}
 	key("tab")
-	if v := show("tab"); !strings.Contains(v, "‹ Local play ›") {
-		t.Fatalf("tab didn't move presets:\n%s", v)
+	if v := show("tab"); !strings.Contains(v, "‹ Patchsu ›") || !strings.Contains(v, "[x] 0011") {
+		t.Fatalf("tab didn't move to Patchsu preset:\n%s", v)
 	}
-	// Custom server: the published server (Mamestagram, 1000) is chosen and names the build.
-	key("tab")
-	// The server list sits above the patches, and the cursor stays on 0002.
-	if v := show("custom server"); !strings.Contains(v, "‹ Custom server ›") || !strings.Contains(v, "Servers available") ||
-		!strings.Contains(v, "(•) Mamestagram") || !strings.Contains(v, "builds Patchsu-Mamestagram") ||
-		!strings.Contains(v, "› [ ] 0002") || strings.Contains(v, "Mamestagram server") {
-		t.Fatalf("server preset / server list missing (or the server patch shown in the patches):\n%s", v)
-	}
-	if v := show("custom server"); strings.Index(v, "Servers available") > strings.Index(v, "Patches available") {
-		t.Fatalf("servers must come before the patches:\n%s", v)
-	}
-	// Back to a preset without servers: the server rows go, the cursor stays on 0002.
 	key("shift+tab")
-	if v := show("local play again"); strings.Contains(v, "Servers available") || !strings.Contains(v, "› [x] 0002") {
-		t.Fatalf("server list still shown or cursor moved:\n%s", v)
+	if v := show("vanilla+ again"); !strings.Contains(v, "‹ Vanilla+ ›") || !strings.Contains(v, "› [ ] 0002") {
+		t.Fatalf("shift+tab didn't return to Vanilla+:\n%s", v)
 	}
 }
 

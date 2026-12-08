@@ -28,7 +28,7 @@ import (
 )
 
 // Version is set at release time with -ldflags "-X main.Version=...".
-var Version = "1.4"
+var Version = "1.5"
 
 // The Windows icon and version info of Patchsu-CLI.exe (rsrc_windows_*.syso, committed).
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --icon internal/bundle/logo/patchsu.ico --arch amd64,arm64 --manifest cli --product-name Patchsu-CLI --file-description "Patchsu-CLI: builds osu!lazer with Patchsu patches" --original-filename Patchsu-CLI.exe
@@ -46,7 +46,7 @@ Usage:
                                       write manifest.json + patches.zip for a GitHub release
 
 Flags:
-  --preset NAME      build: use a preset ("Vanilla+", "Local play", "Custom server")
+  --preset NAME      build: use a preset ("Vanilla+", "Patchsu")
   --patches LIST     build: comma-separated patch ids; what they need is added
   --server NAME      build: the custom server for the "Custom server" preset; the game is built as Patchsu-NAME
                      uninstall: remove Patchsu-NAME instead of Patchsu
