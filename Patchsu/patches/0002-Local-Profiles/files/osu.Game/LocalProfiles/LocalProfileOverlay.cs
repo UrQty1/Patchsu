@@ -3307,7 +3307,7 @@ namespace osu.Game.LocalProfiles
                 int firstStep = ShowAll ? expansion_steps.Length - 1 : 0;
 
                 fill(bestFlow, stats.BestScores.ToArray(), @"No PP scores yet.", firstStep, bestRows);
-                fill(recentFlow, stats.RecentScores.ToArray(), @"No submitted plays yet on this profile.", firstStep);
+                fill(recentFlow, stats.RecentScores.ToArray(), @"No plays in the last 24 hours.", firstStep);
             }
 
             protected override void LoadComplete()

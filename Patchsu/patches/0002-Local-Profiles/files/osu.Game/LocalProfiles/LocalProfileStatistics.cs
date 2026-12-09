@@ -49,7 +49,7 @@ namespace osu.Game.LocalProfiles
         public int SavedScoreCount { get; init; }
 
         /// <summary>
-        /// Saved scores plus the failed / quit plays of the last day (the number next to "Recent Plays").
+        /// Saved scores and failed / quit plays of the last day (the number next to "Recent Plays").
         /// </summary>
         public int RecentPlayCount { get; init; }
         public long RankedScore { get; init; }
@@ -619,12 +619,15 @@ namespace osu.Game.LocalProfiles
                 : realm.Run(r => r.All<BeatmapInfo>().Filter($@"{nameof(BeatmapInfo.StatusInt)} == $0", (int)BeatmapOnlineStatus.LocallyModified)
                                   .AsEnumerable().Select(b => b.MD5Hash).ToHashSet());
 
-            // Failed and quit plays of the last day are listed with the saved scores, like the website's recent plays.
+            // Recent plays of the last day only, like the website: saved scores plus failed and quit plays.
+            var recentSince = DateTimeOffset.Now - LocalUnfinishedPlays.KEEP_FOR;
+            var recentScores = scores.Where(s => s.Date >= recentSince).ToArray();
+
             var unfinished = store.UnfinishedPlays.Get(profile.UserId, ruleset.ShortName)
                                   .Where(p => !hiddenBeatmaps.Contains(p.BeatmapMD5))
                                   .ToArray();
 
-            var recent = scores.Select(s => (s.Date, Entry: new LocalScoreEntry(s.ID, performance.GetValueOrDefault(s.ID), null, s.NoPerformanceReason)))
+            var recent = recentScores.Select(s => (s.Date, Entry: new LocalScoreEntry(s.ID, performance.GetValueOrDefault(s.ID), null, s.NoPerformanceReason)))
                                .Concat(unfinished.Select(p => (p.Date, Entry: new LocalScoreEntry(p.Id, null, null) { Unfinished = p })))
                                .OrderByDescending(s => s.Date)
                                .Take(RECENT_SCORE_LIMIT)
@@ -694,7 +697,7 @@ namespace osu.Game.LocalProfiles
                 TotalAccuracy = options.ShowTotalAccuracy ? calculateTotalAccuracy(plays, ruleset) : null,
                 Plays = plays,
                 SavedScoreCount = scores.Count,
-                RecentPlayCount = scores.Count + unfinished.Length,
+                RecentPlayCount = recentScores.Length + unfinished.Length,
                 RankedScore = rankedScore,
                 TotalScore = totalScore,
                 RankedScoreClassic = rankedScoreClassic,
