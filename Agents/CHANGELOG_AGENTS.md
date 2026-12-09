@@ -8,6 +8,14 @@ Changelog go in patch numerical order, so 0001 will be first and 1000 will be la
   - Tests: removed `BanchoApiKeySourceTest.cs`, updated `TestSceneBanchoTopPlays.cs` (`TestOtherPlayerRejected`, 1-hour wait checks) and `TestSceneProfileColours.cs` (2 settings groups).
 - Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs (`0001+0001a+0011`, `Vanilla+`, `mods-no-0005`, `0002+0004+0009`, `full-stack`). Tests on full stack: `test 0002` 87/87, `test opt` 1/1 + 12/12, `test all` `osu.Game.Rulesets.Osu.Tests` 204/204, `osu.Game.Tests` 491/493 (1 skipped `Generate1502044KiaiLoopOsz`, 1 unrelated pre-existing `PatchsuSettingsTest.TestWholeValues` failure from stale temp storage).
 
+## 2026-12-09 · 0500 Hit Sounder: no double hitsound on slider heads
+
+- **0500** (`OsuModHitSounder.cs`): `ApplyToBeatmap` cleared `Slider.Samples`, but the slider head plays `NodeSamples[0]` through `HeadCircle.Samples`, so clicking a slider head played its hitsound on top of the key-press one (twice as loud). It also muted slider ticks and the sliding sound, which are built from `Slider.Samples`. Now it borrows and clears `HeadCircle.Samples` for sliders and leaves `Slider.Samples` alone. Circles and spinners unchanged.
+  - Key-press sounds now use the playfield's sample pool (`HitSoundPlayer` caches `drawableRuleset.Playfield` as `IPooledSampleProvider`, like vanilla's `GameplaySampleTriggerSource` inside the playfield). Before, every press that changed a voice's samples built and disposed a `PoolableSkinnableSample` on the update thread, which crackled. Voices also use `DrawableHitObject.MINIMUM_SAMPLE_VOLUME` like hit objects.
+  - Tests: new `OsuModHitSounderSamplesTest.cs` (circles and slider heads have no samples; slider bodies and ticks keep theirs).
+  - `edits.patch`: only index hashes and line offsets refreshed by `patchdev.py save`.
+- Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs. Tests on full stack: `test 0500` 102/102, `test 0005` 8/8, `test opt` 1/1 + 12/12, `test all` `osu.Game.Rulesets.Osu.Tests` 205/205, `osu.Game.Tests` 491/493 (1 skipped, 1 flaky `PatchsuSettingsTest.TestWholeValues` in the `/tmp` temp clone; passes on 0001a alone and twice on a full-stack clone with this 0500).
+
 ## 2026-12-09 · all patches: overlay + thin patch layout, `patchdev.py`, tests moved (v1.5)
 
 - **BREAKING (layout only, no game code change)**: every `Patchsu/patches/<id>-<Name>.patch` became a folder `Patchsu/patches/<id>-<Name>/`:

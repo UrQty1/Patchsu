@@ -538,7 +538,7 @@ index 3c7cb0b913..5984982651 100644
              foreach (var (_, property) in mod.GetSettingsSourceProperties())
              {
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 948a5cf4de..ff277ffd7a 100644
+index 1718ea8c3a..65832bc8ee 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -282,6 +282,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
@@ -596,10 +596,10 @@ index a012c34e26..09d9080c54 100644
                  throw new InvalidOperationException(
                      $"{GetType().ReadableName()} applied an invalid hit result (was: {Result.Type}, expected: [{Result.Judgement.MinResult} ... {Result.Judgement.MaxResult}]).");
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 3ff18386ef..38ba32fbf3 100644
+index 00798e50d1..024014ca64 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -431,7 +431,7 @@ public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatm
+@@ -442,7 +442,7 @@ public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatm
          {
              BeatmapDifficulty adjustedDifficulty = new BeatmapDifficulty(beatmapInfo.Difficulty);
  
@@ -665,4 +665,3 @@ index 91a13c3859..f0b72cdab9 100644
 +    <EmbeddedResource Include="Textures\Ritsu\logo.png" />
 +  </ItemGroup>
  </Project>
-

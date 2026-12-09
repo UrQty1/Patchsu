@@ -20,6 +20,7 @@ using osu.Game.Rulesets.Mods;
 #if PATCHSU_REPLAY_MOD_TOGGLES
 using osu.Game.Rulesets.Objects;
 #endif
+using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.UI;
@@ -106,8 +107,9 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             for (int i = 0; i < count; i++)
             {
-                var hitObject = ordered[i];
-                objectTimes[i] = hitObject.StartTime;
+                // A slider's head plays its first node's samples; clearing Slider.Samples would only silence ticks and the sliding sound.
+                var hitObject = ordered[i] is Slider { HeadCircle: SliderHeadCircle head } ? head : ordered[i];
+                objectTimes[i] = ordered[i].StartTime;
 
                 var src = hitObject.Samples;
                 if (src.Count == 0)
@@ -122,7 +124,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                     objectSamples[i] = copy;
                 }
 
-                // Clear top-level samples so hit notes do not double-trigger alongside key presses.
+                // Clear the clicked object's samples so hit notes do not double-trigger alongside key presses.
                 hitObject.Samples = Array.Empty<HitSampleInfo>();
 #if PATCHSU_REPLAY_MOD_TOGGLES
                 objectsWithoutSamples[i] = hitObject;
@@ -146,7 +148,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
         {
             var osuRuleset = (DrawableOsuRuleset)drawableRuleset;
-            osuRuleset.KeyBindingInputManager.Add(new HitSoundPlayer(this, drawableRuleset.FrameStableClock));
+            osuRuleset.KeyBindingInputManager.Add(new HitSoundPlayer(this, drawableRuleset.FrameStableClock, drawableRuleset.Playfield));
         }
 
         private ISampleInfo[] samplesFor(double time)
@@ -221,23 +223,34 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             private readonly OsuModHitSounder mod;
             private readonly IFrameStableClock clock;
+            private readonly IPooledSampleProvider samplePool;
 
             private const int voices = 8;
 
             private readonly PausableSkinnableSound[] pool = new PausableSkinnableSound[voices];
             private int nextVoice;
 
-            public HitSoundPlayer(OsuModHitSounder mod, IFrameStableClock clock)
+            public HitSoundPlayer(OsuModHitSounder mod, IFrameStableClock clock, IPooledSampleProvider samplePool)
             {
                 this.mod = mod;
                 this.clock = clock;
+                this.samplePool = samplePool;
+            }
+
+            // This sits outside the playfield, so hand the sounds the playfield's sample pool like vanilla's GameplaySampleTriggerSource gets.
+            // Without it every new sample set builds and disposes a PoolableSkinnableSample on the press itself.
+            protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
+            {
+                var dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
+                dependencies.CacheAs(samplePool);
+                return dependencies;
             }
 
             [BackgroundDependencyLoader]
             private void load()
             {
                 for (int i = 0; i < voices; i++)
-                    AddInternal(pool[i] = new PausableSkinnableSound());
+                    AddInternal(pool[i] = new PausableSkinnableSound { MinimumSampleVolume = DrawableHitObject.MINIMUM_SAMPLE_VOLUME });
             }
 
             public bool OnPressed(KeyBindingPressEvent<OsuAction> e)
