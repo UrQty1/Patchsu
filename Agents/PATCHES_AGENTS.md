@@ -28,8 +28,8 @@ Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods 
 | 0008 | Mod compatability | 0001a | |
 | 0009 | No Fail disable | 0002 | |
 | 0010 | Collection folders | 0001a | |
-| 0011 | Practice mode | 0001a | osu!std section looping, live preview, .osz export, isolated Practice scores |
-| 0500 | Ritsu mods | 0001a | Modosu parts are GPL-3.0; replay toggles with 0005 |
+| 0011 | Practice mode | 0001a | osu!std section looping, live preview, map creation on based setting with .osz, isolated Practice scores with custom score system |
+| 0500 | Ritsu mods | 0001a | mods ported from Ritsu custom client |
 | 0501 | Random V2 | 0001a | standalone RandomV2 mod (`0.7x` multiplier), Modosu-derived parts are GPL-3.0 |
 | 0502 | McOsu mods | 0001a | osu! ruleset only |
 
