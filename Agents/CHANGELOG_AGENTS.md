@@ -1,5 +1,10 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-09 · 0011: "Bass tail" fade style
+
+- **0011** (`ModPractice.cs`, `PracticeAudioCache.cs`, `PracticeSetupOverlay.cs`): new `PracticeFadeStyle.Tail = 7` ("Bass tail", listed after Punchy in the "Fade in" dropdown). The incoming part starts at the jump and the song after the outgoing end fades out over it (equal-power, no smart seam): mids/highs in half a beat clamped to 80–200 ms (`TAIL_CROSSFADE_MIN_MS` / `TAIL_CROSSFADE_MAX_MS`), the outgoing bass (< 200 Hz, same zero-phase lowpass as the band fades) keeps ringing and fades over 300 ms (`TAIL_BASS_FADE_MS`). Pre-mixed once per seam into `RenderedPost`. Audio before the incoming start is never used, so a quiet lead-in can't dip the volume. Falls back to Punchy when either side is near-silent or the two sides differ by more than 2× RMS.
+- Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs; `test 0011` on full stack 166/167 (1 skipped `Generate1502044KiaiLoopOsz`).
+
 ## 2026-12-09 · 0001 / Patchsu-CLI: fold rebrand into `0001-Offline-Fix`, remove `finish/` plumbing
 
 - **0001** (`files/osu.Game/Directory.Build.targets`, `files/osu.Game/Screens/Menu/PatchsuBrand.cs`, `files/osu.Game/Textures/Patchsu/{intro,menu}-logo.png`, `IntroTriangles.cs`, `OsuLogo.cs`): folded the Patchsu rebrand (formerly local `9000-Rebrand.patch`) into `0001-Offline-Fix` as plain overlay files + clean diffs (without the stray UTF-8 BOM on `IntroTriangles.cs`). Applies automatically in Patchsu-CLI, `build-patchsu.sh`/`.cmd`, `patchdev.py`, and GitHub `release.yml`.

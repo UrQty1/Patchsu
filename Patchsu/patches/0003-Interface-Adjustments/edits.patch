@@ -36,7 +36,7 @@ index 1135b21114..e0c245cd84 100644
              RulesetOsu,
  
 diff --git a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
-index e2330ef401..6d9880afae 100644
+index ce0ddaccf0..8b7d9db094 100644
 --- a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
 +++ b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
 @@ -105,6 +105,10 @@ private void updateText()
@@ -311,8 +311,31 @@ index 417474cba3..588cc01f4e 100644
          }
      }
  }
+diff --git a/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs b/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs
+index 0730cd3bea..e36590c012 100644
+--- a/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs
++++ b/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs
+@@ -292,9 +292,16 @@ private partial class FormDropdownMenu : OsuDropdownMenu
+             [BackgroundDependencyLoader]
+             private void load(OverlayColourProvider colourProvider)
+             {
+-                ItemsContainer.Padding = new MarginPadding(9);
++                const float border = FormControlBackground.BORDER_THICKNESS;
+ 
+-                MaskingContainer.BorderThickness = FormControlBackground.BORDER_THICKNESS;
++                // Patchsu: scrolled items are clipped inside the border instead of drawing over it.
++                ItemsContainer.Padding = new MarginPadding(9 - border);
++                ContentContainer.Margin = new MarginPadding(border);
++                ContentContainer.Masking = true;
++                ContentContainer.CornerRadius = Math.Max(0, MaskingContainer.CornerRadius - border);
++                ContentContainer.CornerExponent = FormControlBackground.CORNER_EXPONENT;
++
++                MaskingContainer.BorderThickness = border;
+                 MaskingContainer.CornerExponent = FormControlBackground.CORNER_EXPONENT;
+                 MaskingContainer.BorderColour = colourProvider.Highlight1;
+             }
 diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
-index d4a258a307..7f85f4a176 100644
+index 39cfde3bf2..09d3d1e2b7 100644
 --- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 +++ b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 @@ -5,6 +5,8 @@
@@ -512,7 +535,7 @@ index d4a258a307..7f85f4a176 100644
          }
      }
  
-@@ -211,7 +316,8 @@ public record LeaderboardCriteria(
+@@ -211,7 +316,8 @@ public partial record LeaderboardCriteria(
          RulesetInfo? Ruleset,
          BeatmapLeaderboardScope Scope,
          Mod[]? ExactMods,
@@ -546,7 +569,7 @@ index 2f2418763d..50ae51be00 100644
          Accuracy,
  
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 948a5cf4de..d331c1fc8c 100644
+index 2efaf367a5..df841fc178 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -507,6 +507,9 @@ protected virtual void InitialiseFonts()
@@ -560,7 +583,7 @@ index 948a5cf4de..d331c1fc8c 100644
              AddFont(Resources, @"Fonts/Venera/Venera-Bold");
              AddFont(Resources, @"Fonts/Venera/Venera-Black");
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
-index e6ffc1ad5e..bc539fe9fb 100644
+index e6ffc1ad5e..aae9cd3f2c 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 +++ b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 @@ -3,6 +3,7 @@
@@ -986,10 +1009,10 @@ index 25c1387220..8a52ca5faf 100644
      }
  }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 084401c5dd..fad096002f 100644
+index accf69e1ef..53d0ff5f3d 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -157,6 +157,9 @@ public override bool RequiresPortraitOrientation
+@@ -169,6 +169,9 @@ public override bool RequiresPortraitOrientation
          protected SkipOverlay SkipIntroOverlay { get; private set; }
          private SkipOverlay skipOutroOverlay;
  
@@ -999,7 +1022,7 @@ index 084401c5dd..fad096002f 100644
          protected ScoreProcessor ScoreProcessor { get; private set; }
  
          protected HealthProcessor HealthProcessor { get; private set; }
-@@ -518,6 +521,7 @@ private Drawable createOverlayComponents()
+@@ -549,6 +552,7 @@ private Drawable createOverlayComponents()
                          RequestSkip = () => progressToResults(false),
                          Alpha = 0
                      },
@@ -1007,7 +1030,7 @@ index 084401c5dd..fad096002f 100644
                      DrawableRuleset.ResumeOverlay?.CreateProxy() ?? new Container(),
                      PauseOverlay = new PauseOverlay
                      {
-@@ -534,12 +538,54 @@ private Drawable createOverlayComponents()
+@@ -566,12 +570,54 @@ private Drawable createOverlayComponents()
                  SkipIntroOverlay.Expire();
                  skipOutroOverlay.Expire();
              }
@@ -1062,7 +1085,7 @@ index 084401c5dd..fad096002f 100644
          private void onBreakTimeChanged(ValueChangedEvent<bool> isBreakTime)
          {
              updateGameplayState();
-@@ -1319,5 +1365,13 @@ private void fadeOut()
+@@ -1377,5 +1423,13 @@ private void fadeOut()
          IBindable<bool> ISamplePlaybackDisabler.SamplePlaybackDisabled => samplePlaybackDisabled;
  
          public IBindable<LocalUserPlayingState> PlayingState => playingState;
@@ -1140,7 +1163,7 @@ index 5aa3698e9e..6996afd09e 100644
                      comparison = a.StarRating.CompareTo(b.StarRating);
                      break;
 diff --git a/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs b/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
-index b0741b58e2..9daacdc170 100644
+index b0741b58e2..a0935bcd3b 100644
 --- a/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
 +++ b/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
 @@ -27,7 +27,7 @@ public partial class Header : CompositeDrawable
@@ -1443,7 +1466,7 @@ index 5dd25d4846..3326cd4358 100644
          // [LocalisableDescription(typeof(SongSelectStrings), nameof(SongSelectStrings.RankAchieved))]
          // RankAchieved,
 diff --git a/osu.Game/Screens/Select/FilterControl.cs b/osu.Game/Screens/Select/FilterControl.cs
-index a8202987de..408eb1802d 100644
+index 4d45dbcf2d..3bf55cbcd0 100644
 --- a/osu.Game/Screens/Select/FilterControl.cs
 +++ b/osu.Game/Screens/Select/FilterControl.cs
 @@ -45,7 +45,7 @@ public sealed partial class FilterControl : OverlayContainer
@@ -1472,7 +1495,7 @@ index a8202987de..408eb1802d 100644
              config.BindWith(OsuSetting.SongSelectCollectionFilter, configCollectionFilter);
  
              ruleset.BindValueChanged(_ => updateCriteria());
-@@ -262,6 +263,7 @@ void debouncedUpdateCriteria()
+@@ -265,6 +266,7 @@ void debouncedUpdateCriteria()
  
              showConvertedBeatmapsButton.Active.BindValueChanged(_ => updateCriteria());
              sortDropdown.Current.BindValueChanged(_ => updateCriteria());
@@ -1480,7 +1503,7 @@ index a8202987de..408eb1802d 100644
              groupDropdown.Current.BindValueChanged(_ => updateCriteria());
              configCollectionFilter.BindValueChanged(_ => updateCriteria());
              collectionsSubscription = realm.RegisterForNotifications(r => r.All<BeatmapCollection>(), (_, changeSet) =>
-@@ -300,6 +302,7 @@ public FilterCriteria CreateCriteria()
+@@ -303,6 +305,7 @@ public FilterCriteria CreateCriteria()
              {
                  SelectedBeatmapSet = ScopedBeatmapSet.Value,
                  Sort = sortDropdown.Current.Value,
@@ -1488,7 +1511,7 @@ index a8202987de..408eb1802d 100644
                  Group = groupDropdown.Current.Value?.Value ?? GroupMode.None,
                  AllowConvertedBeatmaps = showConvertedBeatmapsButton.Active.Value,
                  Ruleset = ruleset.Value,
-@@ -402,7 +405,17 @@ public override bool OnPressed(KeyBindingPressEvent<PlatformAction> e)
+@@ -405,7 +408,17 @@ public override bool OnPressed(KeyBindingPressEvent<PlatformAction> e)
                  {
                      // Conflicts with default group navigation keys (shift-left shift-right).
                      if (e.Action == PlatformAction.SelectBackwardChar || e.Action == PlatformAction.SelectForwardChar)
@@ -1541,7 +1564,7 @@ index 1c70132850..a45d785e75 100644
  
                  // Some sorts use aggregate max comparisons, which will change based on filtered items.
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index 8ed7ab585e..afbf642795 100644
+index c755c14bf4..ec685c4634 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -54,7 +54,8 @@ private void load(OsuColour colours)
