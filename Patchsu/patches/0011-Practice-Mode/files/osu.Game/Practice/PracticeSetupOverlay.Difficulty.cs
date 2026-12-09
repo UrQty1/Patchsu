@@ -596,7 +596,14 @@ namespace osu.Game.Practice
         private ModPractice.PracticeSection analyzePartsFast(IReadOnlyList<ModPractice.PracticePart> partsList, bool includeIntro, bool playGaps, bool includeOutro)
         {
             if (partsList.Count == 1)
-                return analyzeSectionFast(partsList[0].StartTime, partsList[0].EndTime, partsList[0].LoopCount, includeIntro, includeOutro, partsList[0].FadeIn);
+            {
+                var single = analyzeSectionFast(partsList[0].StartTime, partsList[0].EndTime, partsList[0].LoopCount, includeIntro, includeOutro, partsList[0].FadeIn);
+
+                // The single-part shortcut rebuilds the part from its range, so carry the end skip over.
+                return partsList[0].EndSkip > 0 && single.Parts.Count == 1
+                    ? single.WithParts(new[] { single.Parts[0] with { EndSkip = partsList[0].EndSkip } })
+                    : single;
+            }
 
             var spans = cachedObjectSpans;
 

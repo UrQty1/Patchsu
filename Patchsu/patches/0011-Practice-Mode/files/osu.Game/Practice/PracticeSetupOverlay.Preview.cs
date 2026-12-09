@@ -342,6 +342,17 @@ namespace osu.Game.Practice
             }
         }
 
+        private bool anyPartHasEndSkip()
+        {
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (parts[i].EndSkip > 0)
+                    return true;
+            }
+
+            return false;
+        }
+
         internal static int ComputePreviewLoopCount(double s, double e, double totalLen)
         {
             double len = Math.Max(MIN_SECTION_MS, e - s);
@@ -380,19 +391,21 @@ namespace osu.Game.Practice
                     clippedObjectCount: 0);
                 currentPreviewUsesOriginalSlot = false;
             }
-            else if (!playGaps.Value && parts.Count >= 2)
+            else if ((!playGaps.Value && parts.Count >= 2) || anyPartHasEndSkip())
             {
                 previewLoopCount = 1;
+                bool previewGaps = playGaps.Value || parts.Count < 2;
 
-                // Build the real practice run (1 loop per part, PlayGaps OFF) so jumps show incoming approach circles
-                // and play crossfaded seams identically to gameplay. Disabled gaps use the lazy original-map slot.
+                // Build the real practice run (1 loop per part) so jumps show incoming approach circles, crossfaded seams
+                // play identically to gameplay and end-skipped objects are gone. Disabled gaps use the lazy original-map slot.
+                // With gaps played and no end skip the run equals the original map, so that slot is used instead (below).
                 for (int i = 0; i < parts.Count; i++)
                     previewPartsBuffer.Add(new ModPractice.PracticePart(parts[i].StartTime, parts[i].EndTime, 1, parts[i].FadeIn, parts[i].EndSkip));
 
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
                     playIntro: true,
-                    playGaps: false,
+                    playGaps: previewGaps,
                     continueAfterLoop: true,
                     introObjectCount: 0,
                     partObjectCounts: Array.Empty<int>(),
@@ -1552,6 +1565,7 @@ namespace osu.Game.Practice
                     (int)Math.Round(previewSection.Parts[0].StartTime),
                     (int)Math.Round(previewSection.Parts[0].EndTime),
                     previewSection.Parts[0].LoopCount,
+                    previewSection.Parts[0].EndSkip,
                     cacheModRevision)
                 : default;
 

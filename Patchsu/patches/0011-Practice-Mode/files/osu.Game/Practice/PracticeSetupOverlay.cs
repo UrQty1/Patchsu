@@ -214,7 +214,7 @@ namespace osu.Game.Practice
         private Score? builtOriginalAutoplayScore;
         private Mod[]? builtOriginalMods;
 
-        private readonly record struct PreviewBuildCacheKey(int StartMs, int EndMs, int Loops, int ModRevision);
+        private readonly record struct PreviewBuildCacheKey(int StartMs, int EndMs, int Loops, int EndSkip, int ModRevision);
         private readonly BoundedLruCache<PreviewBuildCacheKey, (IBeatmap Beatmap, Score? Score)> previewBuildCache = new BoundedLruCache<PreviewBuildCacheKey, (IBeatmap, Score?)>(ModPractice.MAX_PARTS);
         private int previewModRevision;
 
@@ -2366,8 +2366,22 @@ namespace osu.Game.Practice
                 return;
 
             ModPractice.TryParseEndSkip(e.NewValue, out int newCount);
+
+            // Anything above the part's object count is trimmed to it (the whole part is skipped).
+            if (newCount > 0)
+            {
+                var counts = analyzePartsFast(parts, playIntro.Value, playGaps.Value, continueAfterLoop.Value).PartObjectCounts;
+                if (activePartIndex < counts.Count)
+                    newCount = Math.Min(newCount, counts[activePartIndex]);
+            }
+
             if (parts[activePartIndex].EndSkip == newCount)
+            {
+                // Still show the trimmed value when the typed one was larger.
+                if (newCount > 0 && e.NewValue != newCount.ToString(CultureInfo.InvariantCulture))
+                    Schedule(() => endSkip.Value = newCount.ToString(CultureInfo.InvariantCulture));
                 return;
+            }
 
             var undoSnapshot = capturePartsSnapshot();
             parts[activePartIndex] = parts[activePartIndex] with { EndSkip = newCount };

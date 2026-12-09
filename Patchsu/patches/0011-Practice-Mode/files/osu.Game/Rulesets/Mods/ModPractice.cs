@@ -100,7 +100,6 @@ namespace osu.Game.Rulesets.Mods
         public BindableInt EndSkip { get; } = new BindableInt
         {
             MinValue = 0,
-            MaxValue = MAX_END_SKIP_COUNT,
         };
 
         [SettingSource(@"Beatmap MD5", @"Guards against applying one beatmap's section to another.", HideInSettings = true)]
@@ -126,19 +125,31 @@ namespace osu.Game.Rulesets.Mods
                 {
                     var p = parts[0];
                     yield return (@"Section", $@"{FormatTimestamp(p.StartTime)}–{FormatTimestamp(p.EndTime)}");
-                    yield return (@"Loops", $@"{p.LoopCount}×");
+                    yield return (@"Loops", formatLoops(p));
                 }
                 else if (parts.Count > 1)
                 {
                     for (int i = 0; i < parts.Count; i++)
                     {
                         var p = parts[i];
-                        yield return ($@"Part {i + 1}", $@"{FormatTimestamp(p.StartTime)}–{FormatTimestamp(p.EndTime)} ({p.LoopCount}×)");
+                        yield return ($@"Part {i + 1}", $@"{FormatTimestamp(p.StartTime)}–{FormatTimestamp(p.EndTime)} ({formatLoops(p)})");
                     }
 
                     if (!PlayGaps.Value)
                         yield return (@"Play gaps", @"Off");
                 }
+
+                if (parts.Count > 0)
+                {
+                    if (!PlayIntro.Value)
+                        yield return (@"Play intro", @"Off");
+
+                    if (!ContinueAfterLoop.Value)
+                        yield return (@"Play outro", @"Off");
+                }
+
+                static string formatLoops(PracticePart p)
+                    => p.EndSkip > 0 ? $@"{p.LoopCount}×, −{p.EndSkip} per loop" : $@"{p.LoopCount}×";
             }
         }
 
@@ -193,9 +204,10 @@ namespace osu.Game.Rulesets.Mods
             FourBeat = 15,
         }
 
-        public const int MAX_END_SKIP_COUNT = 64;
-
-        public static int ClampEndSkip(int count) => Math.Clamp(count, 0, MAX_END_SKIP_COUNT);
+        /// <summary>
+        /// End skips have no upper limit: anything above a part's object count removes the whole part.
+        /// </summary>
+        public static int ClampEndSkip(int count) => Math.Max(0, count);
 
         /// <summary>
         /// Parses an end skip (number of objects removed before every exit of a part). Empty or invalid text means off.
@@ -206,7 +218,7 @@ namespace osu.Game.Rulesets.Mods
 
             if (string.IsNullOrWhiteSpace(text)
                 || !int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)
-                || c < 1 || c > MAX_END_SKIP_COUNT)
+                || c < 1)
                 return false;
 
             count = c;
@@ -1515,13 +1527,19 @@ namespace osu.Game.Rulesets.Mods
             if (section.LoopObjectCount <= 0)
                 return;
 
-            // End skip: drop the last N objects of each part (its own N, at least one stays), so every exit of it gets a breather.
+            // End skip: drop the last N objects of each part (its own N, up to the whole part), so every exit of it gets a breather.
+            bool anyEndSkip = false;
+
             for (int p = 0; p < partCount; p++)
             {
                 var objs = partObjects[p];
-                int keep = Math.Max(1, objs.Count - ClampEndSkip(parts[p].EndSkip));
+                int keep = Math.Max(0, objs.Count - ClampEndSkip(parts[p].EndSkip));
+
                 if (keep < objs.Count)
+                {
                     objs.RemoveRange(keep, objs.Count - keep);
+                    anyEndSkip = true;
+                }
             }
 
             var unrolled = new List<HitObject>(section.TotalObjectCount);
@@ -1609,6 +1627,10 @@ namespace osu.Game.Rulesets.Mods
             ReplaceHitObjects(beatmap, unrolled);
             beatmap.ControlPointInfo = rebuildControlPoints(beatmap.ControlPointInfo, section);
             beatmap.Breaks = rebuildBreaks(beatmap.Breaks, section);
+
+            if (anyEndSkip)
+                addEndSkipBreaks(beatmap);
+
             LastAppliedSection = section;
         }
 
@@ -1730,6 +1752,46 @@ namespace osu.Game.Rulesets.Mods
         }
 
         private static ControlPoint cloneControlPoint(ControlPoint point) => (ControlPoint)point.DeepClone();
+
+        /// <summary>
+        /// End-skipped objects leave empty stretches; turn the long ones into breaks (same spacing rules as the editor's automatic breaks)
+        /// so they show the break overlay and can be skipped. Existing breaks are kept as they are.
+        /// </summary>
+        private static void addEndSkipBreaks(IBeatmap beatmap)
+        {
+            var objects = beatmap.HitObjects;
+            var breaks = beatmap.Breaks;
+            double currentMaxEndTime = double.MinValue;
+
+            for (int i = 1; i < objects.Count; i++)
+            {
+                currentMaxEndTime = Math.Max(currentMaxEndTime, GetObjectEndTimeBeforeDefaults(objects[i - 1], beatmap));
+
+                var next = objects[i];
+                if (next.StartTime - currentMaxEndTime < BreakPeriod.MIN_GAP_DURATION)
+                    continue;
+
+                double breakStart = currentMaxEndTime + BreakPeriod.GAP_BEFORE_BREAK;
+                double breakEnd = next.StartTime - Math.Max(BreakPeriod.GAP_AFTER_BREAK, beatmap.ControlPointInfo.TimingPointAt(next.StartTime).BeatLength * 2);
+
+                if (breakEnd - breakStart < BreakPeriod.MIN_BREAK_DURATION)
+                    continue;
+
+                bool overlaps = false;
+
+                foreach (var existing in breaks)
+                {
+                    if (existing.StartTime < breakEnd && breakStart < existing.EndTime)
+                    {
+                        overlaps = true;
+                        break;
+                    }
+                }
+
+                if (!overlaps)
+                    breaks.Add(new BreakPeriod(breakStart, breakEnd));
+            }
+        }
 
         private static SortedList<BreakPeriod> rebuildBreaks(SortedList<BreakPeriod> source, PracticeSection section)
         {
