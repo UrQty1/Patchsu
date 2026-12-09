@@ -594,7 +594,7 @@ index e6ffc1ad5e..aae9cd3f2c 100644
  using osu.Framework.Allocation;
  using osu.Framework.Audio;
  using osu.Framework.Bindables;
-@@ -10,10 +11,14 @@
+@@ -10,10 +11,15 @@
  using osu.Framework.Graphics;
  using osu.Framework.Graphics.Containers;
  using osu.Framework.Graphics.Shapes;
@@ -605,11 +605,12 @@ index e6ffc1ad5e..aae9cd3f2c 100644
  using osu.Framework.Threading;
  using osu.Game.Input.Bindings;
 +using osu.Game.Patchsu;
++using osu.Game.Screens.Edit;
 +using osu.Game.Screens.Play;
  using osuTK.Graphics;
  using osuTK.Input;
  
-@@ -73,12 +78,130 @@ private void load(NowPlayingOverlay music)
+@@ -73,12 +79,130 @@ private void load(NowPlayingOverlay music)
          private IBindable<double> globalVolume;
          private Container volumeDisplay;
  
@@ -649,15 +650,15 @@ index e6ffc1ad5e..aae9cd3f2c 100644
 +                }
 +            }, true);
 +
-+            // don't carry the duck or the mute into gameplay (or a replay). Release them as soon as the player loader is pushed
-+            // (before it warns about muted music), not on other screens that hide the toolbar (e.g. opening a score).
++            // don't carry the duck or the mute into gameplay (or a replay) or the editor. Release them as soon as the player or editor loader
++            // is pushed (before it warns about muted music), not on other screens that hide the toolbar (e.g. opening a score).
 +            if (game?.ScreenStack != null)
 +                game.ScreenStack.ScreenPushed += onScreenPushed;
 +        }
 +
 +        private void onScreenPushed(IScreen lastScreen, IScreen newScreen)
 +        {
-+            if (newScreen is PlayerLoader)
++            if (newScreen is PlayerLoader or EditorLoader)
 +                releaseForGameplay();
 +        }
 +

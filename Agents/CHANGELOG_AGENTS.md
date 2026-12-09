@@ -1,5 +1,10 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-10 · 0003: music button mute/duck released when opening the editor
+
+- **0003** (`ToolbarMusicButton.cs`): the toolbar music button's mute and duck are now also released when an `EditorLoader` is pushed (song select, main menu, beatmap submission), not only a `PlayerLoader`. Before, they stuck in the editor, which hides the toolbar so they couldn't be undone. They stay released after leaving the editor, same as gameplay.
+- Not built or tested (maintainer asked to skip for this one-line change).
+
 ## 2026-12-10 · 0011: Ctrl/Shift+arrow playhead snapping
 
 - **0011** (`PracticeSetupOverlay.cs`, `PracticeSetupOverlay.Preview.cs`): with no text field focused, Ctrl+Left/Right moves the playhead to the previous/next hit object start (`nudgePlayheadByHitObject`, reuses `tryFindAdjacentTime`) and Shift+Left/Right to the previous/next visible difficulty bar edge (`nudgePlayheadByDifficultyBar`, same grid as Shift-dragging on the timeline). Plain Left/Right still steps one beat (before, Shift+Left/Right also stepped one beat). Shared seek in `seekPlayheadToMapTime`. Section start/end hints reworded so Shift snapping reads as a timeline drag, not a field shortcut.
