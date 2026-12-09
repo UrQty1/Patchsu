@@ -8,6 +8,21 @@ Changelog go in patch numerical order, so 0001 will be first and 1000 will be la
   - Tests: removed `BanchoApiKeySourceTest.cs`, updated `TestSceneBanchoTopPlays.cs` (`TestOtherPlayerRejected`, 1-hour wait checks) and `TestSceneProfileColours.cs` (2 settings groups).
 - Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs (`0001+0001a+0011`, `Vanilla+`, `mods-no-0005`, `0002+0004+0009`, `full-stack`). Tests on full stack: `test 0002` 87/87, `test opt` 1/1 + 12/12, `test all` `osu.Game.Rulesets.Osu.Tests` 204/204, `osu.Game.Tests` 491/493 (1 skipped `Generate1502044KiaiLoopOsz`, 1 unrelated pre-existing `PatchsuSettingsTest.TestWholeValues` failure from stale temp storage).
 
+## 2026-12-09 · 0011 Practice: mod icon in the F3 popover, icons work without other patches
+
+- **0011** (`SoloSongSelect.cs`, `OsuIcon.cs`, `OsuGameBase.cs`, `osu.Game.csproj`):
+  - The "Practice" item in Song Select's F3 popover / context menu uses the Practice mod icon instead of `FontAwesome.Solid.Redo`. New
+    `OsuIcon.PracticeMenu` points to `Textures/Icons/Mods/patchsu-practice-menu.png`, `patchsu-practice.png` cropped to its glyph (75x58),
+    because `OptionButton` draws a fixed 17px `SpriteIcon` and the padded mod icon came out ~40% smaller than the other icons. The csproj
+    embeds `patchsu-practice*.png`.
+  - 0011 embedded `patchsu-practice.png` but never added `DllResourceStore(typeof(OsuGameBase).Assembly)` to `Resources`, so the mod icon
+    only showed when 0003/0500/0501/0502 added it. 0011 now adds it in `InitialiseFonts` (between the Torus-Alternate and Inter fonts, away
+    from the other patches' hunks).
+- Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs. Tests on full stack: `test 0011` 166/167 (1 skipped),
+  `test opt` 1/1 + 12/12, `test all` `osu.Game.Rulesets.Osu.Tests` 205/205, `osu.Game.Tests` 491/493 (1 skipped, 1 flaky
+  `PatchsuSettingsTest.TestWholeValues` from stale temp storage; passed on the previous `test all` run and on a 0001a rerun). Popover
+  buttons checked on screen on black, light and pink backgrounds.
+
 ## 2026-12-09 · 0500 Hit Sounder: no double hitsound on slider heads
 
 - **0500** (`OsuModHitSounder.cs`): `ApplyToBeatmap` cleared `Slider.Samples`, but the slider head plays `NodeSamples[0]` through `HeadCircle.Samples`, so clicking a slider head played its hitsound on top of the key-press one (twice as loud). It also muted slider ticks and the sliding sound, which are built from `Slider.Samples`. Now it borrows and clears `HeadCircle.Samples` for sliders and leaves `Slider.Samples` alone. Circles and spinners unchanged.

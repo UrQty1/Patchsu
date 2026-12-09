@@ -382,7 +382,9 @@ collections and removing the patch loses nothing.
 
 In-game section practice for osu!std (needs `0001a`; applies cleanly alone or with the full stack):
 
-- Accessed from Song Select beatmap options / context menu ("Practice", mint-teal `#60DEAD`).
+- Accessed from Song Select beatmap options / context menu ("Practice", mint-teal `#60DEAD`). The F3 popover item uses `OsuIcon.PracticeMenu`
+  (`patchsu-practice-menu.png`, the mod icon cropped to its glyph so it fills the 17px popover icon like FontAwesome ones). 0011 registers the
+  `osu.Game` assembly resource store itself (`OsuGameBase.InitialiseFonts`), so its icons also show without 0003/0500/0501/0502.
 - `PracticeSetupOverlay` (`osu.Game/Practice/PracticeSetupOverlay*.cs`) + `PracticeSummaryTimeline` + `PracticePreviewPlayfield`:
   interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount` + fade style),
   "Play intro" / "Play gaps between parts" / "Continue after loops" toggles, target length spread, live playfield preview with audio,

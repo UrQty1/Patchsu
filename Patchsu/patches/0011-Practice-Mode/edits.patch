@@ -262,17 +262,21 @@ index fa1a4c90c1..d6fb216a68 100644
              if (scoreInfo.TotalScoreVersion >= 30000017)
                  return;
 diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
-index 1135b21114..57b2b193e9 100644
+index 1135b21114..313dad04f1 100644
 --- a/osu.Game/Graphics/OsuIcon.cs
 +++ b/osu.Game/Graphics/OsuIcon.cs
-@@ -199,2 +199,3 @@ public static class OsuIcon
+@@ -199,2 +199,4 @@ public static class OsuIcon
          public static IconUsage ModStrictTracking => get(OsuIconMapping.ModStrictTracking);
 +        public static IconUsage ModPractice => get(OsuIconMapping.ModPractice);
++        public static IconUsage PracticeMenu => get(OsuIconMapping.PracticeMenu);
          public static IconUsage ModSuddenDeath => get(OsuIconMapping.ModSuddenDeath);
-@@ -717,2 +718,5 @@ private enum OsuIconMapping
+@@ -717,2 +719,8 @@ private enum OsuIconMapping
  
 +            [Description(@"Mods/patchsu-practice")]
 +            ModPractice,
++
++            [Description(@"Mods/patchsu-practice-menu")]
++            PracticeMenu,
 +
              [Description(@"Mods/mod-sudden-death")]
 diff --git a/osu.Game/Online/Leaderboards/DrawableRank.cs b/osu.Game/Online/Leaderboards/DrawableRank.cs
@@ -392,6 +396,20 @@ index 39cfde3bf2..d5b9735889 100644
 +    }
 +
      public record LeaderboardScores
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index 1718ea8c3a..ecfc29d970 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -491,6 +491,9 @@ protected virtual void InitialiseFonts()
+             AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-SemiBold");
+             AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-Bold");
+ 
++            // Practice mod icons are embedded in this assembly.
++            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
++
+             AddFont(Resources, @"Fonts/Inter/Inter-Regular");
+             AddFont(Resources, @"Fonts/Inter/Inter-RegularItalic");
+             AddFont(Resources, @"Fonts/Inter/Inter-Light");
 diff --git a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs b/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
 index 377960c9f6..e570050358 100644
 --- a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
@@ -1133,7 +1151,7 @@ index d247d9417e..af54ba3d3d 100644
 +                    Rank = scoreRank,
                      Highlight = highlightType,
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
-index 623b78b8bf..ba94671899 100644
+index 623b78b8bf..805e9ab574 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs
 +++ b/osu.Game/Screens/Select/SoloSongSelect.cs
 @@ -17,6 +17,7 @@
@@ -1152,7 +1170,7 @@ index 623b78b8bf..ba94671899 100644
 +            {
 +                yield return new OsuMenuItem(@"Practice", MenuItemType.Standard, () => Practice(beatmap))
 +                {
-+                    Icon = FontAwesome.Solid.Redo,
++                    Icon = osu.Game.Graphics.OsuIcon.PracticeMenu,
 +                    CustomColour = osu.Game.Practice.PracticeScoreHelper.PRACTICE_COLOUR,
 +                };
 +            }
@@ -1284,13 +1302,13 @@ index 623b78b8bf..ba94671899 100644
              return false;
          }
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 91a13c3859..c79c88a4a2 100644
+index 91a13c3859..b8b1d81f70 100644
 --- a/osu.Game/osu.Game.csproj
 +++ b/osu.Game/osu.Game.csproj
 @@ -1,4 +1,7 @@
  ﻿<Project Sdk="Microsoft.NET.Sdk">
-+  <ItemGroup Label="Practice mod icon">
-+    <EmbeddedResource Include="Textures\Icons\Mods\patchsu-practice.png" />
++  <ItemGroup Label="Practice mod icons">
++    <EmbeddedResource Include="Textures\Icons\Mods\patchsu-practice*.png" />
 +  </ItemGroup>
    <PropertyGroup Label="Project">
      <TargetFramework>net10.0</TargetFramework>
