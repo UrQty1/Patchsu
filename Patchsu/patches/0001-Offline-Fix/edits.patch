@@ -1,10 +1,11 @@
-Patchsu patch 1: online restrictions (made against osu! commit 8cb6e6e68d). Only cuts online access; nothing else.
+Patchsu patch 1: online restrictions and Patchsu branding (made against osu! commit 8cb6e6e68d).
 
 - Only read-only requests reach osu! servers (allow-list inside APIRequest): logging in, beatmaps (lookup / search / download),
   beatmap tags, leaderboards, player profiles and replay downloads. Everything else fails before touching the network.
 - No score submission, no chat / notifications / spectator / multiplayer / presence connections, no crash reports,
   no update checks, no account creation.
 - Menus: news, changelog, wiki, rankings, chat and social buttons and multiplayer / playlists / daily challenge are removed.
+- Branding: renames GAME_NAME to Patchsu, replaces the intro text ("welcome to patchsu!"), intro logo, and main menu logo/gradient.
 
 Applies and builds on its own. Apply 0001a on top for shared Patchsu hooks, settings and colours.
 
@@ -184,6 +185,134 @@ index 8ff2e9e34d..3f299228b1 100644
              buttonsPlay.ForEach(b => b.VisibleState = ButtonSystemState.Play);
  
              buttonsMulti.Add(new MainMenuButton(ButtonSystemStrings.Lounge, @"button-default-select", FontAwesome.Solid.Couch, new Color4(94, 63, 186, 255), onMultiplayer, Key.L, Key.M)
+diff --git a/osu.Game/Screens/Menu/IntroTriangles.cs b/osu.Game/Screens/Menu/IntroTriangles.cs
+index 9b8252a4b7..c8ed56438c 100644
+--- a/osu.Game/Screens/Menu/IntroTriangles.cs
++++ b/osu.Game/Screens/Menu/IntroTriangles.cs
+@@ -10,8 +10,10 @@
+ using osu.Framework.Audio.Sample;
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Containers;
++using osu.Framework.Graphics.Rendering;
+ using osu.Framework.Graphics.Shapes;
+ using osu.Framework.Graphics.Textures;
++using osu.Framework.Platform;
+ using osu.Framework.Screens;
+ using osu.Framework.Timing;
+ using osu.Framework.Utils;
+@@ -205,7 +207,7 @@ protected override void LoadComplete()
+ 
+                     using (BeginDelayedSequence(text_4))
+                     {
+-                        welcomeText.FadeIn().OnComplete(t => t.Text = "welcome to osu!");
++                        welcomeText.FadeIn().OnComplete(t => t.Text = "welcome to patchsu!");
+                         welcomeText.TransformTo(nameof(welcomeText.Spacing), new Vector2(50, 0), 5000);
+                     }
+ 
+@@ -298,25 +300,35 @@ public LazerLogo()
+                     Size = new Vector2(960);
+                 }
+ 
++                private LargeTextureStore brandTextures;
++
+                 [BackgroundDependencyLoader]
+-                private void load(LargeTextureStore textures)
++                private void load(IRenderer renderer, GameHost host)
+                 {
++                    var textures = brandTextures = PatchsuBrand.CreateLargeStore(renderer, host);
++
+                     InternalChildren = new Drawable[]
+                     {
+                         highlight = new LogoAnimation
+                         {
+                             RelativeSizeAxes = Axes.Both,
+-                            Texture = textures.Get(@"Intro/Triangles/logo-highlight"),
++                            Texture = textures.Get(@"Patchsu/intro-logo"),
+                             Colour = Color4.White,
+                         },
+                         background = new LogoAnimation
+                         {
+                             RelativeSizeAxes = Axes.Both,
+-                            Texture = textures.Get(@"Intro/Triangles/logo-background"),
++                            Texture = textures.Get(@"Patchsu/intro-logo"),
+                             Colour = OsuColour.Gray(0.6f),
+                         },
+                     };
+                 }
++
++                protected override void Dispose(bool isDisposing)
++                {
++                    base.Dispose(isDisposing);
++                    brandTextures?.Dispose();
++                }
+             }
+ 
+             private partial class RulesetFlow : FillFlowContainer
+diff --git a/osu.Game/Screens/Menu/OsuLogo.cs b/osu.Game/Screens/Menu/OsuLogo.cs
+index ecd52f95b4..813be520d5 100644
+--- a/osu.Game/Screens/Menu/OsuLogo.cs
++++ b/osu.Game/Screens/Menu/OsuLogo.cs
+@@ -13,10 +13,12 @@
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Colour;
+ using osu.Framework.Graphics.Containers;
++using osu.Framework.Graphics.Rendering;
+ using osu.Framework.Graphics.Shapes;
+ using osu.Framework.Graphics.Sprites;
+ using osu.Framework.Graphics.Textures;
+ using osu.Framework.Input.Events;
++using osu.Framework.Platform;
+ using osu.Framework.Utils;
+ using osu.Game.Beatmaps.ControlPoints;
+ using osu.Game.Graphics.Backgrounds;
+@@ -188,7 +190,7 @@ public OsuLogo()
+                                                                         new Box
+                                                                         {
+                                                                             RelativeSizeAxes = Axes.Both,
+-                                                                            Colour = ColourInfo.GradientVertical(Color4Extensions.FromHex(@"ff66ab"), Color4Extensions.FromHex(@"cc5289")),
++                                                                            Colour = ColourInfo.GradientVertical(Color4Extensions.FromHex(@"2e8ef2"), Color4Extensions.FromHex(@"9a1fb8")),
+                                                                         },
+                                                                         triangles = new TrianglesV2
+                                                                         {
+@@ -197,7 +199,7 @@ public OsuLogo()
+                                                                             Thickness = 0.009f,
+                                                                             ScaleAdjust = 3,
+                                                                             SpawnRatio = 1.4f,
+-                                                                            Colour = ColourInfo.GradientVertical(Color4Extensions.FromHex(@"ff66ab"), Color4Extensions.FromHex(@"b6346f")),
++                                                                            Colour = ColourInfo.GradientVertical(Color4Extensions.FromHex(@"2e8ef2"), Color4Extensions.FromHex(@"7a1592")),
+                                                                             RelativeSizeAxes = Axes.Both,
+                                                                         },
+                                                                     }
+@@ -274,16 +276,26 @@ void runnableAction()
+                 Schedule(runnableAction);
+         }
+ 
++        private TextureStore brandTextures;
++
+         [BackgroundDependencyLoader]
+-        private void load(TextureStore textures, AudioManager audio)
++        private void load(AudioManager audio, IRenderer renderer, GameHost host)
+         {
++            var textures = brandTextures = PatchsuBrand.CreateStore(renderer, host);
++
+             sampleClick = audio.Samples.Get(@"Menu/osu-logo-select");
+ 
+             SampleBeat = audio.Samples.Get(@"Menu/osu-logo-heartbeat");
+             SampleDownbeat = audio.Samples.Get(@"Menu/osu-logo-downbeat");
+ 
+-            logo.Texture = textures.Get(@"Menu/logo");
+-            ripple.Texture = textures.Get(@"Menu/logo");
++            logo.Texture = textures.Get(@"Patchsu/menu-logo");
++            ripple.Texture = textures.Get(@"Patchsu/menu-logo");
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            base.Dispose(isDisposing);
++            brandTextures?.Dispose();
+         }
+ 
+         private int lastBeatIndex;
 diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
 index 72c6b8e39f..1330620555 100644
 --- a/osu.Game/Screens/Play/SubmittingPlayer.cs

@@ -142,24 +142,6 @@ func (b *Builder) Run(ctx context.Context, events chan<- Event) (err error) {
 		emit(Done, "")
 	}
 
-	// Finishing patches built into the CLI, after every selection. One that doesn't apply is left out.
-	for _, p := range bundle.Finishing() {
-		f, err := os.CreateTemp("", "patchsu-*.patch")
-		if err != nil {
-			return err
-		}
-		file := f.Name()
-		_, err = f.Write(p)
-		f.Close()
-		if err != nil {
-			return err
-		}
-		if err := run(src, b.Tools.Git, "apply", "--whitespace=nowarn", file); err != nil {
-			line("finishing patch left out")
-		}
-		os.Remove(file)
-	}
-
 	// 3. Publish. osu! pins its SDK major version in global.json; allow a newer installed SDK too.
 	step++
 	emit(Running, "starting")

@@ -54,14 +54,14 @@ one section per patch, only values that differ from the default. Nothing goes in
 
 ## 0001 · Offline fix
 
-Only cuts online access and sets the Patchsu app name.
+Cuts online access and applies Patchsu branding.
 
 - Only read-only requests reach osu! servers (an allow-list inside `APIRequest`): logging in, beatmaps (lookup / search /
   download), beatmap tags, leaderboards, player profiles and replay downloads. Everything else fails before it touches the network.
 - No score submission, no chat / notifications / spectator / multiplayer / presence connections, no crash reports, no update
   checks, no account creation.
 - News, changelog, wiki, rankings, chat and social buttons and multiplayer / playlists / daily challenge are removed from the menus.
-- The game calls itself "Patchsu" (window title, app name). The data folder stays the official `osu` one.
+- Branding: `GAME_NAME` is `"Patchsu"` (data folder stays `osu`), `IntroTriangles` shows `"welcome to patchsu!"` with `Textures/Patchsu/intro-logo.png`, and `OsuLogo` uses `Textures/Patchsu/menu-logo.png` with a blue-to-purple gradient (`PatchsuBrand` + `osu.Game/Directory.Build.targets`).
 
 ## 0001a · Patchsu hooks
 

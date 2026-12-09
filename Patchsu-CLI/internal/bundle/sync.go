@@ -33,11 +33,6 @@ func main() {
 			must(os.RemoveAll(p))
 		}
 	}
-	// Local finishing patches (not in the repo), applied after the selected patches on every build.
-	finish, _ := filepath.Glob(filepath.Join(repo, "Patchsu", "work", "rebrand", "*.patch"))
-	for _, p := range finish {
-		must(copyFile(p, filepath.Join("patches", "finish", filepath.Base(p))))
-	}
 	// The patches listed in patches.meta.json: a .patch file, or a patch folder's edits.patch and files/
 	// (its tests/ are for development and stay out).
 	data, err := os.ReadFile(filepath.Join(from, "patches.meta.json"))

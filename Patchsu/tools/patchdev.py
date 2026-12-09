@@ -193,12 +193,6 @@ def cmd_apply(args: argparse.Namespace) -> None:
         print(f"==> Applying {entry}")
         apply_one_patch(PATCHES_DIR / entry, target, allow_3way=not args.strict)
 
-    if args.rebrand:
-        rebrand_dir = WORK_DIR / "rebrand"
-        for rp in sorted(rebrand_dir.glob("*.patch")):
-            print(f"==> Applying {rp.name}")
-            apply_one_patch(rp, target, allow_3way=False)
-
     if args.commit:
         run_cmd(["git", "add", "-A"], target)
         run_cmd(["git", "commit", "-q", "-m", args.commit], target)
@@ -522,7 +516,6 @@ def main() -> None:
     p_apply.add_argument("--preset", help="preset name (e.g. Vanilla+, Patchsu)")
     p_apply.add_argument("--patches", help="comma-separated patch IDs")
     p_apply.add_argument("--up-to", help="apply all patches up to and including ID")
-    p_apply.add_argument("--rebrand", action="store_true", help="also apply local Patchsu/work/rebrand/*.patch")
     p_apply.add_argument("--strict", action="store_true", help="disable --3way fallback")
     p_apply.add_argument("--commit", help="commit the applied result with this message")
 

@@ -1,0 +1,6 @@
+<Project>
+  <!-- Patchsu logo textures (PatchsuBrand). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Textures\Patchsu\*.png" />
+  </ItemGroup>
+</Project>

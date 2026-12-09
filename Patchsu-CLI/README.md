@@ -135,9 +135,7 @@ Upload every file in `dist/` to the release. Release notes for users:
   `chmod +x Patchsu-CLI-darwin-arm64 && xattr -d com.apple.quarantine Patchsu-CLI-darwin-arm64`, then `./Patchsu-CLI-darwin-arm64`.
 - Linux: `chmod +x Patchsu-CLI-linux-amd64 && ./Patchsu-CLI-linux-amd64`.
 
-`install-dev.sh` and `build-release.sh` run `go generate` themselves. Local finishing patches
-(`Patchsu/work/rebrand/*.patch`, not in the repo) are copied into `internal/bundle/patches/finish` too and applied after
-the selected patches on every build; one that doesn't apply is left out.
+`install-dev.sh` and `build-release.sh` run `go generate` themselves.
 
 Without `go generate` the binary has no built-in patches and looks for a GitHub release instead. The patch copies in
 `internal/bundle/patches` aren't committed; the logo copies in `internal/bundle/logo` are.

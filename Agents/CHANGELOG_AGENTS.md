@@ -1,5 +1,11 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-09 · 0001 / Patchsu-CLI: fold rebrand into `0001-Offline-Fix`, remove `finish/` plumbing
+
+- **0001** (`files/osu.Game/Directory.Build.targets`, `files/osu.Game/Screens/Menu/PatchsuBrand.cs`, `files/osu.Game/Textures/Patchsu/{intro,menu}-logo.png`, `IntroTriangles.cs`, `OsuLogo.cs`): folded the Patchsu rebrand (formerly local `9000-Rebrand.patch`) into `0001-Offline-Fix` as plain overlay files + clean diffs (without the stray UTF-8 BOM on `IntroTriangles.cs`). Applies automatically in Patchsu-CLI, `build-patchsu.sh`/`.cmd`, `patchdev.py`, and GitHub `release.yml`.
+- **Patchsu-CLI & tools** (`internal/bundle/bundle.go`, `internal/bundle/sync.go`, `internal/build/build.go`, `Patchsu-CLI/README.md`, `Patchsu/tools/patchdev.py`, `Patchsu/build-patchsu.sh`): removed `Finishing()`, `internal/bundle/patches/finish/`, `Patchsu/work/rebrand` copy/apply hooks, and `patchdev.py apply --rebrand`. Regenerated `internal/bundle/patches/` with `go generate ./internal/bundle`.
+- Checked: `go test -count=1 ./...` passed across all Patchsu-CLI packages; `patchdev.py verify --build` passed with 0 warnings across all 5 configs (`0001+0001a+0011`, `Vanilla+`, `mods-no-0005`, `0002+0004+0009`, `full-stack`); `test all` passed 224/224 (`osu.Game.Rulesets.Osu.Tests`) and 494/496 (`osu.Game.Tests`, 1 skipped `Generate1502044KiaiLoopOsz`, 1 pre-existing flaky `PatchsuSettingsTest.TestWholeValues`); `TestSceneOsuLogo`, `TestSceneIntroTriangles`, and `opt-tests` passed 19/19.
+
 ## 2026-12-09 · 0001a / 0002 / 0002b / 0003 / 0004 / 0007 / 0008 / 0009 / 0011 / 0501: `LocalPriority` renamed
 
 Code-only rename, no behaviour or saved data changes. `osu.Game/LocalPriority/` (a leftover from the osu-local era) is split in two:

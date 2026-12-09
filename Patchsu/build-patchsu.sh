@@ -116,14 +116,6 @@ for patch in "${PATCHES[@]}"; do
     fi
 done
 
-# Local finishing patches (e.g. rebrand logo / intro text), matching Patchsu-CLI's finishing step.
-shopt -s nullglob
-for patch in "$WORK_DIR/rebrand"/*.patch; do
-    say "Applying $(basename "$patch")"
-    git apply --whitespace=nowarn "$patch" 2>/dev/null || say "Skipping $(basename "$patch") (did not apply cleanly)"
-done
-shopt -u nullglob
-
 # The game's own icon (the window icon comes from osu.Desktop/lazer.ico, embedded at build time).
 if [ -f "$LOGO_ICO" ]; then
     cp -f -- "$LOGO_ICO" osu.Desktop/lazer.ico
