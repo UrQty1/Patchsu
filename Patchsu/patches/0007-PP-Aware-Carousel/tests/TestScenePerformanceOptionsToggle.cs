@@ -16,7 +16,7 @@ using osu.Game.Configuration;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Localisation;
-using osu.Game.LocalPriority;
+using osu.Game.Patchsu;
 using osu.Game.Screens.Select;
 using osuTK.Input;
 

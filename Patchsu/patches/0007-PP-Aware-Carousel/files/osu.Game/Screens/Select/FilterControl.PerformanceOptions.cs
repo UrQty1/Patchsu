@@ -131,7 +131,7 @@ namespace osu.Game.Screens.Select
 
         private void bindPerformanceOptions(Action debouncedUpdateCriteria)
         {
-            var settings = LocalPriority.PatchsuSettings.Current;
+            var settings = Patchsu.PatchsuSettings.Current;
             settings.BindWith(PerfectPerformanceSettings.SECTION, @"SongSelectPerformanceGroupInterval", 100, performanceIntervalDropdown.Current, @"SongSelectPerformanceGroupInterval");
             settings.BindWith(PerfectPerformanceSettings.SECTION, @"SongSelectCalculatePerformance", true, performanceCalculationToggle.Active, @"SongSelectCalculatePerformance");
             performanceCalculationToggle.WidthReference = (ShowConvertsButton)showConvertedBeatmapsButton;

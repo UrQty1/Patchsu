@@ -14,7 +14,7 @@ using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
 using osu.Game.Graphics.Containers;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Screens.Select;
 using osu.Game.Tests.Beatmaps.IO;

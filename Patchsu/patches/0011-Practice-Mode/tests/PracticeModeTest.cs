@@ -14,7 +14,7 @@ using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.Beatmaps.Legacy;
 using osu.Game.IO;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Online.API;
 using osu.Game.Online.Leaderboards;
 using osu.Game.Practice;
@@ -626,7 +626,7 @@ namespace osu.Game.Tests.NonVisual
 
             Assert.That(NoPerformanceMods.IsNoPerformanceScore(practicePass), Is.True);
             Assert.That(NoPerformanceMods.IsNoPerformanceScore(normalScore), Is.False);
-            Assert.That(LocalPriorityPolicy.HasUnrankedMods(practicePass, countAllAsRanked: true, countRelaxAutopilot: true), Is.True);
+            Assert.That(LocalProfilePolicy.HasUnrankedMods(practicePass, countAllAsRanked: true, countRelaxAutopilot: true), Is.True);
             Assert.That(PracticeScoreHelper.ShouldDisplayPracticeRank(practicePass), Is.True);
             Assert.That(PracticeScoreHelper.ShouldDisplayPracticeRank(practiceFail), Is.False);
             Assert.That(PracticeScoreHelper.GetSubRankLetter(ScoreRank.XH), Is.EqualTo("SS"));
@@ -2074,7 +2074,7 @@ namespace osu.Game.Tests.NonVisual
         [Test]
         public void TestAutosaveRoundTripInvalidFallbackAndTwentyCap()
         {
-            var settings = osu.Game.LocalPriority.PatchsuSettings.Current;
+            var settings = osu.Game.Patchsu.PatchsuSettings.Current;
             var backup = settings.Get<Dictionary<string, PracticeSetupOverlay.SavedPracticeSetup>>(
                 PracticeSetupOverlay.AUTOSAVE_SETTINGS_SECTION, PracticeSetupOverlay.AUTOSAVE_SETTINGS_KEY);
 

@@ -33,7 +33,7 @@ namespace osu.Game.Screens.Select
     /// </remarks>
     internal sealed class PerfectPerformanceCache
     {
-        private const string directory = LocalPriority.PatchsuSettings.DIRECTORY;
+        private const string directory = Patchsu.PatchsuSettings.DIRECTORY;
         private const string filename = "perfect-pp-cache-v2.json";
 
         /// <summary>

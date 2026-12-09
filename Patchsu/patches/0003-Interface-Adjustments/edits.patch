@@ -581,7 +581,7 @@ index e6ffc1ad5e..bc539fe9fb 100644
 +using osu.Framework.Screens;
  using osu.Framework.Threading;
  using osu.Game.Input.Bindings;
-+using osu.Game.LocalPriority;
++using osu.Game.Patchsu;
 +using osu.Game.Screens.Play;
  using osuTK.Graphics;
  using osuTK.Input;
@@ -1011,7 +1011,7 @@ index 084401c5dd..fad096002f 100644
                  SkipIntroOverlay.Expire();
                  skipOutroOverlay.Expire();
              }
-+            else if ((this is SoloPlayer || this is ReplayPlayer) && LocalPriority.LocalInterfaceSettings.GetSkipBreaks().Value)
++            else if ((this is SoloPlayer || this is ReplayPlayer) && Patchsu.LocalInterfaceSettings.GetSkipBreaks().Value)
 +                breakTracker.CurrentPeriod.BindValueChanged(onBreakPeriodChanged);
  
              return container;
@@ -1177,7 +1177,7 @@ index b0741b58e2..9daacdc170 100644
  
                  config.BindWith(OsuSetting.BeatmapDetailTab, configDetailTab);
                  config.BindWith(OsuSetting.BeatmapLeaderboardSortMode, configLeaderboardSortMode);
-+                LocalPriority.PatchsuSettings.Current.BindWith(@"Interface", @"BeatmapLeaderboardSortReversed", false, configLeaderboardSortReversed, @"BeatmapLeaderboardSortReversed");
++                Patchsu.PatchsuSettings.Current.BindWith(@"Interface", @"BeatmapLeaderboardSortReversed", false, configLeaderboardSortReversed, @"BeatmapLeaderboardSortReversed");
                  config.BindWith(OsuSetting.BeatmapDetailModsFilter, selectedModsToggle.Active);
              }
  
@@ -1468,7 +1468,7 @@ index a8202987de..408eb1802d 100644
              difficultyRangeSlider.UpperBound = config.GetBindable<double>(OsuSetting.DisplayStarsMaximum);
              config.BindWith(OsuSetting.ShowConvertedBeatmaps, showConvertedBeatmapsButton.Active);
              config.BindWith(OsuSetting.SongSelectSortingMode, sortDropdown.Current);
-+            LocalPriority.PatchsuSettings.Current.BindWith(@"Interface", @"SongSelectSortingReversed", false, sortDropdown.Reversed, @"SongSelectSortingReversed");
++            Patchsu.PatchsuSettings.Current.BindWith(@"Interface", @"SongSelectSortingReversed", false, sortDropdown.Reversed, @"SongSelectSortingReversed");
              config.BindWith(OsuSetting.SongSelectCollectionFilter, configCollectionFilter);
  
              ruleset.BindValueChanged(_ => updateCriteria());

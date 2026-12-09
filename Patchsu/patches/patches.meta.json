@@ -20,7 +20,7 @@
       "needs": [
         "0001"
       ],
-      "description": "Shared Patchsu hooks: Settings -> Patchsu tab, PatchsuSettings.json, green MenuItemType.Positive, custom OsuMenuItem colour, build info footer, skin editor component groups, one-way mod compatibility, IAppliesBeforeMods/IAppliesAfterMods ordering, INoPerformanceMod plumbing, GetExtraSystemMods, seeded-mod star rating sync, PlayerLoader mod preparation hook, seed-keeping retries (IRetrySeededMod), shared custom mod setting preview tooltips, and beatmap-variant/mod plumbing."
+      "description": "Patchsu specific hooks for patches, big patches usually require it"
     },
     {
       "id": "0002",
@@ -38,7 +38,7 @@
       "needs": [
         "0002"
       ],
-      "description": "Very early test: Play -> multi opens a P2P lobby. Share an 8 symbol code to let others on your network join; they float around your avatar. No gameplay yet."
+      "description": "TODO"
     },
     {
       "id": "0003",
@@ -56,7 +56,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "Search keywords for your own local plays: scorewithmod= (also scoreswithmod= / playwithmod=) shows only beatmaps you have a play on with the given mods, and playdate= (also scoredate= / datescore=) with < > = filters by when the play was set, e.g. playdate<=180d or playdate>4w. Both together match the same play. Uses the scores osu! already keeps, nothing new is stored."
+      "description": "Ability to filter maps with based on plays set in specific date period / with specific mod combination"
     },
     {
       "id": "0004",
@@ -65,7 +65,7 @@
       "needs": [
         "0002"
       ],
-      "description": "Optional PP reduction for pausing (7% per pause, from Ritsu), on every map. Pauses before the first object, in breaks or after the last object are free. Settings > Patchsu > Patch 4. Adds a pause counter skin component."
+      "description": "Optional PP reduction for pausing (7% per pause, from Ritsu), on every map"
     },
     {
       "id": "0005",
@@ -74,7 +74,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "Turn visual and pitch mods on and off while watching a replay."
+      "description": "Turn visual and pitch mods on and off while watching a replay"
     },
     {
       "id": "0006",
@@ -128,7 +128,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "In-game Practice mode (osu!std): open Practice from Song Select beatmap options to loop one or more sections of a beatmap with crossfaded audio, strain timeline, live preview, Save as beatmap (.osz), and isolated Practice scores."
+      "description": "In-game beatmap practice + UBER creator + song mixer"
     },
     {
       "id": "0500",
@@ -146,7 +146,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "RandomV2 conversion mod (separated from Ritsu mods, 0.7x score multiplier) with literal shaped streams, burst spacing, equalized spacing, per note type previews, \"Retry same seed\" and keeping the seed on early retries."
+      "description": "RandomV2 conversion mod with A TON of functionality"
     },
     {
       "id": "0502",

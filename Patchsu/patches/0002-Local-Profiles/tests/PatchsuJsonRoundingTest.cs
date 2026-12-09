@@ -3,7 +3,7 @@
 
 using Newtonsoft.Json;
 using NUnit.Framework;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 
 namespace osu.Game.Tests.NonVisual
 {

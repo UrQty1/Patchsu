@@ -7,7 +7,7 @@ using osu.Framework.Allocation;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Testing;
 using osu.Game.Graphics.Sprites;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Online.API;
 using osu.Game.Overlays.Toolbar;
 using osuTK.Input;

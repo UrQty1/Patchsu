@@ -13,9 +13,9 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Testing;
 using osu.Game.Graphics.Containers;
-using osu.Game.LocalPriority;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Toolbar;
+using osu.Game.Patchsu;
 using osuTK.Input;
 
 namespace osu.Game.Tests.Visual.Menus

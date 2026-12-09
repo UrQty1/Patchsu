@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Rulesets.Mods;
 
 namespace osu.Game.Tests.NonVisual

@@ -10,7 +10,7 @@ using osu.Framework.Graphics.Effects;
 using osu.Framework.Testing;
 using osu.Game.Configuration;
 using osu.Game.Graphics.Sprites;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Online.API;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;

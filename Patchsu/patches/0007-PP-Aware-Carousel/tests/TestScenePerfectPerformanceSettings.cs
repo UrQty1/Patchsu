@@ -10,8 +10,8 @@ using osu.Framework.Allocation;
 using osu.Framework.Testing;
 using osu.Game.Configuration;
 using osu.Game.Graphics.UserInterfaceV2;
-using osu.Game.LocalPriority;
 using osu.Game.Overlays;
+using osu.Game.Patchsu;
 using osu.Game.Screens.Select;
 
 namespace osu.Game.Tests.Visual.SongSelect
@@ -26,10 +26,10 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestPatchsuSectionHasPatch7()
         {
-            LocalPrioritySection section = null!;
+            PatchsuSection section = null!;
 
-            AddStep("create Patchsu section", () => Child = section = new LocalPrioritySection());
-            AddAssert("tab is shown", () => LocalPrioritySection.HasSubsections);
+            AddStep("create Patchsu section", () => Child = section = new PatchsuSection());
+            AddAssert("tab is shown", () => PatchsuSection.HasSubsections);
             AddAssert("has Patch 7 subsection", () => section.ChildrenOfType<PerfectPerformanceSettings>().Single().ChildrenOfType<osu.Framework.Graphics.Sprites.SpriteText>().Any(t => t.Text.ToString() == "Patch 7. PP aware beatmap carousel"));
 
             AddStep("cap on", () => uncapped.Value = false);

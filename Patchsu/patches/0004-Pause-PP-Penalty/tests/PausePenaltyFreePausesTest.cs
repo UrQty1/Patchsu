@@ -3,7 +3,7 @@
 using NUnit.Framework;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Timing;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Rulesets.Objects;
 
 namespace osu.Game.Tests.NonVisual

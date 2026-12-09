@@ -6,7 +6,7 @@ using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
 using osu.Framework.Testing;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Overlays;
 
 namespace osu.Game.Tests.Visual.Navigation

@@ -17,7 +17,7 @@ using osu.Game.Graphics.Backgrounds;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterfaceV2;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Online.API;
 using osu.Game.Online.P2P;
 using osu.Game.Overlays;
@@ -329,7 +329,7 @@ namespace osu.Game.Screens.OnlinePlay.P2P
             var user = api.LocalUser.Value;
             byte[]? avatar = null;
 
-            if (localProfiles != null && user.Id <= LocalPriorityPolicy.LOCAL_PROFILE_ID_CEILING)
+            if (localProfiles != null && user.Id <= LocalProfilePolicy.LOCAL_PROFILE_ID_CEILING)
             {
                 try
                 {

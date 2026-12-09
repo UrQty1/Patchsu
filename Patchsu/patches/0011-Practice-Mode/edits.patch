@@ -916,7 +916,7 @@ index b0741b58e2..b227299fb7 100644
                                      {
 @@ -110,2 +117,3 @@ private void load(OsuConfigManager config)
                  config.BindWith(OsuSetting.BeatmapDetailModsFilter, selectedModsToggle.Active);
-+                LocalPriority.PatchsuSettings.Current.BindWith(Practice.PracticeScoreHelper.SETTINGS_SECTION, Practice.PracticeScoreHelper.SHOW_PRACTICE_SCORES_KEY, true, configShowPracticeScores);
++                Patchsu.PatchsuSettings.Current.BindWith(Practice.PracticeScoreHelper.SETTINGS_SECTION, Practice.PracticeScoreHelper.SHOW_PRACTICE_SCORES_KEY, true, configShowPracticeScores);
              }
 @@ -144,3 +152,3 @@ protected override void LoadComplete()
  

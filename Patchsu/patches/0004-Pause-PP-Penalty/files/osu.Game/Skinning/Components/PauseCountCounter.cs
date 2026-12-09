@@ -8,7 +8,7 @@ using osu.Game.Configuration;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Screens.Play;
 using osuTK;
 using osuTK.Graphics;

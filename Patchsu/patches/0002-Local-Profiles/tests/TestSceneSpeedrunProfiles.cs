@@ -9,7 +9,7 @@ using osu.Framework.Graphics.Sprites;
 using osu.Framework.Testing;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Online.API;
 using osu.Game.Overlays;
 using osu.Game.Rulesets;
@@ -200,7 +200,7 @@ namespace osu.Game.Tests.Visual.Navigation
             AddWaitStep("let the page refresh", 5);
             openGoalWindow();
             AddStep("type 500", () => goalBox().Text = "500");
-            AddUntilStep("taiko estimate shown", () => text($"#{LocalPriorityPolicy.EstimateGlobalRank("taiko", 500):N0} • 500pp") != null);
+            AddUntilStep("taiko estimate shown", () => text($"#{LocalProfilePolicy.EstimateGlobalRank("taiko", 500):N0} • 500pp") != null);
             AddStep("start", () => InputManager.Key(Key.Enter));
             AddUntilStep("taiko goal", () => manager.ActiveProfile.Value?.Speedrun?.Ruleset, () => Is.EqualTo("taiko"));
             AddAssert("game switched to taiko", () => Game.Ruleset.Value.ShortName, () => Is.EqualTo("taiko"));
@@ -224,9 +224,9 @@ namespace osu.Game.Tests.Visual.Navigation
                 {
                     AddAssert($"{ruleset}: PP for #{rank} is the least that reaches it", () =>
                     {
-                        double pp = LocalPriorityPolicy.EstimatePPForRank(ruleset, rank)!.Value;
-                        return pp >= 1 && pp % 1 == 0 && LocalPriorityPolicy.EstimateGlobalRank(ruleset, pp) <= rank
-                               && (pp == 1 || LocalPriorityPolicy.EstimateGlobalRank(ruleset, pp - 1) > rank);
+                        double pp = LocalProfilePolicy.EstimatePPForRank(ruleset, rank)!.Value;
+                        return pp >= 1 && pp % 1 == 0 && LocalProfilePolicy.EstimateGlobalRank(ruleset, pp) <= rank
+                               && (pp == 1 || LocalProfilePolicy.EstimateGlobalRank(ruleset, pp - 1) > rank);
                     });
                 }
 
@@ -236,7 +236,7 @@ namespace osu.Game.Tests.Visual.Navigation
 
                     for (double pp = 1; pp < 40000; pp += 7)
                     {
-                        int rank = LocalPriorityPolicy.EstimateGlobalRank(ruleset, pp)!.Value;
+                        int rank = LocalProfilePolicy.EstimateGlobalRank(ruleset, pp)!.Value;
                         if (rank > previous)
                             return false;
 
@@ -251,19 +251,19 @@ namespace osu.Game.Tests.Visual.Navigation
             AddAssert("#3 needs more than #120", () => ppFor(3), () => Is.GreaterThan(ppFor(120) + 1000));
             AddAssert("sample points exact", () => rankFor(9604.45), () => Is.EqualTo(10000));
             AddAssert("more PP than #1 is #1", () => rankFor(50000), () => Is.EqualTo(1));
-            AddAssert("other rulesets have no estimate", () => (LocalPriorityPolicy.EstimateGlobalRank("custom", 5000), LocalPriorityPolicy.EstimatePPForRank("custom", 10)),
+            AddAssert("other rulesets have no estimate", () => (LocalProfilePolicy.EstimateGlobalRank("custom", 5000), LocalProfilePolicy.EstimatePPForRank("custom", 10)),
                 () => Is.EqualTo(((int?)null, (double?)null)));
             AddAssert("pp goal described", () => LocalSpeedrun.DescribeGoal("osu", 400, null), () => Is.EqualTo($"#{rankFor(400):N0} • {400:N0}pp"));
             AddAssert("rank goal described", () => LocalSpeedrun.DescribeGoal("osu", null, 3), () => Is.EqualTo($"#3 • {ppFor(3):N0}pp"));
             AddAssert("mania goal described with its own estimate", () => LocalSpeedrun.DescribeGoal("mania", 400, null),
-                () => Is.EqualTo($"#{LocalPriorityPolicy.EstimateGlobalRank("mania", 400):N0} • {400:N0}pp"));
+                () => Is.EqualTo($"#{LocalProfilePolicy.EstimateGlobalRank("mania", 400):N0} • {400:N0}pp"));
             AddAssert("no estimate for other rulesets", () => LocalSpeedrun.DescribeGoal("custom", 400, null), () => Is.EqualTo($"{400:N0}pp"));
             AddAssert("format", () => LocalSpeedrun.FormatTime(3847.329), () => Is.EqualTo("1:04:07.32"));
             AddAssert("format short", () => LocalSpeedrun.FormatTime(247.329), () => Is.EqualTo("4:07.32"));
         }
 
-        private static int rankFor(double pp) => LocalPriorityPolicy.EstimateGlobalRank("osu", pp)!.Value;
+        private static int rankFor(double pp) => LocalProfilePolicy.EstimateGlobalRank("osu", pp)!.Value;
 
-        private static double ppFor(int rank) => LocalPriorityPolicy.EstimatePPForRank("osu", rank)!.Value;
+        private static double ppFor(int rank) => LocalProfilePolicy.EstimatePPForRank("osu", rank)!.Value;
     }
 }

@@ -16,7 +16,7 @@ ranked / total score), and leaderboards, the results screen's score panels and t
                 profile's PP / estimated rank change shows on the toolbar (like the other PP options in 0002).
 
 How it works (for later patches):
-- osu.Game/LocalPriority/LocalNoFailPerformance.cs: the settings (the "NoFail" section of PatchsuSettings.json from 0001;
+- osu.Game/LocalProfiles/LocalNoFailPerformance.cs: the settings (the "NoFail" section of PatchsuSettings.json from 0001;
   an old patchsu-osu/patch12.json is taken over once and deleted) and Apply(score), which gives the calculator a clone of the score
   without NF. An AsyncLocal override (RunWith / Pin) lets one calculation use the other setting (for the toolbar's
   before/after) and keeps a profile calculation on one setting even if it changes midway.
@@ -26,7 +26,7 @@ How it works (for later patches):
   patchsu-osu/performance-cache-without-nofail.json, so toggling never recalculates every play.
 - LocalProfileManager.NoFail.cs: SetIgnoreNoFailPerformance (save, revision++, leaderboard refresh, toolbar
   before/after). LocalNoFailPerformanceSettings.cs: the "Patch 9. Ignore No Fail" subsection (a
-  PatchSettingsSubsection from 0001, found and sorted by patch number, so LocalPrioritySection isn't edited).
+  PatchSettingsSubsection from 0001, found and sorted by patch number, so PatchsuSection isn't edited).
 - Small hunks in 0002 files: LocalProfileStore (Load after BeatmapTags),
   LocalProfileStatistics (ScoreSummary.HasNoFail, the NF branch at the top of the PP cache loop, ScoreSummary.TotalScore as shown).
 - Score display: Scoring/Legacy/ScoreInfoExtensions.GetDisplayScore (both overloads) and Scoring/ScoreInfoExtensions
@@ -38,10 +38,10 @@ How it works (for later patches):
   Select/BeatmapLeaderboardScore.Tooltip (leaderboard PP) skip it for No Fail plays while No Fail is ignored
   (LocalNoFailPerformance.IgnoresSavedPerformance) and calculate instead. Written without leading context so they apply with or without 0004.
 
-diff --git a/osu.Game/LocalPriority/LocalProfileStatistics.cs b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+diff --git a/osu.Game/LocalProfiles/LocalProfileStatistics.cs b/osu.Game/LocalProfiles/LocalProfileStatistics.cs
 index 1cdbe44c6d..f96c6d632e 100644
---- a/osu.Game/LocalPriority/LocalProfileStatistics.cs
-+++ b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+--- a/osu.Game/LocalProfiles/LocalProfileStatistics.cs
++++ b/osu.Game/LocalProfiles/LocalProfileStatistics.cs
 @@ -213,6 +213,11 @@ private class ScoreSummary
              public string? BeatmapMD5;
              public bool GrantsPerformance;
@@ -84,10 +84,10 @@ index 1cdbe44c6d..f96c6d632e 100644
                  if (store.TryGetCachedPerformance(summary.ID, out double? cached))
                  {
                      performance[summary.ID] = cached;
-diff --git a/osu.Game/LocalPriority/LocalProfileStore.cs b/osu.Game/LocalPriority/LocalProfileStore.cs
+diff --git a/osu.Game/LocalProfiles/LocalProfileStore.cs b/osu.Game/LocalProfiles/LocalProfileStore.cs
 index 70e506a38a..51bf13e12f 100644
---- a/osu.Game/LocalPriority/LocalProfileStore.cs
-+++ b/osu.Game/LocalPriority/LocalProfileStore.cs
+--- a/osu.Game/LocalProfiles/LocalProfileStore.cs
++++ b/osu.Game/LocalProfiles/LocalProfileStore.cs
 @@ -78,6 +78,9 @@ public LocalProfileStore(Storage storage)
  
              BeatmapTags = new LocalBeatmapTags(storage);
@@ -96,7 +96,7 @@ index 70e506a38a..51bf13e12f 100644
 +            LocalNoFailPerformance.Load(storage);
 +
              // Song select only sees local tags through this (diagnostics can turn them off).
-             LocalBeatmapTags.Current = LocalPriorityDiagnostics.IsDisabled(@"tags") ? null : BeatmapTags;
+             LocalBeatmapTags.Current = LocalProfileDiagnostics.IsDisabled(@"tags") ? null : BeatmapTags;
          }
 diff --git a/osu.Game/Rulesets/Difficulty/PerformanceCalculator.cs b/osu.Game/Rulesets/Difficulty/PerformanceCalculator.cs
 index 966da0ff12..905b47ec86 100644
@@ -106,7 +106,7 @@ index 966da0ff12..905b47ec86 100644
  using System.Threading;
  using System.Threading.Tasks;
  using osu.Game.Beatmaps;
-+using osu.Game.LocalPriority;
++using osu.Game.LocalProfiles;
  using osu.Game.Scoring;
  
  namespace osu.Game.Rulesets.Difficulty
@@ -137,7 +137,7 @@ index 11519b80d2..d76c5bb8aa 100644
  using System;
  using System.Collections.Generic;
  using System.Linq;
-+using osu.Game.LocalPriority;
++using osu.Game.LocalProfiles;
  using osu.Game.Online.Rooms;
  using osu.Game.Rulesets.Mods;
  using osu.Game.Rulesets.Scoring;
@@ -173,7 +173,7 @@ index 9c60178e3b..11b81fb885 100644
 +++ b/osu.Game/Scoring/ScoreInfoExtensions.cs
 @@ -7,2 +7,3 @@
  using osu.Game.Beatmaps;
-+using osu.Game.LocalPriority;
++using osu.Game.LocalProfiles;
  using osu.Game.Models;
 @@ -30,3 +31,3 @@ public static IEnumerable<ScoreInfo> OrderByTotalScore(this IEnumerable<ScoreInf
              => scores.OrderBy(NoPerformanceMods.IsNoPerformanceScore)
@@ -195,7 +195,7 @@ index 62d1220c50..a112a12241 100644
              var orderedByScore = scores
 -                                 .OrderByDescending(i => i.TotalScore.Value)
 +                                 // Patchsu (Patch 9): ordered by the score as shown (No Fail plays without NF's reduction while that's on).
-+                                 .OrderByDescending(i => LocalPriority.LocalNoFailPerformance.IgnoreScore && i.GetDisplayScore != null
++                                 .OrderByDescending(i => LocalProfiles.LocalNoFailPerformance.IgnoreScore && i.GetDisplayScore != null
 +                                     ? i.GetDisplayScore(Rulesets.Scoring.ScoringMode.Standardised)
 +                                     : i.TotalScore.Value)
                                   .ThenBy(i => i.TotalScoreTiebreaker)
@@ -222,7 +222,7 @@ index b0e1c89121..58b4c5c089 100644
  
 -            flow.SetLayoutPosition(trackingContainer, score.TotalScore);
 +            // Patchsu (Patch 9): ordered by the score as shown (No Fail plays without NF's reduction while that's on).
-+            flow.SetLayoutPosition(trackingContainer, LocalPriority.LocalNoFailPerformance.DisplayTotalScore(score));
++            flow.SetLayoutPosition(trackingContainer, LocalProfiles.LocalNoFailPerformance.DisplayTotalScore(score));
  
              trackingContainer.Show();
  
@@ -237,7 +237,7 @@ index ca1e08a02e..c5d8156503 100644
 -                    bool presentedLocalUserScoreIsBetter = presentingLocalUserScore && clonedScore.UserID == api.LocalUser.Value.OnlineID && clonedScore.TotalScore < Score.TotalScore;
 +                    bool presentedLocalUserScoreIsBetter = presentingLocalUserScore && clonedScore.UserID == api.LocalUser.Value.OnlineID
 +                                                          // Patchsu (Patch 9): compared as shown
-+                                                          && LocalPriority.LocalNoFailPerformance.DisplayTotalScore(clonedScore) < LocalPriority.LocalNoFailPerformance.DisplayTotalScore(Score);
++                                                          && LocalProfiles.LocalNoFailPerformance.DisplayTotalScore(clonedScore) < LocalProfiles.LocalNoFailPerformance.DisplayTotalScore(Score);
  
                      if (isOnlineLeaderboard && presentedLocalUserScoreIsBetter && !Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(Score))
                          continue;

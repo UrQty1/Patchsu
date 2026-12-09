@@ -28,7 +28,7 @@ using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Models;
 using osu.Game.Online.API;
 using osu.Game.Online.Leaderboards;

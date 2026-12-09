@@ -8,8 +8,8 @@ using NUnit.Framework;
 using osu.Framework.Testing;
 using osu.Game.Configuration;
 using osu.Game.Graphics.Carousel;
+using osu.Game.Patchsu;
 using osu.Game.Rulesets.Osu.Mods;
-using osu.Game.LocalPriority;
 using osu.Game.Screens.Select;
 using osu.Game.Screens.Select.Filter;
 

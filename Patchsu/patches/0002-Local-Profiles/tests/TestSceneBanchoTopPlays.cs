@@ -13,13 +13,14 @@ using osu.Framework.Extensions;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Dialog;
 using osu.Game.Overlays.Settings;
+using osu.Game.Patchsu;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
@@ -121,7 +122,7 @@ namespace osu.Game.Tests.Visual.Navigation
                 ((DummyAPIAccess)API).LocalUser.Value = profile.ToUser();
 
                 // The signed-in account is the player named like the profile (their own plays go through it).
-                LocalPriorityPolicy.OnlineAccountUser = new APIUser { Id = 1234, Username = profile.Name };
+                LocalProfilePolicy.OnlineAccountUser = new APIUser { Id = 1234, Username = profile.Name };
                 manager.ResetBanchoFetchCooldown();
             });
 
@@ -369,12 +370,12 @@ namespace osu.Game.Tests.Visual.Navigation
         }
 
         [TearDown]
-        public void ForgetAccount() => LocalPriorityPolicy.OnlineAccountUser = null;
+        public void ForgetAccount() => LocalProfilePolicy.OnlineAccountUser = null;
 
         [Test]
         public void TestOtherPlayerRejected()
         {
-            AddStep("signed in as someone else", () => LocalPriorityPolicy.OnlineAccountUser = new APIUser { Id = 999, Username = "someone else" });
+            AddStep("signed in as someone else", () => LocalProfilePolicy.OnlineAccountUser = new APIUser { Id = 999, Username = "someone else" });
             AddStep("fetch", () => manager.FetchBanchoTopPlays(profile.Id));
             AddUntilStep("says it only works for your own account", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.SimpleNotification>()
                                                                               .Any(n => n.Text.ToString().Contains("isn't your signed-in osu! account")

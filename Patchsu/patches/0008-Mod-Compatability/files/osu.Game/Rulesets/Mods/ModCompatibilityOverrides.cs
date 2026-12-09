@@ -3,7 +3,7 @@
 using System;
 using System.Collections.Generic;
 using osu.Framework.Bindables;
-using osu.Game.LocalPriority;
+using osu.Game.Patchsu;
 
 namespace osu.Game.Rulesets.Mods
 {

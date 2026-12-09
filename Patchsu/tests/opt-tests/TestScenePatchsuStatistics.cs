@@ -12,7 +12,7 @@ using osu.Framework.Extensions;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu;
@@ -115,10 +115,10 @@ namespace osu.Game.Tests.Visual.Navigation
                 var p = current;
                 var full = realm.Run(r => r.Find<ScoreInfo>(score.ID)!.Detach());
 
-                if (!p.IncludeRelaxAutopilot && full.Mods.Any(LocalPriorityPolicy.IsRelaxOrAutopilot))
+                if (!p.IncludeRelaxAutopilot && full.Mods.Any(LocalProfilePolicy.IsRelaxOrAutopilot))
                     return @"PP is not awarded for Relax / Autopilot on this profile.";
 
-                if (LocalPriorityPolicy.HasUnrankedMods(full, p.CountAllAsRanked, p.IncludeRelaxAutopilot, p.IgnoreUnrankedMods))
+                if (LocalProfilePolicy.HasUnrankedMods(full, p.CountAllAsRanked, p.IncludeRelaxAutopilot, p.IgnoreUnrankedMods))
                     return @"PP is not awarded for unranked mods on this profile.";
 
                 return null;

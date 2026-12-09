@@ -8,7 +8,7 @@ using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Testing;
 using osu.Game.Graphics.UserInterfaceV2;
-using osu.Game.LocalPriority;
+using osu.Game.LocalProfiles;
 using osu.Game.Overlays;
 
 namespace osu.Game.Tests.Visual.Navigation

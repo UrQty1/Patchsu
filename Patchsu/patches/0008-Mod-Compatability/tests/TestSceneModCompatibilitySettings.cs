@@ -5,7 +5,7 @@ using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Testing;
 using osu.Game.Configuration;
-using osu.Game.LocalPriority;
+using osu.Game.Patchsu;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Utils;
@@ -35,7 +35,7 @@ namespace osu.Game.Tests.Visual.Navigation
         public void TestSettingsSubsectionShown()
         {
             AddStep("open settings", () => Game.Settings.Show());
-            AddUntilStep("subsection in Patchsu section", () => Game.Settings.ChildrenOfType<LocalPrioritySection>().SingleOrDefault()?.ChildrenOfType<ModCompatibilitySettings>().Any() == true);
+            AddUntilStep("subsection in Patchsu section", () => Game.Settings.ChildrenOfType<PatchsuSection>().SingleOrDefault()?.ChildrenOfType<ModCompatibilitySettings>().Any() == true);
             AddAssert("subsections in patch order", () =>
             {
                 var flow = (osu.Framework.Graphics.Containers.FillFlowContainer)Game.Settings.ChildrenOfType<ModCompatibilitySettings>().Single().Parent!;

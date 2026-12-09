@@ -1,8 +1,8 @@
 Patchsu patch 1a: shared Patchsu hooks, settings, colours and mod plumbing (apply after 0001).
 
-- Holds Settings -> "Patchsu" tab (LocalPriority/PatchSettings.cs: LocalPrioritySection + PatchSettingsSubsection),
+- Holds Settings -> "Patchsu" tab (Patchsu/PatchSettings.cs: PatchsuSection + PatchSettingsSubsection),
   so any patch can add its "Patch N. ..." subsection without needing 0002.
-- Holds every patch's settings in <osu! data>/patchsu-osu/PatchsuSettings.json (LocalPriority/PatchsuSettings.cs),
+- Holds every patch's settings in <osu! data>/patchsu-osu/PatchsuSettings.json (Patchsu/PatchsuSettings.cs),
   loaded in OsuGameBase.SetHost before game.ini and flushed on close.
 - Adds Patchsu build info display to SettingsFooter.
 - Adds green MenuItemType.Positive for right-click menus (DrawableOsuMenuItem).
@@ -693,7 +693,7 @@ index a5e1f93176..1718ea8c3a 100644
              Storage ??= host.Storage;
  
 +            // Patchsu: every patch's settings (patchsu-osu/PatchsuSettings.json), read before game.ini is.
-+            LocalPriority.PatchsuSettings.Load(Storage);
++            Patchsu.PatchsuSettings.Load(Storage);
 +
              LocalConfig ??= UseDevelopmentServer
                  ? new DevelopmentOsuConfigManager(Storage)
@@ -721,7 +721,7 @@ index a5e1f93176..1718ea8c3a 100644
  
              RulesetStore?.Dispose();
              LocalConfig?.Dispose();
-+            LocalPriority.PatchsuSettings.Current.Flush();
++            Patchsu.PatchsuSettings.Current.Flush();
  
              beatmapUpdater?.Dispose();
  
@@ -1132,7 +1132,7 @@ index a82db88021..c9b7d17d78 100644
  using osu.Game.Overlays.Settings;
  using osu.Game.Overlays.Settings.Sections;
  using osu.Game.Overlays.Settings.Sections.Input;
-+using osu.Game.LocalPriority;
++using osu.Game.Patchsu;
  using osu.Game.Rulesets;
  using osuTK.Graphics;
  
@@ -1141,8 +1141,8 @@ index a82db88021..c9b7d17d78 100644
              });
  
 +            // Patchsu: its own tab, right under Online (only when an applied patch has settings).
-+            if (LocalPrioritySection.HasSubsections)
-+                sections.Insert(sections.FindIndex(s => s is OnlineSection) + 1, new LocalPrioritySection());
++            if (PatchsuSection.HasSubsections)
++                sections.Insert(sections.FindIndex(s => s is OnlineSection) + 1, new PatchsuSection());
 +
              var today = DateTimeOffset.Now;
              if (today.Month == 4 && today.Day == 1)

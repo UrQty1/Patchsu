@@ -1,5 +1,16 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-09 · 0001a / 0002 / 0002b / 0003 / 0004 / 0007 / 0008 / 0009 / 0011 / 0501: `LocalPriority` renamed
+
+Code-only rename, no behaviour or saved data changes. `osu.Game/LocalPriority/` (a leftover from the osu-local era) is split in two:
+
+- **0001a** (`Patchsu/PatchSettings.cs`, `Patchsu/PatchsuSettings.cs`, `SettingsOverlay.cs`, `OsuGameBase.cs`): shared code moved to `osu.Game/Patchsu/` (namespace `osu.Game.Patchsu`). `LocalPrioritySection` -> `PatchsuSection` (lazer naming, like `OnlineSection`).
+- **0002**: every file moved to `osu.Game/LocalProfiles/` (namespace `osu.Game.LocalProfiles`). `LocalPriorityPolicy` -> `LocalProfilePolicy` (`LocalPriorityPolicy.Profiles.cs` -> `LocalProfilePolicy.cs`), `LocalPriorityDiagnostics` -> `LocalProfileDiagnostics`, `LocalPrioritySection.cs` -> `LocalProfileSettings.cs`, `LocalPriorityInfoDialog` -> `LocalProfileInfoDialog`. `// local-priority:` comments -> `// Patchsu:`, dropped the mention of the removed `osu-local-diagnose.sh`. `OSU_LOCAL_DISABLE` keeps its name.
+- **0004 / 0009**: their files moved to `osu.Game/LocalProfiles/` too (they add to 0002's `LocalProfileManager` / `LocalProfileStatistics`, so they share its namespace).
+- **0003 / 0008 / 0501**: `LocalInterfaceSettings.cs`, `ModCompatibilitySettings.cs`, `RandomV2Settings.cs` moved to `osu.Game/Patchsu/`.
+- **0002b / 0007 / 0011** and tests (`tests/`, `opt-tests/`): usings and qualified names updated.
+- Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs (`0001+0001a+0011`, `Vanilla+`, `mods-no-0005`, `0002+0004+0009`, `full-stack`); full stack also applies with `--strict`. Tests on full stack: `test all` `osu.Game.Rulesets.Osu.Tests` 224/224, `osu.Game.Tests` 495/496 (1 skipped `Generate1502044KiaiLoopOsz`), `test opt` 12/12.
+
 ## 2026-12-09 · 0001a / 0501: Random V2 "Retry same seed" and seed kept on early retries
 
 - **0001a** (`IBeatmapVariant.cs`, `Player.cs`, `PlayerLoader.cs`, `GameplayMenuOverlay.cs`):

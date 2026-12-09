@@ -5,7 +5,7 @@ using System.IO;
 using NUnit.Framework;
 using osu.Framework.Platform;
 using osu.Framework.Testing;
-using osu.Game.LocalPriority;
+using osu.Game.Patchsu;
 
 namespace osu.Game.Tests.NonVisual
 {

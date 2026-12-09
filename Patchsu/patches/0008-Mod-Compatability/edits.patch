@@ -22,9 +22,9 @@ How it works (for later combinations):
   0001, off by default) and the Allowed check in both mods. HR + MR's value from older builds is taken over from game.ini once.
 - OsuGameBase copies each setting into the static Enabled flag and re-checks SelectedMods when one changes.
 - ModCompatibilityOverrides.AllowAll() (thread-local scope) is used by ScoreImporter.
-- Settings UI: osu.Game/LocalPriority/ModCompatibilitySettings.cs (built from the list). It is a
+- Settings UI: osu.Game/Patchsu/ModCompatibilitySettings.cs (built from the list). It is a
   PatchSettingsSubsection (from 0001), which Settings → Patchsu finds by itself and sorts by patch number,
-  so this patch doesn't edit LocalPrioritySection.
+  so this patch doesn't edit PatchsuSection.
 
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs
 index 84d0dc5244..70d91fdab1 100644

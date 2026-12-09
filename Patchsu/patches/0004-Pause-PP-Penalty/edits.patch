@@ -1,7 +1,7 @@
-diff --git a/osu.Game/LocalPriority/LocalProfileManager.cs b/osu.Game/LocalPriority/LocalProfileManager.cs
+diff --git a/osu.Game/LocalProfiles/LocalProfileManager.cs b/osu.Game/LocalProfiles/LocalProfileManager.cs
 index 1c96dc93c4..31a46e0203 100644
---- a/osu.Game/LocalPriority/LocalProfileManager.cs
-+++ b/osu.Game/LocalPriority/LocalProfileManager.cs
+--- a/osu.Game/LocalProfiles/LocalProfileManager.cs
++++ b/osu.Game/LocalProfiles/LocalProfileManager.cs
 @@ -157,6 +157,11 @@ private void checkPerformanceInputs()
          /// </summary>
          public Bindable<bool> ShowNonCountingScores { get; } = new Bindable<bool>(true);
@@ -50,8 +50,8 @@ index 1c96dc93c4..31a46e0203 100644
          }
  
 @@ -1903,6 +1922,9 @@ private void applyToApi()
-             LocalPriorityPolicy.CountRelaxAutopilot = profile?.IncludeRelaxAutopilot == true;
-             LocalPriorityPolicy.IgnoreUnrankedMods = profile?.IgnoreUnrankedMods == true;
+             LocalProfilePolicy.CountRelaxAutopilot = profile?.IncludeRelaxAutopilot == true;
+             LocalProfilePolicy.IgnoreUnrankedMods = profile?.IgnoreUnrankedMods == true;
  
 +            // Settings → Patchsu "Reduce PP for pauses" applies everywhere (local profiles and the online account).
 +            LocalPausePenalty.Enabled = Store.Options.PausePenalty;
@@ -59,10 +59,10 @@ index 1c96dc93c4..31a46e0203 100644
              if (api is APIAccess apiAccess)
              {
                  apiAccess.SetLocalProfilesUseOnlineAccount(Store.LocalProfilesUseOnlineAccount);
-diff --git a/osu.Game/LocalPriority/LocalProfileStatistics.cs b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+diff --git a/osu.Game/LocalProfiles/LocalProfileStatistics.cs b/osu.Game/LocalProfiles/LocalProfileStatistics.cs
 index f612766545..368ed7df7c 100644
---- a/osu.Game/LocalPriority/LocalProfileStatistics.cs
-+++ b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+--- a/osu.Game/LocalProfiles/LocalProfileStatistics.cs
++++ b/osu.Game/LocalProfiles/LocalProfileStatistics.cs
 @@ -224,6 +224,11 @@ private class ScoreSummary
              public int MaxCombo;
              public DateTimeOffset Date;
@@ -97,10 +97,10 @@ index f612766545..368ed7df7c 100644
              bool countsForPerformance(ScoreSummary s) => s.GrantsPerformance && performance.GetValueOrDefault(s.ID) != null;
  
              // Best PP per beatmap.
-diff --git a/osu.Game/LocalPriority/LocalProfileStore.cs b/osu.Game/LocalPriority/LocalProfileStore.cs
+diff --git a/osu.Game/LocalProfiles/LocalProfileStore.cs b/osu.Game/LocalProfiles/LocalProfileStore.cs
 index fc456cd6a6..b62075913d 100644
---- a/osu.Game/LocalPriority/LocalProfileStore.cs
-+++ b/osu.Game/LocalPriority/LocalProfileStore.cs
+--- a/osu.Game/LocalProfiles/LocalProfileStore.cs
++++ b/osu.Game/LocalProfiles/LocalProfileStore.cs
 @@ -1491,6 +1491,11 @@ public class LocalProfileOptions : IEquatable<LocalProfileOptions>
          /// </summary>
          public bool ShowNonCountingScores { get; set; } = true;
@@ -147,7 +147,7 @@ index c9285dc68e..421a69fe72 100644
 +using osu.Framework.Graphics.Shapes;
  using osu.Framework.Localisation;
 +using osu.Framework.Utils;
- using osu.Game.LocalPriority;
+ using osu.Game.LocalProfiles;
  using osu.Game.Beatmaps;
 -using osu.Game.Graphics.UserInterface;
 +using osu.Game.Extensions;
@@ -226,7 +226,7 @@ index c9285dc68e..421a69fe72 100644
 +                finalPerformance = (int)Math.Round(LocalPausePenalty.Apply(pp.Value, pauseCount), MidpointRounding.AwayFromZero);
  
                  // Patchsu: a local profile can count every play as ranked (this profile only).
-                 if (!LocalPriorityPolicy.GrantsPerformance(scoreInfo.BeatmapInfo!.Status))
+                 if (!LocalProfilePolicy.GrantsPerformance(scoreInfo.BeatmapInfo!.Status))
                  {
                      Alpha = 0.5f;
 -                    TooltipText = ResultsScreenStrings.NoPPForUnrankedBeatmaps;

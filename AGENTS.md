@@ -61,6 +61,7 @@ If user system is Linux
 - `global.json` wants **SDK 10**. If the system `dotnet` is newer, run with `DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` (or wherever SDK 10 is). If none found, install it in `/work` folder and build with it, but keep it out of repository push
 - Tests live in `Patchsu/patches/<dir>/tests/` (per patch) and `Patchsu/tests/opt-tests/` (cross-patch / performance). `patchdev.py test <id|opt|all> [--dir CLONE] [--filter EXPR]` copies them into the clone's test projects by namespace (`osu.Game.Tests/...`, `osu.Game.Rulesets.Osu.Tests/...`) and runs `dotnet test` (without `--dir` it builds a temporary full-stack clone). They never go into the game build.
 - Visual changes: check them on screen (a scratch `OsuGameBase`/`OsuGame` subclass + `Host.TakeScreenshotAsync`, with its own data directory that you delete afterwards), compare screenshots by pixels, and check light and coloured backgrounds too, not just black.
+- After finishing your work and adding to main repo - clean after yourself in `Patchsu/work` folder.
 
 ## Things the maintainer decided (don't "fix" them back)
 
@@ -68,7 +69,6 @@ If user system is Linux
 - The product name is "Patchsu". The data subfolder is `patchsu-osu/`. The `OSU_LOCAL_DISABLE` env var keeps its old name.
 - **Every patch setting goes into `PatchsuSettings.json`** through `PatchsuSettings.Current` (0001), including song select UI state. Never add `OsuSetting` entries / game.ini values or a patch's own settings file. Use one section per patch, named after what the patch does (not its number), and pass `oldGameIniKey` / take over an old file once when moving an existing setting.
 - JSON files stay indented and readable. Don't store values nobody needs (e.g. unfinished plays keep only non-zero statistics).
-- Replay mod toggles (0005, and the toggles 0500/0501/0502 build in with it) must **never change a replay's result**: only what is seen and heard on REPLAY VIEW itself.
 
 ## Safety
 
