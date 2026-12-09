@@ -82,6 +82,7 @@ namespace osu.Game.Practice
         public bool IsDisplayedSlotActive => displayedSlot != null && ReferenceEquals(displayedSlot, getSlot(activeSlot));
         public bool HasActiveRuleset => rulesetContainer.Count > 0;
         public bool IsCaughtUp => activeHost?.IsCaughtUp ?? true;
+        internal double DisplayedTimeMs => activeHost?.DisplayedTimeMs ?? double.NaN;
         public bool IsActiveHostAttached => activeHost?.IsAttached ?? false;
         public bool IsActiveHostStopMuted => activeHost?.IsStopMuted ?? false;
 
@@ -535,6 +536,7 @@ namespace osu.Game.Practice
 
             public bool IsAttached => isAttached;
             public bool IsStopMuted => stopMuted;
+            public double DisplayedTimeMs => drawableRuleset.FrameStableClock?.CurrentTime ?? double.NaN;
             public Exception? LoadException { get; private set; }
 
             public bool IsCaughtUp

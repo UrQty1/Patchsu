@@ -471,6 +471,90 @@ namespace osu.Game.Tests.Visual.SongSelect
         }
 
         [Test]
+        public void TestModifierArrowKeysSnapPlayheadWhenUnfocused()
+        {
+            setupOverlay(withKiai: true);
+            selectDropdownOption("Kiai 1 · 0:10–0:20");
+
+            // Hit objects are every 500ms, so start between two of them.
+            AddStep("seek playhead to 10_200", () => overlay.SeekPreviewTo(10_200));
+
+            AddStep("press Ctrl+Right", () => pressWithModifier(Key.LControl, Key.Right));
+            AddAssert("playhead on next hit object (10_500)", () => overlay.PreviewTimeMs, () => Is.EqualTo(10_500).Within(0.5));
+
+            AddStep("press Ctrl+Left", () => pressWithModifier(Key.LControl, Key.Left));
+            AddAssert("playhead on previous hit object (10_000)", () => overlay.PreviewTimeMs, () => Is.EqualTo(10_000).Within(0.5));
+
+            double viewStart = 0;
+            double step = 0;
+
+            AddStep("seek playhead to 10_200 and read bar grid", () =>
+            {
+                overlay.SeekPreviewTo(10_200);
+                var timeline = overlay.ChildrenOfType<PracticeSummaryTimeline>().Single();
+                viewStart = timeline.ViewStartMs;
+                step = (timeline.ViewEndMs - viewStart) / timeline.DifficultyBarCount;
+            });
+
+            AddStep("press Shift+Right", () => pressWithModifier(Key.LShift, Key.Right));
+            AddAssert("playhead on next bar edge", () => overlay.PreviewTimeMs, () => Is.EqualTo(barEdge(viewStart, step, 1)).Within(0.5));
+
+            AddStep("press Shift+Right again", () => pressWithModifier(Key.LShift, Key.Right));
+            AddAssert("playhead moved one more bar", () => overlay.PreviewTimeMs, () => Is.EqualTo(barEdge(viewStart, step, 2)).Within(0.5));
+
+            AddStep("press Shift+Left", () => pressWithModifier(Key.LShift, Key.Left));
+            AddAssert("playhead back one bar", () => overlay.PreviewTimeMs, () => Is.EqualTo(barEdge(viewStart, step, 1)).Within(0.5));
+        }
+
+        [TestCase(null)]
+        [TestCase(Key.LControl)]
+        [TestCase(Key.LShift)]
+        public void TestHeldLeftArrowWhilePlayingMovesPlayfieldBack(Key? modifier)
+        {
+            setupOverlay(withKiai: true);
+            selectDropdownOption("Kiai 1 · 0:10–0:20");
+
+            AddStep("seek playhead to 18_000", () => overlay.SeekPreviewTo(18_000));
+            AddStep("start playback", () => InputManager.Key(Key.Space));
+            AddUntilStep("playing and caught up", () => overlay.IsPreviewPlaying && overlay.IsPreviewCaughtUp);
+
+            double startTime = 0;
+
+            AddStep("hold Left", () =>
+            {
+                startTime = overlay.PreviewTimeMs;
+                if (modifier != null)
+                    InputManager.PressKey(modifier.Value);
+                InputManager.PressKey(Key.Left);
+            });
+
+            // Key repeats start after the repeat delay; several beats back means the hold kept stepping.
+            AddUntilStep("playhead moved back several beats", () => overlay.PreviewTimeMs < startTime - 2_000);
+            AddAssert("still playing", () => overlay.IsPreviewPlaying);
+            AddAssert("playfield follows the playhead while held",
+                () => overlay.PreviewPlayfieldTimeMs, () => Is.EqualTo(overlay.PreviewTimeMs).Within(100));
+
+            AddStep("release Left", () =>
+            {
+                InputManager.ReleaseKey(Key.Left);
+                if (modifier != null)
+                    InputManager.ReleaseKey(modifier.Value);
+            });
+            AddUntilStep("playfield caught up after release", () => overlay.IsPreviewCaughtUp);
+            AddAssert("playback continues", () => overlay.IsPreviewPlaying);
+        }
+
+        private static double barEdge(double viewStart, double step, int barsAhead)
+            => viewStart + (Math.Floor((10_200 - viewStart) / step) + barsAhead) * step;
+
+        private void pressWithModifier(Key modifier, Key key)
+        {
+            InputManager.PressKey(modifier);
+            InputManager.Key(key);
+            InputManager.ReleaseKey(modifier);
+        }
+
+        [Test]
         public void TestSectionFieldContextMenuResetAndBringToPlayhead()
         {
             setupOverlay();

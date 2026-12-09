@@ -324,7 +324,7 @@ namespace osu.Game.Practice
 
         private void activateDesiredPreviewSlot(bool isSeek, bool forceScrubbing = false)
         {
-            bool scrubbing = isScrubbing || forceScrubbing;
+            bool scrubbing = isScrubbing || isKeyScrubbing || forceScrubbing;
             bool playing = previewPlaying && !scrubbing;
             var desired = getDesiredPreviewSlot();
 
@@ -557,7 +557,7 @@ namespace osu.Game.Practice
 
         private void syncPlayfieldToCurrentTime(bool isSeek, bool forceScrubbing = false)
         {
-            bool scrubbing = isScrubbing || forceScrubbing;
+            bool scrubbing = isScrubbing || isKeyScrubbing || forceScrubbing;
             bool playing = previewPlaying && !scrubbing;
             previewPlayfield.SyncTime(getPlayfieldClockTime(), isPlaying: playing, isScrubbing: scrubbing, isSeek: isSeek, playbackRate: cachedActiveRate);
         }
@@ -590,13 +590,62 @@ namespace osu.Game.Practice
             if (sourceBeatmap == null)
                 return;
 
-            double currentMapTime = getCurrentMapTimeMs();
+            double currentMapTime = getPlayheadNudgeOrigin();
             double beatLength = sourceBeatmap.ControlPointInfo.TimingPointAt(currentMapTime).BeatLength;
             if (!double.IsFinite(beatLength) || beatLength <= 0)
                 beatLength = 500;
 
-            double targetMapTime = Math.Clamp(currentMapTime + direction * beatLength, 0, mapLengthMs);
-            setPlayheadToMapTime(targetMapTime, atSeam: false, syncPlayfield: true, isSeek: true, seekAudioIfPlaying: true);
+            seekPlayheadToMapTime(Math.Clamp(currentMapTime + direction * beatLength, 0, mapLengthMs));
+        }
+
+        private void nudgePlayheadByHitObject(int direction)
+        {
+            if (sourceBeatmap == null || hitObjectStartTimes.Count == 0)
+                return;
+
+            if (tryFindAdjacentTime(hitObjectStartTimes, getPlayheadNudgeOrigin(), direction, 0, mapLengthMs, out double target))
+                seekPlayheadToMapTime(target);
+        }
+
+        /// <summary>
+        /// Steps to the next edge of the visible difficulty bars, the same grid that Shift-dragging on the timeline snaps to.
+        /// </summary>
+        private void nudgePlayheadByDifficultyBar(int direction)
+        {
+            if (sourceBeatmap == null)
+                return;
+
+            double viewStart = timeline.ViewStartMs;
+            double step = (timeline.ViewEndMs - viewStart) / timeline.DifficultyBarCount;
+            if (!double.IsFinite(step) || step <= 0)
+                return;
+
+            // Half a millisecond of slack so standing on an edge moves to the next one instead of the same one.
+            double index = (getPlayheadNudgeOrigin() - viewStart) / step;
+            double slack = 0.5 / step;
+            double targetIndex = direction > 0 ? Math.Floor(index + slack) + 1 : Math.Ceiling(index - slack) - 1;
+
+            seekPlayheadToMapTime(Math.Clamp(viewStart + targetIndex * step, 0, mapLengthMs));
+        }
+
+        /// <summary>
+        /// While the preview plays, time moves on between key repeats, so stepping back from the current time would land on the same
+        /// hit object or bar edge every repeat. Quick successive steps continue from the last step's target instead.
+        /// </summary>
+        private double getPlayheadNudgeOrigin()
+        {
+            if (previewPlaying && Time.Current - lastPlayheadNudgeClockTime < playhead_nudge_chain_ms)
+                return lastPlayheadNudgeTargetMs;
+
+            return getCurrentMapTimeMs();
+        }
+
+        private void seekPlayheadToMapTime(double mapTimeMs)
+        {
+            lastPlayheadNudgeTargetMs = mapTimeMs;
+            lastPlayheadNudgeClockTime = Time.Current;
+
+            setPlayheadToMapTime(mapTimeMs, atSeam: false, syncPlayfield: true, isSeek: true, seekAudioIfPlaying: true);
             updateClockAndPlayheadDisplay(forceClockUpdate: true);
         }
 

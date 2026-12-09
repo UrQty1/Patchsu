@@ -157,6 +157,16 @@ namespace osu.Game.Practice
         private double previewTimeMs;
         private bool previewPlaying;
         private bool isScrubbing;
+
+        /// <summary>
+        /// An arrow key is held: the playfield jumps straight to each step (like timeline scrubbing) instead of re-running the
+        /// seek preroll on every key repeat, while playback and audio keep running.
+        /// </summary>
+        private bool isKeyScrubbing;
+
+        private const double playhead_nudge_chain_ms = 500;
+        private double lastPlayheadNudgeTargetMs;
+        private double lastPlayheadNudgeClockTime = double.NegativeInfinity;
         private bool musicStateCaptured;
         private bool musicWasPlaying;
         private bool musicTouched;
@@ -327,6 +337,7 @@ namespace osu.Game.Practice
         internal bool IsUsingOriginalPreview => previewPlayfield.ActiveSlot == PracticePreviewPlayfield.PreviewSlot.Original;
         internal IBeatmap? ActivePreviewBeatmap => previewPlayfield.ActiveSlot == PracticePreviewPlayfield.PreviewSlot.Original ? builtOriginalBeatmap : builtPreviewBeatmap;
         internal bool IsScrubbing => isScrubbing;
+        internal double PreviewPlayfieldTimeMs => previewPlayfield.DisplayedTimeMs;
         internal bool IsSamplePlaybackDisabled => previewPlayfield.SamplePlaybackDisabled.Value;
         internal bool IsActivePreviewHostAttached => previewPlayfield.IsActiveHostAttached;
         internal bool IsActivePreviewHostStopMuted => previewPlayfield.IsActiveHostStopMuted;
@@ -548,7 +559,7 @@ namespace osu.Game.Practice
                                                                                 startTimeBox = new SectionTimeFormTextBox
                                                                                 {
                                                                                     Caption = @"Section start",
-                                                                                    HintText = @"Drag the left edge on the timeline (hold Shift to snap to difficulty bars), use Ctrl+Left/Right to step by hit object, or paste an editor timestamp like 00:51:168 (1,2,3) -.",
+                                                                                    HintText = @"Drag the left edge on the timeline (Shift-drag snaps to difficulty bars), use Ctrl+Left/Right here to step by hit object, or paste an editor timestamp like 00:51:168 (1,2,3) -.",
                                                                                     SelectAllOnFocus = true,
                                                                                     OnNudgeRequested = nudgeStartTime,
                                                                             OnResetRequested = () => setStartTime(entireMapStartMs),
@@ -559,7 +570,7 @@ namespace osu.Game.Practice
                                                                                 endTimeBox = new SectionTimeFormTextBox
                                                                                 {
                                                                                     Caption = @"Section end",
-                                                                                    HintText = @"Drag the right edge on the timeline (hold Shift to snap to difficulty bars), use Ctrl+Left/Right to step by hit object, or type mm:ss:fff.",
+                                                                                    HintText = @"Drag the right edge on the timeline (Shift-drag snaps to difficulty bars), use Ctrl+Left/Right here to step by hit object, or type mm:ss:fff.",
                                                                                     SelectAllOnFocus = true,
                                                                                     OnNudgeRequested = nudgeEndTime,
                                                                             OnResetRequested = () => setEndTime(entireMapEndMs),
@@ -1176,6 +1187,7 @@ namespace osu.Game.Practice
             cancelOriginalPreviewTrackBuild();
             clockControl.CancelEdit();
             isScrubbing = false;
+            isKeyScrubbing = false;
             isPreviewingGap = false;
             activeGapEndMs = 0;
             currentPreviewUsesOriginalSlot = false;
@@ -1297,9 +1309,20 @@ namespace osu.Game.Practice
                 return true;
             }
 
-            if (e.Key is Key.Left or Key.Right && !e.ControlPressed && !e.AltPressed && GetContainingInputManager()?.FocusedDrawable is not TextBox)
+            if (e.Key is Key.Left or Key.Right && !e.AltPressed && GetContainingInputManager()?.FocusedDrawable is not TextBox)
             {
-                nudgePlayheadByBeat(e.Key == Key.Right ? 1 : -1);
+                int direction = e.Key == Key.Right ? 1 : -1;
+
+                if (e.Repeat)
+                    isKeyScrubbing = true;
+
+                if (e.ControlPressed)
+                    nudgePlayheadByHitObject(direction);
+                else if (e.ShiftPressed)
+                    nudgePlayheadByDifficultyBar(direction);
+                else
+                    nudgePlayheadByBeat(direction);
+
                 return true;
             }
 
@@ -1323,6 +1346,17 @@ namespace osu.Game.Practice
             }
 
             return base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyUp(KeyUpEvent e)
+        {
+            if (isKeyScrubbing && e.Key is Key.Left or Key.Right)
+            {
+                isKeyScrubbing = false;
+                syncPlayfieldToCurrentTime(isSeek: true);
+            }
+
+            base.OnKeyUp(e);
         }
 
         protected override void Update()

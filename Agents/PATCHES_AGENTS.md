@@ -401,6 +401,12 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount` + fade style),
   "Play intro" / "Play gaps between parts" / "Continue after loops" toggles, target length spread, live playfield preview with audio,
   live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz`).
+- Keys while no text field is focused (`PracticeSetupOverlay.OnKeyDown`): Space play/pause, Left/Right move the playhead one beat,
+  Ctrl+Left/Right to the previous/next hit object start (`tryFindAdjacentTime` over `hitObjectStartTimes`), Shift+Left/Right to the
+  previous/next visible difficulty bar edge (same grid as Shift-dragging, finer when zoomed), Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo/redo.
+  Holding an arrow (key repeat) scrubs the playfield directly (`isKeyScrubbing`, muted, no seek preroll) while playback keeps running;
+  steps within 500 ms of each other while playing continue from the previous step's target (`getPlayheadNudgeOrigin`).
+  In the Section start/end fields Ctrl+Left/Right steps that edge by hit object (start / end times).
 - `ModPractice` / `OsuModPractice` (`PR`, `INoPerformanceMod`, `IAppliesBeforeMods`, incompatible with `OsuModTargetPractice` and `OsuModMafham` when `0502` is present):
   unrolls selected sections into a playable beatmap with `PracticeAudioCache` crossfaded looped audio (Punchy, Cut, OutIn, Smooth, Beat, Stagger, Blend, Tail = "Bass tail": after the jump the old continuation fades out over the new part, mids/highs in half a beat (80–200 ms), bass below 200 Hz over 300 ms; falls back to Punchy unless both sides are about the same volume)
   and custom Practice score calculation (`round(stars^4 * notesPlayed^0.4 * rankWeight * accuracy^4)`).
