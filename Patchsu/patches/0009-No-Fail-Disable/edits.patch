@@ -70,7 +70,7 @@ index 1cdbe44c6d..f96c6d632e 100644
 +            // Patch 9: No Fail plays get their PP without No Fail from a cache of their own (the setting stays the same until this returns).
 +            bool ignoreNoFail = LocalNoFailPerformance.Pin();
 +
-             foreach (var summary in scores)
+             foreach (var summary in scores.Concat(localMapScores))
              {
                  cancellationToken.ThrowIfCancellationRequested();
  

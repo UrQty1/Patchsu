@@ -209,6 +209,11 @@ namespace osu.Game.LocalProfiles
         public const int RECENT_SCORE_LIMIT = 200;
 
         /// <summary>
+        /// Why a recent play on a LOCAL beatmap gives no PP (Settings → Patchsu "Count LOCAL maps towards PP" off). Shown at full opacity, PP greyed.
+        /// </summary>
+        public const string LOCAL_MAP_REASON = @"PP is not awarded for LOCAL beatmap on this profile.";
+
+        /// <summary>
         /// Weighted PP the same way the website does: best scores weighted by 0.95^n, plus the bonus for the number of scored beatmaps.
         /// </summary>
         public static double WeightedTotal(IReadOnlyList<double> orderedBest)
@@ -380,6 +385,12 @@ namespace osu.Game.LocalProfiles
             var modFacts = new ModFactsCache(ruleset);
             bool countAll = profile.CountAllAsRanked || (countEverythingAsRanked ?? options.CountEverythingAsRanked);
 
+            // Recent plays of the last day only, like the website: saved scores plus failed and quit plays.
+            var recentSince = DateTimeOffset.Now - LocalUnfinishedPlays.KEEP_FOR;
+
+            // Settings → Patchsu "Count LOCAL maps towards PP" off: recent plays on beatmaps changed in the editor, shown in Recent Plays only.
+            var localMapScores = new List<ScoreSummary>();
+
             // Read the few values needed from every score inside the database, instead of copying each score with its whole beatmap.
             var scores = realm.Run(r =>
             {
@@ -392,13 +403,27 @@ namespace osu.Game.LocalProfiles
 
                 foreach (var score in results)
                 {
-                    // Settings → Patchsu "Count LOCAL maps towards PP" off: plays on beatmaps changed in the editor aren't part of the profile.
-                    if (!options.LocalMapsGivePerformance && score.BeatmapInfo?.Status == BeatmapOnlineStatus.LocallyModified)
+                    // Settings → Patchsu "Count LOCAL maps towards PP" off: plays on beatmaps changed in the editor aren't part of the profile,
+                    // except for Recent Plays.
+                    bool localMap = !options.LocalMapsGivePerformance && score.BeatmapInfo?.Status == BeatmapOnlineStatus.LocallyModified;
+
+                    if (localMap && (!full || score.Date < recentSince))
                         continue;
 
                     var facts = modFacts.Get(score, countAll, profile);
                     if (facts.NoPerformance)
                         continue;
+
+                    if (localMap)
+                    {
+                        localMapScores.Add(new ScoreSummary
+                        {
+                            ID = score.ID,
+                            NoPerformanceReason = LOCAL_MAP_REASON,
+                            Date = score.Date,
+                        });
+                        continue;
+                    }
 
                     string? noPerformanceReason = exclusions.GetReason(score) ?? getNoPerformanceReason(score, profile, countAll, facts);
 
@@ -442,7 +467,7 @@ namespace osu.Game.LocalProfiles
             var newlyCalculated = new Dictionary<Guid, double?>();
             var difficulties = new Dictionary<string, DifficultyAttributes?>();
 
-            foreach (var summary in scores)
+            foreach (var summary in scores.Concat(localMapScores))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -619,13 +644,8 @@ namespace osu.Game.LocalProfiles
                 : realm.Run(r => r.All<BeatmapInfo>().Filter($@"{nameof(BeatmapInfo.StatusInt)} == $0", (int)BeatmapOnlineStatus.LocallyModified)
                                   .AsEnumerable().Select(b => b.MD5Hash).ToHashSet());
 
-            // Recent plays of the last day only, like the website: saved scores plus failed and quit plays.
-            var recentSince = DateTimeOffset.Now - LocalUnfinishedPlays.KEEP_FOR;
-            var recentScores = scores.Where(s => s.Date >= recentSince).ToArray();
-
-            var unfinished = store.UnfinishedPlays.Get(profile.UserId, ruleset.ShortName)
-                                  .Where(p => !hiddenBeatmaps.Contains(p.BeatmapMD5))
-                                  .ToArray();
+            var recentScores = scores.Where(s => s.Date >= recentSince).Concat(localMapScores).ToArray();
+            var unfinished = store.UnfinishedPlays.Get(profile.UserId, ruleset.ShortName);
 
             var recent = recentScores.Select(s => (s.Date, Entry: new LocalScoreEntry(s.ID, performance.GetValueOrDefault(s.ID), null, s.NoPerformanceReason)))
                                .Concat(unfinished.Select(p => (p.Date, Entry: new LocalScoreEntry(p.Id, null, null) { Unfinished = p })))
@@ -697,7 +717,7 @@ namespace osu.Game.LocalProfiles
                 TotalAccuracy = options.ShowTotalAccuracy ? calculateTotalAccuracy(plays, ruleset) : null,
                 Plays = plays,
                 SavedScoreCount = scores.Count,
-                RecentPlayCount = recentScores.Length + unfinished.Length,
+                RecentPlayCount = recentScores.Length + unfinished.Count,
                 RankedScore = rankedScore,
                 TotalScore = totalScore,
                 RankedScoreClassic = rankedScoreClassic,

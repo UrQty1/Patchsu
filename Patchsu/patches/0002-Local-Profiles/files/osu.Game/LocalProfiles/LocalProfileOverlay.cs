@@ -3745,6 +3745,9 @@ namespace osu.Game.LocalProfiles
 
                 bool counts = NoPerformanceReason == null;
 
+                // Recent plays on LOCAL beatmaps aren't faded, only their PP is greyed.
+                bool localMap = NoPerformanceReason == LocalProfileStatistics.LOCAL_MAP_REASON;
+
                 // Drawn into a cached framebuffer: the row's many pieces (background, rank, texts, mod icons, PP box) are drawn once and then
                 // shown as one picture every frame, until something in the row changes (hover, a refreshed date). Pixel snapping keeps the
                 // text sharp at any scroll position.
@@ -3767,7 +3770,7 @@ namespace osu.Game.LocalProfiles
                             rowContent = new Container
                             {
                                 RelativeSizeAxes = Axes.Both,
-                                Alpha = counts ? 1 : non_counting_content_alpha,
+                                Alpha = counts || localMap ? 1 : non_counting_content_alpha,
                                 Padding = new MarginPadding { Left = content_left_padding, Right = performance_width },
                                 Children = new Drawable[]
                                 {
@@ -3918,11 +3921,11 @@ namespace osu.Game.LocalProfiles
                                     {
                                         RelativeSizeAxes = Axes.Both,
                                         Padding = new MarginPadding { Vertical = 5, Left = 30, Right = 20 },
-                                        Child = createPerformance(colours).With(d =>
+                                        Child = createPerformance(colours, localMap).With(d =>
                                         {
                                             d.Anchor = Anchor.Centre;
                                             d.Origin = Anchor.Centre;
-                                            d.Alpha = counts ? 1 : non_counting_performance_alpha;
+                                            d.Alpha = counts || localMap ? 1 : non_counting_performance_alpha;
                                         }),
                                     },
                                 },
@@ -4048,9 +4051,10 @@ namespace osu.Game.LocalProfiles
             /// <summary>
             /// "356pp" (with a small "pp") in the box on the right, or "-" without PP.
             /// </summary>
-            private Drawable createPerformance(OverlayColourProvider colours)
+            private Drawable createPerformance(OverlayColourProvider colours, bool grey)
             {
                 var font = OsuFont.GetFont(weight: FontWeight.Bold);
+                var valueColour = grey ? colours.Foreground1 : colours.Highlight1;
 
                 if (pp == null)
                 {
@@ -4058,7 +4062,7 @@ namespace osu.Game.LocalProfiles
                     {
                         Text = @"-",
                         Font = font,
-                        Colour = colours.Highlight1,
+                        Colour = valueColour,
                     };
                 }
 
@@ -4074,7 +4078,7 @@ namespace osu.Game.LocalProfiles
                             Origin = Anchor.BottomLeft,
                             Font = font,
                             Text = $@"{pp.Value:N0}",
-                            Colour = colours.Highlight1,
+                            Colour = valueColour,
                         },
                         new OsuSpriteText
                         {
@@ -4082,7 +4086,7 @@ namespace osu.Game.LocalProfiles
                             Origin = Anchor.BottomLeft,
                             Font = font.With(size: 12),
                             Text = @"pp",
-                            Colour = colours.Light3,
+                            Colour = grey ? colours.Foreground1 : colours.Light3,
                         },
                     },
                 };
