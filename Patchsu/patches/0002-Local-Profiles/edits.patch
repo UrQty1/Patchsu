@@ -397,7 +397,7 @@ index 3aecf82b01..43c150f2a8 100644
          {
              localUser.Value = me;
 diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
-index d4a258a307..f1e269ed42 100644
+index 39cfde3bf2..6a3d73481a 100644
 --- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 +++ b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 @@ -13,6 +13,7 @@
@@ -578,7 +578,7 @@ index 08b4b8a100..10b87975ff 100644
              foreach (var overlay in singleDisplaySideOverlays)
              {
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 948a5cf4de..03b520e0d0 100644
+index 1718ea8c3a..24787bc58c 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -47,6 +47,7 @@
@@ -679,10 +679,10 @@ index 84336319b7..eff970e7db 100644
  
          protected override Colour4 BackgroundColour => incompatible.Value ? ColourProvider.Background6 : base.BackgroundColour;
 diff --git a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
-index e6d73fe092..a4193b589b 100644
+index b3c6d7338e..8202fae9a1 100644
 --- a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
 +++ b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
-@@ -178,11 +178,38 @@ private void updateDisplay()
+@@ -178,6 +178,29 @@ private void updateDisplay()
              }
          }
  
@@ -699,6 +699,9 @@ index e6d73fe092..a4193b589b 100644
 +            get => extraSection;
 +            set
 +            {
++                if (extraSection != null && extraSection.Parent == sectionsFlow)
++                    sectionsFlow.Remove(extraSection, false);
++
 +                extraSection = value;
 +
 +                if (IsLoaded)
@@ -709,29 +712,46 @@ index e6d73fe092..a4193b589b 100644
          private void updateMods()
          {
              ExpandedState.Value = ModCustomisationPanelState.Collapsed;
+@@ -215,7 +238,11 @@ private void updateMods()
+                     orderedSections.Add(created);
+             }
+ 
+-            if (orderedSections.Count == existingSections.Count)
++            bool extraMatches = extraSection == null
++                ? sectionsFlow.Count == existingSections.Count
++                : sectionsFlow.Count == existingSections.Count + 1 && ReferenceEquals(sectionsFlow[0], extraSection);
 +
++            if (extraMatches && orderedSections.Count == existingSections.Count)
+             {
+                 bool identical = true;
+                 for (int i = 0; i < orderedSections.Count; i++)
+@@ -231,9 +258,15 @@ private void updateMods()
+                     return;
+             }
+ 
 +            if (extraSection != null && extraSection.Parent == sectionsFlow)
 +                sectionsFlow.Remove(extraSection, false);
 +
-             sectionsFlow.Clear();
+             foreach (var section in existingSections)
+                 sectionsFlow.Remove(section, !kept.Contains(section.Mod));
  
 +            if (extraSection != null)
 +                sectionsFlow.Add(extraSection);
 +
-             // Importantly, the selected mods bindable is already ordered by the mod select overlay (following the order of mod columns and panels).
-             // Using AsOrdered produces a slightly different order (e.g. DT and NC no longer becoming adjacent),
-             // which breaks user expectations when interacting with the overlay.
-@@ -190,6 +217,10 @@ private void updateMods()
-             {
-                 var settings = mod.CreateSettingsControls().ToList();
+             foreach (var section in orderedSections)
+                 sectionsFlow.Add(section);
+         }
+@@ -242,6 +275,10 @@ private void updateMods()
+         {
+             var settings = mod.CreateSettingsControls().ToList();
  
-+                // Patchsu: Sudden Death / Perfect Death profiles never restart on fail, so that setting isn't offered.
-+                if (localProfiles != null)
-+                    settings.RemoveAll(control => localProfiles.IsModSettingHidden(mod, control));
++            // Patchsu: Sudden Death / Perfect Death profiles never restart on fail, so that setting isn't offered.
++            if (localProfiles != null)
++                settings.RemoveAll(control => localProfiles.IsModSettingHidden(mod, control));
 +
-                 if (settings.Count > 0)
-                     sectionsFlow.Add(new ModCustomisationSection(mod, settings));
-             }
+             if (settings.Count > 0)
+                 return new ModCustomisationSection(mod, settings);
+ 
 diff --git a/osu.Game/Overlays/Mods/ModSelectFooterContent.cs b/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
 index 10f8976c49..4b8120cc59 100644
 --- a/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
@@ -755,7 +775,7 @@ index 10f8976c49..4b8120cc59 100644
  
              beatmapAttributesDisplay?.Mods.Value = ActiveMods.Value;
 diff --git a/osu.Game/Overlays/Mods/ModSelectOverlay.cs b/osu.Game/Overlays/Mods/ModSelectOverlay.cs
-index df6000920f..766f5b9b08 100644
+index 633c13bf54..7a0d990b0c 100644
 --- a/osu.Game/Overlays/Mods/ModSelectOverlay.cs
 +++ b/osu.Game/Overlays/Mods/ModSelectOverlay.cs
 @@ -117,6 +117,12 @@ public string SearchTerm
@@ -1480,7 +1500,7 @@ index 95328ee848..5ee1edc2ac 100644
                      unrankedBadge.MoveToX(0, duration, easing);
                      unrankedBadge.FadeIn(duration, easing);
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index 8ed7ab585e..1783433b1d 100644
+index c755c14bf4..dd1d28692d 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -39,6 +39,9 @@ public partial class Popover : OsuPopover
@@ -1519,14 +1539,14 @@ index 8ed7ab585e..1783433b1d 100644
 +                var excludeDifficulty = actions.OfType<LocalPriority.LocalPerformanceExclusions.BeatmapMenuItem>().FirstOrDefault();
 +
 +                if (excludeDifficulty != null)
-                 {
++                {
 +                    actions.Remove(excludeDifficulty);
 +                    int firstSpacer = actions.FindIndex(i => i is OsuMenuItemSpacer);
 +                    actions.Insert(firstSpacer < 0 ? actions.Count : firstSpacer, excludeDifficulty);
 +                }
 +
 +                foreach (OsuMenuItem item in actions)
-+                {
+                 {
 +                    if (item == excludeDifficulty)
 +                    {
 +                        addButton(item.Text.Value, item.Icon, item.Action.Value, exclusionColour(item, colours), MOD_ICON_SCALE);

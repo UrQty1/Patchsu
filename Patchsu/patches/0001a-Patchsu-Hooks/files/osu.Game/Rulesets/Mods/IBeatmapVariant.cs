@@ -17,6 +17,11 @@ namespace osu.Game.Rulesets.Mods
     {
     }
 
+    public interface IPreparesForDifficultyPreview
+    {
+        void PrepareForDifficultyPreview();
+    }
+
     public sealed class UnsupportedBeatmapVariantException : InvalidOperationException
     {
         public UnsupportedBeatmapVariantException(Mod mod, int version)

@@ -3,15 +3,19 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
-using osu.Framework.Graphics.UserInterface;
-using osu.Framework.Localisation;
 using osu.Framework.Graphics.Cursor;
+using osu.Framework.Graphics.UserInterface;
+using osu.Framework.Input.Events;
+using osu.Framework.Localisation;
+using osu.Game.Graphics;
+using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Mods;
@@ -23,6 +27,8 @@ using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.Osu.Utils;
 using osuTK;
+using osuTK.Graphics;
+using osuTK.Input;
 
 namespace osu.Game.Rulesets.Osu.Mods
 {
@@ -62,9 +68,9 @@ namespace osu.Game.Rulesets.Osu.Mods
             ? OsuPlayfield.BASE_SIZE + new Vector2(40, 30)
             : OsuPlayfield.BASE_SIZE;
 
-        private void applyPatterns(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos)
+        private void applyPatterns(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos, int mask)
         {
-            var cycle = new PatternCycle(PatternMask.Value);
+            var cycle = new PatternCycle(mask);
             if (cycle.Patterns.Length == 0)
                 return;
 
@@ -1174,6 +1180,19 @@ namespace osu.Game.Rulesets.Osu.Mods
             45f * MathF.PI / 180f, -45f * MathF.PI / 180f,
         };
 
+        // Precomputed 24-step base rotation table covering baseRot (0..23) + angleOffset (0..23) = 0..46
+        // using the exact MathF.Sin/Cos expression so existing replays stay bit-for-bit identical.
+        private static readonly float[] base_rotation_sin = createBaseRotationTable(MathF.Sin);
+        private static readonly float[] base_rotation_cos = createBaseRotationTable(MathF.Cos);
+
+        private static float[] createBaseRotationTable(Func<float, float> fn)
+        {
+            var table = new float[47];
+            for (int i = 0; i < table.Length; i++)
+                table[i] = fn(i * (MathF.Tau / 24));
+            return table;
+        }
+
         private int? fitStepSequence(IList<OsuHitObject> objects, int start, int end, ReadOnlySpan<Vector2> steps, int? requiredSide,
                                      bool allowShift, bool applyOutgoing, bool alignIncoming, Vector2? avoidCenter, out Vector2 chosenCenter,
                                      int nextObjectOffset = 1, float outgoingDistanceWeight = 0.5f, float shiftThreshold = 0.70f,
@@ -1224,9 +1243,9 @@ namespace osu.Game.Rulesets.Osu.Mods
                 float baseCos = 0f;
                 if (!useAligned)
                 {
-                    float baseAngle = (baseRot + angleOffset) * (MathF.Tau / 24);
-                    baseSin = MathF.Sin(baseAngle);
-                    baseCos = MathF.Cos(baseAngle);
+                    int rotIndex = baseRot + angleOffset;
+                    baseSin = base_rotation_sin[rotIndex];
+                    baseCos = base_rotation_cos[rotIndex];
                 }
 
                 for (int mirror = 0; mirror < 2; mirror++)
@@ -1576,9 +1595,12 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         public partial class PatternSetting : SettingsItem<int>
         {
-            private readonly BindableBool separatePatterns = new BindableBool();
+            private IBindable<bool>? separatePatterns;
+            private IBindable<bool>? autoRandomize;
 
             protected virtual bool Separate => false;
+
+            protected virtual BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizePatterns;
 
             protected override Drawable CreateControl() => new PatternCheckboxes();
 
@@ -1588,7 +1610,61 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 if (SettingSourceObject is OsuModRandomV2 mod)
                 {
-                    separatePatterns.BindTo(mod.SeparatePatterns);
+                    separatePatterns = mod.SeparatePatterns.GetBoundCopy();
+                    separatePatterns.BindValueChanged(value =>
+                    {
+                        if (value.NewValue == Separate)
+                            Show();
+                        else
+                            Hide();
+                    }, true);
+
+                    autoRandomize = GetAutoRandomize(mod).GetBoundCopy();
+                    autoRandomize.BindValueChanged(value => ((PatternCheckboxes)Control).AutoRandomized = value.NewValue, true);
+                }
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                separatePatterns?.UnbindAll();
+                autoRandomize?.UnbindAll();
+                base.Dispose(isDisposing);
+            }
+        }
+
+        public partial class CategoryPatternSetting : PatternSetting
+        {
+            protected override bool Separate => true;
+        }
+
+        public partial class JumpPatternSetting : CategoryPatternSetting
+        {
+            protected override BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizeJumps;
+        }
+
+        public partial class StreamPatternSetting : CategoryPatternSetting
+        {
+            protected override BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizeStreams;
+        }
+
+        public partial class BurstPatternSetting : CategoryPatternSetting
+        {
+            protected override BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizeBursts;
+        }
+
+        public partial class SharedAutoRandomizeToggle : SettingsCheckbox
+        {
+            private IBindable<bool>? separatePatterns;
+
+            protected virtual bool Separate => false;
+
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+
+                if (SettingSourceObject is OsuModRandomV2 mod)
+                {
+                    separatePatterns = mod.SeparatePatterns.GetBoundCopy();
                     separatePatterns.BindValueChanged(value =>
                     {
                         if (value.NewValue == Separate)
@@ -1598,11 +1674,404 @@ namespace osu.Game.Rulesets.Osu.Mods
                     }, true);
                 }
             }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                separatePatterns?.UnbindAll();
+                base.Dispose(isDisposing);
+            }
         }
 
-        public partial class CategoryPatternSetting : PatternSetting
+        public partial class CategoryAutoRandomizeToggle : SharedAutoRandomizeToggle
         {
             protected override bool Separate => true;
+        }
+
+        public partial class SharedPatternCountRangeSetting : SettingsItem<string>
+        {
+            private IBindable<bool>? separatePatterns;
+            private IBindable<bool>? autoRandomize;
+
+            protected virtual bool Separate => false;
+
+            protected virtual BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizePatterns;
+
+            protected override Drawable CreateControl() => new PatternCountRangeSlider();
+
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+
+                if (SettingSourceObject is OsuModRandomV2 mod)
+                {
+                    separatePatterns = mod.SeparatePatterns.GetBoundCopy();
+                    autoRandomize = GetAutoRandomize(mod).GetBoundCopy();
+
+                    separatePatterns.BindValueChanged(_ => updateVisibility());
+                    autoRandomize.BindValueChanged(_ => updateVisibility(), true);
+                }
+            }
+
+            private void updateVisibility()
+            {
+                if (separatePatterns!.Value == Separate && autoRandomize!.Value)
+                    Show();
+                else
+                    Hide();
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                separatePatterns?.UnbindAll();
+                autoRandomize?.UnbindAll();
+                base.Dispose(isDisposing);
+            }
+        }
+
+        public partial class JumpPatternCountRangeSetting : SharedPatternCountRangeSetting
+        {
+            protected override bool Separate => true;
+            protected override BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizeJumps;
+        }
+
+        public partial class StreamPatternCountRangeSetting : SharedPatternCountRangeSetting
+        {
+            protected override bool Separate => true;
+            protected override BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizeStreams;
+        }
+
+        public partial class BurstPatternCountRangeSetting : SharedPatternCountRangeSetting
+        {
+            protected override bool Separate => true;
+            protected override BindableBool GetAutoRandomize(OsuModRandomV2 mod) => mod.AutoRandomizeBursts;
+        }
+
+        /// <summary>
+        /// Dual-thumb rounded slider (0 to 16) matching Mod Customise sliders for picking minimum and maximum random pattern count.
+        /// Follows Patch 3's range-slider click rules: right-click moves the furthest nub (holding drags it), double right-click on a nub resets it, middle-click resets both.
+        /// </summary>
+        internal partial class PatternCountRangeSlider : CompositeDrawable, IHasCurrentValue<string>
+        {
+            private const float nub_width = 32f;
+            private const float nub_height = 18f;
+            private const double double_click_time = 250;
+
+            private readonly Bindable<string> current = new Bindable<string>(DEFAULT_PATTERN_COUNT_RANGE);
+
+            public Bindable<string> Current
+            {
+                get => current;
+                set
+                {
+                    current.UnbindBindings();
+                    current.BindTo(value);
+                }
+            }
+
+            internal readonly BindableInt LowerValue = new BindableInt(0)
+            {
+                MinValue = 0,
+                MaxValue = patterns.Length,
+                Default = 0,
+                Precision = 1,
+            };
+
+            internal readonly BindableInt UpperValue = new BindableInt(patterns.Length)
+            {
+                MinValue = 0,
+                MaxValue = patterns.Length,
+                Default = patterns.Length,
+                Precision = 1,
+            };
+
+            private readonly RangeBoundSliderBar lowerBound;
+            private readonly RangeBoundSliderBar upperBound;
+            private bool syncing;
+
+            private RangeBoundSliderBar? rightClickTarget;
+            private RangeBoundSliderBar? lastRightClickedNubSlider;
+            private double lastRightClickOnNubTime;
+
+            internal float ScreenSpaceHalfwayX =>
+                (lowerBound.Nub.ScreenSpaceDrawQuad.Centre.X + upperBound.Nub.ScreenSpaceDrawQuad.Centre.X) * 0.5f;
+
+            internal Nub LowerNub => lowerBound.Nub;
+            internal Nub UpperNub => upperBound.Nub;
+
+            public PatternCountRangeSlider()
+            {
+                RelativeSizeAxes = Axes.X;
+                Height = nub_height;
+
+                upperBound = new RangeBoundSliderBar(this, isUpper: true)
+                {
+                    RelativeSizeAxes = Axes.X,
+                    KeyboardStep = 1,
+                    Current = UpperValue,
+                };
+
+                lowerBound = new RangeBoundSliderBar(this, isUpper: false)
+                {
+                    RelativeSizeAxes = Axes.X,
+                    KeyboardStep = 1,
+                    Current = LowerValue,
+                };
+
+                InternalChildren = new Drawable[]
+                {
+                    upperBound,
+                    lowerBound,
+                    upperBound.Nub.CreateProxy(),
+                    lowerBound.Nub.CreateProxy(),
+                };
+            }
+
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+
+                current.BindValueChanged(e =>
+                {
+                    if (syncing)
+                        return;
+
+                    syncing = true;
+                    var (min, max) = ParsePatternCountRange(e.NewValue);
+                    LowerValue.Value = min;
+                    UpperValue.Value = max;
+                    syncing = false;
+                }, true);
+
+                current.BindDisabledChanged(disabled =>
+                {
+                    LowerValue.Disabled = disabled;
+                    UpperValue.Disabled = disabled;
+                }, true);
+
+                LowerValue.BindValueChanged(e =>
+                {
+                    if (syncing)
+                        return;
+
+                    syncing = true;
+                    if (UpperValue.Value < e.NewValue)
+                        UpperValue.Value = e.NewValue;
+                    current.Value = FormatPatternCountRange(LowerValue.Value, UpperValue.Value);
+                    syncing = false;
+                });
+
+                UpperValue.BindValueChanged(e =>
+                {
+                    if (syncing)
+                        return;
+
+                    syncing = true;
+                    if (LowerValue.Value > e.NewValue)
+                        LowerValue.Value = e.NewValue;
+                    current.Value = FormatPatternCountRange(LowerValue.Value, UpperValue.Value);
+                    syncing = false;
+                });
+            }
+
+            protected override bool OnMouseDown(MouseDownEvent e)
+            {
+                switch (e.Button)
+                {
+                    case MouseButton.Middle:
+                        if (LowerValue.Disabled || UpperValue.Disabled)
+                            return true;
+
+                        current.SetDefault();
+                        return true;
+
+                    case MouseButton.Right:
+                        if (!ReceivePositionalInputAt(e.ScreenSpaceMousePosition))
+                            break;
+
+                        // Lower nub is drawn on top, so it wins where they overlap.
+                        RangeBoundSliderBar? clickedNubSlider = lowerBound.Nub.ScreenSpaceDrawQuad.Contains(e.ScreenSpaceMousePosition) ? lowerBound
+                            : upperBound.Nub.ScreenSpaceDrawQuad.Contains(e.ScreenSpaceMousePosition) ? upperBound
+                            : null;
+
+                        if (clickedNubSlider != null)
+                        {
+                            if (clickedNubSlider == lastRightClickedNubSlider && Time.Current - lastRightClickOnNubTime <= double_click_time)
+                            {
+                                if (!clickedNubSlider.Current.Disabled)
+                                    clickedNubSlider.Current.SetDefault();
+
+                                lastRightClickedNubSlider = null;
+                            }
+                            else
+                            {
+                                lastRightClickedNubSlider = clickedNubSlider;
+                                lastRightClickOnNubTime = Time.Current;
+                            }
+
+                            return true;
+                        }
+
+                        float cursorX = e.ScreenSpaceMousePosition.X;
+                        float lowerDistance = Math.Abs(lowerBound.Nub.ScreenSpaceDrawQuad.Centre.X - cursorX);
+                        float upperDistance = Math.Abs(upperBound.Nub.ScreenSpaceDrawQuad.Centre.X - cursorX);
+
+                        rightClickTarget = lowerDistance > upperDistance ? lowerBound : upperBound;
+                        rightClickTarget.MoveTo(e.ScreenSpaceMousePosition, e.ShiftPressed);
+
+                        lastRightClickedNubSlider = rightClickTarget;
+                        lastRightClickOnNubTime = Time.Current;
+                        return true;
+                }
+
+                return base.OnMouseDown(e);
+            }
+
+            protected override bool OnDragStart(DragStartEvent e)
+            {
+                if (e.Button != MouseButton.Right)
+                    return base.OnDragStart(e);
+
+                return rightClickTarget != null;
+            }
+
+            protected override void OnDrag(DragEvent e)
+            {
+                if (e.Button == MouseButton.Right)
+                    rightClickTarget?.MoveTo(e.ScreenSpaceMousePosition, e.ShiftPressed);
+                else
+                    base.OnDrag(e);
+            }
+
+            protected override void OnDragEnd(DragEndEvent e)
+            {
+                if (e.Button == MouseButton.Right)
+                    rightClickTarget = null;
+                else
+                    base.OnDragEnd(e);
+            }
+
+            protected override void OnMouseUp(MouseUpEvent e)
+            {
+                if (e.Button == MouseButton.Right)
+                    rightClickTarget = null;
+
+                base.OnMouseUp(e);
+            }
+
+            private partial class RangeBoundSliderBar : RoundedSliderBar<int>
+            {
+                private readonly PatternCountRangeSlider rangeSlider;
+                private readonly bool isUpper;
+                private OsuSpriteText nubText = null!;
+
+                public override bool AcceptsFocus => false;
+
+                public new Nub Nub => base.Nub;
+
+                public RangeBoundSliderBar(PatternCountRangeSlider rangeSlider, bool isUpper)
+                {
+                    this.rangeSlider = rangeSlider;
+                    this.isUpper = isUpper;
+                    Height = nub_height;
+                }
+
+                [BackgroundDependencyLoader(true)]
+                private void load(OverlayColourProvider? colourProvider, OsuColour colours)
+                {
+                    Nub.Size = new Vector2(nub_width, nub_height);
+                    RangePadding = nub_width / 2f;
+
+                    Color4 highlight = colourProvider?.Highlight1 ?? colours.Pink;
+
+                    Nub.Add(nubText = new OsuSpriteText
+                    {
+                        Anchor = Anchor.Centre,
+                        Origin = Anchor.Centre,
+                        UseFullGlyphHeight = false,
+                        Colour = OsuColour.ForegroundTextColourFor(highlight),
+                        Font = OsuFont.Torus.With(size: 14, weight: FontWeight.Bold),
+                    });
+                }
+
+                protected override void LoadComplete()
+                {
+                    base.LoadComplete();
+
+                    if (!isUpper)
+                    {
+                        AccentColour = BackgroundColour;
+                        BackgroundColour = Color4.Transparent;
+                    }
+
+                    CurrentNumber.BindValueChanged(e => nubText.Text = e.NewValue.ToString(CultureInfo.InvariantCulture), true);
+                    FinishTransforms(true);
+                }
+
+                protected override LocalisableString GetTooltipText(int value)
+                {
+                    if (isUpper)
+                    {
+                        if (value == 0 && rangeSlider.LowerValue.Value == 0)
+                            return "Max: 0 (random)";
+
+                        return FormattableString.Invariant($"Max: {value}");
+                    }
+
+                    if (value == 0)
+                        return "Min: 0 (random)";
+
+                    return FormattableString.Invariant($"Min: {value}");
+                }
+
+                public override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
+                {
+                    if (!base.ReceivePositionalInputAt(screenSpacePos))
+                        return false;
+
+                    return isUpper
+                        ? screenSpacePos.X > rangeSlider.ScreenSpaceHalfwayX
+                        : screenSpacePos.X <= rangeSlider.ScreenSpaceHalfwayX;
+                }
+
+                protected override bool OnDragStart(DragStartEvent e) => e.Button != MouseButton.Right && base.OnDragStart(e);
+
+                public void MoveTo(Vector2 screenSpacePosition, bool snap)
+                {
+                    if (Current.Disabled)
+                        return;
+
+                    float localX = ToLocalSpace(screenSpacePosition).X;
+                    float proportion = Math.Clamp((localX - RangePadding) / UsableWidth, 0, 1);
+
+                    int previous = CurrentNumber.Value;
+                    CurrentNumber.SetProportional(proportion, snap ? KeyboardStep : 0);
+
+                    if (CurrentNumber.Value != previous)
+                        OnUserChange(CurrentNumber.Value);
+                }
+
+                protected override bool OnHover(HoverEvent e)
+                {
+                    base.OnHover(e);
+                    return true; // Only one nub shows hover effect at once.
+                }
+
+                protected override void UpdateAfterChildren()
+                {
+                    base.UpdateAfterChildren();
+
+                    if (isUpper)
+                    {
+                        float lowerRight = RangePadding + rangeSlider.LowerNub.DrawPosition.X + rangeSlider.LowerNub.DrawWidth / 2f - 2f;
+                        float upperLeft = RangePadding + Nub.DrawPosition.X - Nub.DrawWidth / 2f - 2f;
+                        float maxWidth = Math.Max(0f, DrawWidth);
+                        float startX = Math.Clamp(lowerRight, 0f, maxWidth);
+                        float endX = Math.Clamp(upperLeft, startX, maxWidth);
+                        LeftBox.X = startX;
+                        LeftBox.Scale = new Vector2(endX - startX, 1f);
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -1631,22 +2100,48 @@ namespace osu.Game.Rulesets.Osu.Mods
                     return;
 
                 // Settings from a score made with "Same for all notes" (the old default) only have the shared list. Show them as they play.
-                if (Current.Value && !mod.usesSeparatePatterns && mod.PatternMask.Value != 0)
+                if (Current.Value && !mod.usesSeparatePatterns && (mod.PatternMask.Value != 0 || mod.AutoRandomizePatterns.Value))
                     Current.Value = false;
 
                 Current.BindValueChanged(value =>
                 {
-                    if (value.NewValue && (mod.JumpPatterns.Value | mod.StreamPatterns.Value | mod.BurstPatterns.Value) == 0)
+                    if (value.NewValue && !mod.hasAnySeparatePatterns)
                     {
                         mod.JumpPatterns.Value = mod.PatternMask.Value;
                         mod.StreamPatterns.Value = mod.PatternMask.Value;
                         mod.BurstPatterns.Value = mod.PatternMask.Value;
+
+                        if (mod.AutoRandomizePatterns.Value)
+                        {
+                            mod.AutoRandomizeJumps.Value = true;
+                            mod.AutoRandomizeStreams.Value = true;
+                            mod.AutoRandomizeBursts.Value = true;
+                            mod.AutoRandomizeJumpsRange.Value = mod.AutoRandomizePatternsRange.Value;
+                            mod.AutoRandomizeStreamsRange.Value = mod.AutoRandomizePatternsRange.Value;
+                            mod.AutoRandomizeBurstsRange.Value = mod.AutoRandomizePatternsRange.Value;
+                        }
                     }
 
                     if (value.NewValue)
+                    {
                         mod.PatternMask.SetDefault();
-                    else if (!value.NewValue && mod.PatternMask.Value == 0)
+                        mod.AutoRandomizePatterns.SetDefault();
+                        mod.AutoRandomizePatternsRange.SetDefault();
+                    }
+                    else if (!value.NewValue && mod.PatternMask.Value == 0 && !mod.AutoRandomizePatterns.Value)
+                    {
                         mod.PatternMask.Value = mod.JumpPatterns.Value | mod.StreamPatterns.Value | mod.BurstPatterns.Value;
+
+                        if (mod.AutoRandomizeJumps.Value || mod.AutoRandomizeStreams.Value || mod.AutoRandomizeBursts.Value)
+                        {
+                            mod.AutoRandomizePatterns.Value = true;
+                            mod.AutoRandomizePatternsRange.Value = mod.AutoRandomizeJumps.Value
+                                ? mod.AutoRandomizeJumpsRange.Value
+                                : mod.AutoRandomizeStreams.Value
+                                    ? mod.AutoRandomizeStreamsRange.Value
+                                    : mod.AutoRandomizeBurstsRange.Value;
+                        }
+                    }
                 });
             }
 
@@ -1657,7 +2152,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         }
 
         /// <summary>
-        /// Calls back with whether any pattern is selected in the list(s) currently in use.
+        /// Calls back with whether any pattern is selected (or auto-randomized) in the list(s) currently in use.
         /// </summary>
         internal sealed class ActivePatternsWatcher : IDisposable
         {
@@ -1665,6 +2160,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             private readonly Bindable<int> jumpMask;
             private readonly Bindable<int> streamMask;
             private readonly Bindable<int> burstMask;
+            private readonly Bindable<bool> autoShared;
+            private readonly Bindable<bool> autoJumps;
+            private readonly Bindable<bool> autoStreams;
+            private readonly Bindable<bool> autoBursts;
             private readonly Bindable<bool> separate;
             private readonly Action<bool> changed;
 
@@ -1675,16 +2174,28 @@ namespace osu.Game.Rulesets.Osu.Mods
                 jumpMask = mod.JumpPatterns.GetBoundCopy();
                 streamMask = mod.StreamPatterns.GetBoundCopy();
                 burstMask = mod.BurstPatterns.GetBoundCopy();
+                autoShared = mod.AutoRandomizePatterns.GetBoundCopy();
+                autoJumps = mod.AutoRandomizeJumps.GetBoundCopy();
+                autoStreams = mod.AutoRandomizeStreams.GetBoundCopy();
+                autoBursts = mod.AutoRandomizeBursts.GetBoundCopy();
                 separate = mod.SeparatePatterns.GetBoundCopy();
 
                 patternMask.BindValueChanged(_ => update());
                 jumpMask.BindValueChanged(_ => update());
                 streamMask.BindValueChanged(_ => update());
                 burstMask.BindValueChanged(_ => update());
+                autoShared.BindValueChanged(_ => update());
+                autoJumps.BindValueChanged(_ => update());
+                autoStreams.BindValueChanged(_ => update());
+                autoBursts.BindValueChanged(_ => update());
                 separate.BindValueChanged(_ => update(), true);
             }
 
-            public bool Active => ((separate.Value ? jumpMask.Value | streamMask.Value | burstMask.Value : patternMask.Value) & known_pattern_mask) != 0;
+            public bool Active => separate.Value
+                ? ((jumpMask.Value | streamMask.Value | burstMask.Value) & known_pattern_mask) != 0
+                  || autoJumps.Value || autoStreams.Value || autoBursts.Value
+                : (patternMask.Value & known_pattern_mask) != 0
+                  || autoShared.Value;
 
             private void update() => changed(Active);
 
@@ -1694,6 +2205,10 @@ namespace osu.Game.Rulesets.Osu.Mods
                 jumpMask.UnbindAll();
                 streamMask.UnbindAll();
                 burstMask.UnbindAll();
+                autoShared.UnbindAll();
+                autoJumps.UnbindAll();
+                autoStreams.UnbindAll();
+                autoBursts.UnbindAll();
                 separate.UnbindAll();
             }
         }
@@ -1861,6 +2376,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         private partial class PatternCheckboxes : FillFlowContainer<OsuCheckbox>, IHasCurrentValue<int>
         {
             private readonly Bindable<int> current = new BindableInt();
+            private bool autoRandomized;
 
             public Bindable<int> Current
             {
@@ -1869,6 +2385,19 @@ namespace osu.Game.Rulesets.Osu.Mods
                 {
                     current.UnbindBindings();
                     current.BindTo(value);
+                }
+            }
+
+            public bool AutoRandomized
+            {
+                get => autoRandomized;
+                set
+                {
+                    if (autoRandomized == value)
+                        return;
+
+                    autoRandomized = value;
+                    updateCheckboxesDisabled();
                 }
             }
 
@@ -1899,10 +2428,18 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                         checkbox.Current.BindValueChanged(value => current.Value = value.NewValue ? current.Value | pattern.Mask : current.Value & ~pattern.Mask);
                         current.BindValueChanged(value => checkbox.Current.Value = (value.NewValue & pattern.Mask) != 0, true);
-                        current.BindDisabledChanged(disabled => checkbox.Current.Disabled = disabled, true);
                         Add(checkbox);
                     }
                 }
+
+                current.BindDisabledChanged(_ => updateCheckboxesDisabled(), true);
+            }
+
+            private void updateCheckboxesDisabled()
+            {
+                bool disabled = current.Disabled || autoRandomized;
+                foreach (var checkbox in Children)
+                    checkbox.Current.Disabled = disabled;
             }
         }
 

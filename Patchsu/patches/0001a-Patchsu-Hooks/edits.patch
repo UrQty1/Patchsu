@@ -89,10 +89,10 @@ index a0907e22cf..2857e731ba 100644
                      result.Add(tObj);
                      continue;
 diff --git a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
-index 0799441e25..c864c89e84 100644
+index 0799441e25..d1bd3cf3a1 100644
 --- a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
 +++ b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
-@@ -307,9 +307,38 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+@@ -307,9 +307,50 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
                  Debug.Assert(ruleset != null);
  
                  PlayableCachedWorkingBeatmap workingBeatmap = new PlayableCachedWorkingBeatmap(beatmapManager.GetWorkingBeatmap(key.BeatmapInfo));
@@ -100,30 +100,42 @@ index 0799441e25..c864c89e84 100644
 +                Mod[] calculationMods = key.OrderedMods;
  
 -                var difficulty = ruleset.CreateDifficultyCalculator(workingBeatmap).Calculate(key.OrderedMods, cancellationToken);
-+                bool hasUnseededMod = false;
++                bool needsModClone = false;
 +
 +                for (int i = 0; i < calculationMods.Length; i++)
 +                {
-+                    if (calculationMods[i] is IHasSeed { Seed.Value: null })
++                    if (calculationMods[i] is IHasSeed || calculationMods[i] is IPreparesForDifficultyPreview)
 +                    {
-+                        hasUnseededMod = true;
++                        needsModClone = true;
 +                        break;
 +                    }
 +                }
 +
-+                // Clone before beatmap conversion so unseeded IHasSeed mods do not mutate the cache key's Seed in place.
-+                if (hasUnseededMod)
++                // Clone seeded / preview-prepared mods before beatmap conversion so ApplyToBeatmap never mutates a cache key in place.
++                if (needsModClone)
 +                {
 +                    calculationMods = new Mod[key.OrderedMods.Length];
 +
 +                    for (int i = 0; i < calculationMods.Length; i++)
 +                    {
-+                        Mod clone = key.OrderedMods[i].DeepClone();
++                        Mod mod = key.OrderedMods[i];
 +
-+                        if (clone is IHasSeed { Seed.Value: null } seeded)
-+                            seeded.Seed.Value = 0;
++                        if (mod is IHasSeed || mod is IPreparesForDifficultyPreview)
++                        {
++                            Mod clone = mod.DeepClone();
 +
-+                        calculationMods[i] = clone;
++                            if (clone is IHasSeed { Seed.Value: null } seeded)
++                                seeded.Seed.Value = 0;
++
++                            if (clone is IPreparesForDifficultyPreview preview)
++                                preview.PrepareForDifficultyPreview();
++
++                            calculationMods[i] = clone;
++                        }
++                        else
++                        {
++                            calculationMods[i] = mod;
++                        }
 +                    }
 +                }
 +
@@ -133,7 +145,7 @@ index 0799441e25..c864c89e84 100644
                  cancellationToken.ThrowIfCancellationRequested();
  
                  var performanceCalculator = ruleset.CreatePerformanceCalculator();
-@@ -317,7 +346,7 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+@@ -317,7 +358,7 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
                      return new StarDifficulty(difficulty, new PerformanceAttributes());
  
                  ScoreProcessor scoreProcessor = ruleset.CreateScoreProcessor();
@@ -142,7 +154,7 @@ index 0799441e25..c864c89e84 100644
                  scoreProcessor.ApplyBeatmap(playableBeatmap);
                  cancellationToken.ThrowIfCancellationRequested();
  
-@@ -325,7 +354,7 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+@@ -325,7 +366,7 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
                  {
                      Passed = true,
                      Accuracy = 1,
@@ -218,6 +230,138 @@ index 21fbbf5904..96328c77c6 100644
              {
                  token.ThrowIfCancellationRequested();
                  mod.ApplyToBeatmap(converted);
+diff --git a/osu.Game/Configuration/ModSettingChangeTracker.cs b/osu.Game/Configuration/ModSettingChangeTracker.cs
+index 0061746425..69d8b22881 100644
+--- a/osu.Game/Configuration/ModSettingChangeTracker.cs
++++ b/osu.Game/Configuration/ModSettingChangeTracker.cs
+@@ -4,9 +4,10 @@
+ #nullable disable
+ 
+ using System;
++using System.Collections.Concurrent;
+ using System.Collections.Generic;
+-using System.Linq;
+-using osu.Game.Overlays.Settings;
++using System.Reflection;
++using osu.Framework.Bindables;
+ using osu.Game.Rulesets.Mods;
+ 
+ namespace osu.Game.Configuration
+@@ -24,7 +25,11 @@ public class ModSettingChangeTracker : IDisposable
+         /// </summary>
+         public Action<Mod> SettingChanged;
+ 
+-        private readonly List<ISettingsItem> settings = new List<ISettingsItem>();
++        private readonly List<IUnbindable> boundCopies = new List<IUnbindable>();
++
++        private static readonly ConcurrentDictionary<Type, Func<IBindable, Action, IUnbindable>> binder_cache = new ConcurrentDictionary<Type, Func<IBindable, Action, IUnbindable>>();
++
++        private static readonly MethodInfo bind_generic_method = typeof(ModSettingChangeTracker).GetMethod(nameof(bindTyped), BindingFlags.Static | BindingFlags.NonPublic);
+ 
+         /// <summary>
+         /// Creates a new <see cref="ModSettingChangeTracker"/> for a set of <see cref="Mod"/>s.
+@@ -34,21 +39,95 @@ public ModSettingChangeTracker(IEnumerable<Mod> mods)
+         {
+             foreach (var mod in mods)
+             {
+-                foreach (var setting in mod.CreateSettingsControls().OfType<ISettingsItem>())
++                Action onChanged = () => SettingChanged?.Invoke(mod);
++
++                // Patchsu: watch the mod's setting bindables directly instead of instantiating throwaway SettingsItem drawables.
++                foreach (var setting in mod.SettingsBindables)
++                {
++                    if (tryBindFast(setting, onChanged, out var copy))
++                    {
++                        boundCopies.Add(copy);
++                        continue;
++                    }
++
++                    var binder = binder_cache.GetOrAdd(setting.GetType(), createBinder);
++                    if (binder != null)
++                        boundCopies.Add(binder(setting, onChanged));
++                }
++            }
++        }
++
++        private static bool tryBindFast(IBindable setting, Action onChanged, out IUnbindable copy)
++        {
++            switch (setting)
++            {
++                case IBindable<bool> b:
++                    copy = bindTyped(b, onChanged);
++                    return true;
++
++                case IBindable<int> i:
++                    copy = bindTyped(i, onChanged);
++                    return true;
++
++                case IBindable<int?> ni:
++                    copy = bindTyped(ni, onChanged);
++                    return true;
++
++                case IBindable<float> f:
++                    copy = bindTyped(f, onChanged);
++                    return true;
++
++                case IBindable<float?> nf:
++                    copy = bindTyped(nf, onChanged);
++                    return true;
++
++                case IBindable<double> d:
++                    copy = bindTyped(d, onChanged);
++                    return true;
++
++                case IBindable<double?> nd:
++                    copy = bindTyped(nd, onChanged);
++                    return true;
++
++                case IBindable<string> s:
++                    copy = bindTyped(s, onChanged);
++                    return true;
++
++                default:
++                    copy = null;
++                    return false;
++            }
++        }
++
++        private static Func<IBindable, Action, IUnbindable> createBinder(Type bindableType)
++        {
++            foreach (var iface in bindableType.GetInterfaces())
++            {
++                if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IBindable<>))
+                 {
+-                    setting.SettingChanged += () => SettingChanged?.Invoke(mod);
+-                    settings.Add(setting);
++                    var valueType = iface.GetGenericArguments()[0];
++                    var method = bind_generic_method.MakeGenericMethod(valueType);
++                    return (setting, onChanged) => (IUnbindable)method.Invoke(null, new object[] { setting, onChanged });
+                 }
+             }
++
++            return null;
++        }
++
++        private static IUnbindable bindTyped<T>(IBindable<T> setting, Action onChanged)
++        {
++            var copy = setting.GetBoundCopy();
++            copy.ValueChanged += _ => onChanged();
++            return copy;
+         }
+ 
+         public void Dispose()
+         {
+             SettingChanged = null;
+ 
+-            foreach (var r in settings)
+-                r.Dispose();
+-            settings.Clear();
++            foreach (var copy in boundCopies)
++                copy.UnbindAll();
++            boundCopies.Clear();
+         }
+     }
+ }
 diff --git a/osu.Game/Configuration/SettingSourceAttribute.cs b/osu.Game/Configuration/SettingSourceAttribute.cs
 index ca544aa332..dfd600d06b 100644
 --- a/osu.Game/Configuration/SettingSourceAttribute.cs
@@ -496,6 +640,39 @@ index 0fbe4bf877..a68e7de978 100644
          public OsuMenuItem(LocalisableString text, MenuItemType type = MenuItemType.Standard)
              : this(text, type, null)
          {
+diff --git a/osu.Game/Graphics/UserInterface/OsuSliderBar.cs b/osu.Game/Graphics/UserInterface/OsuSliderBar.cs
+index 72e3b19a6a..78e020cee0 100644
+--- a/osu.Game/Graphics/UserInterface/OsuSliderBar.cs
++++ b/osu.Game/Graphics/UserInterface/OsuSliderBar.cs
+@@ -10,14 +10,27 @@
+ using osu.Framework.Localisation;
+ using osu.Framework.Utils;
+ using osu.Game.Extensions;
++using osu.Game.Overlays.Mods;
+ 
+ namespace osu.Game.Graphics.UserInterface
+ {
+-    public abstract partial class OsuSliderBar<T> : SliderBar<T>, IHasTooltip
++    public abstract partial class OsuSliderBar<T> : SliderBar<T>, IHasTooltip, IHasCustomTooltip, IModPreviewSliderOwnerTarget
+         where T : struct, INumber<T>, IMinMaxValue<T>
+     {
+         public override bool AcceptsFocus => !Current.Disabled;
+ 
++        IHasCustomTooltip? IModPreviewSliderOwnerTarget.CustomTooltipOwner
++        {
++            get => CustomTooltipOwner;
++            set => CustomTooltipOwner = value;
++        }
++
++        protected IHasCustomTooltip? CustomTooltipOwner { get; set; }
++
++        public virtual ITooltip GetCustomTooltip() => CustomTooltipOwner?.GetCustomTooltip() ?? null!;
++
++        public virtual object? TooltipContent => CustomTooltipOwner?.TooltipContent;
++
+         public bool PlaySamplesOnAdjust { get; set; } = true;
+ 
+         /// <summary>
 diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 index d4a258a307..39cfde3bf2 100644
 --- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
@@ -592,6 +769,87 @@ index 3ac541eaa3..e45d4fb3e4 100644
              incompatibleText.Text = incompatibleMods.Value.Any() ? "Incompatible with:" : "Compatible with all mods";
          }
      }
+diff --git a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
+index e6d73fe092..b3c6d7338e 100644
+--- a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
++++ b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
+@@ -181,18 +181,71 @@ private void updateDisplay()
+         private void updateMods()
+         {
+             ExpandedState.Value = ModCustomisationPanelState.Collapsed;
+-            sectionsFlow.Clear();
++
++            // Patchsu: keep existing sections for mods that remain selected so toggling other mods doesn't destroy and rebuild heavy settings trees.
++            var selected = SelectedMods.Value;
++            var existingByMod = new Dictionary<Mod, ModCustomisationSection>(ReferenceEqualityComparer.Instance);
++            var existingSections = new List<ModCustomisationSection>();
++
++            foreach (var child in sectionsFlow)
++            {
++                if (child is ModCustomisationSection section)
++                {
++                    existingByMod[section.Mod] = section;
++                    existingSections.Add(section);
++                }
++            }
++
++            var kept = new HashSet<Mod>(ReferenceEqualityComparer.Instance);
++            var orderedSections = new List<ModCustomisationSection>(selected.Count);
+ 
+             // Importantly, the selected mods bindable is already ordered by the mod select overlay (following the order of mod columns and panels).
+             // Using AsOrdered produces a slightly different order (e.g. DT and NC no longer becoming adjacent),
+             // which breaks user expectations when interacting with the overlay.
+-            foreach (var mod in SelectedMods.Value)
++            foreach (var mod in selected)
++            {
++                if (existingByMod.TryGetValue(mod, out var existing))
++                {
++                    kept.Add(mod);
++                    orderedSections.Add(existing);
++                    continue;
++                }
++
++                if (createSectionForMod(mod) is ModCustomisationSection created)
++                    orderedSections.Add(created);
++            }
++
++            if (orderedSections.Count == existingSections.Count)
+             {
+-                var settings = mod.CreateSettingsControls().ToList();
++                bool identical = true;
++                for (int i = 0; i < orderedSections.Count; i++)
++                {
++                    if (!ReferenceEquals(orderedSections[i], existingSections[i]))
++                    {
++                        identical = false;
++                        break;
++                    }
++                }
+ 
+-                if (settings.Count > 0)
+-                    sectionsFlow.Add(new ModCustomisationSection(mod, settings));
++                if (identical)
++                    return;
+             }
++
++            foreach (var section in existingSections)
++                sectionsFlow.Remove(section, !kept.Contains(section.Mod));
++
++            foreach (var section in orderedSections)
++                sectionsFlow.Add(section);
++        }
++
++        private ModCustomisationSection? createSectionForMod(Mod mod)
++        {
++            var settings = mod.CreateSettingsControls().ToList();
++
++            if (settings.Count > 0)
++                return new ModCustomisationSection(mod, settings);
++
++            return null;
+         }
+ 
+         protected override void Update()
 diff --git a/osu.Game/Overlays/Mods/ModPresetPanel.cs b/osu.Game/Overlays/Mods/ModPresetPanel.cs
 index 01c4d76644..69f4110a8b 100644
 --- a/osu.Game/Overlays/Mods/ModPresetPanel.cs
@@ -753,6 +1011,117 @@ index a32dec4ca8..16ba4acfe7 100644
  
                  Add(new OsuSpriteText
                  {
+diff --git a/osu.Game/Overlays/Settings/SettingsItem.cs b/osu.Game/Overlays/Settings/SettingsItem.cs
+index c4addd698f..9ff173c45e 100644
+--- a/osu.Game/Overlays/Settings/SettingsItem.cs
++++ b/osu.Game/Overlays/Settings/SettingsItem.cs
+@@ -14,15 +14,18 @@
+ using osu.Framework.Graphics.Sprites;
+ using osu.Framework.Graphics.UserInterface;
+ using osu.Framework.Localisation;
++using osu.Game.Beatmaps;
+ using osu.Game.Configuration;
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Sprites;
+ using osu.Game.Graphics.Containers;
++using osu.Game.Graphics.UserInterface;
++using osu.Game.Overlays.Mods;
+ using osuTK;
+ 
+ namespace osu.Game.Overlays.Settings
+ {
+-    public abstract partial class SettingsItem<T> : Container, IConditionalFilterable, ISettingsItem, IHasCurrentValue<T>, IHasTooltip
++    public abstract partial class SettingsItem<T> : Container, IConditionalFilterable, ISettingsItem, IHasCurrentValue<T>, IHasTooltip, IHasCustomTooltip, IModPreviewSettingsTarget
+     {
+         protected abstract Drawable CreateControl();
+ 
+@@ -61,6 +64,38 @@ public bool ShowsDefaultIndicator
+ 
+         public LocalisableString TooltipText { get; set; }
+ 
++        [Resolved(canBeNull: true)]
++        protected OverlayColourProvider ColourProvider { get; private set; }
++
++        // Stored as object (not IBindable/IUnbindable) so Drawable.UnbindAllBindables() never calls UnbindAll()
++        // on the source object's master bindable when temporary SettingsItems (e.g. ModSettingChangeTracker) are disposed.
++        private object settingSourceBindable;
++        private ModPreviewContent cachedPreviewContent;
++        private IDisposable previewDependencySubscription;
++        private IBindable<WorkingBeatmap> previewBeatmap;
++        private bool usesModSettingPreview;
++
++        void IModPreviewSettingsTarget.AttachModPreviewSource(object source, IBindable bindable)
++        {
++            SettingSourceObject = source;
++            settingSourceBindable = bindable;
++        }
++
++        public virtual ITooltip GetCustomTooltip() => usesModSettingPreview ? new ModPreviewTooltip(ColourProvider) : null!;
++
++        public virtual object TooltipContent
++        {
++            get
++            {
++                if (!usesModSettingPreview || SettingSourceObject is not IHasModSettingPreview provider || settingSourceBindable is not IBindable bindable)
++                    return null;
++
++                return cachedPreviewContent ??= provider.CreateSettingPreview(bindable, previewBeatmap?.Value);
++            }
++        }
++
++        private void invalidatePreview() => cachedPreviewContent = null;
++
+         [Resolved]
+         private OsuColour colours { get; set; }
+ 
+@@ -222,8 +257,8 @@ protected SettingsItem()
+             controlWithCurrent.Current.DisabledChanged += _ => updateDisabled();
+         }
+ 
+-        [BackgroundDependencyLoader]
+-        private void load()
++        [BackgroundDependencyLoader(true)]
++        private void load(IBindable<WorkingBeatmap> beatmap, Bindable<WorkingBeatmap> writableBeatmap)
+         {
+             defaultValueIndicatorContainer.Child = new RevertToDefaultButton<T>
+             {
+@@ -232,9 +267,36 @@ private void load()
+                 Current = controlWithCurrent.Current,
+             };
+ 
++            if (Control is IModPreviewSliderOwnerTarget sliderTarget)
++                sliderTarget.CustomTooltipOwner = this;
++
++            if (SettingSourceObject is IHasModSettingPreview provider && settingSourceBindable is IBindable bindable)
++            {
++                var resolvedBeatmap = beatmap ?? writableBeatmap;
++                cachedPreviewContent = provider.CreateSettingPreview(bindable, resolvedBeatmap?.Value);
++                if (cachedPreviewContent != null)
++                {
++                    usesModSettingPreview = true;
++                    SettingChanged += invalidatePreview;
++                    previewDependencySubscription = provider.SubscribePreviewDependencies(bindable, invalidatePreview);
++                    if (resolvedBeatmap != null)
++                    {
++                        previewBeatmap = resolvedBeatmap.GetBoundCopy();
++                        previewBeatmap.ValueChanged += _ => invalidatePreview();
++                    }
++                }
++            }
++
+             updateLayout();
+         }
+ 
++        protected override void Dispose(bool isDisposing)
++        {
++            previewDependencySubscription?.Dispose();
++            previewDependencySubscription = null;
++            base.Dispose(isDisposing);
++        }
++
+         private void updateLayout()
+         {
+             bool hasLabel = labelText != null && !string.IsNullOrEmpty(labelText.Text.ToString());
 diff --git a/osu.Game/Overlays/SettingsOverlay.cs b/osu.Game/Overlays/SettingsOverlay.cs
 index a82db88021..c9b7d17d78 100644
 --- a/osu.Game/Overlays/SettingsOverlay.cs
@@ -1416,7 +1785,7 @@ index 00a5653970..dc4d4a3951 100644
      }
  }
 diff --git a/osu.Game/Screens/Play/PlayerLoader.cs b/osu.Game/Screens/Play/PlayerLoader.cs
-index 4a1a08ba92..d893657913 100644
+index 4a1a08ba92..eb72c5a39d 100644
 --- a/osu.Game/Screens/Play/PlayerLoader.cs
 +++ b/osu.Game/Screens/Play/PlayerLoader.cs
 @@ -2,6 +2,7 @@
@@ -1490,7 +1859,7 @@ index 4a1a08ba92..d893657913 100644
              MetadataInfo.UserBlocked = !ReadyForGameplay && CurrentPlayer?.LoadState == LoadState.Ready;
  
              // We need to perform this check here rather than in OnHover as any number of children of VisualSettings
-@@ -551,18 +568,118 @@ private void prepareNewPlayer()
+@@ -551,18 +568,121 @@ private void prepareNewPlayer()
              if (!this.IsCurrentScreen())
                  return;
  
@@ -1510,7 +1879,7 @@ index 4a1a08ba92..d893657913 100644
 +                if (!this.IsCurrentScreen() || loadedPlayer != CurrentPlayer)
 +                    return;
 +
-+                if (CurrentPlayer.LoadedBeatmapSuccessfully && CurrentPlayer.GameplayState != null && hasUnseededMod(Mods.Value))
++                if (CurrentPlayer.LoadedBeatmapSuccessfully && CurrentPlayer.GameplayState != null && !modsEqual(Mods.Value, CurrentPlayer.GameplayState.Mods))
 +                    MetadataInfo.UpdateStarDifficulty(CurrentPlayer.GameplayState.Ruleset.RulesetInfo, CurrentPlayer.GameplayState.Mods);
 +
 +                startPreparations(CurrentPlayer);
@@ -1598,21 +1967,24 @@ index 4a1a08ba92..d893657913 100644
 +            preparationContainer?.Clear();
 +        }
 +
-+        private static bool hasUnseededMod(IReadOnlyList<Mod> mods)
++        private static bool modsEqual(IReadOnlyList<Mod> a, IReadOnlyList<Mod> b)
 +        {
-+            for (int i = 0; i < mods.Count; i++)
++            if (a.Count != b.Count)
++                return false;
++
++            for (int i = 0; i < a.Count; i++)
 +            {
-+                if (mods[i] is IHasSeed { Seed.Value: null })
-+                    return true;
++                if (!a[i].Equals(b[i]))
++                    return false;
 +            }
 +
-+            return false;
++            return true;
 +        }
 +
          protected virtual void OnPlayerLoaded()
          {
          }
-@@ -680,6 +797,8 @@ private void pushWhenLoaded()
+@@ -680,6 +800,8 @@ private void pushWhenLoaded()
                  !playerConsumed
                  // don't push unless the player is completely loaded
                  && CurrentPlayer?.LoadState == LoadState.Ready
@@ -1621,7 +1993,7 @@ index 4a1a08ba92..d893657913 100644
                  // don't push unless the player is ready to start gameplay
                  && ReadyForGameplay;
  
-@@ -757,6 +876,9 @@ protected override void Dispose(bool isDisposing)
+@@ -757,6 +879,9 @@ protected override void Dispose(bool isDisposing)
  
              if (isDisposing)
              {
@@ -1884,147 +2256,3 @@ index 8c45ba0666..169898dfd8 100644
          /// <summary>
          /// Checks that all <see cref="Mod"/>s in a combination appear within a set of allowed types.
          /// </summary>
-diff --git a/osu.Game/Graphics/UserInterface/OsuSliderBar.cs b/osu.Game/Graphics/UserInterface/OsuSliderBar.cs
-index 72e3b19a6a..78e020cee0 100644
---- a/osu.Game/Graphics/UserInterface/OsuSliderBar.cs
-+++ b/osu.Game/Graphics/UserInterface/OsuSliderBar.cs
-@@ -10,14 +10,27 @@
- using osu.Framework.Localisation;
- using osu.Framework.Utils;
- using osu.Game.Extensions;
-+using osu.Game.Overlays.Mods;
- 
- namespace osu.Game.Graphics.UserInterface
- {
--    public abstract partial class OsuSliderBar<T> : SliderBar<T>, IHasTooltip
-+    public abstract partial class OsuSliderBar<T> : SliderBar<T>, IHasTooltip, IHasCustomTooltip, IModPreviewSliderOwnerTarget
-         where T : struct, INumber<T>, IMinMaxValue<T>
-     {
-         public override bool AcceptsFocus => !Current.Disabled;
- 
-+        IHasCustomTooltip? IModPreviewSliderOwnerTarget.CustomTooltipOwner
-+        {
-+            get => CustomTooltipOwner;
-+            set => CustomTooltipOwner = value;
-+        }
-+
-+        protected IHasCustomTooltip? CustomTooltipOwner { get; set; }
-+
-+        public virtual ITooltip GetCustomTooltip() => CustomTooltipOwner?.GetCustomTooltip() ?? null!;
-+
-+        public virtual object? TooltipContent => CustomTooltipOwner?.TooltipContent;
-+
-         public bool PlaySamplesOnAdjust { get; set; } = true;
- 
-         /// <summary>
-diff --git a/osu.Game/Overlays/Settings/SettingsItem.cs b/osu.Game/Overlays/Settings/SettingsItem.cs
-index c4addd698f..9ff173c45e 100644
---- a/osu.Game/Overlays/Settings/SettingsItem.cs
-+++ b/osu.Game/Overlays/Settings/SettingsItem.cs
-@@ -14,15 +14,18 @@
- using osu.Framework.Graphics.Sprites;
- using osu.Framework.Graphics.UserInterface;
- using osu.Framework.Localisation;
-+using osu.Game.Beatmaps;
- using osu.Game.Configuration;
- using osu.Game.Graphics;
- using osu.Game.Graphics.Sprites;
- using osu.Game.Graphics.Containers;
-+using osu.Game.Graphics.UserInterface;
-+using osu.Game.Overlays.Mods;
- using osuTK;
- 
- namespace osu.Game.Overlays.Settings
- {
--    public abstract partial class SettingsItem<T> : Container, IConditionalFilterable, ISettingsItem, IHasCurrentValue<T>, IHasTooltip
-+    public abstract partial class SettingsItem<T> : Container, IConditionalFilterable, ISettingsItem, IHasCurrentValue<T>, IHasTooltip, IHasCustomTooltip, IModPreviewSettingsTarget
-     {
-         protected abstract Drawable CreateControl();
- 
-@@ -61,6 +64,38 @@ public bool ShowsDefaultIndicator
- 
-         public LocalisableString TooltipText { get; set; }
- 
-+        [Resolved(canBeNull: true)]
-+        protected OverlayColourProvider ColourProvider { get; private set; }
-+
-+        // Stored as object (not IBindable/IUnbindable) so Drawable.UnbindAllBindables() never calls UnbindAll()
-+        // on the source object's master bindable when temporary SettingsItems (e.g. ModSettingChangeTracker) are disposed.
-+        private object settingSourceBindable;
-+        private ModPreviewContent cachedPreviewContent;
-+        private IDisposable previewDependencySubscription;
-+        private IBindable<WorkingBeatmap> previewBeatmap;
-+        private bool usesModSettingPreview;
-+
-+        void IModPreviewSettingsTarget.AttachModPreviewSource(object source, IBindable bindable)
-+        {
-+            SettingSourceObject = source;
-+            settingSourceBindable = bindable;
-+        }
-+
-+        public virtual ITooltip GetCustomTooltip() => usesModSettingPreview ? new ModPreviewTooltip(ColourProvider) : null!;
-+
-+        public virtual object TooltipContent
-+        {
-+            get
-+            {
-+                if (!usesModSettingPreview || SettingSourceObject is not IHasModSettingPreview provider || settingSourceBindable is not IBindable bindable)
-+                    return null;
-+
-+                return cachedPreviewContent ??= provider.CreateSettingPreview(bindable, previewBeatmap?.Value);
-+            }
-+        }
-+
-+        private void invalidatePreview() => cachedPreviewContent = null;
-+
-         [Resolved]
-         private OsuColour colours { get; set; }
- 
-@@ -222,8 +257,8 @@ protected SettingsItem()
-             controlWithCurrent.Current.DisabledChanged += _ => updateDisabled();
-         }
- 
--        [BackgroundDependencyLoader]
--        private void load()
-+        [BackgroundDependencyLoader(true)]
-+        private void load(IBindable<WorkingBeatmap> beatmap, Bindable<WorkingBeatmap> writableBeatmap)
-         {
-             defaultValueIndicatorContainer.Child = new RevertToDefaultButton<T>
-             {
-@@ -232,9 +267,36 @@ private void load()
-                 Current = controlWithCurrent.Current,
-             };
- 
-+            if (Control is IModPreviewSliderOwnerTarget sliderTarget)
-+                sliderTarget.CustomTooltipOwner = this;
-+
-+            if (SettingSourceObject is IHasModSettingPreview provider && settingSourceBindable is IBindable bindable)
-+            {
-+                var resolvedBeatmap = beatmap ?? writableBeatmap;
-+                cachedPreviewContent = provider.CreateSettingPreview(bindable, resolvedBeatmap?.Value);
-+                if (cachedPreviewContent != null)
-+                {
-+                    usesModSettingPreview = true;
-+                    SettingChanged += invalidatePreview;
-+                    previewDependencySubscription = provider.SubscribePreviewDependencies(bindable, invalidatePreview);
-+                    if (resolvedBeatmap != null)
-+                    {
-+                        previewBeatmap = resolvedBeatmap.GetBoundCopy();
-+                        previewBeatmap.ValueChanged += _ => invalidatePreview();
-+                    }
-+                }
-+            }
-+
-             updateLayout();
-         }
- 
-+        protected override void Dispose(bool isDisposing)
-+        {
-+            previewDependencySubscription?.Dispose();
-+            previewDependencySubscription = null;
-+            base.Dispose(isDisposing);
-+        }
-+
-         private void updateLayout()
-         {
-             bool hasLabel = labelText != null && !string.IsNullOrEmpty(labelText.Text.ToString());

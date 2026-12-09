@@ -26,7 +26,7 @@ namespace osu.Game.Rulesets.Osu.Mods
     /// <summary>
     /// Mod that randomises the positions of the <see cref="HitObject"/>s
     /// </summary>
-    public partial class OsuModRandomV2 : ModRandom, IApplicableToBeatmap, IBeatmapVariant, IRetrySeededMod
+    public partial class OsuModRandomV2 : ModRandom, IApplicableToBeatmap, IBeatmapVariant, IRetrySeededMod, IPreparesForDifficultyPreview
     {
         [SettingSource("Transformation version", HideInSettings = true)]
         public BindableInt TransformationVersion { get; } = new BindableInt();
@@ -67,48 +67,68 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             get
             {
-                foreach (var description in base.SettingDescription)
+                bool separate = usesSeparatePatterns;
+
+                foreach (var (attr, property) in this.GetOrderedSettingsSourceProperties())
                 {
-                    string label = description.setting.ToString();
+                    var bindable = (IBindable)property.GetValue(this)!;
 
-                    if (label == "Transformation version" || label == "Custom angle")
+                    if (ReferenceEquals(bindable, TransformationVersion)
+                        || ReferenceEquals(bindable, CustomAngle)
+                        || ReferenceEquals(bindable, AutoRandomizePatterns)
+                        || ReferenceEquals(bindable, AutoRandomizePatternsRange)
+                        || ReferenceEquals(bindable, AutoRandomizeJumps)
+                        || ReferenceEquals(bindable, AutoRandomizeJumpsRange)
+                        || ReferenceEquals(bindable, AutoRandomizeStreams)
+                        || ReferenceEquals(bindable, AutoRandomizeStreamsRange)
+                        || ReferenceEquals(bindable, AutoRandomizeBursts)
+                        || ReferenceEquals(bindable, AutoRandomizeBurstsRange))
                         continue;
 
-                    if (label == "Angle style" && Angle.Value == AngleEnum.Custom)
+                    if (ReferenceEquals(bindable, PatternMask))
                     {
-                        yield return (description.setting, "Random");
+                        if (!separate && (AutoRandomizePatterns.Value || !bindable.IsDefault))
+                            yield return (attr.Label, formatCategoryDescription(PatternMask.Value, AutoRandomizePatterns.Value, AutoRandomizePatternsRange.Value));
                         continue;
                     }
 
-                    if (label == "Pattern mode")
+                    if (ReferenceEquals(bindable, JumpPatterns))
                     {
-                        yield return (description.setting, usesSeparatePatterns ? "Per note type" : "Same for all notes");
+                        if (separate && (AutoRandomizeJumps.Value || !bindable.IsDefault))
+                            yield return (attr.Label, formatCategoryDescription(JumpPatterns.Value, AutoRandomizeJumps.Value, AutoRandomizeJumpsRange.Value));
                         continue;
                     }
 
-                    if (label == "Patterns")
+                    if (ReferenceEquals(bindable, StreamPatterns))
                     {
-                        if (!usesSeparatePatterns)
-                            yield return (description.setting, formatPatternMask(PatternMask.Value));
+                        if (separate && (AutoRandomizeStreams.Value || !bindable.IsDefault))
+                            yield return (attr.Label, formatCategoryDescription(StreamPatterns.Value, AutoRandomizeStreams.Value, AutoRandomizeStreamsRange.Value));
                         continue;
                     }
 
-                    if (label == "Jump patterns" || label == "Stream patterns" || label == "Burst patterns")
+                    if (ReferenceEquals(bindable, BurstPatterns))
                     {
-                        if (usesSeparatePatterns)
-                        {
-                            int mask = label switch
-                            {
-                                "Jump patterns" => JumpPatterns.Value,
-                                "Stream patterns" => StreamPatterns.Value,
-                                _ => BurstPatterns.Value,
-                            };
-                            yield return (description.setting, formatPatternMask(mask));
-                        }
+                        if (separate && (AutoRandomizeBursts.Value || !bindable.IsDefault))
+                            yield return (attr.Label, formatCategoryDescription(BurstPatterns.Value, AutoRandomizeBursts.Value, AutoRandomizeBurstsRange.Value));
                         continue;
                     }
 
-                    yield return description;
+                    if (bindable.IsDefault)
+                        continue;
+
+                    if (ReferenceEquals(bindable, Angle) && Angle.Value == AngleEnum.Custom)
+                    {
+                        yield return (attr.Label, "Random");
+                        continue;
+                    }
+
+                    if (ReferenceEquals(bindable, SeparatePatterns))
+                    {
+                        yield return (attr.Label, separate ? "Per note type" : "Same for all notes");
+                        continue;
+                    }
+
+                    yield return (attr.Label, GetSettingTooltipText(bindable));
                 }
             }
         }
@@ -163,7 +183,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         [SettingSource("Apply to patterns", "Use the stream threshold above to separate streams from jumps when shaping patterns too.", 8)]
         public BindableBool ApplyThresholdToPatterns { get; } = new BindableBool(false);
 
-        [SettingSource("Remove stacks", "Push stacked notes apart before spacing is applied.", 21, SettingControlType = typeof(RemoveStacksSetting))]
+        [SettingSource("Remove stacks", "Push stacked notes apart before spacing is applied.", 9, SettingControlType = typeof(RemoveStacksSetting))]
         public Bindable<bool> RemoveStacks { get; } = new BindableBool(false);
 
         /// <summary>
@@ -200,13 +220,13 @@ namespace osu.Game.Rulesets.Osu.Mods
             _ => throw new KeyNotFoundException($"Angle value not defined for {angle}."),
         };
 
-        [SettingSource("Angle style", "How notes turn from one to the next. Notes inside patterns follow the pattern instead.", 9, SettingControlType = typeof(AngleStyleSetting))]
+        [SettingSource("Angle style", "How notes turn from one to the next. Notes inside patterns follow the pattern instead.", 10, SettingControlType = typeof(AngleStyleSetting))]
         public Bindable<AngleEnum> Angle { get; } = new Bindable<AngleEnum>
         {
             Default = AngleEnum.Star,
         };
 
-        [SettingSource("Jump sharpness", "Higher = sharper angles (back and forth). Lower = wider angles.", 10, SettingControlType = typeof(AngleSharpnessSetting))]
+        [SettingSource("Jump sharpness", "Higher = sharper angles (back and forth). Lower = wider angles.", 11, SettingControlType = typeof(AngleSharpnessSetting))]
         public BindableFloat AngleSharpness { get; } = new BindableFloat(7)
         {
             MinValue = 1,
@@ -214,7 +234,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             Precision = 0.1f
         };
 
-        [SettingSource("Stream sharpness", "Higher = sharper angles. Lower = more flowy streams.", 11, SettingControlType = typeof(StreamSharpnessSetting))]
+        [SettingSource("Stream sharpness", "Higher = sharper angles. Lower = more flowy streams.", 12, SettingControlType = typeof(StreamSharpnessSetting))]
         public BindableFloat StreamAngleSharpness { get; } = new BindableFloat(7)
         {
             MinValue = 1,
@@ -244,6 +264,8 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             if (beatmap is not OsuBeatmap osuBeatmap)
                 return;
+
+            commitAutoRandomizedPatterns();
 
             originalState.Restore(osuBeatmap);
 
@@ -342,9 +364,14 @@ namespace osu.Game.Rulesets.Osu.Mods
             {
                 int version = TransformationVersion.Value == 0 ? DefaultTransformationVersion : TransformationVersion.Value;
                 if (version == 2)
-                    applyAdvancedPatterns(osuBeatmap, positionInfos);
+                {
+                    bool separate = usesSeparatePatterns;
+                    applyAdvancedPatterns(osuBeatmap, positionInfos, separate ? JumpPatterns.Value : PatternMask.Value, separate ? StreamPatterns.Value : PatternMask.Value, separate ? BurstPatterns.Value : PatternMask.Value);
+                }
                 else if (PatternMask.Value != 0)
-                    applyPatterns(osuBeatmap, positionInfos);
+                {
+                    applyPatterns(osuBeatmap, positionInfos, PatternMask.Value);
+                }
             }
         }
 

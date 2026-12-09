@@ -3,7 +3,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using osu.Framework.Bindables;
+using osu.Framework.Utils;
 using osu.Game.Configuration;
 using osu.Game.Overlays.Settings;
 using osu.Game.Rulesets.Objects;
@@ -15,31 +17,64 @@ namespace osu.Game.Rulesets.Osu.Mods
 {
     public partial class OsuModRandomV2
     {
+        public const string DEFAULT_PATTERN_COUNT_RANGE = "0-16";
+
         public int LatestTransformationVersion => 2;
 
-        public int DefaultTransformationVersion => CustomAngle.Value && (usesSeparatePatterns || MirrorResponses.Value || ProgressiveSpacing.Value || LiteralStreamPatterns.Value || spacesBurstsSeparately) ? 2 : 1;
+        public int DefaultTransformationVersion => (CustomAngle.Value || hasActiveAutoRandomize) && (usesSeparatePatterns || MirrorResponses.Value || ProgressiveSpacing.Value || LiteralStreamPatterns.Value || spacesBurstsSeparately) ? 2 : 1;
+
+        private bool hasAnySeparatePatterns => (JumpPatterns.Value | StreamPatterns.Value | BurstPatterns.Value) != 0
+                                               || AutoRandomizeJumps.Value || AutoRandomizeStreams.Value || AutoRandomizeBursts.Value;
 
         /// <summary>
         /// Whether the per note type lists are used. "Per note type" is the default, but scores only save settings that differ from
         /// their default, so a score made with "Same for all notes" (the old default) has its shared list and no per note type lists.
         /// Those keep using the shared list, so they replay the same.
         /// </summary>
-        private bool usesSeparatePatterns => SeparatePatterns.Value && (JumpPatterns.Value | StreamPatterns.Value | BurstPatterns.Value) != 0;
+        private bool usesSeparatePatterns => SeparatePatterns.Value && hasAnySeparatePatterns;
+
+        private bool hasActiveAutoRandomize => usesSeparatePatterns
+            ? AutoRandomizeJumps.Value || AutoRandomizeStreams.Value || AutoRandomizeBursts.Value
+            : AutoRandomizePatterns.Value;
 
         [SettingSource("Pattern mode", "Use one pattern list for every note, or separate lists for jumps, streams (6+ fast notes) and bursts (3-5 fast notes).", 13, SettingControlType = typeof(PatternModeSetting))]
         public BindableBool SeparatePatterns { get; } = new BindableBool(true);
 
-        [SettingSource("Jump patterns", "Shapes for runs of 4 or more jump circles.", 15, SettingControlType = typeof(CategoryPatternSetting))]
+        [SettingSource("Auto-randomize", "Pick a random set of patterns from all 16 on each play or retry, independent of Seed.", 15, SettingControlType = typeof(SharedAutoRandomizeToggle))]
+        public BindableBool AutoRandomizePatterns { get; } = new BindableBool();
+
+        [SettingSource("Pattern count", "Minimum and maximum number of patterns to pick (0 = true random, can roll 0 patterns).", 16, SettingControlType = typeof(SharedPatternCountRangeSetting))]
+        public Bindable<string> AutoRandomizePatternsRange { get; } = new Bindable<string>(DEFAULT_PATTERN_COUNT_RANGE);
+
+        [SettingSource("Jump patterns", "Shapes for runs of 4 or more jump circles.", 17, SettingControlType = typeof(JumpPatternSetting))]
         public BindableInt JumpPatterns { get; } = new BindableInt();
 
-        [SettingSource("Stream patterns", "Shapes for runs of 6 or more fast notes.", 16, SettingControlType = typeof(CategoryPatternSetting))]
+        [SettingSource("Auto-randomize", "Pick a random set of jump patterns from all 16 on each play or retry, independent of Seed.", 18, SettingControlType = typeof(CategoryAutoRandomizeToggle))]
+        public BindableBool AutoRandomizeJumps { get; } = new BindableBool();
+
+        [SettingSource("Pattern count", "Minimum and maximum number of jump patterns to pick (0 = true random, can roll 0 patterns).", 19, SettingControlType = typeof(JumpPatternCountRangeSetting))]
+        public Bindable<string> AutoRandomizeJumpsRange { get; } = new Bindable<string>(DEFAULT_PATTERN_COUNT_RANGE);
+
+        [SettingSource("Stream patterns", "Shapes for runs of 6 or more fast notes.", 20, SettingControlType = typeof(StreamPatternSetting))]
         public BindableInt StreamPatterns { get; } = new BindableInt();
 
-        [SettingSource("Literal shaped streams", "Instead of resembling patterns while trying to keep the original map flow, streams convert into the LITERAL shapes you've selected with increased spacing so they don't overlap.", 17, SettingControlType = typeof(LiteralStreamsToggle))]
+        [SettingSource("Auto-randomize", "Pick a random set of stream patterns from all 16 on each play or retry, independent of Seed.", 21, SettingControlType = typeof(CategoryAutoRandomizeToggle))]
+        public BindableBool AutoRandomizeStreams { get; } = new BindableBool();
+
+        [SettingSource("Pattern count", "Minimum and maximum number of stream patterns to pick (0 = true random, can roll 0 patterns).", 22, SettingControlType = typeof(StreamPatternCountRangeSetting))]
+        public Bindable<string> AutoRandomizeStreamsRange { get; } = new Bindable<string>(DEFAULT_PATTERN_COUNT_RANGE);
+
+        [SettingSource("Literal shaped streams", "Instead of resembling patterns while trying to keep the original map flow, streams convert into the LITERAL shapes you've selected with increased spacing so they don't overlap.", 23, SettingControlType = typeof(LiteralStreamsToggle))]
         public BindableBool LiteralStreamPatterns { get; } = new BindableBool();
 
-        [SettingSource("Burst patterns", "Shapes for runs of 3 to 5 fast notes.", 18, SettingControlType = typeof(CategoryPatternSetting))]
+        [SettingSource("Burst patterns", "Shapes for runs of 3 to 5 fast notes.", 24, SettingControlType = typeof(BurstPatternSetting))]
         public BindableInt BurstPatterns { get; } = new BindableInt();
+
+        [SettingSource("Auto-randomize", "Pick a random set of burst patterns from all 16 on each play or retry, independent of Seed.", 25, SettingControlType = typeof(CategoryAutoRandomizeToggle))]
+        public BindableBool AutoRandomizeBursts { get; } = new BindableBool();
+
+        [SettingSource("Pattern count", "Minimum and maximum number of burst patterns to pick (0 = true random, can roll 0 patterns).", 26, SettingControlType = typeof(BurstPatternCountRangeSetting))]
+        public Bindable<string> AutoRandomizeBurstsRange { get; } = new Bindable<string>(DEFAULT_PATTERN_COUNT_RANGE);
 
         [SettingSource("Burst spacing", "How much further apart burst notes get. At 1x bursts are spaced like streams.", 4,
             SettingControlType = typeof(BurstSpacingSetting))]
@@ -54,20 +89,159 @@ namespace osu.Game.Rulesets.Osu.Mods
             SettingControlType = typeof(ExpoBurstsSetting))]
         public BindableBool ExpoBursts { get; } = new BindableBool();
 
-        [SettingSource("Mirrored responses", "Every pattern is followed by a mirrored copy of itself before the next pattern starts.", 19, SettingControlType = typeof(MirroredResponsesSetting))]
+        [SettingSource("Mirrored responses", "Every pattern is followed by a mirrored copy of itself before the next pattern starts.", 27, SettingControlType = typeof(MirroredResponsesSetting))]
         public BindableBool MirrorResponses { get; } = new BindableBool();
 
-        [SettingSource("Progressive spacing", "A pattern gets 4% wider every time it repeats, up to 12%. Resets after breaks.", 20, SettingControlType = typeof(AdvancedPatternToggle))]
+        [SettingSource("Progressive spacing", "A pattern gets 4% wider every time it repeats, up to 12%. Resets after breaks.", 28, SettingControlType = typeof(AdvancedPatternToggle))]
         public BindableBool ProgressiveSpacing { get; } = new BindableBool();
 
-        private void applyAdvancedPatterns(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos)
+        internal static (int Min, int Max) ParsePatternCountRange(string? raw)
         {
+            if (!string.IsNullOrEmpty(raw))
+            {
+                int sep = raw.IndexOf('-');
+                if (sep > 0 && sep + 1 < raw.Length
+                    && int.TryParse(raw.AsSpan(0, sep), NumberStyles.Integer, CultureInfo.InvariantCulture, out int min)
+                    && int.TryParse(raw.AsSpan(sep + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int max))
+                {
+                    min = Math.Clamp(min, 0, patterns.Length);
+                    max = Math.Clamp(max, 0, patterns.Length);
+                    if (min > max)
+                        (min, max) = (max, min);
+                    return (min, max);
+                }
+            }
+
+            return (0, patterns.Length);
+        }
+
+        internal static string FormatPatternCountRange(int min, int max)
+        {
+            min = Math.Clamp(min, 0, patterns.Length);
+            max = Math.Clamp(max, 0, patterns.Length);
+            if (min > max)
+                (min, max) = (max, min);
+
+            return FormattableString.Invariant($"{min}-{max}");
+        }
+
+        internal static int RollPatternMask(Random rng, string? rawRange, bool allowZero = true) => rollPatternMask(rng, rawRange, allowZero);
+
+        private static int rollPatternMask(Random rng, string? rawRange, bool allowZero = true)
+        {
+            var (min, max) = ParsePatternCountRange(rawRange);
+            if (min == 0 && max == 0)
+                max = patterns.Length;
+            if (!allowZero && min == 0)
+                min = 1;
+
+            int count = rng.Next(min, max + 1);
+            if (count <= 0)
+                return 0;
+            if (count >= patterns.Length)
+                return known_pattern_mask;
+
+            Span<int> indices = stackalloc int[patterns.Length];
+            for (int i = 0; i < indices.Length; i++)
+                indices[i] = i;
+
+            int mask = 0;
+            for (int i = 0; i < count; i++)
+            {
+                int pick = rng.Next(i, indices.Length);
+                (indices[i], indices[pick]) = (indices[pick], indices[i]);
+                mask |= patterns[indices[i]].Mask;
+            }
+
+            return mask;
+        }
+
+        public void PrepareForDifficultyPreview() => commitAutoRandomizedPatterns(explicitPatternSeed: 0, allowZero: false);
+
+        /// <summary>
+        /// Resolves any enabled Auto-randomize categories into concrete pattern bitmasks on this mod instance
+        /// using an independent random trigger (separate from Seed), and turns Auto-randomize
+        /// off on this gameplay clone so saved scores, replays, results tooltips and "Use these mods" all carry the exact rolled patterns.
+        /// </summary>
+        internal void CommitAutoRandomizedPatterns(int? explicitPatternSeed = null, bool allowZero = true) => commitAutoRandomizedPatterns(explicitPatternSeed, allowZero);
+
+        private void commitAutoRandomizedPatterns(int? explicitPatternSeed = null, bool allowZero = true)
+        {
+            if (!hasActiveAutoRandomize)
+                return;
+
             bool separate = usesSeparatePatterns;
+            var patternRng = new Random(explicitPatternSeed ?? RNG.Next());
+
+            if (separate)
+            {
+                if (AutoRandomizeJumps.Value)
+                {
+                    JumpPatterns.Value = rollPatternMask(patternRng, AutoRandomizeJumpsRange.Value, allowZero);
+                    AutoRandomizeJumps.Value = false;
+                    AutoRandomizeJumpsRange.SetDefault();
+                }
+
+                if (AutoRandomizeStreams.Value)
+                {
+                    StreamPatterns.Value = rollPatternMask(patternRng, AutoRandomizeStreamsRange.Value, allowZero);
+                    AutoRandomizeStreams.Value = false;
+                    AutoRandomizeStreamsRange.SetDefault();
+                }
+
+                if (AutoRandomizeBursts.Value)
+                {
+                    BurstPatterns.Value = rollPatternMask(patternRng, AutoRandomizeBurstsRange.Value, allowZero);
+                    AutoRandomizeBursts.Value = false;
+                    AutoRandomizeBurstsRange.SetDefault();
+                }
+
+                // If every per-type list ended up empty (e.g. all rolled 0), clear any leftover shared PatternMask
+                // so usesSeparatePatterns becoming false cannot fall back to patterns that were never rolled.
+                if ((JumpPatterns.Value | StreamPatterns.Value | BurstPatterns.Value) == 0)
+                    PatternMask.SetDefault();
+            }
+            else if (AutoRandomizePatterns.Value)
+            {
+                PatternMask.Value = rollPatternMask(patternRng, AutoRandomizePatternsRange.Value, allowZero);
+                AutoRandomizePatterns.Value = false;
+                AutoRandomizePatternsRange.SetDefault();
+            }
+
+            bool anyPatterns = separate
+                ? (JumpPatterns.Value | StreamPatterns.Value | BurstPatterns.Value) != 0
+                : PatternMask.Value != 0;
+
+            if (anyPatterns && !CustomAngle.Value)
+            {
+                CustomAngle.Value = true;
+                Angle.Value = AngleEnum.Custom;
+            }
+        }
+
+        private static string formatCategoryDescription(int manualMask, bool autoRandomize, string? rawRange)
+        {
+            if (!autoRandomize)
+                return formatPatternMask(manualMask);
+
+            var (min, max) = ParsePatternCountRange(rawRange);
+            if (min == 0 && max == 0)
+                max = patterns.Length;
+
+            if (min == max)
+                return FormattableString.Invariant($"Auto ({min})");
+
+            return FormattableString.Invariant($"Auto ({min}–{max})");
+        }
+
+        private void applyAdvancedPatterns(OsuBeatmap beatmap, IReadOnlyList<OsuHitObjectGenerationUtils.ObjectPositionInfo> positionInfos,
+                                           int jumpMask, int streamMask, int burstMask)
+        {
             bool mirror = MirrorResponses.Value;
             bool progressive = ProgressiveSpacing.Value;
-            var jumps = new PatternCycle(separate ? JumpPatterns.Value : PatternMask.Value, mirror, progressive);
-            var streams = new PatternCycle(separate ? StreamPatterns.Value : PatternMask.Value, mirror, progressive);
-            var bursts = new PatternCycle(separate ? BurstPatterns.Value : PatternMask.Value, mirror, progressive);
+            var jumps = new PatternCycle(jumpMask, mirror, progressive);
+            var streams = new PatternCycle(streamMask, mirror, progressive);
+            var bursts = new PatternCycle(burstMask, mirror, progressive);
             bool separateBursts = spacesBurstsSeparately;
             var objects = beatmap.HitObjects;
             var timingCursor = new TimingPointCursor(beatmap.ControlPointInfo);
@@ -228,6 +402,8 @@ namespace osu.Game.Rulesets.Osu.Mods
             private IBindable<bool>? separate;
             private IBindable<int>? sharedMask;
             private IBindable<int>? streamMask;
+            private IBindable<bool>? autoShared;
+            private IBindable<bool>? autoStreams;
 
             protected override void LoadComplete()
             {
@@ -239,16 +415,23 @@ namespace osu.Game.Rulesets.Osu.Mods
                 separate = mod.SeparatePatterns.GetBoundCopy();
                 sharedMask = mod.PatternMask.GetBoundCopy();
                 streamMask = mod.StreamPatterns.GetBoundCopy();
+                autoShared = mod.AutoRandomizePatterns.GetBoundCopy();
+                autoStreams = mod.AutoRandomizeStreams.GetBoundCopy();
 
                 sharedMask.BindValueChanged(_ => updateVisibility());
                 streamMask.BindValueChanged(_ => updateVisibility());
+                autoShared.BindValueChanged(_ => updateVisibility());
+                autoStreams.BindValueChanged(_ => updateVisibility());
                 separate.BindValueChanged(_ => updateVisibility(), true);
             }
 
             private void updateVisibility()
             {
-                int mask = separate!.Value ? streamMask!.Value : sharedMask!.Value;
-                if ((mask & known_pattern_mask) != 0)
+                bool active = separate!.Value
+                    ? (streamMask!.Value & known_pattern_mask) != 0 || autoStreams!.Value
+                    : (sharedMask!.Value & known_pattern_mask) != 0 || autoShared!.Value;
+
+                if (active)
                     Show();
                 else
                     Hide();
@@ -259,6 +442,8 @@ namespace osu.Game.Rulesets.Osu.Mods
                 separate?.UnbindAll();
                 sharedMask?.UnbindAll();
                 streamMask?.UnbindAll();
+                autoShared?.UnbindAll();
+                autoStreams?.UnbindAll();
                 base.Dispose(isDisposing);
             }
         }
