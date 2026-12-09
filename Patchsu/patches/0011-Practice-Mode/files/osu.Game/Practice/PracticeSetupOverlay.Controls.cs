@@ -22,6 +22,7 @@ using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Input.Bindings;
 using osu.Game.Overlays;
 using osu.Game.Rulesets.Edit;
+using osu.Game.Rulesets.Mods;
 using osuTK;
 using osuTK.Graphics;
 using osuTK.Input;
@@ -422,6 +423,27 @@ namespace osu.Game.Practice
 
                 if (Math.Abs(FormulaText.MaxWidth - maxFormula) > 0.25f)
                     FormulaText.MaxWidth = maxFormula;
+            }
+        }
+
+        /// <summary>
+        /// Caption-less <see cref="FormNumberBox"/> so it lines up with the check boxes next to it; the placeholder explains it.
+        /// Text that doesn't parse is cleared on commit.
+        /// </summary>
+        private partial class EndSkipTextBox : FormNumberBox
+        {
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+
+                CaptionContainer.Hide();
+                OnCommit += (_, _) =>
+                {
+                    string text = Current.Value?.Trim() ?? string.Empty;
+
+                    if (text.Length > 0 && !ModPractice.TryParseEndSkip(text, out _))
+                        Current.Value = string.Empty;
+                };
             }
         }
     }

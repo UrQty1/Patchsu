@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -58,7 +59,7 @@ namespace osu.Game.Practice
             double p0Start = parts[0].StartTime;
             double p0End = parts[0].EndTime;
             int p0Loops = parts[0].LoopCount;
-            string extraPartsSig = parts.Count > 1 ? ModPractice.SerializeExtraParts(parts, startIndex: 1) : string.Empty;
+            string extraPartsSig = (parts.Count > 1 ? ModPractice.SerializeExtraParts(parts, startIndex: 1) : string.Empty) + @"|" + parts[0].EndSkip.ToString(CultureInfo.InvariantCulture);
             bool effectivePlayGaps = parts.Count <= 1 || playGaps.Value;
 
             if (hasStarRatingInputKey

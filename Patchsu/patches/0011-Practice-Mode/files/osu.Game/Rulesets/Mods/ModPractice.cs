@@ -34,6 +34,10 @@ namespace osu.Game.Rulesets.Mods
         public const string ACRONYM = @"PR";
         public const double CROSSFADE_DURATION_MS = 160.0;
         public const double SMOOTH_CROSSFADE_DURATION_MS = 300.0;
+        public const double TAIL_CROSSFADE_MIN_MS = 80.0;
+        public const double TAIL_CROSSFADE_MAX_MS = 200.0;
+        public const double TAIL_BASS_FADE_MS = 300.0;
+        public const double TAIL_BASS_SWAP_MS = 20.0;
         public const double BOUNDARY_EPSILON_MS = 1.0;
         public const int CURRENT_FORMAT_VERSION = 1;
         public const int DEFAULT_WAV_CAP_BYTE_RATE = 48000 * 2 * sizeof(short);
@@ -92,6 +96,13 @@ namespace osu.Game.Rulesets.Mods
         [SettingSource(@"Extra parts", @"Additional looped sections encoded as start:end:loops:fade;...", HideInSettings = true)]
         public Bindable<string> ExtraParts { get; } = new Bindable<string>(string.Empty);
 
+        [SettingSource(@"End skip", @"Objects removed before every exit of the first part.", HideInSettings = true)]
+        public BindableInt EndSkip { get; } = new BindableInt
+        {
+            MinValue = 0,
+            MaxValue = MAX_END_SKIP_COUNT,
+        };
+
         [SettingSource(@"Beatmap MD5", @"Guards against applying one beatmap's section to another.", HideInSettings = true)]
         public Bindable<string> BeatmapMD5 { get; } = new Bindable<string>(string.Empty);
 
@@ -148,20 +159,69 @@ namespace osu.Game.Rulesets.Mods
             [Description(@"Volume Drop")]
             OutIn = 4,
 
-            [Description(@"Vocal first")]
+            [Description(@"Vocal First")]
             Stagger = 5,
 
-            [Description(@"High first")]
+            [Description(@"High First")]
             Blend = 6,
+
+            [Description(@"Bass Tail")]
+            Tail = 7,
+
+            [Description(@"Bass First")]
+            BassFirst = 8,
+
+            [Description(@"Punchy Tail")]
+            PunchyTail = 9,
+
+            [Description(@"High Tail")]
+            HighTail = 10,
+
+            [Description(@"Vocal Tail")]
+            VocalTail = 11,
+
+            [Description(@"Crossfade Tail")]
+            CrossfadeTail = 12,
+
+            [Description(@"2 Beat")]
+            TwoBeat = 13,
+
+            [Description(@"3 Beat")]
+            ThreeBeat = 14,
+
+            [Description(@"4 Beat")]
+            FourBeat = 15,
+        }
+
+        public const int MAX_END_SKIP_COUNT = 64;
+
+        public static int ClampEndSkip(int count) => Math.Clamp(count, 0, MAX_END_SKIP_COUNT);
+
+        /// <summary>
+        /// Parses an end skip (number of objects removed before every exit of a part). Empty or invalid text means off.
+        /// </summary>
+        public static bool TryParseEndSkip(string? text, out int count)
+        {
+            count = 0;
+
+            if (string.IsNullOrWhiteSpace(text)
+                || !int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)
+                || c < 1 || c > MAX_END_SKIP_COUNT)
+                return false;
+
+            count = c;
+            return true;
         }
 
         public static PracticeFadeStyle NormalizeFadeStyle(PracticeFadeStyle style)
             => style is PracticeFadeStyle.Punchy or PracticeFadeStyle.Smooth or PracticeFadeStyle.Cut or PracticeFadeStyle.Beat or PracticeFadeStyle.OutIn
-                        or PracticeFadeStyle.Stagger or PracticeFadeStyle.Blend
+                        or PracticeFadeStyle.Stagger or PracticeFadeStyle.Blend or PracticeFadeStyle.Tail
+                        or PracticeFadeStyle.BassFirst or PracticeFadeStyle.PunchyTail
+                        or PracticeFadeStyle.HighTail or PracticeFadeStyle.VocalTail or PracticeFadeStyle.CrossfadeTail or PracticeFadeStyle.TwoBeat or PracticeFadeStyle.ThreeBeat or PracticeFadeStyle.FourBeat
                 ? style
                 : PracticeFadeStyle.Punchy;
 
-        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy)
+        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy, int EndSkip = 0)
         {
             public double Length => EndTime - StartTime;
         }
@@ -267,7 +327,7 @@ namespace osu.Game.Rulesets.Mods
                     {
                         var p = parts![i];
                         int loops = Math.Max(1, p.LoopCount);
-                        partsCopy[i] = new PracticePart(p.StartTime, p.EndTime, loops, NormalizeFadeStyle(p.FadeIn));
+                        partsCopy[i] = p with { LoopCount = loops, FadeIn = NormalizeFadeStyle(p.FadeIn), EndSkip = ClampEndSkip(p.EndSkip) };
                         int objCount = i < partObjectCounts.Length ? partObjectCounts[i] : 0;
                         partObjsCopy[i] = objCount;
                         totalSectionLen += p.EndTime - p.StartTime;
@@ -367,7 +427,7 @@ namespace osu.Game.Rulesets.Mods
             if (!IsValidPart(start, end, loops))
                 return Array.Empty<PracticePart>();
 
-            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value));
+            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value), ClampEndSkip(EndSkip.Value));
             string? rawExtra = ExtraParts.Value;
 
             if (string.IsNullOrWhiteSpace(rawExtra))
@@ -414,6 +474,7 @@ namespace osu.Game.Rulesets.Mods
                 EndTime.Value = 0;
                 LoopCount.Value = 1;
                 FadeIn.Value = PracticeFadeStyle.Punchy;
+                EndSkip.Value = 0;
                 ExtraParts.Value = string.Empty;
                 return;
             }
@@ -422,6 +483,7 @@ namespace osu.Game.Rulesets.Mods
             EndTime.Value = valid[0].EndTime;
             LoopCount.Value = valid[0].LoopCount;
             FadeIn.Value = NormalizeFadeStyle(valid[0].FadeIn);
+            EndSkip.Value = ClampEndSkip(valid[0].EndSkip);
             ExtraParts.Value = valid.Count > 1 ? SerializeExtraParts(valid, startIndex: 1) : string.Empty;
         }
 
@@ -437,7 +499,7 @@ namespace osu.Game.Rulesets.Mods
             {
                 var p = parts[i];
                 if (IsValidPart(p.StartTime, p.EndTime, p.LoopCount))
-                    candidates.Add(new PracticePart(p.StartTime, p.EndTime, Math.Clamp(p.LoopCount, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(p.FadeIn)));
+                    candidates.Add(p with { LoopCount = Math.Clamp(p.LoopCount, 1, MAX_LOOP_COUNT), FadeIn = NormalizeFadeStyle(p.FadeIn), EndSkip = ClampEndSkip(p.EndSkip) });
             }
 
             if (candidates.Count == 0)
@@ -471,7 +533,7 @@ namespace osu.Game.Rulesets.Mods
                     continue;
 
                 string[] fields = entry.Split(':');
-                if (fields.Length != 3 && fields.Length != 4)
+                if (fields.Length < 3 || fields.Length > 5)
                     continue;
 
                 if (!double.TryParse(fields[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double s)
@@ -484,7 +546,7 @@ namespace osu.Game.Rulesets.Mods
 
                 var fadeIn = PracticeFadeStyle.Punchy;
 
-                if (fields.Length == 4)
+                if (fields.Length >= 4)
                 {
                     string fadeToken = fields[3].Trim();
 
@@ -494,7 +556,11 @@ namespace osu.Game.Rulesets.Mods
                         fadeIn = NormalizeFadeStyle(parsedFade);
                 }
 
-                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn));
+                int endSkip = 0;
+                if (fields.Length == 5 && int.TryParse(fields[4].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSkip))
+                    endSkip = ClampEndSkip(parsedSkip);
+
+                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn, endSkip));
             }
 
             return result;
@@ -520,6 +586,13 @@ namespace osu.Game.Rulesets.Mods
                 sb.Append(Math.Clamp(p.LoopCount, 1, MAX_LOOP_COUNT).ToString(CultureInfo.InvariantCulture));
                 sb.Append(':');
                 sb.Append(((int)NormalizeFadeStyle(p.FadeIn)).ToString(CultureInfo.InvariantCulture));
+
+                // Only written when set, so parts without a skip keep the old 4-field format.
+                if (ClampEndSkip(p.EndSkip) > 0)
+                {
+                    sb.Append(':');
+                    sb.Append(ClampEndSkip(p.EndSkip).ToString(CultureInfo.InvariantCulture));
+                }
             }
 
             return sb.ToString();
@@ -953,7 +1026,7 @@ namespace osu.Game.Rulesets.Mods
             var result = new PracticePart[parts.Count];
 
             for (int i = 0; i < parts.Count; i++)
-                result[i] = new PracticePart(parts[i].StartTime, parts[i].EndTime, Math.Clamp(parts[i].LoopCount, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(parts[i].FadeIn));
+                result[i] = parts[i] with { LoopCount = Math.Clamp(parts[i].LoopCount, 1, MAX_LOOP_COUNT), FadeIn = NormalizeFadeStyle(parts[i].FadeIn), EndSkip = ClampEndSkip(parts[i].EndSkip) };
 
             if (byteRate <= 0)
                 return result;
@@ -1441,6 +1514,15 @@ namespace osu.Game.Rulesets.Mods
 
             if (section.LoopObjectCount <= 0)
                 return;
+
+            // End skip: drop the last N objects of each part (its own N, at least one stays), so every exit of it gets a breather.
+            for (int p = 0; p < partCount; p++)
+            {
+                var objs = partObjects[p];
+                int keep = Math.Max(1, objs.Count - ClampEndSkip(parts[p].EndSkip));
+                if (keep < objs.Count)
+                    objs.RemoveRange(keep, objs.Count - keep);
+            }
 
             var unrolled = new List<HitObject>(section.TotalObjectCount);
             var timeMap = section.TimeMap;

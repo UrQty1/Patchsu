@@ -367,7 +367,7 @@ namespace osu.Game.Practice
             {
                 previewLoopCount = ComputePreviewLoopCount(startTimeMs, endTimeMs, mapLengthMs);
                 var activeFade = parts[activePartIndex].FadeIn;
-                previewPartsBuffer.Add(new ModPractice.PracticePart(startTimeMs, endTimeMs, previewLoopCount, activeFade));
+                previewPartsBuffer.Add(new ModPractice.PracticePart(startTimeMs, endTimeMs, previewLoopCount, activeFade, parts[activePartIndex].EndSkip));
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
                     playIntro: true,
@@ -387,7 +387,7 @@ namespace osu.Game.Practice
                 // Build the real practice run (1 loop per part, PlayGaps OFF) so jumps show incoming approach circles
                 // and play crossfaded seams identically to gameplay. Disabled gaps use the lazy original-map slot.
                 for (int i = 0; i < parts.Count; i++)
-                    previewPartsBuffer.Add(new ModPractice.PracticePart(parts[i].StartTime, parts[i].EndTime, 1, parts[i].FadeIn));
+                    previewPartsBuffer.Add(new ModPractice.PracticePart(parts[i].StartTime, parts[i].EndTime, 1, parts[i].FadeIn, parts[i].EndSkip));
 
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
@@ -485,7 +485,8 @@ namespace osu.Game.Practice
                 if (Math.Abs(pa.StartTime - pb.StartTime) > 0.5
                     || Math.Abs(pa.EndTime - pb.EndTime) > 0.5
                     || pa.LoopCount != pb.LoopCount
-                    || pa.FadeIn != pb.FadeIn)
+                    || pa.FadeIn != pb.FadeIn
+                    || pa.EndSkip != pb.EndSkip)
                     return false;
             }
 

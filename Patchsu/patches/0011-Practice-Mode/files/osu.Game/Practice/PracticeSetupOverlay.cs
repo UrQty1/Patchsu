@@ -123,6 +123,7 @@ namespace osu.Game.Practice
         private double startTimeMs => parts.Count > 0 ? parts[activePartIndex].StartTime : 0;
         private double endTimeMs => parts.Count > 0 ? parts[activePartIndex].EndTime : 0;
         private int loopCount => parts.Count > 0 ? parts[activePartIndex].LoopCount : 1;
+        private int activeEndSkip => parts.Count > 0 ? parts[activePartIndex].EndSkip : 0;
         private ModPractice.PracticeFadeStyle activeFadeIn => parts.Count > 0 ? parts[activePartIndex].FadeIn : ModPractice.PracticeFadeStyle.Punchy;
 
         private readonly List<ModPractice.PracticePart> previewPartsBuffer = new List<ModPractice.PracticePart>(ModPractice.MAX_PARTS);
@@ -141,6 +142,7 @@ namespace osu.Game.Practice
         private readonly BindableBool playGaps = new BindableBool(true);
         private readonly BindableBool playGapsToggle = new BindableBool(true);
         private readonly BindableBool continueAfterLoop = new BindableBool(true);
+        private readonly Bindable<string> endSkip = new Bindable<string>(string.Empty);
         private readonly BindableBool previewRepeat = new BindableBool(true);
         private Bindable<bool> beatmapSkinsSetting = null!;
         private Bindable<bool> beatmapColoursSetting = null!;
@@ -506,13 +508,22 @@ namespace osu.Game.Practice
                                                                                         HintText = @"How the audio should blend into START of THIS section.",
                                                                                         Items = new[]
                                                                                         {
-                                                                                            ModPractice.PracticeFadeStyle.Punchy,
-                                                                                            ModPractice.PracticeFadeStyle.Smooth,
                                                                                             ModPractice.PracticeFadeStyle.Beat,
-                                                                                            ModPractice.PracticeFadeStyle.OutIn,
-                                                                                            ModPractice.PracticeFadeStyle.Stagger,
-                                                                                            ModPractice.PracticeFadeStyle.Blend,
+                                                                                            ModPractice.PracticeFadeStyle.TwoBeat,
+                                                                                            ModPractice.PracticeFadeStyle.ThreeBeat,
+                                                                                            ModPractice.PracticeFadeStyle.FourBeat,
+                                                                                            ModPractice.PracticeFadeStyle.BassFirst,
+                                                                                            ModPractice.PracticeFadeStyle.Tail,
+                                                                                            ModPractice.PracticeFadeStyle.Smooth,
+                                                                                            ModPractice.PracticeFadeStyle.CrossfadeTail,
                                                                                             ModPractice.PracticeFadeStyle.Cut,
+                                                                                            ModPractice.PracticeFadeStyle.Blend,
+                                                                                            ModPractice.PracticeFadeStyle.HighTail,
+                                                                                            ModPractice.PracticeFadeStyle.Punchy,
+                                                                                            ModPractice.PracticeFadeStyle.PunchyTail,
+                                                                                            ModPractice.PracticeFadeStyle.Stagger,
+                                                                                            ModPractice.PracticeFadeStyle.VocalTail,
+                                                                                            ModPractice.PracticeFadeStyle.OutIn,
                                                                                         },
                                                                                     },
                                                                                 },
@@ -633,7 +644,12 @@ namespace osu.Game.Practice
                                                                                     Current = continueAfterLoop,
                                                                                 },
                                                                                 Empty(),
-                                                                                Empty(),
+                                                                                new EndSkipTextBox
+                                                                                {
+                                                                                    PlaceholderText = @"Skip last N objects of each loop",
+                                                                                    SelectAllOnFocus = true,
+                                                                                    Current = endSkip,
+                                                                                },
                                                                             },
                                                                         },
                                                                     },
@@ -878,6 +894,7 @@ namespace osu.Game.Practice
                 if (!updatingInputs)
                     refreshSummary(rebuildPreview: false);
             });
+            endSkip.BindValueChanged(onEndSkipChanged);
             fadeInDropdown.Current.BindValueChanged(onFadeInChanged);
             previewRepeat.BindValueChanged(onPreviewRepeatChanged, true);
         }
@@ -1068,7 +1085,7 @@ namespace osu.Game.Practice
                     if (parts.Count > 0 && clampedStart < parts[^1].EndTime)
                         continue;
 
-                    parts.Add(new ModPractice.PracticePart(clampedStart, clampedEnd, Math.Clamp(p.LoopCount, 1, ModPractice.MAX_LOOP_COUNT), ModPractice.NormalizeFadeStyle(p.FadeIn)));
+                    parts.Add(p with { StartTime = clampedStart, EndTime = clampedEnd, LoopCount = Math.Clamp(p.LoopCount, 1, ModPractice.MAX_LOOP_COUNT), FadeIn = ModPractice.NormalizeFadeStyle(p.FadeIn) });
                 }
             }
             else if (workingBeatmap.BeatmapInfo?.MD5Hash is string beatmapMd5
@@ -2172,7 +2189,8 @@ namespace osu.Game.Practice
                 if (Math.Abs(a.Parts[i].StartTime - bParts[i].StartTime) > 0.5
                     || Math.Abs(a.Parts[i].EndTime - bParts[i].EndTime) > 0.5
                     || a.Parts[i].LoopCount != bParts[i].LoopCount
-                    || a.Parts[i].FadeIn != bParts[i].FadeIn)
+                    || a.Parts[i].FadeIn != bParts[i].FadeIn
+                    || a.Parts[i].EndSkip != bParts[i].EndSkip)
                     return false;
             }
 
@@ -2250,7 +2268,7 @@ namespace osu.Game.Practice
                         break;
                     }
 
-                    if (parts[i].FadeIn != target.Parts[i].FadeIn)
+                    if (parts[i].FadeIn != target.Parts[i].FadeIn || parts[i].EndSkip != target.Parts[i].EndSkip)
                         anyPartFadeChanged = true;
                 }
             }
@@ -2262,7 +2280,7 @@ namespace osu.Game.Practice
                 var p = target.Parts[i];
                 double s = Math.Clamp(p.StartTime, 0, Math.Max(0, mapLengthMs - MIN_SECTION_MS));
                 double e = Math.Clamp(p.EndTime, Math.Min(mapLengthMs, s + MIN_SECTION_MS), mapLengthMs);
-                parts.Add(new ModPractice.PracticePart(s, e, Math.Clamp(p.LoopCount, 1, ModPractice.MAX_LOOP_COUNT), ModPractice.NormalizeFadeStyle(p.FadeIn)));
+                parts.Add(p with { StartTime = s, EndTime = e, LoopCount = Math.Clamp(p.LoopCount, 1, ModPractice.MAX_LOOP_COUNT), FadeIn = ModPractice.NormalizeFadeStyle(p.FadeIn) });
             }
 
             if (parts.Count == 0)
@@ -2305,6 +2323,24 @@ namespace osu.Game.Practice
             }
 
             refreshSummary(rebuildPreview: affectsPreview);
+        }
+
+        private void onEndSkipChanged(ValueChangedEvent<string> e)
+        {
+            // Invalid text counts as off; only rebuild when the parsed skip actually changes.
+            if (updatingInputs || sourceBeatmap == null || parts.Count == 0)
+                return;
+
+            ModPractice.TryParseEndSkip(e.NewValue, out int newCount);
+            if (parts[activePartIndex].EndSkip == newCount)
+                return;
+
+            var undoSnapshot = capturePartsSnapshot();
+            parts[activePartIndex] = parts[activePartIndex] with { EndSkip = newCount };
+            recordPartsUndo(undoSnapshot);
+
+            previewBuildCache.Clear();
+            refreshSummary(rebuildPreview: true);
         }
 
         private void onFadeInChanged(ValueChangedEvent<ModPractice.PracticeFadeStyle> e)
@@ -2463,6 +2499,8 @@ namespace osu.Game.Practice
             }
 
             fadeInDropdown.Current.Value = activeFadeIn;
+            if (!ModPractice.TryParseEndSkip(endSkip.Value, out int shownSkip) || shownSkip != activeEndSkip)
+                endSkip.Value = activeEndSkip > 0 ? activeEndSkip.ToString(CultureInfo.InvariantCulture) : string.Empty;
             syncKiaiDropdownSelection();
             updatingInputs = false;
 
@@ -2824,6 +2862,7 @@ namespace osu.Game.Practice
             public double End { get; set; }
             public int Loops { get; set; } = 1;
             public ModPractice.PracticeFadeStyle FadeIn { get; set; } = ModPractice.PracticeFadeStyle.Punchy;
+            public int EndSkip { get; set; }
         }
 
         internal sealed class SavedPracticeSetup
@@ -2876,6 +2915,7 @@ namespace osu.Game.Practice
                     End = p.EndTime,
                     Loops = Math.Clamp(p.LoopCount, 1, ModPractice.MAX_LOOP_COUNT),
                     FadeIn = ModPractice.NormalizeFadeStyle(p.FadeIn),
+                    EndSkip = ModPractice.ClampEndSkip(p.EndSkip),
                 };
             }
 
@@ -2951,7 +2991,7 @@ namespace osu.Game.Practice
                 if (i > 0 && s < prevEnd)
                     s = prevEnd;
 
-                restoredParts.Add(new ModPractice.PracticePart(s, e, sp.Loops, sp.FadeIn));
+                restoredParts.Add(new ModPractice.PracticePart(s, e, sp.Loops, sp.FadeIn, ModPractice.ClampEndSkip(sp.EndSkip)));
                 prevEnd = e;
             }
 

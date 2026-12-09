@@ -153,6 +153,14 @@ namespace osu.Game.Practice
                     sb.Append(p.LoopCount.ToString(CultureInfo.InvariantCulture));
                     sb.Append('|');
                     sb.Append(((int)ModPractice.NormalizeFadeStyle(p.FadeIn)).ToString(CultureInfo.InvariantCulture));
+
+                    // Only added when set, so variant hashes of setups without a skip stay the same.
+                    if (p.EndSkip > 0)
+                    {
+                        sb.Append('|');
+                        sb.Append('s');
+                        sb.Append(p.EndSkip.ToString(CultureInfo.InvariantCulture));
+                    }
                 }
             }
             else
