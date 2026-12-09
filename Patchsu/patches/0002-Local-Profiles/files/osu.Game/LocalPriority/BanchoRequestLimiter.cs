@@ -6,8 +6,8 @@ using System.Threading.Tasks;
 namespace osu.Game.LocalPriority
 {
     /// <summary>
-    /// Spaces out every request Patchsu itself sends to osu! (top plays, beatmap and replay downloads, API key tokens), whichever
-    /// account or key it goes through: osu!'s API terms ask for no more than 60 requests a minute. One for the whole process.
+    /// Spaces out every request Patchsu itself sends to osu! (top plays, beatmap and replay downloads):
+    /// osu!'s API terms ask for no more than 60 requests a minute. One for the whole process.
     /// osu!'s own requests (leaderboards, beatmap lookups…) aren't counted; they're what the official client sends anyway.
     /// </summary>
     public static class BanchoRequestLimiter

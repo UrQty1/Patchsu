@@ -108,9 +108,7 @@ namespace osu.Game.LocalPriority
         private SettingsButtonV2 resetDeathCountsButton = null!;
         private readonly IBindable<int> revision = new Bindable<int>();
         private readonly IBindable<bool> useOnlineAccount = new Bindable<bool>();
-        private readonly IBindable<string> apiClientId = new Bindable<string>();
         private readonly IBindable<bool> coolingDown = new Bindable<bool>();
-        private readonly IBindable<string> apiClientSecret = new Bindable<string>();
 
         [Resolved(canBeNull: true)]
         private SettingsOverlay? settingsOverlay { get; set; }
@@ -132,7 +130,7 @@ namespace osu.Game.LocalPriority
         }
 
         /// <summary>
-        /// Greyed out like a disabled button while online lookups are off (and there's no API key) or while waiting after the last fetch,
+        /// Greyed out like a disabled button while online lookups are off or while waiting after the last fetch,
         /// but still clickable: it leads to that setting, or says how long the wait still is.
         /// Runs after the button's own colour updates (on load and when it is enabled or disabled), which would undo it.
         /// </summary>
@@ -146,9 +144,9 @@ namespace osu.Game.LocalPriority
         }
 
         /// <summary>
-        /// Online lookups are on (the signed-in account is used for your own plays) or there is an API key (for anybody's).
+        /// Online lookups are on (the signed-in account is used for your own plays).
         /// </summary>
-        private bool canFetchTopPlays => useOnlineAccount.Value || manager.HasBanchoApiKey;
+        private bool canFetchTopPlays => useOnlineAccount.Value;
 
         private void fetchTopPlays()
         {
@@ -200,11 +198,6 @@ namespace osu.Game.LocalPriority
 
             coolingDown.BindTo(manager.BanchoFetchCoolingDown);
             coolingDown.BindValueChanged(_ => Scheduler.AddOnce(updateFetchTopPlaysDim));
-
-            apiClientId.BindTo(manager.BanchoApiClientId);
-            apiClientSecret.BindTo(manager.BanchoApiClientSecret);
-            apiClientId.BindValueChanged(_ => Scheduler.AddOnce(updateFetchTopPlaysDim));
-            apiClientSecret.BindValueChanged(_ => Scheduler.AddOnce(updateFetchTopPlaysDim));
 
             revision.BindTo(manager.Revision);
             revision.BindValueChanged(_ => Scheduler.AddOnce(updateDeathCountsButton), true);
@@ -264,10 +257,9 @@ namespace osu.Game.LocalPriority
                 },
                 fetchTopPlaysButton = new SettingsButtonV2
                 {
-                    TooltipText = @"Adds the best plays (current mode) of the osu! player with this profile's name, with the replays osu! has. "
-                                  + @"Asks before downloading the beatmaps you don't have. Your own plays use your signed-in account (online lookups, below); "
-                                  + @"another player's need your own osu! API key (below). Asks before fetching. Requests are sent at most once a second, "
-                                  + $@"and after a fetch finishes the next one waits {LocalProfileManager.BANCHO_FETCH_COOLDOWN_MINUTES} minutes.",
+                    TooltipText = @"Adds the best plays (current mode) of your signed-in osu! account when this profile has the same name, with the replays osu! has. "
+                                  + @"Asks before downloading the beatmaps you don't have. Needs online lookups on (below). Asks before fetching. "
+                                  + $@"Requests are sent at most once a second, and after a fetch finishes the next one waits {LocalProfileManager.BanchoFetchCooldownText}.",
                     Keywords = new[] { @"bancho", @"online", @"top", @"best", @"plays", @"scores", @"fetch", @"import", @"download" },
                     Action = fetchTopPlays,
                 },
@@ -373,7 +365,6 @@ namespace osu.Game.LocalPriority
                 }),
                 new LocalProfileColourSettings(),
                 new LocalOnlineLookupSettings(),
-                new LocalBanchoApiKeySettings(),
             };
 
             // After the button's own LoadComplete / Enabled handling, which set its colour.
@@ -613,46 +604,6 @@ namespace osu.Game.LocalPriority
                 // the whole picker has one background behind the right column.
                 Background.Alpha = 0;
             }
-        }
-    }
-
-    /// <summary>
-    /// The user's own osu! API key: fetching another player's top plays uses it instead of the signed-in account.
-    /// </summary>
-    public partial class LocalBanchoApiKeySettings : LocalSettingsGroup
-    {
-        public LocalBanchoApiKeySettings()
-            : base(@"osu! API key for other players' plays")
-        {
-        }
-
-        protected override IEnumerable<LocalisableString> Keywords => new LocalisableString[]
-        {
-            @"api", @"key", @"oauth", @"client", @"secret", @"token", @"bancho", @"fetch", @"top", @"plays",
-        };
-
-        [Resolved]
-        private LocalProfileManager manager { get; set; } = null!;
-
-        [BackgroundDependencyLoader]
-        private void load()
-        {
-            Children = new Drawable[]
-            {
-                new SettingsItemV2(new FormTextBox
-                {
-                    Caption = @"Client ID",
-                    HintText = @"Make one on osu.ppy.sh → Settings → OAuth → New OAuth Application (any name, no callback URL needed). "
-                               + @"""Fetch top plays"" uses it for any player other than your signed-in account, so your account never asks for someone else's plays.",
-                    Current = manager.BanchoApiClientId,
-                }),
-                new SettingsItemV2(new FormPasswordTextBox
-                {
-                    Caption = @"Client secret",
-                    HintText = @"Kept in PatchsuSettings.json on this computer and only sent to osu!. Don't share it.",
-                    Current = manager.BanchoApiClientSecret,
-                }),
-            };
         }
     }
 

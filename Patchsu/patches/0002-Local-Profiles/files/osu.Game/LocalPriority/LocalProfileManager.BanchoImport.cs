@@ -56,18 +56,14 @@ namespace osu.Game.LocalPriority
         private volatile bool banchoImportRunning;
 
         /// <summary>
-        /// The user's own osu! API key (an OAuth application's client ID and secret), for other players' plays.
-        /// Settings → Patchsu → Patch 2, kept in the "LocalProfiles" section of PatchsuSettings.json.
-        /// </summary>
-        public Bindable<string> BanchoApiClientId { get; } = PatchsuSettings.Current.GetBindable(@"LocalProfiles", @"ApiClientId", string.Empty);
-
-        /// <inheritdoc cref="BanchoApiClientId"/>
-        public Bindable<string> BanchoApiClientSecret { get; } = PatchsuSettings.Current.GetBindable(@"LocalProfiles", @"ApiClientSecret", string.Empty);
-
-        /// <summary>
         /// After a confirmed fetch ends (its beatmap and replay downloads included), the next one waits this long.
         /// </summary>
-        public const int BANCHO_FETCH_COOLDOWN_MINUTES = 10;
+        public const int BANCHO_FETCH_COOLDOWN_MINUTES = 60;
+
+        /// <summary>
+        /// Readable cooldown length ("1 hour", "10 minutes", ...).
+        /// </summary>
+        public static string BanchoFetchCooldownText => formatCooldown(TimeSpan.FromMinutes(BANCHO_FETCH_COOLDOWN_MINUTES));
 
         /// <summary>
         /// When the last confirmed fetch ended (UTC, round-trip format), so the wait survives restarts.
@@ -126,13 +122,6 @@ namespace osu.Game.LocalPriority
         /// </summary>
         internal void ResetBanchoFetchCooldown() => lastBanchoFetchEnded.Value = string.Empty;
 
-        public bool HasBanchoApiKey => !string.IsNullOrWhiteSpace(BanchoApiClientId.Value) && !string.IsNullOrWhiteSpace(BanchoApiClientSecret.Value);
-
-        /// <summary>
-        /// Tests: used instead of the real osu! API when the API key is used.
-        /// </summary>
-        internal IBanchoPlaySource? ApiKeySourceOverride { get; set; }
-
         /// <summary>
         /// The signed-in online account (kept apart while a local profile is the player), or null.
         /// </summary>
@@ -155,10 +144,10 @@ namespace osu.Game.LocalPriority
             string.Equals(a.Trim().Replace(' ', '_'), b.Trim().Replace(' ', '_'), StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// Where the profile's plays come from: the signed-in account if it is the player named like the profile, else the user's own
-        /// API key (never the account for somebody else's plays), or null with the reason when neither can be used.
+        /// Where the profile's plays come from: the signed-in account if it is the player named like the profile,
+        /// or null with the reason when it can't be used.
         /// </summary>
-        private IBanchoPlaySource? pickBanchoSource(LocalProfile profile, out string? reason)
+        private AccountBanchoPlaySource? pickBanchoSource(LocalProfile profile, out string? reason)
         {
             reason = null;
             var account = signedInAccount;
@@ -166,28 +155,24 @@ namespace osu.Game.LocalPriority
             if (account != null && sameOsuUsername(account.Username, profile.Name))
                 return new AccountBanchoPlaySource(api);
 
-            if (HasBanchoApiKey)
-                return ApiKeySourceOverride ?? new ApiKeyBanchoPlaySource(api.Endpoints.APIUrl, api.APIVersion, BanchoApiClientId.Value, BanchoApiClientSecret.Value);
-
             if (account != null)
             {
-                reason = $@"""{profile.Name}"" isn't your signed-in osu! account ({account.Username}). To fetch another player's plays, "
-                         + @"add your own osu! API key in Settings → Patchsu → Patch 2.";
+                reason = $@"""{profile.Name}"" isn't your signed-in osu! account ({account.Username}). "
+                         + @"Fetching top plays only works for your own signed-in account.";
             }
             else
             {
                 reason = IsLocalProfileActive && !LocalProfilesUseOnlineAccount.Value
-                    ? @"Fetching top plays needs your online account (sign in to it and turn on ""Use your online account for beatmap and leaderboard requests"" in Settings → Patchsu → Patch 2) or your own osu! API key (same place)."
-                    : @"Fetching top plays needs your online account or your own osu! API key (Settings → Patchsu → Patch 2). Sign in first.";
+                    ? @"Fetching top plays needs your online account. Sign in to it and turn on ""Use your online account for beatmap and leaderboard requests"" in Settings → Patchsu → Patch 2."
+                    : @"Fetching top plays needs your online account. Sign in first.";
             }
 
             return null;
         }
 
         /// <summary>
-        /// Asks osu! for the best plays (in the current mode) of the player named like the profile and adds them to the profile.
-        /// Your own plays go through the signed-in account (while a local profile is active, with "Use your online account…" on);
-        /// anybody else's need your own API key (<see cref="pickBanchoSource"/>). Beatmaps are downloaded with the signed-in account only.
+        /// Asks osu! for the best plays (in the current mode) of the signed-in player (when the profile has the same name) and adds them to the profile.
+        /// While a local profile is active, "Use your online account…" must be on.
         /// </summary>
         public void FetchBanchoTopPlays(Guid profileId)
         {
@@ -207,7 +192,7 @@ namespace osu.Game.LocalPriority
 
             if (cooldownLeft > TimeSpan.Zero)
             {
-                postBanchoMessage($@"Top plays can be fetched once every {BANCHO_FETCH_COOLDOWN_MINUTES} minutes, counted from when the last fetch finished. "
+                postBanchoMessage($@"Top plays have a {BanchoFetchCooldownText} cooldown, counted from when the last fetch finished. "
                                   + $@"Try again in {formatCooldown(cooldownLeft)}.");
                 return;
             }
@@ -256,11 +241,6 @@ namespace osu.Game.LocalPriority
                 {
                     notification.State = ProgressNotificationState.Cancelled;
                 }
-                catch (BanchoApiKeyRejectedException e)
-                {
-                    notification.Text = e.Message;
-                    notification.State = ProgressNotificationState.Cancelled;
-                }
                 catch (Exception e)
                 {
                     Logger.Error(e, $@"Patchsu: could not fetch the top plays of ""{profile.Name}"".");
@@ -279,15 +259,19 @@ namespace osu.Game.LocalPriority
         }
 
         /// <summary>
-        /// "7 minutes 5 seconds", "1 minute", "40 seconds" (whole seconds, rounded up).
+        /// "1 hour", "59 minutes 5 seconds", "1 minute", "40 seconds" (whole seconds, rounded up).
         /// </summary>
         private static string formatCooldown(TimeSpan left)
         {
             int total = Math.Max(1, (int)Math.Ceiling(left.TotalSeconds));
-            int minutes = total / 60;
+            int hours = total / 3600;
+            int minutes = (total % 3600) / 60;
             int seconds = total % 60;
 
             static string unit(int n, string name) => $@"{n} {name}{(n == 1 ? string.Empty : @"s")}";
+
+            if (hours > 0)
+                return minutes == 0 ? unit(hours, @"hour") : $@"{unit(hours, @"hour")} {unit(minutes, @"minute")}";
 
             if (minutes == 0)
                 return unit(seconds, @"second");
@@ -304,7 +288,7 @@ namespace osu.Game.LocalPriority
         /// <summary>
         /// The player's best plays in the mode, or null (with the notification closed / telling why) if there are none.
         /// </summary>
-        private async Task<List<SoloScoreInfo>?> fetchBanchoTopPlays(IBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, ProgressNotification notification,
+        private async Task<List<SoloScoreInfo>?> fetchBanchoTopPlays(AccountBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, ProgressNotification notification,
                                                                      CancellationToken token)
         {
             string name = profile.Name;
@@ -319,7 +303,7 @@ namespace osu.Game.LocalPriority
 
             notification.Text = $@"Found {user.Username} on osu!. Confirm the fetch...";
 
-            if (!await confirmBanchoFetch(source, user, profile, ruleset, token).ConfigureAwait(false))
+            if (!await confirmBanchoFetch(user, profile, ruleset, token).ConfigureAwait(false))
             {
                 notification.Text = $@"Top plays of {user.Username} not fetched.";
                 notification.State = ProgressNotificationState.Cancelled;
@@ -361,7 +345,7 @@ namespace osu.Game.LocalPriority
         /// <summary>
         /// Asks whether to go on now that the player is found (nothing else is sent before). Dismissing the dialog says no.
         /// </summary>
-        private async Task<bool> confirmBanchoFetch(IBanchoPlaySource source, APIUser user, LocalProfile profile, RulesetInfo ruleset, CancellationToken token)
+        private async Task<bool> confirmBanchoFetch(APIUser user, LocalProfile profile, RulesetInfo ruleset, CancellationToken token)
         {
             var dialogs = dialogOverlay;
 
@@ -369,9 +353,8 @@ namespace osu.Game.LocalPriority
                 return true;
 
             var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            string via = source is AccountBanchoPlaySource ? @"your signed-in account" : @"your osu! API key";
 
-            Schedule(() => dialogs.Push(new BanchoConfirmDialog(user.Username, profile.Name, ruleset.Name, via,
+            Schedule(() => dialogs.Push(new BanchoConfirmDialog(user.Username, profile.Name, ruleset.Name,
                 () => answer.TrySetResult(true), () => answer.TrySetResult(false))));
 
             await using (token.Register(() => answer.TrySetCanceled()))
@@ -381,7 +364,7 @@ namespace osu.Game.LocalPriority
         /// <summary>
         /// Adds the plays whose beatmaps are imported, then asks whether to download the others' beatmaps. Runs on the update thread.
         /// </summary>
-        private void prepareBanchoImport(IBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, List<SoloScoreInfo> plays, ProgressNotification notification,
+        private void prepareBanchoImport(AccountBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, List<SoloScoreInfo> plays, ProgressNotification notification,
                                          CancellationTokenSource cancellation, TaskCompletionSource<bool> done)
         {
             var run = new BanchoImportRun(source, profile, ruleset, plays, cancellation.Token, done);
@@ -407,7 +390,7 @@ namespace osu.Game.LocalPriority
                 return;
             }
 
-            // Beatmaps are only downloaded with the signed-in account (like osu!'s own downloads), never with the API key.
+            // Beatmaps are only downloaded while signed in.
             if (signedInAccount == null)
             {
                 run.NoAccount += missing.Count;
@@ -952,7 +935,7 @@ namespace osu.Game.LocalPriority
         /// <summary>
         /// Downloads one replay and imports it without a notification. The imported score's ID, or null.
         /// </summary>
-        private async Task<Guid?> downloadBanchoReplay(IBanchoPlaySource source, SoloScoreInfo play, CancellationToken token)
+        private async Task<Guid?> downloadBanchoReplay(AccountBanchoPlaySource source, SoloScoreInfo play, CancellationToken token)
         {
             string? file = await source.DownloadReplay(play, token).ConfigureAwait(false);
 
@@ -1044,7 +1027,7 @@ namespace osu.Game.LocalPriority
             /// <summary>
             /// Where the plays and their replays come from.
             /// </summary>
-            public readonly IBanchoPlaySource Source;
+            public readonly AccountBanchoPlaySource Source;
 
             public readonly LocalProfile Profile;
             public readonly RulesetInfo Ruleset;
@@ -1068,7 +1051,7 @@ namespace osu.Game.LocalPriority
             public int ReplaysAdded;
             public int ReplaysSkipped;
 
-            public BanchoImportRun(IBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, IReadOnlyList<SoloScoreInfo> plays, CancellationToken token,
+            public BanchoImportRun(AccountBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, IReadOnlyList<SoloScoreInfo> plays, CancellationToken token,
                                    TaskCompletionSource<bool> done)
             {
                 Source = source;
@@ -1105,13 +1088,13 @@ namespace osu.Game.LocalPriority
         /// </summary>
         private partial class BanchoConfirmDialog : PopupDialog
         {
-            public BanchoConfirmDialog(string username, string profileName, string rulesetName, string via, Action fetch, Action decline)
+            public BanchoConfirmDialog(string username, string profileName, string rulesetName, Action fetch, Action decline)
             {
                 Icon = FontAwesome.Solid.Trophy;
                 HeaderText = $@"Fetch the top plays of {username}?";
-                BodyText = $@"Adds up to {BANCHO_TOP_PLAYS} best plays ({rulesetName}) for ""{profileName}"" from account with same name, with the replays Bancho has, "
-                           + $@"through {via}. You'll be asked before any beatmap is downloaded. "
-                           + $@"Once this finishes, top plays can't be fetched again for {BANCHO_FETCH_COOLDOWN_MINUTES} minutes.";
+                BodyText = $@"Adds up to {BANCHO_TOP_PLAYS} best plays ({rulesetName}) for ""{profileName}"" from your signed-in account, with the replays Bancho has. "
+                           + @"You'll be asked before any beatmap is downloaded. "
+                           + $@"Once this finishes, top plays can't be fetched again for {BanchoFetchCooldownText}.";
 
                 Buttons = new PopupDialogButton[]
                 {

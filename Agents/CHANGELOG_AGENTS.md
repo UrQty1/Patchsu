@@ -1,5 +1,13 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-09 · 0002 "Fetch top plays": remove OAuth API key path, 1-hour cooldown
+
+- **0002** (`BanchoPlaySources.cs`, `BanchoRequestLimiter.cs`, `LocalProfileManager.BanchoImport.cs`, `LocalPrioritySection.cs`):
+  - Removed `ApiKeyBanchoPlaySource`, `BanchoApiKeyRejectedException`, `IBanchoPlaySource`, `LocalBanchoApiKeySettings`, `BanchoApiClientId`, `BanchoApiClientSecret`, `HasBanchoApiKey`, and `ApiKeySourceOverride`. "Fetch top plays" now only uses `AccountBanchoPlaySource` (your signed-in account when the profile name matches) and rejects other player names without sending requests.
+  - Increased `BANCHO_FETCH_COOLDOWN_MINUTES` from `10` to `60` (1 hour, persisted in `PatchsuSettings.json` as `LocalProfiles.TopPlaysFetchEndedAt`) and extended `formatCooldown` to format whole hours ("1 hour", "59 minutes 5 seconds", ...). Existing 1 req/s `BanchoRequestLimiter` stays in place.
+  - Tests: removed `BanchoApiKeySourceTest.cs`, updated `TestSceneBanchoTopPlays.cs` (`TestOtherPlayerRejected`, 1-hour wait checks) and `TestSceneProfileColours.cs` (2 settings groups).
+- Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs (`0001+0001a+0011`, `Vanilla+`, `mods-no-0005`, `0002+0004+0009`, `full-stack`). Tests on full stack: `test 0002` 87/87, `test opt` 1/1 + 12/12, `test all` `osu.Game.Rulesets.Osu.Tests` 204/204, `osu.Game.Tests` 491/493 (1 skipped `Generate1502044KiaiLoopOsz`, 1 unrelated pre-existing `PatchsuSettingsTest.TestWholeValues` failure from stale temp storage).
+
 ## 2026-12-09 · all patches: overlay + thin patch layout, `patchdev.py`, tests moved (v1.5)
 
 - **BREAKING (layout only, no game code change)**: every `Patchsu/patches/<id>-<Name>.patch` became a folder `Patchsu/patches/<id>-<Name>/`:

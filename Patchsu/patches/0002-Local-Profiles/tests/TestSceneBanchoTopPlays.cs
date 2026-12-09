@@ -122,10 +122,6 @@ namespace osu.Game.Tests.Visual.Navigation
 
                 // The signed-in account is the player named like the profile (their own plays go through it).
                 LocalPriorityPolicy.OnlineAccountUser = new APIUser { Id = 1234, Username = profile.Name };
-                manager.BanchoApiClientId.Value = string.Empty;
-                manager.BanchoApiClientSecret.Value = string.Empty;
-                manager.ApiKeySourceOverride = null;
-                apiKeySource = null;
                 manager.ResetBanchoFetchCooldown();
             });
 
@@ -323,14 +319,14 @@ namespace osu.Game.Tests.Visual.Navigation
             AddAssert("no wait while it runs", () => manager.BanchoFetchCooldownLeft, () => Is.EqualTo(TimeSpan.Zero));
             AddStep("yes, download", () => dialog()!.ChildrenOfType<PopupDialogOkButton>().Single().TriggerClick());
             AddUntilStep("replay downloaded", () => replayDownloads, () => Is.EqualTo(1));
-            AddUntilStep("wait started when it finished", () => manager.BanchoFetchCooldownLeft.TotalMinutes, () => Is.GreaterThan(9.9));
+            AddUntilStep("wait started when it finished", () => manager.BanchoFetchCooldownLeft.TotalMinutes, () => Is.GreaterThan(59.9));
             AddAssert("kept in PatchsuSettings.json", () => PatchsuSettings.Current.GetBindable("LocalProfiles", "TopPlaysFetchEndedAt", string.Empty).Value, () => Is.Not.Empty);
 
             AddStep("count requests from here", () => userLookups = 0);
             AddStep("fetch again", () => manager.FetchBanchoTopPlays(profile.Id));
             AddUntilStep("says when it can fetch again", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.SimpleNotification>()
-                                                                   .Any(n => n.Text.ToString().Contains("once every 10 minutes")
-                                                                                     && System.Text.RegularExpressions.Regex.IsMatch(n.Text.ToString(), @"Try again in (10 minutes|9 minutes \d+ seconds?)\.")));
+                                                                   .Any(n => n.Text.ToString().Contains("1 hour cooldown")
+                                                                                     && System.Text.RegularExpressions.Regex.IsMatch(n.Text.ToString(), @"Try again in (1 hour|59 minutes( \d+ seconds?)?)\.")));
             AddWaitStep("wait", 5);
             AddAssert("nothing sent", () => userLookups, () => Is.EqualTo(0));
             AddAssert("no confirmation", () => dialog(), () => Is.Null);
@@ -375,98 +371,17 @@ namespace osu.Game.Tests.Visual.Navigation
         [TearDown]
         public void ForgetAccount() => LocalPriorityPolicy.OnlineAccountUser = null;
 
-        private FakeApiKeySource? apiKeySource;
-
-        /// <summary>
-        /// Stands in for the osu! API reached with the user's own API key.
-        /// </summary>
-        private class FakeApiKeySource : IBanchoPlaySource
-        {
-            public int Users, Pages, Replays;
-            public Func<List<SoloScoreInfo>> Plays = null!;
-            public Func<string> Replay = null!;
-
-            public Task<APIUser?> GetUser(string name, osu.Game.Rulesets.RulesetInfo ruleset, CancellationToken token)
-            {
-                Interlocked.Increment(ref Users);
-                return Task.FromResult<APIUser?>(new APIUser { Id = 5678, Username = name });
-            }
-
-            public Task<List<SoloScoreInfo>?> GetBestPlays(int userId, osu.Game.Rulesets.RulesetInfo ruleset, int offset, int limit, CancellationToken token)
-            {
-                Interlocked.Increment(ref Pages);
-                return Task.FromResult<List<SoloScoreInfo>?>(Plays());
-            }
-
-            public Task<string?> DownloadReplay(SoloScoreInfo play, CancellationToken token)
-            {
-                Interlocked.Increment(ref Replays);
-                return Task.FromResult<string?>(Replay());
-            }
-        }
-
-        private void useApiKey()
-        {
-            AddStep("signed in as someone else, API key set", () =>
-            {
-                LocalPriorityPolicy.OnlineAccountUser = new APIUser { Id = 999, Username = "someone else" };
-                var date = new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero);
-                manager.ApiKeySourceOverride = apiKeySource = new FakeApiKeySource
-                {
-                    Plays = () => new List<SoloScoreInfo>
-                    {
-                        play(owned.MD5Hash, owned.OnlineID, owned.BeatmapSet!.OnlineID, 500_000, date),
-                        play(downloaded.Hash, downloaded.OnlineID, downloaded.SetID, 400_000, date.AddDays(1), hasReplay: true),
-                    },
-                    Replay = () => createReplay(date.AddDays(1)),
-                };
-                manager.BanchoApiClientId.Value = "12345";
-                manager.BanchoApiClientSecret.Value = "secret";
-            });
-        }
-
         [Test]
-        public void TestOtherPlayerNeedsApiKey()
+        public void TestOtherPlayerRejected()
         {
             AddStep("signed in as someone else", () => LocalPriorityPolicy.OnlineAccountUser = new APIUser { Id = 999, Username = "someone else" });
             AddStep("fetch", () => manager.FetchBanchoTopPlays(profile.Id));
-            AddUntilStep("says an API key is needed", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.SimpleNotification>()
-                                                                .Any(n => n.Text.ToString().Contains("isn't your signed-in osu! account")));
+            AddUntilStep("says it only works for your own account", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.SimpleNotification>()
+                                                                              .Any(n => n.Text.ToString().Contains("isn't your signed-in osu! account")
+                                                                                                && n.Text.ToString().Contains("only works for your own signed-in account")));
             AddWaitStep("wait", 5);
-            AddAssert("account asked nothing", () => scoreRequests, () => Is.EqualTo(0));
+            AddAssert("account asked nothing", () => (userLookups, scoreRequests), () => Is.EqualTo((0, 0)));
             AddAssert("no plays", profileScores, () => Is.EqualTo(0));
-        }
-
-        [Test]
-        public void TestOtherPlayerUsesApiKey()
-        {
-            useApiKey();
-            AddStep("fetch", () => manager.FetchBanchoTopPlays(profile.Id));
-            confirmFetch();
-            AddUntilStep("download asked", () => dialog()?.GetType().Name == "BanchoDownloadDialog");
-            AddStep("yes, download", () => dialog()!.ChildrenOfType<PopupDialogOkButton>().Single().TriggerClick());
-            AddUntilStep("both plays added", profileScores, () => Is.EqualTo(2));
-            AddUntilStep("replay through the API key", () => apiKeySource!.Replays, () => Is.EqualTo(1));
-            AddAssert("player and plays through the API key", () => (apiKeySource!.Users, apiKeySource.Pages), () => Is.EqualTo((1, 1)));
-            AddAssert("account asked for no plays or replays", () => (scoreRequests, replayDownloads), () => Is.EqualTo((0, 0)));
-            AddAssert("beatmap through the account", () => downloads, () => Is.EqualTo(1));
-            AddUntilStep("downloaded play has its replay", () => Game.Realm.Run(r =>
-                r.All<ScoreInfo>().AsEnumerable().Single(x => x.UserID == profile.UserId && !x.DeletePending && x.BeatmapInfo!.MD5Hash == downloaded.Hash).Files.Count > 0));
-        }
-
-        [Test]
-        public void TestApiKeyWithoutSignInSkipsBeatmaps()
-        {
-            useApiKey();
-            AddStep("go offline", () => ((DummyAPIAccess)API).SetState(APIState.Offline));
-            AddStep("fetch", () => manager.FetchBanchoTopPlays(profile.Id));
-            confirmFetch();
-            AddUntilStep("says beatmaps need signing in", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.ProgressNotification>()
-                                                                   .Any(n => n.CompletionText.ToString().Contains("1 skipped (sign in to download their beatmaps)")));
-            AddAssert("no download asked", () => dialog(), () => Is.Null);
-            AddAssert("owned play added", profileScores, () => Is.EqualTo(1));
-            AddAssert("nothing downloaded", () => downloads, () => Is.EqualTo(0));
-            AddStep("back online", () => ((DummyAPIAccess)API).SetState(APIState.Online));
         }
 
         [Test]
