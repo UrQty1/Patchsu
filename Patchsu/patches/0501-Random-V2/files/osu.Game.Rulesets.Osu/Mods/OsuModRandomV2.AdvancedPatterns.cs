@@ -7,7 +7,9 @@ using System.Globalization;
 using osu.Framework.Bindables;
 using osu.Framework.Utils;
 using osu.Game.Configuration;
+using osu.Game.LocalPriority;
 using osu.Game.Overlays.Settings;
+using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Objects;
@@ -156,7 +158,18 @@ namespace osu.Game.Rulesets.Osu.Mods
             return mask;
         }
 
-        public void PrepareForDifficultyPreview() => commitAutoRandomizedPatterns(explicitPatternSeed: 0, allowZero: false);
+        bool IRetrySeededMod.KeepSeedOnEarlyRetry
+        {
+            get
+            {
+                var setting = RandomV2Settings.GetKeepSeedOnEarlyRetry();
+                bool keep = setting.Value;
+                setting.UnbindAll();
+                return keep;
+            }
+        }
+
+        public void PrepareForDifficultyPreview() =>commitAutoRandomizedPatterns(explicitPatternSeed: 0, allowZero: false);
 
         /// <summary>
         /// Resolves any enabled Auto-randomize categories into concrete pattern bitmasks on this mod instance

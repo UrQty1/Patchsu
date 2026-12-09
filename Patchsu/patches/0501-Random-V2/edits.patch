@@ -2,6 +2,8 @@ Patchsu patch 501 (optional): RandomV2 (V2) mod separated from Ritsu mods (apply
 
 Standalone conversion mod for osu!standard with spacing, exponential curves, angle styles, pattern reshaping,
 hover previews and readable tooltip setting descriptions (0.7x score multiplier, matching osu!'s Random mod).
+Pause / fail menus get "Retry same seed", and Settings -> Patchsu -> "Patch 501. Random V2" keeps the seed on retries
+within 10 s of the first note (0001a's IRetrySeededMod).
 
 Modosu-derived files are GPL-3.0 (Modosu by Azuuryy, MOsu by p-720); see LICENCE-Modosu-RandomV2.txt.
 

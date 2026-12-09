@@ -1,5 +1,16 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-09 · 0001a / 0501: Random V2 "Retry same seed" and seed kept on early retries
+
+- **0001a** (`IBeatmapVariant.cs`, `Player.cs`, `PlayerLoader.cs`, `GameplayMenuOverlay.cs`):
+  - `IRetrySeededMod` (unused stub until now) gained `EARLY_RETRY_WINDOW` (10000 ms after the first hit object), `KeepSeedOnEarlyRetry` (default `false`) and `KeepRetryStateFrom(Mod)` (default `CopyFrom`).
+  - `Player.Restart(bool quickRestart, bool keepSeed)`; the old `Restart(bool)` forwards with `keepSeed: false`. On restart in solo play the player stores the gameplay clones that keep their rolled state (`KeptRetryMods`), `PlayerLoader.OnResuming` passes them to the next player (`RetrySeedSource`), and `Player.load` copies them onto its fresh clones. Song select mods are untouched, so going back and playing again rolls a new seed.
+  - `GameplayMenuOverlay.OnRetryKeepingSeed`: "Retry same seed" button (`YellowDarker`) under Retry in the pause and fail menus, only while an `IRetrySeededMod` is active in solo play (not replays, spectating or multiplayer).
+- **0501** (`OsuModRandomV2.AdvancedPatterns.cs`, new `osu.Game/LocalPriority/RandomV2Settings.cs`):
+  - Settings -> Patchsu -> "Patch 501. Random V2" -> "Keep seed on early retry" (default on, `PatchsuSettings.json` `RandomV2.KeepSeedOnEarlyRetry`). Any retry within 10 s of the first note keeps `Seed` and the auto-randomized pattern masks; later retries reroll unless "Retry same seed" is used.
+  - Tests: added `OsuModRandomV2RetrySeedTest.cs` (kept state gives identical positions and leaves the song select mod alone, setting default/off, headless `PlayerLoader` scene: Retry same seed / early quick retry keep the seed, late retry rerolls, late Retry same seed keeps, setting off rerolls, no button without a seeded mod).
+- Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs (`0001+0001a+0011`, `Vanilla+`, `mods-no-0005`, `0002+0004+0009`, `full-stack`). `test all` on full stack: `osu.Game.Rulesets.Osu.Tests` 224/224, `osu.Game.Tests` 495/496 (1 skipped `Generate1502044KiaiLoopOsz`).
+
 ## 2026-12-09 · 0001a / 0002 / 0501: mod settings lag fixes, RandomV2 Remove stacks & auto-randomize patterns
 
 - **0001a** (`ModSettingChangeTracker.cs`, `ModCustomisationPanel.cs`, `BeatmapDifficultyCache.cs`, `PlayerLoader.cs`, `IBeatmapVariant.cs`):

@@ -15,6 +15,8 @@ Patchsu patch 1a: shared Patchsu hooks, settings, colours and mod plumbing (appl
 - Fixes seeded-mod (IHasSeed) star rating mismatches by preventing BeatmapDifficultyCache from mutating unseeded cache keys
   and by updating BeatmapMetadataDisplay and BeatmapAttributeText from GameplayState.Mods during play.
 - Adds SkinComponentGroupAttribute and grouped sidebar sections in SkinEditor / SkinComponentToolbox.
+- Adds IRetrySeededMod retries: "Retry same seed" in the pause / fail menus (solo play with such a mod) and early retries
+  (within 10 s of the first hit object, if the mod asks) hand the previous play's rolled mod state to the next Player.
 
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
 index 5b37417499..60e4d3f27c 100644
@@ -1734,6 +1736,32 @@ index fedeadcb35..6a760a6551 100644
          }
  
          private partial class MetadataLineLabel : OsuSpriteText
+diff --git a/osu.Game/Screens/Play/GameplayMenuOverlay.cs b/osu.Game/Screens/Play/GameplayMenuOverlay.cs
+index db2de4aaf8..8c3d398499 100644
+--- a/osu.Game/Screens/Play/GameplayMenuOverlay.cs
++++ b/osu.Game/Screens/Play/GameplayMenuOverlay.cs
+@@ -43,6 +43,11 @@ public abstract partial class GameplayMenuOverlay : OverlayContainer, IKeyBindin
+ 
+         public Action? OnResume { get; init; }
+         public Action? OnRetry { get; init; }
++
++        /// <summary>
++        /// A retry that keeps the rolled state of seeded mods (<see cref="Rulesets.Mods.IRetrySeededMod"/>). Shown under Retry when set.
++        /// </summary>
++        public Action? OnRetryKeepingSeed { get; init; }
+         public Action? OnQuit { get; init; }
+ 
+         /// <summary>
+@@ -162,6 +167,9 @@ private void load(OsuColour colours, GameHost? host)
+             if (OnRetry != null)
+                 AddButton(GameplayMenuOverlayStrings.Retry, colours.YellowDark, () => OnRetry.Invoke());
+ 
++            if (OnRetryKeepingSeed != null)
++                AddButton(@"Retry same seed", colours.YellowDarker, () => OnRetryKeepingSeed.Invoke());
++
+             if (OnQuit != null)
+                 AddButton(GameplayMenuOverlayStrings.Quit, new Color4(170, 27, 39, 255), () => OnQuit.Invoke());
+ 
 diff --git a/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs b/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
 index 62d1220c50..ff15dea75e 100644
 --- a/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
@@ -1749,13 +1777,41 @@ index 62d1220c50..ff15dea75e 100644
                  }
              }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 084401c5dd..832b2723ec 100644
+index 084401c5dd..accf69e1ef 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -230,6 +230,15 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -111,6 +111,18 @@ public override bool RequiresPortraitOrientation
+ 
+         public int RestartCount;
+ 
++        /// <summary>
++        /// The previous play's copies of the <see cref="IRetrySeededMod"/>s that keep their rolled state on this retry (set by <see cref="PlayerLoader"/>).
++        /// </summary>
++        [CanBeNull]
++        public Mod[] RetrySeedSource;
++
++        /// <summary>
++        /// This play's copies of the <see cref="IRetrySeededMod"/>s that keep their rolled state on the retry it requested, if any.
++        /// </summary>
++        [CanBeNull]
++        public Mod[] KeptRetryMods { get; private set; }
++
+         /// <summary>
+         /// Whether the <see cref="HUDOverlay"/> is currently visible.
+         /// </summary>
+@@ -230,6 +242,24 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
          {
              var gameplayMods = Mods.Value.Select(m => m.DeepClone()).ToArray();
  
++            if (RetrySeedSource != null)
++            {
++                foreach (var mod in gameplayMods)
++                {
++                    if (mod is IRetrySeededMod seeded && RetrySeedSource.FirstOrDefault(m => m.GetType() == mod.GetType()) is Mod previous)
++                        seeded.KeepRetryStateFrom(previous);
++                }
++            }
++
 +            if (Configuration.PreparedByLoader)
 +            {
 +                for (int i = 0; i < gameplayMods.Length; i++)
@@ -1768,6 +1824,68 @@ index 084401c5dd..832b2723ec 100644
              if (gameplayMods.Any(m => m is UnknownMod))
              {
                  Logger.Log("Gameplay was started with an unknown mod applied.", level: LogLevel.Important);
+@@ -324,6 +354,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+                 {
+                     SaveReplay = Configuration.AllowUserInteraction ? async () => await prepareAndImportScoreAsync(true).ConfigureAwait(false) : null,
+                     OnRetry = Configuration.AllowUserInteraction ? () => Restart() : null,
++                    OnRetryKeepingSeed = Configuration.AllowUserInteraction && canRetryKeepingSeed ? () => Restart(false, true) : null,
+                     OnQuit = () => PerformExitWithConfirmation(),
+                 },
+             });
+@@ -524,6 +555,7 @@ private Drawable createOverlayComponents()
+                         OnResume = Resume,
+                         Retries = RestartCount,
+                         OnRetry = () => Restart(),
++                        OnRetryKeepingSeed = canRetryKeepingSeed ? () => Restart(false, true) : null,
+                         OnQuit = () => PerformExitWithConfirmation(),
+                     },
+                 },
+@@ -768,11 +800,19 @@ protected void SetGameplayStartTime(double time)
+         /// </summary>
+         /// <param name="quickRestart">Whether a quick restart was requested (skipping intro etc.).</param>
+         /// <returns>Whether this call resulted in a restart.</returns>
+-        public bool Restart(bool quickRestart = false)
++        public bool Restart(bool quickRestart = false) => Restart(quickRestart, false);
++
++        /// <inheritdoc cref="Restart(bool)"/>
++        /// <param name="quickRestart">Whether a quick restart was requested (skipping intro etc.).</param>
++        /// <param name="keepSeed">Whether every <see cref="IRetrySeededMod"/> keeps its rolled state ("Retry same seed").
++        /// Otherwise only those with <see cref="IRetrySeededMod.KeepSeedOnEarlyRetry"/> do, and only on an early retry.</param>
++        public bool Restart(bool quickRestart, bool keepSeed)
+         {
+             if (!Configuration.AllowRestart)
+                 return false;
+ 
++            KeptRetryMods = getKeptRetryMods(keepSeed);
++
+             isRestarting = true;
+ 
+             // at the point of restarting the track should either already be paused or the volume should be zero.
+@@ -785,6 +825,24 @@ public bool Restart(bool quickRestart = false)
+             return PerformExit(quickRestart);
+         }
+ 
++        /// <summary>
++        /// Whether the pause and fail menus offer "Retry same seed" (solo play with an <see cref="IRetrySeededMod"/>).
++        /// </summary>
++        private bool canRetryKeepingSeed => this is SoloPlayer && Configuration.AllowRestart && GameplayState.Mods.Any(m => m is IRetrySeededMod);
++
++        [CanBeNull]
++        private Mod[] getKeptRetryMods(bool keepSeed)
++        {
++            if (GameplayState == null || !canRetryKeepingSeed)
++                return null;
++
++            var hitObjects = GameplayState.Beatmap.HitObjects;
++            bool early = hitObjects.Count == 0 || GameplayClockContainer.CurrentTime < hitObjects[0].StartTime + IRetrySeededMod.EARLY_RETRY_WINDOW;
++
++            var kept = GameplayState.Mods.Where(m => m is IRetrySeededMod seeded && (keepSeed || (early && seeded.KeepSeedOnEarlyRetry))).ToArray();
++            return kept.Length > 0 ? kept : null;
++        }
++
+         /// <summary>
+         /// This delegate, when set, means the results screen has been queued to appear.
+         /// The display of the results screen may be delayed by any work being done in <see cref="PrepareScoreForResultsAsync"/>.
 diff --git a/osu.Game/Screens/Play/PlayerConfiguration.cs b/osu.Game/Screens/Play/PlayerConfiguration.cs
 index 00a5653970..dc4d4a3951 100644
 --- a/osu.Game/Screens/Play/PlayerConfiguration.cs
@@ -1785,7 +1903,7 @@ index 00a5653970..dc4d4a3951 100644
      }
  }
 diff --git a/osu.Game/Screens/Play/PlayerLoader.cs b/osu.Game/Screens/Play/PlayerLoader.cs
-index 4a1a08ba92..eb72c5a39d 100644
+index 4a1a08ba92..a4321403dd 100644
 --- a/osu.Game/Screens/Play/PlayerLoader.cs
 +++ b/osu.Game/Screens/Play/PlayerLoader.cs
 @@ -2,6 +2,7 @@
@@ -1804,9 +1922,15 @@ index 4a1a08ba92..eb72c5a39d 100644
  using osu.Game.Screens.Footer;
  using osu.Game.Screens.Menu;
  using osu.Game.Screens.Play.HUD;
-@@ -159,6 +161,9 @@ protected bool BackgroundBrightnessReduction
+@@ -158,7 +160,15 @@ protected bool BackgroundBrightnessReduction
+         /// </summary>
          private bool playerConsumed;
  
++        /// <summary>
++        /// The mods whose rolled state the last player asked to keep for its retry (<see cref="Player.KeptRetryMods"/>).
++        /// </summary>
++        private Mod[]? keptRetryMods;
++
          private LogoTrackingContainer content = null!;
 +        private Container preparationContainer = null!;
 +        private int preparationsPending;
@@ -1814,7 +1938,7 @@ index 4a1a08ba92..eb72c5a39d 100644
          private IDisposable? logoTracking;
  
          private bool hideOverlays;
-@@ -209,6 +214,12 @@ private void load(SessionStatics sessionStatics, OsuConfigManager config, IAPIPr
+@@ -209,6 +219,12 @@ private void load(SessionStatics sessionStatics, OsuConfigManager config, IAPIPr
  
              InternalChildren = new Drawable[]
              {
@@ -1827,7 +1951,11 @@ index 4a1a08ba92..eb72c5a39d 100644
                  new ScrollAdjustsVolume(),
                  (content = new LogoTrackingContainer
                  {
-@@ -402,6 +413,7 @@ public override void OnResuming(ScreenTransitionEvent e)
+@@ -399,9 +415,11 @@ public override void OnResuming(ScreenTransitionEvent e)
+             endHighPerformance();
+ 
+             // prepare for a retry.
++            keptRetryMods = CurrentPlayer.KeptRetryMods;
              CurrentPlayer = null;
              playerConsumed = false;
              cancelLoad();
@@ -1835,7 +1963,7 @@ index 4a1a08ba92..eb72c5a39d 100644
  
              sampleRestart.Play();
  
-@@ -424,11 +436,13 @@ public override void OnSuspending(ScreenTransitionEvent e)
+@@ -424,11 +442,13 @@ public override void OnSuspending(ScreenTransitionEvent e)
  
              lowPassFilter?.RemoveAndDisposeImmediately();
              highPassFilter?.RemoveAndDisposeImmediately();
@@ -1849,7 +1977,7 @@ index 4a1a08ba92..eb72c5a39d 100644
              ContentOut();
  
              quickRestartBlackLayer?.FadeOut(100, Easing.OutQuint).Expire();
-@@ -509,6 +523,9 @@ protected override void Update()
+@@ -509,6 +529,9 @@ protected override void Update()
              if (!this.IsCurrentScreen())
                  return;
  
@@ -1859,7 +1987,7 @@ index 4a1a08ba92..eb72c5a39d 100644
              MetadataInfo.UserBlocked = !ReadyForGameplay && CurrentPlayer?.LoadState == LoadState.Ready;
  
              // We need to perform this check here rather than in OnHover as any number of children of VisualSettings
-@@ -551,18 +568,121 @@ private void prepareNewPlayer()
+@@ -551,18 +574,122 @@ private void prepareNewPlayer()
              if (!this.IsCurrentScreen())
                  return;
  
@@ -1870,6 +1998,7 @@ index 4a1a08ba92..eb72c5a39d 100644
 +            CurrentPlayer.Configuration.PreparedByLoader = true;
              CurrentPlayer.RestartCount = restartCount++;
              CurrentPlayer.PrepareLoaderForRestart = prepareForRestart;
++            CurrentPlayer.RetrySeedSource = keptRetryMods;
  
 -            LoadTask = LoadComponentAsync(CurrentPlayer, _ =>
 +            LoadTask = LoadComponentAsync(CurrentPlayer, loadedPlayer =>
@@ -1984,7 +2113,7 @@ index 4a1a08ba92..eb72c5a39d 100644
          protected virtual void OnPlayerLoaded()
          {
          }
-@@ -680,6 +800,8 @@ private void pushWhenLoaded()
+@@ -680,6 +807,8 @@ private void pushWhenLoaded()
                  !playerConsumed
                  // don't push unless the player is completely loaded
                  && CurrentPlayer?.LoadState == LoadState.Ready
@@ -1993,7 +2122,7 @@ index 4a1a08ba92..eb72c5a39d 100644
                  // don't push unless the player is ready to start gameplay
                  && ReadyForGameplay;
  
-@@ -757,6 +879,9 @@ protected override void Dispose(bool isDisposing)
+@@ -757,6 +886,9 @@ protected override void Dispose(bool isDisposing)
  
              if (isDisposing)
              {
