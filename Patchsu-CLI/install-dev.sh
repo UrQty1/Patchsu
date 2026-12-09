@@ -7,5 +7,6 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 go generate ./internal/bundle
-go build -ldflags "-X main.Version=1.3" -o Patchsu-CLI .
+version=$(sed -n 's/^var Version = "\(.*\)"/\1/p' main.go)
+go build -ldflags "-X main.Version=$version" -o Patchsu-CLI .
 echo "Built Patchsu-CLI/Patchsu-CLI (uses ../Patchsu/patches; built-in copy of them too)"

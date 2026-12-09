@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/download"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/manifest"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/download"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/manifest"
 )
 
 // Repo is the GitHub repository that publishes patch releases.
-const Repo = "PorkingMane/Patchsu"
+const Repo = "UrQty1/Patchsu"
 
 // Asset names in a patch release.
 const (
@@ -45,7 +45,7 @@ type Source struct {
 	// Origin says where it came from: "builtin", "branch" (the repo's main branch), "github" (a patch release),
 	// "cache" or "local".
 	Origin string
-	// Dir holds the .patch files once they're available (always set for "local" and "cache";
+	// Dir holds the patches (.patch files and patch folders) once they're available (always set for "local" and "cache";
 	// for "builtin" after Ensure has unpacked them).
 	Dir string
 
@@ -77,9 +77,9 @@ func (s *Source) Describe() string {
 	return "release " + s.Tag
 }
 
-// PatchPath returns the path of a patch file. Only valid after Ensure.
+// PatchPath returns the path of a patch: its .patch file or its patch folder. Only valid after Ensure.
 func (s *Source) PatchPath(id string) string {
-	return filepath.Join(s.Dir, s.Manifest.Patch(id).File)
+	return filepath.Join(s.Dir, filepath.FromSlash(s.Manifest.Patch(id).Entry()))
 }
 
 // NeedsDownload reports whether Ensure will download patches.zip.
@@ -109,7 +109,7 @@ func Open(ctx context.Context, local, tag string, builtin fs.FS, cacheDir string
 	return Find(ctx, tag, cacheDir)
 }
 
-// FromFS uses the patches built into the CLI (patches.meta.json + *.patch). They're unpacked into the data
+// FromFS uses the patches built into the CLI (patches.meta.json + .patch files / patch folders). They're unpacked into the data
 // folder by Ensure, at the start of the build. The tag is "builtin-" + a hash of the patches.
 func FromFS(fsys fs.FS) (*Source, error) {
 	data, err := fs.ReadFile(fsys, MetaFile)
@@ -122,13 +122,12 @@ func FromFS(fsys fs.FS) (*Source, error) {
 	}
 	all := sha256.New()
 	for i := range m.Patches {
-		b, err := fs.ReadFile(fsys, m.Patches[i].File)
+		sum, err := PatchHash(fsys, m.Patches[i].Entry())
 		if err != nil {
 			return nil, fmt.Errorf("built-in patch %s: %w", m.Patches[i].ID, err)
 		}
-		sum := sha256.Sum256(b)
-		m.Patches[i].SHA256 = hex.EncodeToString(sum[:])
-		all.Write(sum[:])
+		m.Patches[i].SHA256 = sum
+		all.Write([]byte(sum))
 	}
 	tag := "builtin-" + hex.EncodeToString(all.Sum(nil))[:12]
 	m.Release = tag
@@ -215,11 +214,7 @@ func (s *Source) unpack(cacheDir string) error {
 		return err
 	}
 	for _, p := range s.Manifest.Patches {
-		b, err := fs.ReadFile(s.builtin, p.File)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(patchDir, filepath.Base(p.File)), b, 0o644); err != nil {
+		if err := copyPatch(s.builtin, p.Entry(), patchDir); err != nil {
 			return err
 		}
 	}
@@ -264,7 +259,7 @@ func FromDir(dir string) (*Source, error) {
 	return s, s.verify()
 }
 
-// BuildManifest makes a manifest from dir/patches.meta.json plus the SHA-256 of every patch file in dir.
+// BuildManifest makes a manifest from dir/patches.meta.json plus the SHA-256 of every patch in dir (PatchHash).
 func BuildManifest(dir, tag string) (*manifest.Manifest, error) {
 	data, err := os.ReadFile(filepath.Join(dir, MetaFile))
 	if err != nil {
@@ -275,8 +270,9 @@ func BuildManifest(dir, tag string) (*manifest.Manifest, error) {
 		return nil, err
 	}
 	m.Release = tag
+	fsys := os.DirFS(dir)
 	for i := range m.Patches {
-		sum, err := download.SHA256File(filepath.Join(dir, m.Patches[i].File))
+		sum, err := PatchHash(fsys, m.Patches[i].Entry())
 		if err != nil {
 			return nil, fmt.Errorf("patch %s: %w", m.Patches[i].ID, err)
 		}
@@ -285,16 +281,16 @@ func BuildManifest(dir, tag string) (*manifest.Manifest, error) {
 	return m, nil
 }
 
-// verify checks that every patch file exists and matches its hash.
+// verify checks that every patch exists and matches its hash.
 func (s *Source) verify() error {
+	fsys := os.DirFS(s.Dir)
 	for _, p := range s.Manifest.Patches {
-		path := filepath.Join(s.Dir, p.File)
-		sum, err := download.SHA256File(path)
+		sum, err := PatchHash(fsys, p.Entry())
 		if err != nil {
 			return fmt.Errorf("patch %s: %w", p.ID, err)
 		}
 		if p.SHA256 != "" && !strings.EqualFold(sum, p.SHA256) {
-			return fmt.Errorf("patch %s (%s) doesn't match the checksum in the manifest", p.ID, p.File)
+			return fmt.Errorf("patch %s (%s) doesn't match the checksum in the manifest", p.ID, p.Entry())
 		}
 	}
 	return nil
@@ -402,7 +398,7 @@ func findOnline(ctx context.Context, tag, cacheDir string) (*Source, error) {
 	return &Source{Manifest: m, Tag: pick.Tag, Origin: "github", Published: pick.Published, patchesURL: pa.URL, patchesSize: pa.Size}, nil
 }
 
-// cached release layout: <cacheDir>/<tag>/manifest.json + <cacheDir>/<tag>/patches/*.patch + .complete marker
+// cached release layout: <cacheDir>/<tag>/manifest.json + <cacheDir>/<tag>/patches/<entry> + .complete marker
 func loadCached(dir string) (*Source, error) {
 	if _, err := os.Stat(filepath.Join(dir, ".complete")); err != nil {
 		return nil, err
@@ -482,7 +478,7 @@ func (s *Source) Ensure(ctx context.Context, cacheDir string, progress download.
 		return err
 	}
 	patchDir := filepath.Join(dir, "patches")
-	if err := download.Unzip(zipPath, patchDir, true); err != nil {
+	if err := download.Unzip(zipPath, patchDir, false); err != nil {
 		return fmt.Errorf("unpacking %s: %w", PatchesAsset, err)
 	}
 	os.Remove(zipPath)

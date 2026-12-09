@@ -43,7 +43,7 @@ if /i "%~1"=="uninstall" goto :uninstall
 where git >nul 2>&1 || (echo Error: git is not installed or not on PATH.& exit /b 1)
 where dotnet >nul 2>&1 || (echo Error: dotnet is not installed or not on PATH.& exit /b 1)
 if not exist "%REPO_DIR%\.git" (echo Error: expected the osu! git checkout at "%REPO_DIR%".& exit /b 1)
-if not exist "%PATCH_DIR%\*.patch" (echo Error: no patches found in "%PATCH_DIR%".& exit /b 1)
+if not exist "%PATCH_DIR%\patches.meta.json" (echo Error: no patches.meta.json found in "%PATCH_DIR%".& exit /b 1)
 
 echo ==^> Preparing a clean copy of the current commit in "%SRC_DIR%"
 if not exist "%WORK_DIR%" mkdir "%WORK_DIR%"
@@ -55,14 +55,32 @@ pushd "%SRC_DIR%"
 git config user.name "patchsu"
 git config user.email "patchsu@localhost"
 
-for %%P in ("%PATCH_DIR%\*.patch") do (
-    echo ==^> Applying %%~nxP
-    rem Plain apply first; if the code moved (newer osu! checkout), retry as a 3-way merge against the original base.
-    git apply --whitespace=nowarn "%%~fP" 2>nul || git apply --3way --whitespace=nowarn "%%~fP"
-    if errorlevel 1 (
-        echo Error: %%~nxP does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code.
-        popd
-        exit /b 1
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "(Get-Content -Raw '%PATCH_DIR%\patches.meta.json' | ConvertFrom-Json).patches | ForEach-Object { if ($_.dir) { $_.dir } else { $_.file } }"`) do (
+    echo ==^> Applying %%P
+    if exist "%PATCH_DIR%\%%P\" (
+        if exist "%PATCH_DIR%\%%P\files\" (
+            xcopy /e /i /y /q "%PATCH_DIR%\%%P\files\*" "%SRC_DIR%\" >nul
+            if errorlevel 1 (
+                echo Error: failed to copy overlay files for %%P.
+                popd
+                exit /b 1
+            )
+        )
+        if exist "%PATCH_DIR%\%%P\edits.patch" (
+            git apply --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch" 2>nul || git apply --3way --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch"
+            if errorlevel 1 (
+                echo Error: %%P\edits.patch does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code.
+                popd
+                exit /b 1
+            )
+        )
+    ) else (
+        git apply --whitespace=nowarn "%PATCH_DIR%\%%P" 2>nul || git apply --3way --whitespace=nowarn "%PATCH_DIR%\%%P"
+        if errorlevel 1 (
+            echo Error: %%P does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code.
+            popd
+            exit /b 1
+        )
     )
 )
 

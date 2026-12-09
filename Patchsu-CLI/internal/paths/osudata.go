@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // OsuData is osu!lazer's data folder (beatmaps, scores, skins) and the folder that holds it. Patchsu-CLI only puts

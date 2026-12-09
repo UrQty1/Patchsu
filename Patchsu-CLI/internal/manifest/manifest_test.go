@@ -27,23 +27,23 @@ func TestEnablePullsInNeeds(t *testing.T) {
 	m := load(t)
 	s := m.NewSelection()
 	added := m.Enable(s, "0009")
-	if want := []string{"0002"}; !reflect.DeepEqual(added, want) {
+	if want := []string{"0001a", "0002"}; !reflect.DeepEqual(added, want) {
 		t.Fatalf("added %v, want %v", added, want)
 	}
-	if got := m.IDs(s); !reflect.DeepEqual(got, []string{"0001", "0002", "0009"}) {
+	if got := m.IDs(s); !reflect.DeepEqual(got, []string{"0001", "0001a", "0002", "0009"}) {
 		t.Fatalf("selection %v", got)
 	}
 }
 
 func TestDisableRemovesDependents(t *testing.T) {
 	m := load(t)
-	s := m.PresetSelection(m.Preset("Local play"))
+	s := m.PresetSelection(m.Preset("Patchsu"))
 	removed := m.Disable(s, "0005")
 	if len(removed) != 0 {
-		t.Fatalf("removed %v, want nothing (0500 / 0501 don't need 0005)", removed)
+		t.Fatalf("removed %v, want nothing (0500 doesn't need 0005)", removed)
 	}
 	removed = m.Disable(s, "0002")
-	if want := []string{"0004", "0009"}; !reflect.DeepEqual(removed, want) {
+	if want := []string{"0002b", "0004", "0009"}; !reflect.DeepEqual(removed, want) {
 		t.Fatalf("removed %v, want %v", removed, want)
 	}
 	if m.Disable(s, "0001") != nil || !s["0001"] {
@@ -54,33 +54,26 @@ func TestDisableRemovesDependents(t *testing.T) {
 func TestMissing(t *testing.T) {
 	m := load(t)
 	s := m.NewSelection()
-	if got := m.Missing(s, "0004"); !reflect.DeepEqual(got, []string{"0002"}) {
+	if got := m.Missing(s, "0004"); !reflect.DeepEqual(got, []string{"0001a", "0002"}) {
 		t.Fatalf("missing %v", got)
 	}
-	if got := m.Missing(s, "0003"); len(got) != 0 {
-		t.Fatalf("0003 should need nothing beyond 0001, got %v", got)
+	if got := m.Missing(s, "0003"); !reflect.DeepEqual(got, []string{"0001a"}) {
+		t.Fatalf("0003 should need 0001a beyond 0001, got %v", got)
 	}
 }
 
 func TestPresets(t *testing.T) {
 	m := load(t)
 	want := map[string]string{
-		"Vanilla+": "0001 0003 0003b 0005 0006 0007 0010",
+		"Vanilla+": "0001 0001a 0003 0003b 0005 0006 0007 0010",
 	}
 	var all []string
 	for _, p := range m.ListPatches() {
 		all = append(all, p.ID)
 	}
-	want["Local play"] = strings.Join(all, " ") // every patch, whatever the release contains
-	if p := m.Preset("Custom server"); p == nil || !p.Server {
-		t.Fatal(`"Custom server" preset missing or not a server preset`)
-	} else if got := strings.Join(m.IDs(m.PresetSelection(p)), " "); got != want["Vanilla+"] {
-		t.Errorf("Custom server = %s, want Vanilla+ plus the server's patches", got)
-	}
-	if p := m.Preset("Custom server + local play"); p == nil || !p.Server {
-		t.Fatal(`"Custom server + local play" preset missing or not a server preset`)
-	} else if got := strings.Join(m.IDs(m.PresetSelection(p)), " "); got != want["Local play"] {
-		t.Errorf("Custom server + local play = %s, want every patch plus the server's patches", got)
+	want["Patchsu"] = strings.Join(all, " ") // every patch, whatever the release contains
+	if !strings.Contains(want["Patchsu"], "0011") {
+		t.Errorf("Patchsu preset missing 0011: %s", want["Patchsu"])
 	}
 	for name, ids := range want {
 		p := m.Preset(name)
@@ -103,7 +96,7 @@ func TestResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(added, []string{"0002"}) {
+	if !reflect.DeepEqual(added, []string{"0001a", "0002"}) {
 		t.Fatalf("added %v", added)
 	}
 	if !s["0001"] {
@@ -120,11 +113,33 @@ func TestValidation(t *testing.T) {
 		`{"osuCommit":"x","patches":[{"id":"a","file":"a","needs":["zz"]}]}`,
 		`{"osuCommit":"x","patches":[{"id":"a","file":"a"}],"presets":[{"name":"p","patches":["zz"]}]}`,
 		`{"osuCommit":"x","patches":[{"id":"a","file":"a"},{"id":"a","file":"b"}]}`,
+		`{"osuCommit":"x","patches":[{"id":"a"}]}`,
 	}
 	for _, b := range bad {
 		if _, err := Parse([]byte(b)); err == nil {
 			t.Errorf("accepted %s", b)
 		}
+	}
+}
+
+// TestPatchEntry: a patch is a .patch file (legacy) or a patch folder; the folder wins when both are set.
+func TestPatchEntry(t *testing.T) {
+	m, err := Parse([]byte(`{"osuCommit":"x","patches":[{"id":"a","file":"a.patch"},{"id":"b","dir":"b-folder","needs":["a"]},` +
+		`{"id":"c","file":"c.patch","dir":"c-folder"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"a": "a.patch", "b": "b-folder", "c": "c-folder"} {
+		if got := m.Patch(id).Entry(); got != want {
+			t.Errorf("%s: entry %q, want %q", id, got, want)
+		}
+	}
+	data, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"dir": ""`) || strings.Contains(string(data), `"file": ""`) {
+		t.Errorf("empty file/dir written:\n%s", data)
 	}
 }
 
@@ -152,7 +167,7 @@ const serverManifest = `{"osuCommit":"x",
   {"name":"Custom server","patches":["0003"],"server":true}],
  "servers":[
   {"name":"Gatari","patches":["1000","1001"]},
-  {"name":"Torii","patches":["1010"]}]}`
+  {"name":"Ritsu","patches":["1010"]}]}`
 
 func TestServers(t *testing.T) {
 	m, err := Parse([]byte(serverManifest))
@@ -184,9 +199,9 @@ func TestServers(t *testing.T) {
 	if p := m.MatchPreset(m.PresetSelection(cs)); p == cs {
 		t.Fatal("a server preset without a server must not match")
 	}
-	m.SetServer(g, m.Server("Torii"))
-	if got := ids(g); got != "0001 0003 1010" || m.BuildName(g) != "Patchsu-Torii" {
-		t.Fatalf("switch to Torii = %s (%s)", got, m.BuildName(g))
+	m.SetServer(g, m.Server("Ritsu"))
+	if got := ids(g); got != "0001 0003 1010" || m.BuildName(g) != "Patchsu-Ritsu" {
+		t.Fatalf("switch to Ritsu = %s (%s)", got, m.BuildName(g))
 	}
 	m.SetServer(g, nil)
 	if got := ids(g); got != "0001 0003" {

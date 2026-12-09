@@ -9,10 +9,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/config"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/paths"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/release"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/config"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/paths"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/release"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // TestPickerFlow drives the picker with key presses and checks the notices. Set PATCHSU_SHOW=1 to print the screens.
@@ -33,8 +33,8 @@ func TestPickerFlow(t *testing.T) {
 	if v := show("start"); !strings.Contains(v, "‹ Vanilla+ ›") || !strings.Contains(v, "builds Patchsu") {
 		t.Fatal("first preset not selected")
 	}
-	// Cursor to 0004 (row 5, after 0003b) and select it: 0002 gets pulled in.
-	for i := 0; i < 5; i++ {
+	// Cursor starts on Preset row; 7 downs lands on 0004 (0001, 0001a, 0002, 0002b, 0003, 0003b, 0004) and pulls in 0002.
+	for i := 0; i < 7; i++ {
 		key("down")
 	}
 	key(" ")
@@ -42,7 +42,7 @@ func TestPickerFlow(t *testing.T) {
 		t.Fatalf("notice/custom missing:\n%s", v)
 	}
 	// Cursor to 0002 (row 2) and deselect: 0004 goes too.
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		key("k")
 	}
 	key(" ")
@@ -51,24 +51,12 @@ func TestPickerFlow(t *testing.T) {
 		t.Fatalf("disable notice / preset missing:\n%s", v)
 	}
 	key("tab")
-	if v := show("tab"); !strings.Contains(v, "‹ Local play ›") {
-		t.Fatalf("tab didn't move presets:\n%s", v)
+	if v := show("tab"); !strings.Contains(v, "‹ Patchsu ›") || !strings.Contains(v, "[x] 0011") {
+		t.Fatalf("tab didn't move to Patchsu preset:\n%s", v)
 	}
-	// Custom server: the published server (Mamestagram, 1000) is chosen and names the build.
-	key("tab")
-	// The server list sits above the patches, and the cursor stays on 0002.
-	if v := show("custom server"); !strings.Contains(v, "‹ Custom server ›") || !strings.Contains(v, "Servers available") ||
-		!strings.Contains(v, "(•) Mamestagram") || !strings.Contains(v, "builds Patchsu-Mamestagram") ||
-		!strings.Contains(v, "› [ ] 0002") || strings.Contains(v, "Mamestagram server") {
-		t.Fatalf("server preset / server list missing (or the server patch shown in the patches):\n%s", v)
-	}
-	if v := show("custom server"); strings.Index(v, "Servers available") > strings.Index(v, "Patches available") {
-		t.Fatalf("servers must come before the patches:\n%s", v)
-	}
-	// Back to a preset without servers: the server rows go, the cursor stays on 0002.
 	key("shift+tab")
-	if v := show("local play again"); strings.Contains(v, "Servers available") || !strings.Contains(v, "› [x] 0002") {
-		t.Fatalf("server list still shown or cursor moved:\n%s", v)
+	if v := show("vanilla+ again"); !strings.Contains(v, "‹ Vanilla+ ›") || !strings.Contains(v, "› [ ] 0002") {
+		t.Fatalf("shift+tab didn't return to Vanilla+:\n%s", v)
 	}
 }
 
@@ -101,10 +89,10 @@ func TestServerPicker(t *testing.T) {
   {"id":"0003","file":"3.patch","name":"Interface","needs":["0001"]},
   {"id":"0502","file":"502.patch","name":"More mods","needs":["0001"]},
   {"id":"1000","file":"g.patch","name":"Gatari connection","needs":["0001"]},
-  {"id":"1010","file":"t.patch","name":"Torii connection","needs":["0001"]}],
+  {"id":"1010","file":"t.patch","name":"Ritsu connection","needs":["0001"]}],
  "presets":[{"name":"Vanilla+","patches":["0003"]},{"name":"Local play","patches":"*"},
   {"name":"Custom server","patches":["0003"],"server":true}],
- "servers":[{"name":"Gatari","description":"osu!gatari","patches":["1000"]},{"name":"Torii","patches":["1010"]}]}`
+ "servers":[{"name":"Gatari","description":"osu!gatari","patches":["1000"]},{"name":"Ritsu","patches":["1010"]}]}`
 	fsys := fstest.MapFS{"patches.meta.json": {Data: []byte(meta)}}
 	for _, f := range []string{"1", "3", "502", "g", "t"} {
 		fsys[f+".patch"] = &fstest.MapFile{Data: []byte(f)}
@@ -119,12 +107,12 @@ func TestServerPicker(t *testing.T) {
 		t.Fatalf("server patches must not be in the list:\n%s", v)
 	}
 	press(m, "shift+tab") // from Vanilla+ back round to Custom server
-	if v = m.View(); !strings.Contains(v, "(•) Gatari") || !strings.Contains(v, "( ) Torii") || !strings.Contains(v, "builds Patchsu-Gatari") {
+	if v = m.View(); !strings.Contains(v, "(•) Gatari") || !strings.Contains(v, "( ) Ritsu") || !strings.Contains(v, "builds Patchsu-Gatari") {
 		t.Fatalf("Gatari not chosen:\n%s", v)
 	}
 	press(m, "s")
-	if v = m.View(); !strings.Contains(v, "(•) Torii") || !strings.Contains(v, "‹ Custom server ›") || m.buildName() != "Patchsu-Torii" {
-		t.Fatalf("s didn't switch to Torii:\n%s", v)
+	if v = m.View(); !strings.Contains(v, "(•) Ritsu") || !strings.Contains(v, "‹ Custom server ›") || m.buildName() != "Patchsu-Ritsu" {
+		t.Fatalf("s didn't switch to Ritsu:\n%s", v)
 	}
 	// The first row below the presets is Gatari: its description shows, and space picks it.
 	press(m, "down")
@@ -135,7 +123,7 @@ func TestServerPicker(t *testing.T) {
 	if v = m.View(); !strings.Contains(v, "(•) Gatari") || !strings.Contains(v, "‹ Custom server ›") || m.buildName() != "Patchsu-Gatari" {
 		t.Fatalf("space didn't pick Gatari:\n%s", v)
 	}
-	// Adding a patch (0502: past Torii, 0001 and 0003) keeps the server: Custom (from Custom server), still Patchsu-Gatari.
+	// Adding a patch (0502: past Ritsu, 0001 and 0003) keeps the server: Custom (from Custom server), still Patchsu-Gatari.
 	for i := 0; i < 4; i++ {
 		press(m, "down")
 	}
@@ -270,7 +258,7 @@ func typeText(m *model, s string) {
 // and the config is saved into a temporary file (the real Patchsu-CLI.json stays untouched).
 func newTestModel(t *testing.T, src *release.Source) *model {
 	t.Setenv("PATCHSU_CLI_CONFIG", filepath.Join(t.TempDir(), "Patchsu-CLI.json"))
-	m := &model{opts: Options{Version: "1.0", Prefix: filepath.Join(os.TempDir(), "patchsu-test-no-install")},
+	m := &model{opts: Options{Version: "1.5", Prefix: filepath.Join(os.TempDir(), "patchsu-test-no-install")},
 		info: sysinfo.Detect(), cfg: &config.Config{}, width: 100, height: 40}
 	m.Update(releaseMsg{src: src})
 	return m

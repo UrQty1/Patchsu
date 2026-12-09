@@ -1,0 +1,1760 @@
+diff --git a/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs b/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs
+index 3180661b0c..4ac94445f4 100644
+--- a/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs
++++ b/osu.Game/Graphics/Cursor/OsuContextMenuContainer.cs
+@@ -15,6 +15,8 @@ public partial class OsuContextMenuContainer : ContextMenuContainer
+ 
+         protected override Menu CreateMenu() => menu = new OsuContextMenu(true);
+ 
++        public bool IsMenuOpen => menu?.State == MenuState.Open;
++
+         public void CloseMenu()
+         {
+             menu.Close();
+diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
+index 1135b21114..e0c245cd84 100644
+--- a/osu.Game/Graphics/OsuIcon.cs
++++ b/osu.Game/Graphics/OsuIcon.cs
+@@ -25,6 +25,9 @@ public static class OsuIcon
+         public static IconUsage RulesetTaiko => get(OsuIconMapping.RulesetTaiko);
+ 
+         public static IconUsage Logo => get(OsuIconMapping.Logo);
++
++        // Patchsu: "Look for similar" (the Random V2 mod icon, embedded in osu.Game).
++        public static IconUsage LookForSimilar => get(OsuIconMapping.LookForSimilar);
+         public static IconUsage EditCircle => get(OsuIconMapping.EditCircle);
+         public static IconUsage LeftCircle => get(OsuIconMapping.LeftCircle);
+         public static IconUsage RightCircle => get(OsuIconMapping.RightCircle);
+@@ -218,6 +221,9 @@ private enum OsuIconMapping
+             [Description(@"Logo")]
+             Logo,
+ 
++            [Description(@"Patchsu/look-for-similar")]
++            LookForSimilar,
++
+             [Description(@"RulesetOsu")]
+             RulesetOsu,
+ 
+diff --git a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
+index e2330ef401..6d9880afae 100644
+--- a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
++++ b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
+@@ -105,6 +105,10 @@ private void updateText()
+                 case MenuItemType.Positive:
+                     text.Colour = colours.Green1;
+                     break;
++
++                case MenuItemType.External:
++                    text.Colour = colours.BlueLight;
++                    break;
+             }
+ 
+             hotkey.Hotkey = osuMenuItem?.Hotkey ?? default;
+diff --git a/osu.Game/Graphics/UserInterface/MenuItemType.cs b/osu.Game/Graphics/UserInterface/MenuItemType.cs
+index 051fc64bb5..3d39343685 100644
+--- a/osu.Game/Graphics/UserInterface/MenuItemType.cs
++++ b/osu.Game/Graphics/UserInterface/MenuItemType.cs
+@@ -13,5 +13,10 @@ public enum MenuItemType
+         /// Patchsu: green, for items that undo a destructive one (e.g. including a beatmap in PP again).
+         /// </summary>
+         Positive,
++
++        /// <summary>
++        /// Patchsu: light blue, for items that open an outside site.
++        /// </summary>
++        External,
+     }
+ }
+diff --git a/osu.Game/Graphics/UserInterface/OsuMenu.cs b/osu.Game/Graphics/UserInterface/OsuMenu.cs
+index 11d9000dfa..4647d4e7a2 100644
+--- a/osu.Game/Graphics/UserInterface/OsuMenu.cs
++++ b/osu.Game/Graphics/UserInterface/OsuMenu.cs
+@@ -63,6 +63,65 @@ protected override void Update()
+                 if (drawableItem is DrawableOsuMenuItem osuItem)
+                     osuItem.ShowCheckbox.Value = showCheckboxes;
+             }
++
++            updateSide();
++        }
++
++        /// <summary>
++        /// Patchsu: whether this submenu is shown to the left of the item that opened it.
++        /// </summary>
++        private bool openedLeft;
++
++        /// <summary>
++        /// Patchsu: the framework picks each submenu's side by itself (right, unless only the left fits), so a narrow submenu
++        /// opened from one that went left jumps back to the right over its parents. Keep going left while it fits there.
++        /// A submenu with nested items that leaves no room on its right for them (guessed as its own width) opens left from the start,
++        /// so the whole chain goes one way instead of the nested ones flipping back over it.
++        /// Only <see cref="Drawable.X"/> of this menu is moved, so the framework's own placement stays valid.
++        /// </summary>
++        private void updateSide()
++        {
++            if (State != MenuState.Open || Parent is not Container<Menu> submenuContainer || submenuContainer.Parent is not OsuMenu parentMenu
++                || parentMenu.Direction != Direction.Vertical)
++                return;
++
++            bool frameworkLeft = (submenuContainer.Origin & Anchor.x2) != 0;
++            float offset = 0;
++
++            if (!frameworkLeft && (parentMenu.openedLeft || hasNestedItems()))
++            {
++                DrawableMenuItem triggeringItem = null;
++
++                foreach (var item in parentMenu.ItemsContainer)
++                {
++                    if (item.State == MenuItemState.Selected)
++                    {
++                        triggeringItem = item;
++                        break;
++                    }
++                }
++
++                var inputManager = GetContainingInputManager();
++
++                if (triggeringItem != null && inputManager != null && triggeringItem.ToSpaceOfOtherDrawable(new Vector2(-DrawWidth, 0), inputManager).X > 0
++                    && (parentMenu.openedLeft
++                        || triggeringItem.ToSpaceOfOtherDrawable(new Vector2(triggeringItem.DrawWidth + DrawWidth * 2, 0), inputManager).X > inputManager.DrawWidth))
++                    offset = -(triggeringItem.DrawWidth + DrawWidth);
++            }
++
++            X = offset;
++            openedLeft = frameworkLeft || offset < 0;
++        }
++
++        private bool hasNestedItems()
++        {
++            foreach (var item in ItemsContainer)
++            {
++                if (item.Item.Items.Count > 0)
++                    return true;
++            }
++
++            return false;
+         }
+ 
+         protected override void AnimateOpen()
+@@ -122,7 +181,25 @@ protected override DrawableMenuItem CreateDrawableMenuItem(MenuItem item)
+             return new DrawableOsuMenuItem(item);
+         }
+ 
+-        protected override ScrollContainer<Drawable> CreateScrollContainer(Direction direction) => new OsuScrollContainer(direction);
++        protected override ScrollContainer<Drawable> CreateScrollContainer(Direction direction) => new MenuScrollContainer(direction);
++
++        /// <summary>
++        /// Patchsu: a half see-through scrollbar, so the submenu arrows under it stay visible.
++        /// </summary>
++        private partial class MenuScrollContainer : OsuScrollContainer
++        {
++            public MenuScrollContainer(Direction direction)
++                : base(direction)
++            {
++            }
++
++            protected override ScrollbarContainer CreateScrollbar(Direction direction)
++            {
++                var scrollbar = base.CreateScrollbar(direction);
++                scrollbar.Child.Alpha = 0.5f;
++                return scrollbar;
++            }
++        }
+ 
+         protected override Menu CreateSubMenu() => new OsuMenu(Direction.Vertical)
+         {
+diff --git a/osu.Game/Graphics/UserInterface/ShearedRangeSlider.cs b/osu.Game/Graphics/UserInterface/ShearedRangeSlider.cs
+index 417474cba3..588cc01f4e 100644
+--- a/osu.Game/Graphics/UserInterface/ShearedRangeSlider.cs
++++ b/osu.Game/Graphics/UserInterface/ShearedRangeSlider.cs
+@@ -15,6 +15,7 @@
+ using osu.Game.Overlays;
+ using osuTK;
+ using osuTK.Graphics;
++using osuTK.Input;
+ 
+ namespace osu.Game.Graphics.UserInterface
+ {
+@@ -170,6 +171,108 @@ protected override void LoadComplete()
+ 
+         protected virtual BoundSliderBar CreateBoundSlider(bool isUpper) => new BoundSliderBar(this, isUpper);
+ 
++        // Patchsu: right-clicking the bar brings the nub furthest from the cursor to it (holding keeps moving it).
++        // Middle-clicking resets the whole range.
++        private BoundSliderBar? rightClickTarget;
++
++        // same window the framework uses for left double-clicks.
++        private const double double_click_time = 250;
++
++        private BoundSliderBar? lastRightClickedNubSlider;
++        private double lastRightClickOnNubTime;
++
++        protected override bool OnMouseDown(MouseDownEvent e)
++        {
++            switch (e.Button)
++            {
++                case MouseButton.Middle:
++                    if (LowerBound.Disabled || UpperBound.Disabled)
++                        return true;
++
++                    LowerBound.SetDefault();
++                    UpperBound.SetDefault();
++                    return true;
++
++                case MouseButton.Right:
++                    if (!SliderContainer.ReceivePositionalInputAt(e.ScreenSpaceMousePosition))
++                        break;
++
++                    // like a left click, a right click on top of either nub doesn't move anything
++                    // (otherwise clicking twice in one spot would stack both nubs there),
++                    // but double right-clicking a nub resets it, like a left double-click does.
++                    // (the lower nub is drawn on top, so it wins where they overlap.)
++                    BoundSliderBar? clickedNubSlider = LowerBoundSlider.Nub.ScreenSpaceDrawQuad.Contains(e.ScreenSpaceMousePosition) ? LowerBoundSlider
++                        : UpperBoundSlider.Nub.ScreenSpaceDrawQuad.Contains(e.ScreenSpaceMousePosition) ? UpperBoundSlider
++                        : null;
++
++                    if (clickedNubSlider != null)
++                    {
++                        if (clickedNubSlider == lastRightClickedNubSlider && Time.Current - lastRightClickOnNubTime <= double_click_time)
++                        {
++                            if (!clickedNubSlider.Current.Disabled)
++                                clickedNubSlider.Current.SetDefault();
++
++                            lastRightClickedNubSlider = null;
++                        }
++                        else
++                        {
++                            lastRightClickedNubSlider = clickedNubSlider;
++                            lastRightClickOnNubTime = Time.Current;
++                        }
++
++                        return true;
++                    }
++
++                    float cursorX = e.ScreenSpaceMousePosition.X;
++                    float lowerDistance = Math.Abs(LowerBoundSlider.Nub.ScreenSpaceDrawQuad.Centre.X - cursorX);
++                    float upperDistance = Math.Abs(UpperBoundSlider.Nub.ScreenSpaceDrawQuad.Centre.X - cursorX);
++
++                    rightClickTarget = lowerDistance > upperDistance ? LowerBoundSlider : UpperBoundSlider;
++                    rightClickTarget.MoveTo(e.ScreenSpaceMousePosition, e.ShiftPressed);
++
++                    // the moved nub is now under the cursor: a quick second right-click resets it (as a left double-click would).
++                    lastRightClickedNubSlider = rightClickTarget;
++                    lastRightClickOnNubTime = Time.Current;
++                    return true;
++            }
++
++            return base.OnMouseDown(e);
++        }
++
++        // osu! enables right-button dragging (for absolute scrolling), so the drag has to be taken here:
++        // otherwise the nub under the cursor (the closest one) would start following it as well.
++        protected override bool OnDragStart(DragStartEvent e)
++        {
++            if (e.Button != MouseButton.Right)
++                return base.OnDragStart(e);
++
++            return rightClickTarget != null;
++        }
++
++        protected override void OnDrag(DragEvent e)
++        {
++            if (e.Button == MouseButton.Right)
++                rightClickTarget?.MoveTo(e.ScreenSpaceMousePosition, e.ShiftPressed);
++            else
++                base.OnDrag(e);
++        }
++
++        protected override void OnDragEnd(DragEndEvent e)
++        {
++            if (e.Button == MouseButton.Right)
++                rightClickTarget = null;
++            else
++                base.OnDragEnd(e);
++        }
++
++        protected override void OnMouseUp(MouseUpEvent e)
++        {
++            if (e.Button == MouseButton.Right)
++                rightClickTarget = null;
++
++            base.OnMouseUp(e);
++        }
++
+         protected partial class BoundSliderBar : ShearedSliderBar<double>
+         {
+             private readonly ShearedRangeSlider rangeSlider;
+@@ -273,6 +376,27 @@ protected override bool OnHover(HoverEvent e)
+                 base.OnHover(e);
+                 return true; // Make sure only one nub shows hover effect at once.
+             }
++
++            // Patchsu: right-button drags belong to the range slider (it moves the furthest nub).
++            protected override bool OnDragStart(DragStartEvent e) => e.Button != MouseButton.Right && base.OnDragStart(e);
++
++            /// <summary>
++            /// Patchsu: moves this nub to the given screen-space position as a user change (with the usual tick sound).
++            /// </summary>
++            public void MoveTo(Vector2 screenSpacePosition, bool snap)
++            {
++                if (Current.Disabled || Current is not BindableNumber<double> current)
++                    return;
++
++                float localX = ToLocalSpace(screenSpacePosition).X;
++                float proportion = Math.Clamp((localX - RangePadding) / UsableWidth, 0, 1);
++
++                double previous = current.Value;
++                current.SetProportional(proportion, snap ? KeyboardStep : 0);
++
++                if (current.Value != previous)
++                    OnUserChange(current.Value);
++            }
+         }
+     }
+ }
+diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
+index d4a258a307..7f85f4a176 100644
+--- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
++++ b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
+@@ -5,6 +5,8 @@
+ using System.Collections.Generic;
+ using System.Diagnostics;
+ using System.Linq;
++using System.Threading;
++using System.Threading.Tasks;
+ using osu.Framework.Allocation;
+ using osu.Framework.Bindables;
+ using osu.Framework.Development;
+@@ -46,6 +48,14 @@ public partial class LeaderboardManager : Component
+         [Resolved]
+         private RulesetStore rulesets { get; set; } = null!;
+ 
++        // Patchsu: used to calculate PP for scores that have none when sorting by PP.
++        [Resolved]
++        private BeatmapDifficultyCache? difficultyCache { get; set; }
++
++        private CancellationTokenSource? performanceCancellation;
++
++        private readonly Dictionary<string, double?> calculatedPerformance = new Dictionary<string, double?>();
++
+         /// <summary>
+         /// Fetch leaderboard content with the new criteria specified in the background.
+         /// On completion, <see cref="Scores"/> will be updated with the results from this call (unless a more recent call with a different criteria has completed).
+@@ -58,7 +68,15 @@ public void FetchWithCriteria(LeaderboardCriteria newCriteria, bool forceRefresh
+             if (!forceRefresh && CurrentCriteria?.Equals(newCriteria) == true && scores.Value?.FailState == null)
+                 return;
+ 
++            // Patchsu: the same leaderboard fetched again on purpose (a PP option changed, a new play): PP calculated for the PP sort may be outdated.
++            if (CurrentCriteria?.Equals(newCriteria) == true)
++            {
++                lock (calculatedPerformance)
++                    calculatedPerformance.Clear();
++            }
++
+             CurrentCriteria = newCriteria;
++            performanceCancellation?.Cancel();
+             localScoreSubscription?.Dispose();
+             inFlightOnlineRequest?.Cancel();
+             scores.Value = null;
+@@ -84,9 +102,6 @@ public void FetchWithCriteria(LeaderboardCriteria newCriteria, bool forceRefresh
+ 
+                 default:
+                 {
+-                    if (newCriteria.Sorting != LeaderboardSortMode.Score)
+-                        throw new NotSupportedException($@"Requesting online scores with a {nameof(LeaderboardSortMode)} other than {nameof(LeaderboardSortMode.Score)} is not supported");
+-
+                     if (!api.IsLoggedIn)
+                     {
+                         scores.Value = LeaderboardScores.Failure(LeaderboardFailState.NotLoggedIn);
+@@ -134,22 +149,25 @@ public void FetchWithCriteria(LeaderboardCriteria newCriteria, bool forceRefresh
+                         if (inFlightOnlineRequest != null && !newRequest.Equals(inFlightOnlineRequest))
+                             return;
+ 
+-                        var result = LeaderboardScores.Success
++                        var onlineScores = response.Scores.Select(s => s.ToScoreInfo(rulesets, newCriteria.Beatmap))
++                                                   .OrderByTotalScore()
++                                                   .Select((s, idx) =>
++                                                   {
++                                                       s.Position = idx + 1;
++                                                       return s;
++                                                   })
++                                                   .ToArray();
++                        var userScore = response.UserScore?.CreateScoreInfo(rulesets, newCriteria.Beatmap);
++                        inFlightOnlineRequest = null;
++
++                        // Patchsu: the online leaderboard is sorted here, so every sort works for it too.
++                        setSortedScores(newCriteria, onlineScores, sorted => LeaderboardScores.Success
+                         (
+-                            response.Scores.Select(s => s.ToScoreInfo(rulesets, newCriteria.Beatmap))
+-                                    .OrderByTotalScore()
+-                                    .Select((s, idx) =>
+-                                    {
+-                                        s.Position = idx + 1;
+-                                        return s;
+-                                    })
+-                                    .ToArray(),
++                            sorted,
+                             scoresRequested: newRequest.ScoresRequested,
+                             totalScores: response.ScoresCount,
+-                            response.UserScore?.CreateScoreInfo(rulesets, newCriteria.Beatmap)
+-                        );
+-                        inFlightOnlineRequest = null;
+-                        scores.Value = result;
++                            userScore
++                        ));
+                     };
+                     newRequest.Failure += ex =>
+                     {
+@@ -192,10 +210,96 @@ private void localScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? c
+                 }
+             }
+ 
+-            newScores = newScores.Detach().OrderByCriteria(CurrentCriteria.Sorting);
++            setSortedScores(CurrentCriteria, newScores.Detach().ToArray(),
++                sorted => LeaderboardScores.Success(sorted, scoresRequested: sorted.Length, totalScores: sorted.Length, null));
++        }
++
++        /// <summary>
++        /// Patchsu: sorts <paramref name="unsorted"/> by the criteria's sort (and direction) and publishes them.
++        /// When sorting by PP, scores without PP get it calculated first (in the background).
++        /// </summary>
++        private void setSortedScores(LeaderboardCriteria criteria, ScoreInfo[] unsorted, Func<ScoreInfo[], LeaderboardScores> createResult)
++        {
++            performanceCancellation?.Cancel();
++            performanceCancellation = null;
++
++            if (criteria.Sorting != LeaderboardSortMode.Performance || unsorted.All(s => s.PP != null))
++            {
++                scores.Value = createResult(unsorted.OrderByCriteria(criteria.Sorting, criteria.SortReversed).ToArray());
++                return;
++            }
++
++            var cancellationSource = performanceCancellation = new CancellationTokenSource();
++            var token = cancellationSource.Token;
++
++            Task.Run(() => fillPerformance(unsorted, token), token).ContinueWith(_ => Schedule(() =>
++            {
++                if (token.IsCancellationRequested || !ReferenceEquals(CurrentCriteria, criteria))
++                    return;
++
++                scores.Value = createResult(unsorted.OrderByCriteria(criteria.Sorting, criteria.SortReversed).ToArray());
++            }), CancellationToken.None);
++        }
++
++        private async Task fillPerformance(IEnumerable<ScoreInfo> scoresToFill, CancellationToken cancellationToken)
++        {
++            foreach (var score in scoresToFill.Where(s => s.PP == null))
++            {
++                cancellationToken.ThrowIfCancellationRequested();
++
++                if (Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(score))
++                {
++                    score.PP = null;
++                    continue;
++                }
++
++                string key = score.OnlineID > 0 ? $@"online:{score.OnlineID}" : $@"local:{score.ID}";
++
++                lock (calculatedPerformance)
++                {
++                    if (calculatedPerformance.TryGetValue(key, out double? known))
++                    {
++                        score.PP = known;
++                        continue;
++                    }
++                }
++
++                double? pp = null;
++
++                try
++                {
++                    var calculator = score.Ruleset.CreateInstance().CreatePerformanceCalculator();
+ 
+-            var newScoresArray = newScores.ToArray();
+-            scores.Value = LeaderboardScores.Success(newScoresArray, scoresRequested: newScoresArray.Length, totalScores: newScoresArray.Length, null);
++                    if (difficultyCache != null && calculator != null && score.BeatmapInfo != null)
++                    {
++                        var difficulty = await difficultyCache.GetDifficultyAsync(score.BeatmapInfo, score.Ruleset, score.Mods, cancellationToken).ConfigureAwait(false);
++
++                        if (difficulty?.DifficultyAttributes != null)
++                        {
++                            var result = await calculator.CalculateAsync(score, difficulty.Value.DifficultyAttributes, cancellationToken).ConfigureAwait(false);
++
++                            if (double.IsFinite(result.Total))
++                                pp = result.Total;
++                        }
++                    }
++                }
++                catch (OperationCanceledException)
++                {
++                    throw;
++                }
++                catch (Exception e)
++                {
++                    Logger.Log($@"Patchsu: could not calculate PP for leaderboard sorting: {e.Message}");
++                }
++
++                // The difficulty cache returns null (doesn't throw) when cancelled: never keep that as the score having no PP.
++                cancellationToken.ThrowIfCancellationRequested();
++
++                score.PP = pp;
++
++                lock (calculatedPerformance)
++                    calculatedPerformance[key] = pp;
++            }
+         }
+ 
+         protected override void Dispose(bool isDisposing)
+@@ -203,6 +307,7 @@ protected override void Dispose(bool isDisposing)
+             base.Dispose(isDisposing);
+ 
+             localScoreSubscription?.Dispose();
++            performanceCancellation?.Cancel();
+         }
+     }
+ 
+@@ -211,7 +316,8 @@ public record LeaderboardCriteria(
+         RulesetInfo? Ruleset,
+         BeatmapLeaderboardScope Scope,
+         Mod[]? ExactMods,
+-        LeaderboardSortMode Sorting = LeaderboardSortMode.Score
++        LeaderboardSortMode Sorting = LeaderboardSortMode.Score,
++        bool SortReversed = false
+     );
+ 
+     public record LeaderboardScores
+diff --git a/osu.Game/Online/Leaderboards/LeaderboardSortMode.cs b/osu.Game/Online/Leaderboards/LeaderboardSortMode.cs
+index 2f2418763d..50ae51be00 100644
+--- a/osu.Game/Online/Leaderboards/LeaderboardSortMode.cs
++++ b/osu.Game/Online/Leaderboards/LeaderboardSortMode.cs
+@@ -1,6 +1,7 @@
+ // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+ // See the LICENCE file in the repository root for full licence text.
+ 
++using System.ComponentModel;
+ using osu.Framework.Localisation;
+ using osu.Game.Localisation;
+ 
+@@ -11,6 +12,10 @@ public enum LeaderboardSortMode
+         [LocalisableDescription(typeof(BeatmapLeaderboardWedgeStrings), nameof(BeatmapLeaderboardWedgeStrings.Score))]
+         Score,
+ 
++        // Patchsu: sort by performance points (calculated locally for scores that have none).
++        [Description(@"PP")]
++        Performance,
++
+         [LocalisableDescription(typeof(BeatmapLeaderboardWedgeStrings), nameof(BeatmapLeaderboardWedgeStrings.Accuracy))]
+         Accuracy,
+ 
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index 948a5cf4de..d331c1fc8c 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -507,6 +507,9 @@ protected virtual void InitialiseFonts()
+             AddFont(Resources, @"Fonts/Noto/Noto-Hangul");
+             AddFont(Resources, @"Fonts/Noto/Noto-Thai");
+ 
++            // Patchsu icons are embedded in this assembly.
++            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
++
+             AddFont(Resources, @"Fonts/Venera/Venera-Light");
+             AddFont(Resources, @"Fonts/Venera/Venera-Bold");
+             AddFont(Resources, @"Fonts/Venera/Venera-Black");
+diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
+index e6ffc1ad5e..bc539fe9fb 100644
+--- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
++++ b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
+@@ -3,6 +3,7 @@
+ 
+ #nullable disable
+ 
++using System;
+ using osu.Framework.Allocation;
+ using osu.Framework.Audio;
+ using osu.Framework.Bindables;
+@@ -10,10 +11,14 @@
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Containers;
+ using osu.Framework.Graphics.Shapes;
++using osu.Framework.Graphics.Sprites;
+ using osu.Framework.Graphics.Transforms;
+ using osu.Framework.Input.Events;
++using osu.Framework.Screens;
+ using osu.Framework.Threading;
+ using osu.Game.Input.Bindings;
++using osu.Game.LocalPriority;
++using osu.Game.Screens.Play;
+ using osuTK.Graphics;
+ using osuTK.Input;
+ 
+@@ -73,12 +78,130 @@ private void load(NowPlayingOverlay music)
+         private IBindable<double> globalVolume;
+         private Container volumeDisplay;
+ 
++        // Patchsu: middle-clicking the button mutes (and unmutes) the music volume, right-clicking ducks the music.
++        private IBindable<double> trackVolume;
++        private double volumeBeforeMute = 1;
++        private bool mutedByButton;
++        private bool showingMuted;
++        private IDisposable duckOperation;
++        private readonly IBindable<bool> swapClicks = LocalInterfaceSettings.GetSwapMusicButtonClicks();
++
++        [Resolved(canBeNull: true)]
++        private MusicController musicController { get; set; }
++
++        [Resolved(canBeNull: true)]
++        private OsuGame game { get; set; }
++
+         protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+             globalVolume = audio.Volume.GetBoundCopy();
+             globalVolume.BindValueChanged(v => volumeBar.ResizeHeightTo((float)v.NewValue, 200, Easing.OutQuint), true);
++
++            trackVolume = audio.VolumeTrack.GetBoundCopy();
++            trackVolume.BindValueChanged(v =>
++            {
++                bool muted = v.NewValue == 0;
++
++                if (!muted)
++                    mutedByButton = false;
++
++                if (muted != showingMuted && StateContainer is INamedOverlayComponent named)
++                {
++                    showingMuted = muted;
++                    SetIcon(muted ? FontAwesome.Solid.VolumeMute : named.Icon);
++                }
++            }, true);
++
++            // don't carry the duck or the mute into gameplay (or a replay). Release them as soon as the player loader is pushed
++            // (before it warns about muted music), not on other screens that hide the toolbar (e.g. opening a score).
++            if (game?.ScreenStack != null)
++                game.ScreenStack.ScreenPushed += onScreenPushed;
++        }
++
++        private void onScreenPushed(IScreen lastScreen, IScreen newScreen)
++        {
++            if (newScreen is PlayerLoader)
++                releaseForGameplay();
++        }
++
++        private void releaseForGameplay()
++        {
++            setDucked(false);
++
++            if (mutedByButton)
++                audio.VolumeTrack.Value = volumeBeforeMute;
++        }
++
++        protected override bool OnMouseDown(MouseDownEvent e)
++        {
++            MouseButton button = e.Button;
++
++            // Patchsu settings can swap what middle and right click do.
++            if (swapClicks.Value && button is MouseButton.Middle or MouseButton.Right)
++                button = button == MouseButton.Middle ? MouseButton.Right : MouseButton.Middle;
++
++            switch (button)
++            {
++                case MouseButton.Middle:
++                    if (audio.VolumeTrack.Value > 0)
++                    {
++                        // muting and ducking replace each other.
++                        setDucked(false);
++                        volumeBeforeMute = audio.VolumeTrack.Value;
++                        audio.VolumeTrack.Value = 0;
++                        mutedByButton = true;
++                    }
++                    else
++                        audio.VolumeTrack.Value = volumeBeforeMute;
++
++                    return true;
++
++                case MouseButton.Right:
++                    if (duckOperation == null && audio.VolumeTrack.Value == 0)
++                        audio.VolumeTrack.Value = volumeBeforeMute;
++
++                    setDucked(duckOperation == null);
++                    return true;
++            }
++
++            return base.OnMouseDown(e);
++        }
++
++        private void setDucked(bool ducked)
++        {
++            if (ducked == (duckOperation != null))
++                return;
++
++            if (ducked)
++            {
++                duckOperation = musicController?.Duck(new DuckParameters
++                {
++                    DuckVolumeTo = 1,
++                    DuckDuration = 100,
++                    RestoreDuration = 100,
++                });
++            }
++            else
++            {
++                duckOperation.Dispose();
++                duckOperation = null;
++            }
++
++            // dim the icon and the volume bar while music is ducked.
++            float alpha = duckOperation != null ? 0.35f : 1;
++            IconContainer.FadeTo(alpha, 200, Easing.OutQuint);
++            volumeDisplay.FadeTo(alpha, 200, Easing.OutQuint);
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            base.Dispose(isDisposing);
++            duckOperation?.Dispose();
++
++            if (game?.ScreenStack != null)
++                game.ScreenStack.ScreenPushed -= onScreenPushed;
+         }
+ 
+         protected override bool OnKeyDown(KeyDownEvent e)
+diff --git a/osu.Game/Scoring/ScoreInfoExtensions.cs b/osu.Game/Scoring/ScoreInfoExtensions.cs
+index 9c60178e3b..d7dbc5b0fa 100644
+--- a/osu.Game/Scoring/ScoreInfoExtensions.cs
++++ b/osu.Game/Scoring/ScoreInfoExtensions.cs
+@@ -40,7 +40,17 @@ public static IEnumerable<ScoreInfo> OrderByTotalScore(this IEnumerable<ScoreInf
+         /// <param name="leaderboardSortMode">The attribute to sort the scores by.</param>
+         /// <returns>The given <paramref name="scores"/> ordered by the selected mode.</returns>
+         public static IEnumerable<ScoreInfo> OrderByCriteria(this IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
+-            => NoPerformanceMods.DemoteScores(orderByCriteriaCore(scores, leaderboardSortMode));
++            => OrderByCriteria(scores, leaderboardSortMode, false);
++
++        /// <summary>
++        /// Patchsu: orders by the selected <see cref="LeaderboardSortMode"/>, optionally in reverse.
++        /// </summary>
++        public static IEnumerable<ScoreInfo> OrderByCriteria(this IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode, bool reversed)
++        {
++            var ordered = orderByCriteriaCore(scores, leaderboardSortMode);
++            ordered = reversed ? ordered.Reverse() : ordered;
++            return NoPerformanceMods.DemoteScores(ordered);
++        }
+ 
+         private static IEnumerable<ScoreInfo> orderByCriteriaCore(IEnumerable<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
+         {
+@@ -49,6 +59,10 @@ private static IEnumerable<ScoreInfo> orderByCriteriaCore(IEnumerable<ScoreInfo>
+                 case LeaderboardSortMode.Score:
+                     return scores.OrderByDescending(s => s.TotalScore);
+ 
++                case LeaderboardSortMode.Performance:
++                    // scores without PP (it couldn't be calculated) go last.
++                    return scores.OrderByDescending(s => s.PP ?? -1).ThenByDescending(s => s.TotalScore);
++
+                 case LeaderboardSortMode.Accuracy:
+                     return scores.OrderByDescending(s => s.Accuracy).ThenByDescending(s => s.TotalScore);
+ 
+diff --git a/osu.Game/Screens/Play/GameplayState.cs b/osu.Game/Screens/Play/GameplayState.cs
+index be855e203b..28f778a90f 100644
+--- a/osu.Game/Screens/Play/GameplayState.cs
++++ b/osu.Game/Screens/Play/GameplayState.cs
+@@ -3,14 +3,22 @@
+ 
+ using System;
+ using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using System.Threading;
++using System.Threading.Tasks;
++using osu.Framework.Audio.Track;
+ using osu.Framework.Bindables;
++using osu.Framework.Graphics.Textures;
+ using osu.Game.Audio;
+ using osu.Game.Beatmaps;
+ using osu.Game.Rulesets;
++using osu.Game.Rulesets.Difficulty;
+ using osu.Game.Rulesets.Judgements;
+ using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
++using osu.Game.Skinning;
+ using osu.Game.Storyboards;
+ 
+ namespace osu.Game.Screens.Play
+@@ -116,5 +124,84 @@ public GameplayState(
+         public void ApplyResult(JudgementResult result) => lastJudgementResult.Value = result;
+ 
+         public void ApplySamples(ISampleInfo[] samples) => lastPlayedSamples.Value = samples;
++
++        private readonly Lock timedDifficultyAttributesLock = new Lock();
++        private Task<List<TimedDifficultyAttributes>>? timedDifficultyAttributesTask;
++        private readonly CancellationTokenSource timedDifficultyAttributesCancellation = new CancellationTokenSource();
++
++        /// <summary>
++        /// Patchsu: returns a single lazily started timed difficulty calculation shared across HUD components
++        /// (such as <see cref="HUD.PerformancePointsCounter"/> and <see cref="HUD.LiveStarRating"/>) for this play.
++        /// </summary>
++        internal Task<List<TimedDifficultyAttributes>> GetTimedDifficultyAttributesAsync(BeatmapDifficultyCache difficultyCache)
++        {
++            lock (timedDifficultyAttributesLock)
++            {
++                if (timedDifficultyAttributesTask == null)
++                {
++                    var clonedMods = Mods.Select(m => m.DeepClone()).ToArray();
++                    var gameplayWorkingBeatmap = new GameplayWorkingBeatmap(Beatmap);
++                    timedDifficultyAttributesTask = difficultyCache.GetTimedDifficultyAttributesAsync(gameplayWorkingBeatmap, Ruleset, clonedMods,
++                        timedDifficultyAttributesCancellation.Token);
++                }
++
++                return timedDifficultyAttributesTask;
++            }
++        }
++
++        /// <summary>
++        /// Patchsu: stops the shared timed difficulty calculation when the play is disposed (like <see cref="HUD.PerformancePointsCounter"/> used to).
++        /// </summary>
++        internal void CancelTimedDifficultyAttributes() => timedDifficultyAttributesCancellation.Cancel();
++
++        /// <summary>
++        /// Patchsu: binary-searches <paramref name="timedAttributes"/> for the last entry at or before <paramref name="time"/>
++        /// without allocating a search key.
++        /// </summary>
++        internal static DifficultyAttributes? FindTimedDifficultyAttributes(List<TimedDifficultyAttributes>? timedAttributes, double time)
++        {
++            if (timedAttributes == null || timedAttributes.Count == 0)
++                return null;
++
++            int low = 0;
++            int high = timedAttributes.Count - 1;
++
++            while (low <= high)
++            {
++                int mid = low + ((high - low) >> 1);
++
++                if (timedAttributes[mid].Time <= time)
++                    low = mid + 1;
++                else
++                    high = mid - 1;
++            }
++
++            return timedAttributes[high < 0 ? 0 : high].Attributes;
++        }
++
++        // TODO: This class shouldn't exist, but requires breaking changes to allow DifficultyCalculator to receive an IBeatmap.
++        private sealed class GameplayWorkingBeatmap : WorkingBeatmap
++        {
++            private readonly IBeatmap gameplayBeatmap;
++
++            public GameplayWorkingBeatmap(IBeatmap gameplayBeatmap)
++                : base(gameplayBeatmap.BeatmapInfo, null)
++            {
++                this.gameplayBeatmap = gameplayBeatmap;
++            }
++
++            public override IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken cancellationToken)
++                => gameplayBeatmap;
++
++            protected override IBeatmap GetBeatmap() => gameplayBeatmap;
++
++            public override Texture GetBackground() => throw new NotImplementedException();
++
++            protected override Track GetBeatmapTrack() => throw new NotImplementedException();
++
++            protected internal override ISkin GetSkin() => throw new NotImplementedException();
++
++            public override Stream GetStream(string storagePath) => throw new NotImplementedException();
++        }
+     }
+ }
+diff --git a/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs b/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
+index 25c1387220..8a52ca5faf 100644
+--- a/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
++++ b/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
+@@ -5,25 +5,19 @@
+ 
+ using System;
+ using System.Collections.Generic;
+-using System.IO;
+ using System.Linq;
+-using System.Threading;
+ using System.Threading.Tasks;
+ using JetBrains.Annotations;
+ using osu.Framework.Allocation;
+-using osu.Framework.Audio.Track;
+ using osu.Framework.Extensions;
+-using osu.Framework.Graphics.Textures;
+ using osu.Game.Beatmaps;
+ using osu.Game.Graphics.UserInterface;
+-using osu.Game.Rulesets;
+ using osu.Game.Rulesets.Difficulty;
+ using osu.Game.Rulesets.Judgements;
+ using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Objects;
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
+-using osu.Game.Skinning;
+ 
+ namespace osu.Game.Screens.Play.HUD
+ {
+@@ -40,8 +34,6 @@ public abstract partial class PerformancePointsCounter : RollingCounter<int>
+         [CanBeNull]
+         private List<TimedDifficultyAttributes> timedAttributes;
+ 
+-        private readonly CancellationTokenSource loadCancellationSource = new CancellationTokenSource();
+-
+         private JudgementResult lastJudgement;
+         private PerformanceCalculator performanceCalculator;
+         private ScoreInfo scoreInfo;
+@@ -58,17 +50,20 @@ private void load(BeatmapDifficultyCache difficultyCache)
+ 
+                 scoreInfo = new ScoreInfo(gameplayState.Score.ScoreInfo.BeatmapInfo, gameplayState.Score.ScoreInfo.Ruleset) { Mods = clonedMods };
+ 
+-                var gameplayWorkingBeatmap = new GameplayWorkingBeatmap(gameplayState.Beatmap);
+-                difficultyCache.GetTimedDifficultyAttributesAsync(gameplayWorkingBeatmap, gameplayState.Ruleset, clonedMods, loadCancellationSource.Token)
+-                               .ContinueWith(task => Schedule(() =>
+-                               {
+-                                   timedAttributes = task.GetResultSafely();
++                // Patchsu: share the timed difficulty calculation across HUD counters via GameplayState.
++                gameplayState.GetTimedDifficultyAttributesAsync(difficultyCache)
++                             .ContinueWith(task => Schedule(() =>
++                             {
++                                 if (IsDisposed)
++                                     return;
++
++                                 timedAttributes = task.GetResultSafely();
+ 
+-                                   IsValid = true;
++                                 IsValid = true;
+ 
+-                                   if (lastJudgement != null)
+-                                       onJudgementChanged(lastJudgement);
+-                               }), TaskContinuationOptions.OnlyOnRanToCompletion);
++                                 if (lastJudgement != null)
++                                     onJudgementChanged(lastJudgement);
++                             }), TaskContinuationOptions.OnlyOnRanToCompletion);
+             }
+         }
+ 
+@@ -107,16 +102,8 @@ private void onJudgementChanged(JudgementResult judgement)
+ 
+         [CanBeNull]
+         private DifficultyAttributes getAttributeAtTime(JudgementResult judgement)
+-        {
+-            if (timedAttributes == null || timedAttributes.Count == 0)
+-                return null;
+-
+-            int attribIndex = timedAttributes.BinarySearch(new TimedDifficultyAttributes(judgement.HitObject.GetEndTime(), null));
+-            if (attribIndex < 0)
+-                attribIndex = ~attribIndex - 1;
+-
+-            return timedAttributes[Math.Clamp(attribIndex, 0, timedAttributes.Count - 1)].Attributes;
+-        }
++            // Patchsu: zero-allocation manual binary search shared with LiveStarRating.
++            => GameplayState.FindTimedDifficultyAttributes(timedAttributes, judgement.HitObject.GetEndTime());
+ 
+         protected override void Dispose(bool isDisposing)
+         {
+@@ -127,33 +114,6 @@ protected override void Dispose(bool isDisposing)
+                 scoreProcessor.NewJudgement -= onJudgementChanged;
+                 scoreProcessor.JudgementReverted -= onJudgementChanged;
+             }
+-
+-            loadCancellationSource?.Cancel();
+-        }
+-
+-        // TODO: This class shouldn't exist, but requires breaking changes to allow DifficultyCalculator to receive an IBeatmap.
+-        private class GameplayWorkingBeatmap : WorkingBeatmap
+-        {
+-            private readonly IBeatmap gameplayBeatmap;
+-
+-            public GameplayWorkingBeatmap(IBeatmap gameplayBeatmap)
+-                : base(gameplayBeatmap.BeatmapInfo, null)
+-            {
+-                this.gameplayBeatmap = gameplayBeatmap;
+-            }
+-
+-            public override IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken cancellationToken)
+-                => gameplayBeatmap;
+-
+-            protected override IBeatmap GetBeatmap() => gameplayBeatmap;
+-
+-            public override Texture GetBackground() => throw new NotImplementedException();
+-
+-            protected override Track GetBeatmapTrack() => throw new NotImplementedException();
+-
+-            protected internal override ISkin GetSkin() => throw new NotImplementedException();
+-
+-            public override Stream GetStream(string storagePath) => throw new NotImplementedException();
+         }
+     }
+ }
+diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
+index 084401c5dd..fad096002f 100644
+--- a/osu.Game/Screens/Play/Player.cs
++++ b/osu.Game/Screens/Play/Player.cs
+@@ -157,6 +157,9 @@ public override bool RequiresPortraitOrientation
+         protected SkipOverlay SkipIntroOverlay { get; private set; }
+         private SkipOverlay skipOutroOverlay;
+ 
++        // Patchsu (0003): holds the skip button of the current break, if any.
++        private Container breakSkipContainer;
++
+         protected ScoreProcessor ScoreProcessor { get; private set; }
+ 
+         protected HealthProcessor HealthProcessor { get; private set; }
+@@ -518,6 +521,7 @@ private Drawable createOverlayComponents()
+                         RequestSkip = () => progressToResults(false),
+                         Alpha = 0
+                     },
++                    breakSkipContainer = new Container { RelativeSizeAxes = Axes.Both },
+                     DrawableRuleset.ResumeOverlay?.CreateProxy() ?? new Container(),
+                     PauseOverlay = new PauseOverlay
+                     {
+@@ -534,12 +538,54 @@ private Drawable createOverlayComponents()
+                 SkipIntroOverlay.Expire();
+                 skipOutroOverlay.Expire();
+             }
++            else if ((this is SoloPlayer || this is ReplayPlayer) && LocalPriority.LocalInterfaceSettings.GetSkipBreaks().Value)
++                breakTracker.CurrentPeriod.BindValueChanged(onBreakPeriodChanged);
+ 
+             return container;
+         }
+ 
+         protected virtual SkipOverlay CreateSkipOverlay(double startTime) => new SkipOverlay(startTime);
+ 
++        /// <summary>
++        /// How much of a break is left after skipping it.
++        /// </summary>
++        private const double break_skip_remaining_time = 3000;
++
++        private void onBreakPeriodChanged(ValueChangedEvent<Period?> period)
++        {
++            breakSkipContainer.Clear();
++
++            if (period.NewValue == null)
++                return;
++
++            double skipTarget = period.NewValue.Value.End - break_skip_remaining_time;
++
++            // same minimum the intro skip has.
++            if (skipTarget - GameplayClockContainer.CurrentTime < MasterGameplayClockContainer.MINIMUM_SKIP_TIME)
++                return;
++
++            // the overlay stops offering the skip MINIMUM_SKIP_TIME before the time it's given.
++            breakSkipContainer.Add(new SkipOverlay(skipTarget + MasterGameplayClockContainer.MINIMUM_SKIP_TIME)
++            {
++                RequestSkip = () =>
++                {
++                    if (GameplayClockContainer.CurrentTime >= skipTarget)
++                        return;
++
++                    samplePlaybackDisabled.Value = true;
++
++                    // frame stable playback ignores jumps over 500ms after gameplay start (outside of tests and debug builds),
++                    // so it's turned off for one frame, like SetGameplayStartTime() does.
++                    bool wasFrameStable = DrawableRuleset.FrameStablePlayback;
++                    DrawableRuleset.FrameStablePlayback = false;
++                    Seek(skipTarget);
++                    ScheduleAfterChildren(() => DrawableRuleset.FrameStablePlayback = wasFrameStable);
++
++                    updateSampleDisabledState();
++                }
++            });
++        }
++
+         private void onBreakTimeChanged(ValueChangedEvent<bool> isBreakTime)
+         {
+             updateGameplayState();
+@@ -1319,5 +1365,13 @@ private void fadeOut()
+         IBindable<bool> ISamplePlaybackDisabler.SamplePlaybackDisabled => samplePlaybackDisabled;
+ 
+         public IBindable<LocalUserPlayingState> PlayingState => playingState;
++
++        protected override void Dispose(bool isDisposing)
++        {
++            base.Dispose(isDisposing);
++
++            // Patchsu: the timed difficulty calculation is shared through GameplayState, so it is cancelled with the play.
++            GameplayState?.CancelTimedDifficultyAttributes();
++        }
+     }
+ }
+diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
+index 5aa3698e9e..6996afd09e 100644
+--- a/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
++++ b/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
+@@ -19,6 +19,17 @@ public class BeatmapCarouselFilterSorting : ICarouselFilter
+ 
+         private readonly Func<FilterCriteria> getCriteria;
+ 
++        // Patchsu: random sort. Each beatmap (set) gets a fixed pseudo-random key from the current seed, so the order
++        // stays put while filtering and newly imported maps slot in without reshuffling the rest.
++        private SortMode? lastSort;
++        private int shuffleSeed;
++
++        // compare() is static and every filter run sorts on its own thread, so the seed for the current run is kept per thread.
++        [ThreadStatic]
++        private static int randomSortSeed;
++
++        private static int randomKey(Guid id) => HashCode.Combine(randomSortSeed, id);
++
+         public BeatmapCarouselFilterSorting(Func<FilterCriteria> getCriteria)
+         {
+             this.getCriteria = getCriteria;
+@@ -28,6 +39,12 @@ public async Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, Cance
+         {
+             var criteria = getCriteria();
+ 
++            // Patchsu: pick a new shuffle each time "Random" is chosen; keep it while it stays chosen.
++            if (criteria.Sort == SortMode.Random && lastSort != SortMode.Random)
++                shuffleSeed = System.Random.Shared.Next();
++            lastSort = criteria.Sort;
++            randomSortSeed = shuffleSeed;
++
+             bool groupedSets = BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(criteria);
+ 
+             BeatmapItemsCount = items.Count();
+@@ -43,10 +60,11 @@ public async Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, Cance
+                         return compareDifficulty(ab, bb, criteria.Sort);
+ 
+                     // If we're grouping by sets, all fallback sorts need to be aggregates for the set.
+-                    return compare(ab, bb, criteria.Sort, aggregate: true);
++                    // Patchsu: a reversed sort flips the order of sets (difficulties inside a set stay ordered by star rating).
++                    return compare(ab, bb, criteria.Sort, aggregate: true) * (criteria.SortReversed ? -1 : 1);
+                 }
+ 
+-                return compare(ab, bb, criteria.Sort, aggregate: false);
++                return compare(ab, bb, criteria.Sort, aggregate: false) * (criteria.SortReversed ? -1 : 1);
+             })).ToList();
+         }, cancellationToken).ConfigureAwait(false);
+ 
+@@ -74,6 +92,13 @@ private static int compare(BeatmapInfo a, BeatmapInfo b, SortMode sort, bool agg
+                     comparison = OrdinalSortByCaseStringComparer.DEFAULT.Compare(a.BeatmapSet!.Metadata.Source, b.BeatmapSet!.Metadata.Source);
+                     break;
+ 
++                // Patchsu: like F2, shuffle whole sets when difficulties are grouped into sets, single difficulties otherwise.
++                case SortMode.Random:
++                    comparison = aggregate
++                        ? randomKey(a.BeatmapSet!.ID).CompareTo(randomKey(b.BeatmapSet!.ID))
++                        : randomKey(a.ID).CompareTo(randomKey(b.ID));
++                    break;
++
+                 case SortMode.Difficulty:
+                     comparison = a.StarRating.CompareTo(b.StarRating);
+                     break;
+diff --git a/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs b/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
+index b0741b58e2..9daacdc170 100644
+--- a/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
++++ b/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
+@@ -27,7 +27,7 @@ public partial class Header : CompositeDrawable
+             private FillFlowContainer leaderboardControls = null!;
+ 
+             private ShearedDropdown<BeatmapLeaderboardScope> scopeDropdown = null!;
+-            private ShearedDropdown<LeaderboardSortMode> sortDropdown = null!;
++            private ReversibleShearedDropdown<LeaderboardSortMode> sortDropdown = null!;
+             private ShearedToggleButton selectedModsToggle = null!;
+ 
+             public IBindable<Selection> Type => tabControl.Current;
+@@ -38,6 +38,11 @@ public partial class Header : CompositeDrawable
+ 
+             public IBindable<LeaderboardSortMode> Sorting => sortDropdown.Current;
+ 
++            // Patchsu: right-click a sort to reverse it.
++            public IBindable<bool> SortReversed => sortDropdown.Reversed;
++
++            private readonly Bindable<bool> configLeaderboardSortReversed = new Bindable<bool>();
++
+             private readonly Bindable<LeaderboardSortMode> configLeaderboardSortMode = new Bindable<LeaderboardSortMode>();
+ 
+             public IBindable<bool> FilterBySelectedMods => selectedModsToggle.Active;
+@@ -83,7 +88,7 @@ private void load(OsuConfigManager config)
+                                         // Eyeballed to make spacing match. Because shear is silly and implemented in different ways between dropdown and button.
+                                         Margin = new MarginPadding { Left = -9.2f },
+                                     },
+-                                    sortDropdown = new ShearedDropdown<LeaderboardSortMode>(BeatmapLeaderboardWedgeStrings.Sort)
++                                    sortDropdown = new ReversibleShearedDropdown<LeaderboardSortMode>(BeatmapLeaderboardWedgeStrings.Sort)
+                                     {
+                                         Anchor = Anchor.TopRight,
+                                         Origin = Anchor.TopRight,
+@@ -107,6 +112,7 @@ private void load(OsuConfigManager config)
+ 
+                 config.BindWith(OsuSetting.BeatmapDetailTab, configDetailTab);
+                 config.BindWith(OsuSetting.BeatmapLeaderboardSortMode, configLeaderboardSortMode);
++                LocalPriority.PatchsuSettings.Current.BindWith(@"Interface", @"BeatmapLeaderboardSortReversed", false, configLeaderboardSortReversed, @"BeatmapLeaderboardSortReversed");
+                 config.BindWith(OsuSetting.BeatmapDetailModsFilter, selectedModsToggle.Active);
+             }
+ 
+@@ -124,22 +130,9 @@ protected override void LoadComplete()
+                     updateConfigDetailTab();
+                 }, true);
+ 
+-                scopeDropdown.Current.BindValueChanged(scope =>
+-                {
+-                    sortDropdown.Current.Disabled = false;
+-
+-                    if (scope.NewValue == BeatmapLeaderboardScope.Local)
+-                    {
+-                        sortDropdown.Current.BindTo(configLeaderboardSortMode);
+-                    }
+-                    else
+-                    {
+-                        // future implementation when we have web-side support.
+-                        sortDropdown.Current.UnbindFrom(configLeaderboardSortMode);
+-                        sortDropdown.Current.Value = LeaderboardSortMode.Score;
+-                        sortDropdown.Current.Disabled = true;
+-                    }
+-                }, true);
++                // Patchsu: online leaderboards are sorted on our side, so every scope can use every sort (and reverse it).
++                sortDropdown.Current.BindTo(configLeaderboardSortMode);
++                sortDropdown.Reversed.BindTo(configLeaderboardSortReversed);
+             }
+ 
+             protected override bool OnMouseDown(MouseDownEvent e) => true;
+diff --git a/osu.Game/Screens/Select/BeatmapDetailsArea.cs b/osu.Game/Screens/Select/BeatmapDetailsArea.cs
+index f83fd1539d..d955d2b25a 100644
+--- a/osu.Game/Screens/Select/BeatmapDetailsArea.cs
++++ b/osu.Game/Screens/Select/BeatmapDetailsArea.cs
+@@ -88,6 +88,7 @@ private void updateDisplay()
+                     {
+                         Scope = { BindTarget = header.Scope },
+                         Sorting = { BindTarget = header.Sorting },
++                        SortReversed = { BindTarget = header.SortReversed },
+                         FilterBySelectedMods = { BindTarget = header.FilterBySelectedMods },
+                     };
+ 
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+index e1fe77f386..20d71b1c9f 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+@@ -79,7 +79,8 @@ private void load()
+ 
+             public void SetContent(ScoreInfo content)
+             {
+-                if (lastContent != null && lastContent.Equals(content))
++                // Patchsu: by reference, a fetched again score (same ID) can have other PP or score shown.
++                if (ReferenceEquals(lastContent, content))
+                     return;
+ 
+                 dateAndStatistics.Score = content;
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
+index ff34c9ef38..2dac8bef8b 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
+@@ -117,6 +117,19 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
+         private Container rankLabelStandalone = null!;
+         private Container rankLabelOverlay = null!;
+ 
++        // Patchsu: the play's star rating (with its mods), left of the statistics.
++        [Resolved]
++        private osu.Game.Beatmaps.BeatmapDifficultyCache? difficultyCache { get; set; }
++
++        private const float star_rating_spacing = 15;
++
++        private FillFlowContainer dateFlow = null!;
++        private ScoreComponentLabel comboLabel = null!;
++        private osu.Game.Beatmaps.Drawables.StarRatingDisplay starRating = null!;
++        private readonly System.Threading.CancellationTokenSource starRatingCancellation = new System.Threading.CancellationTokenSource();
++        private bool starRatingKnown;
++        private bool starRatingShown;
++
+         private readonly bool sheared;
+ 
+         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
+@@ -268,7 +281,7 @@ private void load()
+                                                 Padding = new MarginPadding { Horizontal = corner_radius },
+                                                 Children = new Drawable[]
+                                                 {
+-                                                    new FillFlowContainer
++                                                    dateFlow = new FillFlowContainer
+                                                     {
+                                                         Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                                         Direction = FillDirection.Horizontal,
+@@ -324,7 +337,7 @@ private void load()
+                                                     Direction = FillDirection.Horizontal,
+                                                     Children = new Drawable[]
+                                                     {
+-                                                        new ScoreComponentLabel(BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper(), $"{Score.MaxCombo.ToString()}x",
++                                                        comboLabel = new ScoreComponentLabel(BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper(), $"{Score.MaxCombo.ToString()}x",
+                                                             Score.IsPerfect(), 60),
+                                                         new ScoreComponentLabel(BeatmapsetsStrings.ShowScoreboardHeadersAccuracy.ToUpper(), Score.DisplayAccuracy, Score.Accuracy == 1,
+                                                             55),
+@@ -335,6 +348,17 @@ private void load()
+                                         }
+                                     }
+                                 },
++                                // Patchsu: placed in Update() just left of "Max Combo" and level with that caption, so it lines up on every
++                                // row whatever the date's width, and shares its line with the date only (never the username).
++                                starRating = new osu.Game.Beatmaps.Drawables.StarRatingDisplay(default, osu.Game.Beatmaps.Drawables.StarRatingDisplaySize.Small)
++                                {
++                                    Anchor = Anchor.CentreRight,
++                                    Origin = Anchor.CentreRight,
++                                    Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
++                                    Scale = new Vector2(0.9f),
++                                    AlwaysPresent = true,
++                                    Alpha = 0,
++                                },
+                             },
+                         },
+                     },
+@@ -484,6 +508,8 @@ protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
++            loadStarRating();
++
+             scoringMode = config.GetBindable<ScoringMode>(OsuSetting.ScoreDisplayMode);
+             scoringMode.BindValueChanged(s =>
+             {
+@@ -565,6 +591,63 @@ protected override void Update()
+                 Left = rankLabelStandalone.DrawWidth,
+                 Right = rightContent.DrawWidth,
+             };
++
++            updateStarRatingVisibility();
++        }
++
++        /// <summary>
++        /// Patchsu: the beatmap's star rating with the play's mods (the same as selecting those mods now), from the shared difficulty cache.
++        /// </summary>
++        private void loadStarRating()
++        {
++            if (difficultyCache == null || Score.BeatmapInfo == null)
++                return;
++
++            difficultyCache.GetDifficultyAsync(Score.BeatmapInfo, Score.Ruleset, Score.Mods, starRatingCancellation.Token)
++                           .ContinueWith(t =>
++                           {
++                               if (t.IsCompletedSuccessfully && osu.Framework.Extensions.TaskExtensions.GetResultSafely(t) is osu.Game.Beatmaps.StarDifficulty stars)
++                                   Schedule(() =>
++                                   {
++                                       starRating.Current.Value = stars;
++                                       starRatingKnown = true;
++                                   });
++                           }, System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously);
++        }
++
++        /// <summary>
++        /// Patchsu: the star rating shows left of "Max Combo" (level with its caption) while the statistics show and the
++        /// date row still fits beside it.
++        /// </summary>
++        private void updateStarRatingVisibility()
++        {
++            float statisticsLeft = statisticsContainer.X - statisticsContainer.DrawWidth * statisticsContainer.Scale.X;
++            float starRatingWidth = starRating.DrawWidth * starRating.Scale.X + star_rating_spacing;
++            // avatar, then the name column's padding and the date row.
++            float freeWidth = centreContent.DrawWidth - centreContent.Padding.TotalHorizontal - HEIGHT - corner_radius * 2 + statisticsLeft;
++            bool show = starRatingKnown
++                        && currentMode != DisplayMode.Minimal
++                        && dateFlow.DrawWidth + starRatingWidth <= freeWidth;
++
++            var starParent = starRating.Parent!;
++            var caption = comboLabel.Caption;
++            float y = caption.ToSpaceOfOtherDrawable(caption.DrawSize / 2, starParent).Y - starParent.DrawHeight / 2;
++            var position = new Vector2(statisticsLeft - star_rating_spacing, y);
++
++            if (starRating.Position != position)
++                starRating.Position = position;
++
++            if (show == starRatingShown)
++                return;
++
++            starRatingShown = show;
++            starRating.FadeTo(show ? 1 : 0, transition_duration, Easing.OutQuint);
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            starRatingCancellation.Cancel();
++            base.Dispose(isDisposing);
+         }
+ 
+         private void updateDisplayMode(DisplayMode mode)
+@@ -669,6 +752,11 @@ private partial class ScoreComponentLabel : Container
+             private FillFlowContainer content = null!;
+             public override bool Contains(Vector2 screenSpacePos) => content.Contains(screenSpacePos);
+ 
++            /// <summary>
++            /// Patchsu: the label's caption ("MAX COMBO"), which the star rating lines up with.
++            /// </summary>
++            public Drawable Caption { get; private set; } = null!;
++
+             public ScoreComponentLabel(LocalisableString name, LocalisableString value, bool perfect, float minWidth)
+             {
+                 this.name = name;
+@@ -687,7 +775,7 @@ private void load(OsuColour colours, OverlayColourProvider colourProvider)
+                     Direction = FillDirection.Vertical,
+                     Children = new[]
+                     {
+-                        new OsuSpriteText
++                        Caption = new OsuSpriteText
+                         {
+                             Colour = colourProvider.Content2,
+                             Text = name,
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs b/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
+index d247d9417e..e20a1e7fcc 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs
+@@ -47,6 +47,8 @@ public partial class BeatmapLeaderboardWedge : VisibilityContainer
+ 
+         public IBindable<LeaderboardSortMode> Sorting { get; } = new Bindable<LeaderboardSortMode>();
+ 
++        public IBindable<bool> SortReversed { get; } = new BindableBool();
++
+         public IBindable<bool> FilterBySelectedMods { get; } = new BindableBool();
+ 
+         [Resolved]
+@@ -214,6 +216,7 @@ protected override void LoadComplete()
+ 
+             Scope.BindValueChanged(_ => RefetchScores());
+             Sorting.BindValueChanged(_ => RefetchScores());
++            SortReversed.BindValueChanged(_ => RefetchScores());
+             FilterBySelectedMods.BindValueChanged(_ => RefetchScores());
+             beatmap.BindValueChanged(_ => RefetchScores());
+             ruleset.BindValueChanged(_ => RefetchScores());
+@@ -261,7 +264,8 @@ public void RefetchScores()
+             {
+                 var fetchBeatmapInfo = beatmap.Value.BeatmapInfo;
+                 var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
+-                var fetchSorting = fetchScope == BeatmapLeaderboardScope.Local ? Sorting.Value : LeaderboardSortMode.Score;
++                // Patchsu: online scores are sorted locally too, so the chosen sort applies to every scope.
++                var fetchSorting = Sorting.Value;
+ 
+                 // For now, we forcefully refresh to keep things simple.
+                 // In the future, removing this requirement may be deemed useful, but will need ample testing of edge case scenarios
+@@ -283,7 +287,7 @@ public void RefetchScores()
+         }
+ 
+         private LeaderboardCriteria createLeaderboardCriteria(BeatmapInfo beatmapInfo, RulesetInfo rulesetInfo, BeatmapLeaderboardScope scope, Mod[]? exactMods, LeaderboardSortMode sorting) =>
+-            new LeaderboardCriteria(beatmapInfo, rulesetInfo, scope, exactMods, sorting);
++            new LeaderboardCriteria(beatmapInfo, rulesetInfo, scope, exactMods, sorting, SortReversed.Value);
+ 
+         private void updateScores()
+         {
+diff --git a/osu.Game/Screens/Select/Filter/SortMode.cs b/osu.Game/Screens/Select/Filter/SortMode.cs
+index 5dd25d4846..3326cd4358 100644
+--- a/osu.Game/Screens/Select/Filter/SortMode.cs
++++ b/osu.Game/Screens/Select/Filter/SortMode.cs
+@@ -35,6 +35,10 @@ public enum SortMode
+         [LocalisableDescription(typeof(SongSelectStrings), nameof(SongSelectStrings.Length))]
+         Length,
+ 
++        // Patchsu: a shuffled order, like pressing F2 (random) over and over.
++        [System.ComponentModel.Description("Random")]
++        Random,
++
+         // // todo: pending support (https://github.com/ppy/osu/issues/4917)
+         // [LocalisableDescription(typeof(SongSelectStrings), nameof(SongSelectStrings.RankAchieved))]
+         // RankAchieved,
+diff --git a/osu.Game/Screens/Select/FilterControl.cs b/osu.Game/Screens/Select/FilterControl.cs
+index a8202987de..408eb1802d 100644
+--- a/osu.Game/Screens/Select/FilterControl.cs
++++ b/osu.Game/Screens/Select/FilterControl.cs
+@@ -45,7 +45,7 @@ public sealed partial class FilterControl : OverlayContainer
+         private SongSelectSearchTextBox searchTextBox = null!;
+         private ShearedToggleButton showConvertedBeatmapsButton = null!;
+         private DifficultyRangeSlider difficultyRangeSlider = null!;
+-        private ShearedDropdown<SortMode> sortDropdown = null!;
++        private ReversibleShearedDropdown<SortMode> sortDropdown = null!;
+         private ShearedDropdown<GroupModeDropdownItem> groupDropdown = null!;
+         private readonly Bindable<string> configCollectionFilter = new Bindable<string>();
+ 
+@@ -186,7 +186,7 @@ private void load(IAPIProvider api)
+                                     {
+                                         new[]
+                                         {
+-                                            sortDropdown = new ShearedDropdown<SortMode>(SongSelectStrings.Sort)
++                                            sortDropdown = new ReversibleShearedDropdown<SortMode>(SongSelectStrings.Sort)
+                                             {
+                                                 RelativeSizeAxes = Axes.X,
+                                                 Items = Enum.GetValues<SortMode>(),
+@@ -226,6 +226,7 @@ protected override void LoadComplete()
+             difficultyRangeSlider.UpperBound = config.GetBindable<double>(OsuSetting.DisplayStarsMaximum);
+             config.BindWith(OsuSetting.ShowConvertedBeatmaps, showConvertedBeatmapsButton.Active);
+             config.BindWith(OsuSetting.SongSelectSortingMode, sortDropdown.Current);
++            LocalPriority.PatchsuSettings.Current.BindWith(@"Interface", @"SongSelectSortingReversed", false, sortDropdown.Reversed, @"SongSelectSortingReversed");
+             config.BindWith(OsuSetting.SongSelectCollectionFilter, configCollectionFilter);
+ 
+             ruleset.BindValueChanged(_ => updateCriteria());
+@@ -262,6 +263,7 @@ void debouncedUpdateCriteria()
+ 
+             showConvertedBeatmapsButton.Active.BindValueChanged(_ => updateCriteria());
+             sortDropdown.Current.BindValueChanged(_ => updateCriteria());
++            sortDropdown.Reversed.BindValueChanged(_ => updateCriteria());
+             groupDropdown.Current.BindValueChanged(_ => updateCriteria());
+             configCollectionFilter.BindValueChanged(_ => updateCriteria());
+             collectionsSubscription = realm.RegisterForNotifications(r => r.All<BeatmapCollection>(), (_, changeSet) =>
+@@ -300,6 +302,7 @@ public FilterCriteria CreateCriteria()
+             {
+                 SelectedBeatmapSet = ScopedBeatmapSet.Value,
+                 Sort = sortDropdown.Current.Value,
++                SortReversed = sortDropdown.Reversed.Value,
+                 Group = groupDropdown.Current.Value?.Value ?? GroupMode.None,
+                 AllowConvertedBeatmaps = showConvertedBeatmapsButton.Active.Value,
+                 Ruleset = ruleset.Value,
+@@ -402,7 +405,17 @@ public override bool OnPressed(KeyBindingPressEvent<PlatformAction> e)
+                 {
+                     // Conflicts with default group navigation keys (shift-left shift-right).
+                     if (e.Action == PlatformAction.SelectBackwardChar || e.Action == PlatformAction.SelectForwardChar)
++                    {
++                        // Patchsu: while there is search text, shift-left / shift-right move the caret by one character
++                        // (plain left / right change the selected beatmap). Group navigation still works with an empty search.
++                        if (HasFocus && !string.IsNullOrEmpty(Text))
++                        {
++                            MoveCursorBy(e.Action == PlatformAction.SelectBackwardChar ? -1 : 1);
++                            return true;
++                        }
++
+                         return false;
++                    }
+ 
+                     // the "cut" platform key binding (shift-delete) conflicts with the beatmap deletion action.
+                     if (e.Action == PlatformAction.Cut && e.ShiftPressed && e.CurrentState.Keyboard.Keys.IsPressed(Key.Delete))
+diff --git a/osu.Game/Screens/Select/FilterCriteria.cs b/osu.Game/Screens/Select/FilterCriteria.cs
+index 1c70132850..a45d785e75 100644
+--- a/osu.Game/Screens/Select/FilterCriteria.cs
++++ b/osu.Game/Screens/Select/FilterCriteria.cs
+@@ -20,6 +20,11 @@ public class FilterCriteria
+         public GroupMode Group;
+         public SortMode Sort;
+ 
++        /// <summary>
++        /// Patchsu: whether <see cref="Sort"/> is applied in reverse.
++        /// </summary>
++        public bool SortReversed;
++
+         public BeatmapSetInfo? SelectedBeatmapSet;
+ 
+         public OptionalRange<double> StarDifficulty;
+@@ -276,7 +281,7 @@ public string SearchTerm
+         /// <returns></returns>
+         public bool RequiresSorting(FilterCriteria newCriteria)
+         {
+-            if (Sort != newCriteria.Sort)
++            if (Sort != newCriteria.Sort || SortReversed != newCriteria.SortReversed)
+                 return true;
+ 
+             switch (Sort)
+@@ -290,6 +295,8 @@ public bool RequiresSorting(FilterCriteria newCriteria)
+                 case SortMode.DateRanked:
+                 case SortMode.Source:
+                 case SortMode.Title:
++                // Patchsu: the random order is fixed per beatmap (set), so filtering doesn't reshuffle it.
++                case SortMode.Random:
+                     return false;
+ 
+                 // Some sorts use aggregate max comparisons, which will change based on filtered items.
+diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+index 8ed7ab585e..afbf642795 100644
+--- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
++++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+@@ -54,7 +54,8 @@ private void load(OsuColour colours)
+                 {
+                     AutoSizeAxes = Axes.Both,
+                     Direction = FillDirection.Vertical,
+-                    Spacing = new Vector2(3),
++                    // Patchsu: tighter, so more options fit without a huge popover.
++                    Spacing = new Vector2(2),
+                 };
+ 
+                 addHeader(CommonStrings.General);
+@@ -74,12 +75,28 @@ private void load(OsuColour colours)
+                     if (item.Items.Any())
+                         continue;
+ 
++                    // Patchsu: "Play" (or "Select") and "Clear all local scores" are left out of this menu.
++                    // They stay available in the beatmap's right-click menu.
++                    if (item.Type == MenuItemType.Highlighted || item.Text.Value.Equals(SongSelectStrings.ClearAllLocalScores))
++                        continue;
++
++                    // don't start with a spacer (or show two in a row) after leaving items out.
++                    if (item is OsuMenuItemSpacer && buttonFlow.Children.LastOrDefault() is not OptionButton)
++                        continue;
++
++                    // Patchsu: light blue like in the right-click menu.
++                    if (item.Type == MenuItemType.External)
++                    {
++                        addButton(item.Text.Value, item.Icon, item.Action.Value, colours.BlueLight);
++                        continue;
++                    }
++
+                     if (item is OsuMenuItemSpacer)
+                     {
+                         buttonFlow.Add(new Container
+                         {
+                             RelativeSizeAxes = Axes.X,
+-                            Height = 10,
++                            Height = 5,
+                         });
+                         continue;
+                     }
+@@ -107,7 +124,7 @@ private void addHeader(LocalisableString text, string? context = null)
+                 {
+                     AutoSizeAxes = Axes.Y,
+                     RelativeSizeAxes = Axes.X,
+-                    Padding = new MarginPadding(10),
++                    Padding = new MarginPadding { Horizontal = 10, Vertical = 5 },
+                 };
+ 
+                 textFlow.AddText(text, t => t.Font = OsuFont.Default.With(weight: FontWeight.SemiBold));
+@@ -148,10 +165,18 @@ protected override bool OnKeyDown(KeyDownEvent e)
+                 // don't absorb control as ToolbarRulesetSelector uses control + number to navigate
+                 if (e.ControlPressed) return false;
+ 
+-                if (!e.Repeat && e.Key >= Key.Number1 && e.Key <= Key.Number9)
++                // Patchsu: 0, - and + (=) select the 10th to 12th option.
++                int requested = e.Key switch
+                 {
+-                    int requested = e.Key - Key.Number1;
++                    >= Key.Number1 and <= Key.Number9 => e.Key - Key.Number1,
++                    Key.Number0 => 9,
++                    Key.Minus => 10,
++                    Key.Plus => 11,
++                    _ => -1,
++                };
+ 
++                if (!e.Repeat && requested >= 0)
++                {
+                     OptionButton? found = buttonFlow.Children.OfType<OptionButton>().ElementAtOrDefault(requested);
+ 
+                     if (found != null)
+@@ -171,14 +196,14 @@ private partial class OptionButton : OsuButton
+ 
+                 public OptionButton()
+                 {
+-                    Size = new Vector2(265, 50);
++                    Size = new Vector2(265, 34);
+                 }
+ 
+                 [BackgroundDependencyLoader]
+                 private void load()
+                 {
+                     SpriteText.Colour = TextColour ?? Color4.White;
+-                    Content.CornerRadius = 10;
++                    Content.CornerRadius = 7;
+ 
+                     Add(new SpriteIcon
+                     {
+diff --git a/osu.Game/Screens/Select/LeftSideInteractionContainer.cs b/osu.Game/Screens/Select/LeftSideInteractionContainer.cs
+index 539aebe93b..62b3e32df8 100644
+--- a/osu.Game/Screens/Select/LeftSideInteractionContainer.cs
++++ b/osu.Game/Screens/Select/LeftSideInteractionContainer.cs
+@@ -2,9 +2,11 @@
+ // See the LICENCE file in the repository root for full licence text.
+ 
+ using System;
++using osu.Framework.Allocation;
+ using osu.Framework.Graphics.Containers;
+ using osu.Framework.Input;
+ using osu.Framework.Input.Events;
++using osu.Game.Graphics.Cursor;
+ 
+ namespace osu.Game.Screens.Select
+ {
+@@ -17,6 +19,9 @@ internal partial class LeftSideInteractionContainer : Container
+ 
+         private bool mouseContained;
+ 
++        [Resolved]
++        private OsuContextMenuContainer? contextMenuContainer { get; set; }
++
+         private InputManager inputManager = null!;
+ 
+         public LeftSideInteractionContainer(Action resetCarouselPosition)
+@@ -46,7 +51,9 @@ protected override void Update()
+                 if (!mouseContained)
+                 {
+                     mouseContained = true;
+-                    resetCarouselPosition?.Invoke();
++
++                    if (contextMenuContainer?.IsMenuOpen != true)
++                        resetCarouselPosition?.Invoke();
+                 }
+             }
+             else
+diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
+index 623b78b8bf..b685364b79 100644
+--- a/osu.Game/Screens/Select/SoloSongSelect.cs
++++ b/osu.Game/Screens/Select/SoloSongSelect.cs
+@@ -76,6 +76,8 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+                 if (beatmap.GetOnlineURL(api, Ruleset.Value) is string url)
+                     yield return new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => game?.CopyToClipboard(url));
+ 
++                yield return CreateLookForSimilarMenuItem(beatmap);
++
+                 yield return new OsuMenuItemSpacer();
+             }
+ 
+diff --git a/osu.Game/Screens/Select/SongSelect.cs b/osu.Game/Screens/Select/SongSelect.cs
+index bc01c31758..f837bf7a21 100644
+--- a/osu.Game/Screens/Select/SongSelect.cs
++++ b/osu.Game/Screens/Select/SongSelect.cs
+@@ -42,8 +42,10 @@
+ using osu.Game.Localisation;
+ using osu.Game.Online.API;
+ using osu.Game.Online.API.Requests.Responses;
++using osu.Game.Online.Chat;
+ using osu.Game.Overlays;
+ using osu.Game.Overlays.Mods;
++using osu.Game.Overlays.Notifications;
+ using osu.Game.Overlays.Volume;
+ using osu.Game.Rulesets;
+ using osu.Game.Rulesets.Mods;
+@@ -161,6 +163,9 @@ public abstract partial class SongSelect : ScreenWithBeatmapBackground, IKeyBind
+         [Resolved]
+         private IOverlayManager? overlayManager { get; set; }
+ 
++        [Resolved]
++        private INotificationOverlay? notifications { get; set; }
++
+         private InputManager inputManager = null!;
+ 
+         private readonly RealmPopulatingOnlineLookupSource onlineLookupSource = new RealmPopulatingOnlineLookupSource();
+@@ -1242,6 +1247,8 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+ 
+                 if (beatmap.GetOnlineURL(api, Ruleset.Value) is string url)
+                     yield return new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => (game as OsuGame)?.CopyToClipboard(url));
++
++                yield return CreateLookForSimilarMenuItem(beatmap);
+             }
+ 
+             yield return new OsuMenuItemSpacer();
+@@ -1250,6 +1257,28 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+                 yield return i;
+         }
+ 
++        // Patchsu: opens beatmap recommendations for this difficulty on bobert-web.
++        protected OsuMenuItem CreateLookForSimilarMenuItem(BeatmapInfo beatmap)
++        {
++            int beatmapId = beatmap.OnlineID;
++
++            return new OsuMenuItem(@"Look for similar", MenuItemType.External, () =>
++            {
++                if (game is not OsuGame osuGame)
++                    return;
++
++                osuGame.OpenUrlExternally($@"https://bobert-web.pages.dev/recommendations?beatmap={beatmapId}", LinkWarnMode.NeverWarn);
++                notifications?.Post(new SimpleNotification
++                {
++                    Text = @"Opened similar beatmaps in your browser.",
++                    Icon = FontAwesome.Solid.ExternalLinkAlt,
++                });
++            })
++            {
++                Icon = OsuIcon.LookForSimilar,
++            };
++        }
++
+         protected IEnumerable<OsuMenuItem> CreateCollectionMenuActions(BeatmapInfo beatmap)
+         {
+             var collectionItems = realm.Realm.All<BeatmapCollection>()
+diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
+index 91a13c3859..4b24851632 100644
+--- a/osu.Game/osu.Game.csproj
++++ b/osu.Game/osu.Game.csproj
+@@ -4,6 +4,9 @@
+     <OutputType>Library</OutputType>
+     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+   </PropertyGroup>
++  <ItemGroup Label="Patchsu icons">
++    <EmbeddedResource Include="Textures\Icons\Patchsu\*.png" />
++  </ItemGroup>
+   <PropertyGroup Label="Nuget">
+     <Title>osu!</Title>
+     <PackageId>ppy.osu.Game</PackageId>

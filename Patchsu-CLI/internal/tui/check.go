@@ -10,9 +10,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/build"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/deps"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/download"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/build"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/deps"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/download"
 )
 
 func (m *model) fixable() []deps.Item {

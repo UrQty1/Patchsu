@@ -6,7 +6,7 @@
 
 <h1 align="center">Patchsu is a spiritual successor to <a href="https://github.com/McKay42/McOsu">McOsu</a> built on top of osu!lazer. Its only purpose is to try something new and keep original osu! feel and style as close as possible, while adding some features for practice and fun. </h1>
 
-<h2 align="center">AI is used. Everything that I CAN do manually IS DONE manually.</h2>
+<h2 align="center">AI is used. Everything that I CAN do manually IS DONE manually. Project is created to learn how to WORK with AI and GitHub using something I am passionate about</h2>
 
 ### If you just stumbled upon this repository and don't know what osu!lazer or osu! is -> go and play official client instead of this at https://osu.ppy.sh/ !!!
 
@@ -22,13 +22,13 @@
 
 ## TL;DR
 
-### [Download already compiled version!](https://github.com/PorkingMane/Patchsu/releases/tag/Compiled-releases-v1)
-Those will stay on the same patch and will not auto-update, meaning you need to update it manually for now. This is open-beta test that ease entering experience to Patchsu from CLI tool to Download > Unpack > Launch.
+### [Download already compiled version!](https://github.com/UrQty1/Patchsu/releases/latest)
+Since v1.5 every release has instant-launch builds with every patch applied: Linux `.AppImage`, Windows portable `.exe` (unpacks itself once into `%LOCALAPPDATA%\Patchsu-Portable`, then just launches) and macOS `.dmg` for both Apple Silicon (`osx-arm64`) and Intel (`osx-x64`). Plain `.zip` files are there too if you want them. 
+Those will stay on the same patch and will not auto-update, meaning you need to download a new release manually for now/use CLI tool.
 
-### [Download CLI tool that will set everything up for you automatically](https://github.com/PorkingMane/Patchsu/releases)
+### [Download CLI tool that will set everything up for you automatically](https://github.com/UrQty1/Patchsu/releases)
 Takes ~2 minutes max if you have medium-power PC, but initial setup needs to be done only once, then you just click enter a few times and everything is updated to latest, available on github, patch version.
 I know that people hate when they need to research and do stuff when they just want to try things out, so there is also a GOLang based CLI tool that will guide you through everything you need to do and a short description of every patch if you forget something. I think this works on every version, but tested on Windows/Linux only and by 2 people only. If it doesn't work, please open an issue/download already compiled version
-
 
 ### Showcase video below; [click for Showcase screenshots](screenshots/)
 No video yet, you've found/got recommended this repo while its still in its earlier stages
@@ -44,10 +44,9 @@ Or join discord on top of this README!!!
 
 # What this repository is
 
-Those are .patch files for osu!lazer open-sourced (that will stay that way, hopefully) client, its highly **recommended** that you compile yourself on your end via provided Patchsu-CLI files in release tab, you can mix and match those patches any way you want to create personal experience or to add things to the game you always wanted, but are too far along on ppy team roadmap. CLI automatically sync with this github repository to apply updated patches... Or downloading pre-compiled release that includes every patch applied to it with every feature on the time of compiling. Right now most of the features are aimed on a local-based play because of personal reasons, but this will expand in the future (hopefully), as well as you can submit your own patches on top of what already provided in the repo via Pull Requests, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Those are patches for osu!lazer open-sourced (that will stay that way, hopefully) client, its highly **recommended** that you compile yourself on your end via provided Patchsu-CLI files in release tab, you can mix and match those patches any way you want to create personal experience or to add things to the game you always wanted, but are too far along on ppy team roadmap. CLI automatically sync with this github repository to apply updated patches... Or downloading pre-compiled release that includes every patch applied to it with every feature on the time of compiling. Since v1.5 every patch is a folder in `Patchsu/patches/`: `files/` has the new C# files as plain files (~83% of all Patchsu code, so you can read and review them right on GitHub), `edits.patch` is a small diff for the parts of osu!lazer it has to touch, and `tests/` has that patch's tests. Right now most of the features are aimed on a local-based play because of personal reasons, but this will expand in the future (hopefully), as well as you can submit your own patches on top of what already provided in the repo via Pull Requests, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <details> <summary> My incentive to do another 'github repo slop' when there is infinite amount of other clients </summary>
-
 
 Everyone is making a their own fork of the client/server to implement features that they want, which on itself is a good thing, because people are trying stuff out, but having so many of the same 'private servers' or 'forks' that do mostly the same thing is kinda boring and repetitive, especially in the age of AI when you can iterate features faster than ever. I don't want for lazer to go close-sourced (as a possible consideration was stated in [this](https://youtu.be/hxz6ieZx_jQ) osu!update video), because experimenting and people trying stuff they want is the utmost priority to keep community healthy, no matter if the things are done with AI or not.
 
@@ -117,6 +116,8 @@ All things documented here already can be compiled via provided .sh / .cmd files
 
 5. **Mafham** ported to lazer in a usable, optimised state, with an option to disable it in replay so you can see exactly where you've missed AND with culled object brightness slider (if you don't want to learn the map, but still play Mafham for fun. Check [screenshots](screenshots/) for preview)
 
+6. **Practice mode** (osu!std only for now). Open Practice from Song Select beatmap options, pick one or more parts of the map and loop them with crossfaded audio, strain graph and live preview. You can also save your setup as a separate beatmap (.osz). Practice scores are kept separate and never count towards PP
+
 # Documentation
 [GUIDE.md](GUIDE.md) - if you want to build stuff yourself instead of my CLI tool
 
@@ -131,6 +132,6 @@ All things documented here already can be compiled via provided .sh / .cmd files
 # License
 This patch files use the MIT license, which matches the license of the upstream client (osu!lazer). I am not endorsed by Peppy or ppy Pty Ltd, this is a enthusiasm-driven project that main purpose is to port [McOsu](https://github.com/McKay42/McOsu) feeling and usability on top of lazer, be it practice or just fun challenges. Features will be taken down on demand from either party that we use features from, though, I got official approval from McKay42, tkn and Azuuryy for implementing their features into this client. Join [discord server](https://discord.gg/QkXfPjNGPk), email me on homtermail@gmail.com or add me on [Bancho](https://osu.ppy.sh/users/12158794)
 
-**Exception:** the Modosu-derived mods (coming from [Mosu!](https://github.com/p-720/mosu) ruleset made for osu!lazer) in `0500-Ritsu-Mods.patch` are GPL-3.0 (the patch adds `LICENCE-Modosu.txt` to the tree), so a build that includes 0500 is GPL-3.0 as a whole.
+**Exception:** the Modosu-derived mods (coming from [Mosu!](https://github.com/p-720/mosu) ruleset made for osu!lazer) in `0500-Ritsu-Mods` and the Random V2 parts in `0501-Random-V2` are GPL-3.0 (those patches add `LICENCE-Modosu.txt` / `LICENCE-Modosu-RandomV2.txt` to the tree), so a build that includes 0500 or 0501 is GPL-3.0 as a whole.
 
 See [LICENSE](LICENSE) for more information.

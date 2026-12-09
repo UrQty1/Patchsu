@@ -1,0 +1,120 @@
+Patchsu patch 8 (optional): incompatible mods made compatible.
+
+Needs 0001 only (no local profiles needed). Also applies together with every other patch (in glob order).
+
+Settings → Patchsu → "Patch 8. Mod compatability": one toggle per normally incompatible mod combination. Off by default,
+so nothing changes until a toggle is turned on.
+
+  Hard Rock + Mirror (osu! ruleset): both flips apply. Hard Rock flips vertically, so Mirror on "Vertical" cancels
+                                     Hard Rock's flip and "Both" leaves only a horizontal flip. HR's CS/AR/OD/HP
+                                     boost and its difficulty/PP effect stay as usual.
+
+Behaviour:
+- While a toggle is on, the mod select overlay, presets and the gameplay mod check treat the pair as compatible.
+- Turning a toggle off while both mods are selected deselects the second one (Mirror) and keeps Hard Rock.
+- Scores/replays using an allowed combination always import, even while its toggle is off.
+- Other incompatibilities stay (e.g. Hard Rock + Easy / Difficulty Adjust).
+
+How it works (for later combinations):
+- osu.Game/Rulesets/Mods/ModCompatibilityOverrides.cs: the list of combinations (name, hint, setting name, the two mod
+  types). A mod's IncompatibleMods leaves out the other mod while ModCompatibilityOverrides.<Pair>.Allowed is true.
+  To add one: a new entry in All (its setting is kept in the "ModCompatibility" section of PatchsuSettings.json from
+  0001, off by default) and the Allowed check in both mods. HR + MR's value from older builds is taken over from game.ini once.
+- OsuGameBase copies each setting into the static Enabled flag and re-checks SelectedMods when one changes.
+- ModCompatibilityOverrides.AllowAll() (thread-local scope) is used by ScoreImporter.
+- Settings UI: osu.Game/LocalPriority/ModCompatibilitySettings.cs (built from the list). It is a
+  PatchSettingsSubsection (from 0001), which Settings → Patchsu finds by itself and sorts by patch number,
+  so this patch doesn't edit LocalPrioritySection.
+
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs
+index 84d0dc5244..70d91fdab1 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs
+@@ -13,7 +13,10 @@ namespace osu.Game.Rulesets.Osu.Mods
+ {
+     public class OsuModHardRock : ModHardRock, IApplicableToHitObject
+     {
+-        public override Type[] IncompatibleMods => base.IncompatibleMods.Append(typeof(ModMirror)).ToArray();
++        // Patchsu: Mirror can be allowed in Settings → Patchsu → Patch 8.
++        public override Type[] IncompatibleMods => ModCompatibilityOverrides.HardRockMirror.Allowed
++            ? base.IncompatibleMods
++            : base.IncompatibleMods.Append(typeof(ModMirror)).ToArray();
+ 
+         public void ApplyToHitObject(HitObject hitObject)
+         {
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModMirror.cs b/osu.Game.Rulesets.Osu/Mods/OsuModMirror.cs
+index 4af88caee4..2c3f136d4e 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModMirror.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModMirror.cs
+@@ -15,7 +15,10 @@ namespace osu.Game.Rulesets.Osu.Mods
+     public class OsuModMirror : ModMirror, IApplicableToHitObject
+     {
+         public override LocalisableString Description => "Flip objects on the chosen axes.";
+-        public override Type[] IncompatibleMods => new[] { typeof(ModHardRock) };
++        // Patchsu: Hard Rock can be allowed in Settings → Patchsu → Patch 8.
++        public override Type[] IncompatibleMods => ModCompatibilityOverrides.HardRockMirror.Allowed
++            ? Array.Empty<Type>()
++            : new[] { typeof(ModHardRock) };
+ 
+         [SettingSource("Flipped axes")]
+         public Bindable<MirrorType> Reflection { get; } = new Bindable<MirrorType>();
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index 2f7478c069..6ae6f83393 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -463,6 +463,36 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+             // if this becomes a more common thing, tracked settings should be reconsidered to allow local DI.
+             LocalConfig.LookupSkinName = id => SkinManager.Query(s => s.ID == id)?.ToString() ?? "Unknown";
+             LocalConfig.LookupKeyBindings = l => KeyBindingStore.GetBindingsStringFor(l);
++
++            // Patchsu: incompatible mod combinations the user allowed (Settings → Patchsu → Patch 8).
++            foreach (var compatibilityOverride in ModCompatibilityOverrides.All)
++            {
++                var setting = compatibilityOverride.GetSetting();
++                modCompatibilitySettings.Add(setting);
++                compatibilityOverride.Enabled = setting.Value;
++                setting.BindValueChanged(e => onModCompatibilityChanged(compatibilityOverride, e.NewValue));
++            }
++        }
++
++        private readonly List<Bindable<bool>> modCompatibilitySettings = new List<Bindable<bool>>();
++
++        private void onModCompatibilityChanged(ModCompatibilityOverride compatibilityOverride, bool enabled)
++        {
++            compatibilityOverride.Enabled = enabled;
++
++            if (SelectedMods.Disabled)
++                return;
++
++            var mods = SelectedMods.Value;
++
++            // turned off while both are selected: keep the first one.
++            if (!enabled && mods.Any(compatibilityOverride.First.IsInstanceOfType) && mods.Any(compatibilityOverride.Second.IsInstanceOfType) && !ModUtils.CheckCompatibleSet(mods))
++                SelectedMods.Value = mods.Where(m => !compatibilityOverride.Second.IsInstanceOfType(m)).ToArray();
++            else
++            {
++                // so the mod select overlay re-evaluates which mods show as incompatible.
++                SelectedMods.TriggerChange();
++            }
+         }
+ 
+         private void updateLanguage() => CurrentLanguage.Value = LanguageExtensions.GetLanguageFor(frameworkLocale.Value, localisationParameters.Value);
+diff --git a/osu.Game/Scoring/ScoreImporter.cs b/osu.Game/Scoring/ScoreImporter.cs
+index 6704875df6..e6988c57c4 100644
+--- a/osu.Game/Scoring/ScoreImporter.cs
++++ b/osu.Game/Scoring/ScoreImporter.cs
+@@ -91,8 +91,12 @@ protected override void Populate(ScoreInfo model, ArchiveReader? archive, Realm
+             ArgumentNullException.ThrowIfNull(model.BeatmapInfo);
+             ArgumentNullException.ThrowIfNull(model.Ruleset);
+ 
+-            if (!ModUtils.CheckCompatibleSet(model.Mods))
+-                throw new InvalidOperationException(@"The score specifies an incompatible set of mods!");
++            // Patchsu: scores using a combination allowed in Settings → Patchsu → Patch 8 import even while it's turned off.
++            using (Rulesets.Mods.ModCompatibilityOverrides.AllowAll())
++            {
++                if (!ModUtils.CheckCompatibleSet(model.Mods))
++                    throw new InvalidOperationException(@"The score specifies an incompatible set of mods!");
++            }
+ 
+             if (string.IsNullOrEmpty(model.StatisticsJson))
+                 model.StatisticsJson = JsonConvert.SerializeObject(model.Statistics);

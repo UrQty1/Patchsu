@@ -4,9 +4,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/config"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/release"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/config"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/release"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // TestShowPicker prints the picker after the silent system check. Run with PATCHSU_SHOW_DATA=<data dir>.
@@ -20,7 +20,7 @@ func TestShowPicker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &model{opts: Options{Version: "1.0"}, info: sysinfo.Detect(), cfg: &config.Config{}, width: 110, height: 42, dataDir: data}
+	m := &model{opts: Options{Version: "1.5"}, info: sysinfo.Detect(), cfg: &config.Config{}, width: 110, height: 42, dataDir: data}
 	_, cmd := m.Update(releaseMsg{src: src})
 	t.Log("\n" + m.View())
 	m.Update(cmd()) // the background check

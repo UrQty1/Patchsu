@@ -5,8 +5,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,18 +38,50 @@ func main() {
 	for _, p := range finish {
 		must(copyFile(p, filepath.Join("patches", "finish", filepath.Base(p))))
 	}
-	entries, err := os.ReadDir(from)
+	// The patches listed in patches.meta.json: a .patch file, or a patch folder's edits.patch and files/
+	// (its tests/ are for development and stay out).
+	data, err := os.ReadFile(filepath.Join(from, "patches.meta.json"))
 	must(err)
+	var meta struct {
+		Patches []struct {
+			ID   string `json:"id"`
+			File string `json:"file"`
+			Dir  string `json:"dir"`
+		} `json:"patches"`
+	}
+	must(json.Unmarshal(data, &meta))
+	must(copyFile(filepath.Join(from, "patches.meta.json"), filepath.Join("patches", "patches.meta.json")))
 	n := 0
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !(strings.HasSuffix(name, ".patch") || name == "patches.meta.json") {
+	for _, p := range meta.Patches {
+		if p.Dir == "" {
+			must(copyFile(filepath.Join(from, p.File), filepath.Join("patches", p.File)))
+			n++
 			continue
 		}
-		must(copyFile(filepath.Join(from, name), filepath.Join("patches", name)))
-		if strings.HasSuffix(name, ".patch") {
-			n++
+		src, dst := filepath.Join(from, p.Dir), filepath.Join("patches", p.Dir)
+		copied := false
+		if _, err := os.Stat(filepath.Join(src, "edits.patch")); err == nil {
+			must(copyFile(filepath.Join(src, "edits.patch"), filepath.Join(dst, "edits.patch")))
+			copied = true
 		}
+		files := filepath.Join(src, "files")
+		if _, err := os.Stat(files); err == nil {
+			must(filepath.WalkDir(files, func(path string, d fs.DirEntry, err error) error {
+				if err != nil || !d.Type().IsRegular() {
+					return err
+				}
+				rel, err := filepath.Rel(src, path)
+				if err != nil {
+					return err
+				}
+				copied = true
+				return copyFile(path, filepath.Join(dst, rel))
+			}))
+		}
+		if !copied {
+			must(fmt.Errorf("patch %s (%s) has neither edits.patch nor files/", p.ID, p.Dir))
+		}
+		n++
 	}
 	at := bundledAt(from)
 	must(os.WriteFile(filepath.Join("patches", "bundled-at"), []byte(at.Format(time.RFC3339)+"\n"), 0o644))

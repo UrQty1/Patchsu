@@ -1,0 +1,413 @@
+Patchsu patch 7 (optional): perfect-play PP in song select (forked from Ritsu).
+
+Needs only 0001 (applies to plain osu!lazer 8cb6e6e68d + 0001). Also applies together with every other patch.
+
+Ported from Ritsu's "sort and group beatmaps by perfect-play PP" (Ritsu contributors, MIT), with its later fixes.
+
+  Sort:   "PP (perfect play)"  highest PP of an SS first.
+          "Farmability"        1000 × PP ÷ seconds ÷ stars² (length and stars with the selected mods).
+  Group:  "PP perfect play"    groups of "PP step" width (0 - 100 pp, 100 - 200 pp, ...), then "Calculating PP...", "No PP".
+  Row:    right-click "Show converts" (tooltip "Right clickable") to show / hide the PP row:
+          "PP max" range (0 – 1000, top = "1,000+" = no limit; only applies while the row is shown), coloured like
+          the star rating bar. Settings → Patchsu → "Patch 7. PP aware beatmap carousel" → "Remove the 1,000 pp cap of the PP slider"
+          makes it 0 – 3000 (top = ∞); with the cap on, PP groups above 1,000 become one "1,000+ pp" group
+          (PP values themselves are never capped). With 0003, right / middle-click work on it like on the star bar.
+          "PP step" (10 – 1000, saved), "PP calc" (off = only use already calculated values, saved). "PP calc" is as wide
+          as "Show converts" and sits right under it on the same slanted lines; the "PP max" range takes the rest. Held
+          down, it shrinks like "Show converts" and the "PP max" range follows.
+
+- Values follow the selected ruleset and every selected mod (HD, NF etc. too), and re-sort when mods or their
+  settings change. Missing values are calculated one by one in the background; the search bar shows
+  "Calculating PP: x / y" and the list refreshes every second. Calculation pauses while song select isn't the
+  current screen. Beatmaps still being calculated sort last and aren't hidden by the PP range yet.
+- Values are cached in <data>/patchsu-osu/perfect-pp-cache-v2.json (key: ruleset, difficulty calculator version,
+  beatmap hash, mods).
+- "PP step", "PP calc" and the cap are kept in the "PPAwareCarousel" section of PatchsuSettings.json (from 0001); values
+  from older builds are taken over from game.ini once.
+- Not ported: Ritsu's "PP earned" grouping (needs Ritsu's profiles) and its middle-click reverse sort (0003 has
+  right-click reverse, which also works for the new sorts).
+
+How it works (for later patches):
+- New files: Screens/Select/PerfectPerformanceCache.cs, PerfectPerformanceSession.cs,
+  BeatmapCarousel.PerfectPerformance.cs, FilterControl.PerformanceOptions.cs, PerfectPerformanceSettings.cs
+  (the Settings → Patchsu subsection; the tab comes from 0001).
+- Small hunks in FilterControl.cs, FilterCriteria.cs, BeatmapCarousel.cs, BeatmapCarouselFilter{Matching,Sorting,
+  Grouping}.cs, SongSelect.cs and Sort/GroupMode.cs, placed away from 0002/0003's hunks.
+  The PP sorts are cases in the sorter's compare(), so 0003's reverse flag applies to them.
+
+diff --git a/osu.Game/Screens/Select/BeatmapCarousel.cs b/osu.Game/Screens/Select/BeatmapCarousel.cs
+index 7fb8883dbc..b4241a7538 100644
+--- a/osu.Game/Screens/Select/BeatmapCarousel.cs
++++ b/osu.Game/Screens/Select/BeatmapCarousel.cs
+@@ -789,6 +789,9 @@ public void Filter(FilterCriteria criteria, bool showLoadingImmediately = false)
+         {
+             bool resetDisplay = grouping.BeatmapSetsGroupedTogether != BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(criteria);
+ 
++            // Patchsu: perfect-play PP (see BeatmapCarousel.PerfectPerformance.cs).
++            updatePerformanceSession(criteria);
++
+             Criteria = criteria;
+ 
+             loadingDebounce ??= Scheduler.AddDelayed(() =>
+diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs
+index aaca52e297..9272317340 100644
+--- a/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs
++++ b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs
+@@ -162,6 +162,10 @@ public static bool ShouldGroupBeatmapsTogether(FilterCriteria criteria)
+             if (criteria.Group == GroupMode.RankAchieved)
+                 return false;
+ 
++            // Patchsu: perfect-play PP differs per difficulty.
++            if (criteria.Sort is SortMode.PerformancePoints or SortMode.Farmability || criteria.Group == GroupMode.PerformancePoints)
++                return false;
++
+             // In the majority case we group sets together for display.
+             return true;
+         }
+@@ -245,6 +249,9 @@ private List<GroupMapping> getGroups(List<CarouselItem> items, FilterCriteria cr
+                     return getGroupsBy(b => defineGroupByVariant(rulesetInstance, b, criteria.Mods), items);
+                 }
+ 
++                case GroupMode.PerformancePoints:
++                    return getGroupsBy(b => defineGroupByPerfectPerformance(criteria.GetPerfectPerformance(b), criteria.PerformanceGroupInterval, criteria.PerformanceGroupCap), items);
++
+                 default:
+                     throw new ArgumentOutOfRangeException();
+             }
+@@ -381,6 +388,31 @@ private IEnumerable<GroupDefinition> defineGroupByStars(double stars)
+             return new StarDifficultyGroupDefinition(15, BeatmapCarouselFilterGroupingStrings.OverStars(15), new StarDifficulty(15, 0)).Yield();
+         }
+ 
++        // Patchsu: perfect-play PP groups (ported from Ritsu).
++        private static IEnumerable<GroupDefinition> defineGroupByPerfectPerformance(PerfectPerformanceResult result, int interval, double? cap)
++        {
++            if (result.State == PerfectPerformanceState.Pending)
++                return new GroupDefinition(int.MaxValue - 1, "Calculating PP...").Yield();
++
++            if (result.State != PerfectPerformanceState.Available || result.Value.Performance <= 0)
++                return new GroupDefinition(int.MaxValue, "No PP").Yield();
++
++            if (interval <= 0)
++                interval = 100;
++
++            double pp = result.Value.Performance;
++
++            // with the cap on, everything above it is one group (the values themselves aren't capped).
++            if (pp > cap)
++            {
++                int capStart = (int)Math.Min(cap.Value, int.MaxValue - 2L);
++                return new GroupDefinition(capStart, $"{capStart:N0}+ pp").Yield();
++            }
++
++            int start = (int)Math.Min((Math.Ceiling(pp / interval) - 1) * interval, int.MaxValue - 2L - interval);
++            return new GroupDefinition(start, $"{start:N0} - {start + interval:N0} pp").Yield();
++        }
++
+         private IEnumerable<GroupDefinition> defineGroupByLength(double length)
+         {
+             for (int i = 1; i < 6; i++)
+diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
+index 5011166bb1..66af87f2f8 100644
+--- a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
++++ b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
+@@ -44,6 +44,16 @@ private IEnumerable<CarouselItem> matchItems(IEnumerable<CarouselItem> items, Fi
+                 if (!CheckCriteriaMatch(beatmap, criteria))
+                     continue;
+ 
++                // Patchsu: the "PP max" range (perfect-play PP). Beatmaps still being calculated stay until their value is known.
++                if (criteria.UserPerformance.HasFilter && criteria.SelectedBeatmapSet == null)
++                {
++                    var performance = criteria.GetPerfectPerformance(beatmap);
++
++                    if (performance.State == PerfectPerformanceState.Unavailable
++                        || (performance.State == PerfectPerformanceState.Available && !criteria.UserPerformance.IsInRange(performance.Value.Performance)))
++                        continue;
++                }
++
+                 countMatching++;
+                 yield return item;
+             }
+diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
+index 5aa3698e9e..996bf4d75a 100644
+--- a/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
++++ b/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs
+@@ -8,6 +8,7 @@
+ using System.Threading.Tasks;
+ using osu.Game.Beatmaps;
+ using osu.Game.Graphics.Carousel;
++using osu.Game.Rulesets.Mods;
+ using osu.Game.Screens.Select.Filter;
+ using osu.Game.Utils;
+ 
+@@ -32,6 +33,11 @@ public async Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, Cance
+ 
+             BeatmapItemsCount = items.Count();
+ 
++            // Patchsu: values for the perfect-play PP sorts, read by compare() on this thread.
++            sortPerformance = criteria.Sort is SortMode.PerformancePoints or SortMode.Farmability
++                ? getPerformanceSortValues(items, criteria, cancellationToken)
++                : null;
++
+             return items.Order(Comparer<CarouselItem>.Create((a, b) =>
+             {
+                 var ab = (BeatmapInfo)a.Model;
+@@ -111,6 +117,11 @@ private static int compare(BeatmapInfo a, BeatmapInfo b, SortMode sort, bool agg
+                         comparison = a.Length.CompareTo(b.Length);
+                     break;
+ 
++                case SortMode.PerformancePoints:
++                case SortMode.Farmability:
++                    comparison = comparePerformance(a, b);
++                    break;
++
+                 default:
+                     throw new ArgumentOutOfRangeException();
+             }
+@@ -131,6 +142,63 @@ private static int compare(BeatmapInfo a, BeatmapInfo b, SortMode sort, bool agg
+             return comparison;
+         }
+ 
++        // Patchsu: perfect-play PP sorting (ported from Ritsu). Highest first; beatmaps without a value yet go last.
++        // compare() is static and every filter run sorts on its own thread, so the values for the current run are kept per thread.
++        [ThreadStatic]
++        private static Dictionary<Guid, double>? sortPerformance;
++
++        private static int comparePerformance(BeatmapInfo a, BeatmapInfo b)
++        {
++            if (sortPerformance == null)
++                return 0;
++
++            bool hasA = sortPerformance.TryGetValue(a.ID, out double valueA);
++            bool hasB = sortPerformance.TryGetValue(b.ID, out double valueB);
++
++            if (hasA && hasB)
++                return valueB.CompareTo(valueA);
++
++            return hasA ? -1 : hasB ? 1 : 0;
++        }
++
++        private static Dictionary<Guid, double> getPerformanceSortValues(IEnumerable<CarouselItem> items, FilterCriteria criteria, CancellationToken cancellationToken)
++        {
++            var values = new Dictionary<Guid, double>();
++            double rate = ModUtils.CalculateRateWithMods(criteria.Mods ?? Array.Empty<Mod>());
++
++            foreach (var item in items)
++            {
++                cancellationToken.ThrowIfCancellationRequested();
++
++                var beatmap = (BeatmapInfo)item.Model;
++                var result = criteria.GetPerfectPerformance(beatmap);
++
++                if (result.State != PerfectPerformanceState.Available)
++                    continue;
++
++                double? value = criteria.Sort == SortMode.Farmability
++                    ? CalculateFarmability(result.Value.Performance, beatmap.Length / 1000.0 / rate, result.Value.StarRating)
++                    : result.Value.Performance;
++
++                if (value != null)
++                    values[beatmap.ID] = value.Value;
++            }
++
++            return values;
++        }
++
++        /// <summary>
++        /// How much PP a beatmap gives for how long and hard it is: PP per second of play, divided by the star rating squared.
++        /// </summary>
++        internal static double? CalculateFarmability(double pp, double seconds, double stars)
++        {
++            if (!double.IsFinite(pp) || pp < 0 || !double.IsFinite(seconds) || seconds <= 0 || !double.IsFinite(stars) || stars <= 0)
++                return null;
++
++            double result = 1000 * pp / seconds / (stars * stars);
++            return double.IsFinite(result) ? result : null;
++        }
++
+         private static int compareDifficulty(BeatmapInfo a, BeatmapInfo b, SortMode sort)
+         {
+             int comparison = a.Ruleset.CompareTo(b.Ruleset);
+diff --git a/osu.Game/Screens/Select/Filter/GroupMode.cs b/osu.Game/Screens/Select/Filter/GroupMode.cs
+index c997be7c32..d2d1536987 100644
+--- a/osu.Game/Screens/Select/Filter/GroupMode.cs
++++ b/osu.Game/Screens/Select/Filter/GroupMode.cs
+@@ -58,5 +58,9 @@ public enum GroupMode
+ 
+         // purposefully unlocalised - `Ruleset.VariantDescription` is the intended localisation insertion point
+         Variant,
++
++        // Patchsu: perfect-play PP in steps of FilterCriteria.PerformanceGroupInterval (ported from Ritsu).
++        [System.ComponentModel.Description("PP perfect play")]
++        PerformancePoints,
+     }
+ }
+diff --git a/osu.Game/Screens/Select/Filter/SortMode.cs b/osu.Game/Screens/Select/Filter/SortMode.cs
+index 5dd25d4846..ad070fbff8 100644
+--- a/osu.Game/Screens/Select/Filter/SortMode.cs
++++ b/osu.Game/Screens/Select/Filter/SortMode.cs
+@@ -44,5 +44,12 @@ public enum SortMode
+ 
+         [LocalisableDescription(typeof(SongSelectStrings), nameof(SongSelectStrings.Title))]
+         Title,
++
++        // Patchsu: perfect-play PP (ported from Ritsu).
++        [System.ComponentModel.Description("PP (perfect play)")]
++        PerformancePoints,
++
++        [System.ComponentModel.Description("Farmability")]
++        Farmability,
+     }
+ }
+diff --git a/osu.Game/Screens/Select/FilterControl.cs b/osu.Game/Screens/Select/FilterControl.cs
+index a8202987de..31a5026c46 100644
+--- a/osu.Game/Screens/Select/FilterControl.cs
++++ b/osu.Game/Screens/Select/FilterControl.cs
+@@ -156,8 +156,10 @@ private void load(IAPIProvider api)
+                                                 MinRange = 0.1f,
+                                             },
+                                             Empty(),
+-                                            showConvertedBeatmapsButton = new ShearedToggleButton
++                                            showConvertedBeatmapsButton = new ShowConvertsButton
+                                             {
++                                                // Patchsu: right-click opens the perfect-play PP options.
++                                                RightClickAction = togglePerformanceOptions,
+                                                 Anchor = Anchor.Centre,
+                                                 Origin = Anchor.Centre,
+                                                 AutoSizeAxes = Axes.X,
+@@ -167,6 +169,8 @@ private void load(IAPIProvider api)
+                                         },
+                                     }
+                                 },
++                                // Patchsu: perfect-play PP options (see FilterControl.PerformanceOptions.cs).
++                                createPerformanceOptions(),
+                                 new GridContainer
+                                 {
+                                     RelativeSizeAxes = Axes.X,
+@@ -274,6 +278,8 @@ void debouncedUpdateCriteria()
+             localUserFavouriteBeatmapSets.BindCollectionChanged((_, _) => updateCriteria());
+             ScopedBeatmapSet.BindValueChanged(_ => updateCriteria(clearScopedSet: false));
+ 
++            bindPerformanceOptions(debouncedUpdateCriteria);
++
+             updateCriteria();
+         }
+ 
+@@ -281,6 +287,7 @@ protected override void Dispose(bool isDisposing)
+         {
+             base.Dispose(isDisposing);
+             collectionsSubscription?.Dispose();
++            disposePerformanceOptions();
+         }
+ 
+         /// <summary>
+@@ -315,6 +322,8 @@ public FilterCriteria CreateCriteria()
+             if (!difficultyRangeSlider.UpperBound.IsDefault)
+                 criteria.UserStarDifficulty.Max = difficultyRangeSlider.UpperBound.Value;
+ 
++            applyPerformanceCriteria(criteria);
++
+             criteria.RulesetCriteria = ruleset.Value.CreateInstance().CreateRulesetFilterCriteria();
+ 
+             FilterQueryParser.ApplyQueries(criteria, query);
+diff --git a/osu.Game/Screens/Select/FilterCriteria.cs b/osu.Game/Screens/Select/FilterCriteria.cs
+index 1c70132850..1e723aa640 100644
+--- a/osu.Game/Screens/Select/FilterCriteria.cs
++++ b/osu.Game/Screens/Select/FilterCriteria.cs
+@@ -47,6 +47,38 @@ public class FilterCriteria
+             IsUpperInclusive = true
+         };
+ 
++        /// <summary>
++        /// Patchsu: the "PP max" range (perfect-play PP).
++        /// </summary>
++        public OptionalRange<double> UserPerformance = new OptionalRange<double>
++        {
++            IsLowerInclusive = true,
++            IsUpperInclusive = true
++        };
++
++        /// <summary>
++        /// Patchsu: the step of the "PP perfect play" groups.
++        /// </summary>
++        public int PerformanceGroupInterval = 100;
++
++        /// <summary>
++        /// Patchsu: perfect-play PP above this goes into one "N+ pp" group (null: no cap).
++        /// </summary>
++        public double? PerformanceGroupCap;
++
++        /// <summary>
++        /// Patchsu: whether missing perfect-play PP values get calculated (otherwise only cached ones are used).
++        /// </summary>
++        public bool CalculateMapPerformance = true;
++
++        /// <summary>
++        /// Patchsu: set by the carousel while perfect-play PP is in use.
++        /// </summary>
++        internal PerfectPerformanceSession? PerformanceSession;
++
++        internal PerfectPerformanceResult GetPerfectPerformance(BeatmapInfo beatmap)
++            => PerformanceSession?.Get(beatmap) ?? PerfectPerformanceResult.UNAVAILABLE;
++
+         public OptionalTextFilter[] SearchTerms = Array.Empty<OptionalTextFilter>();
+ 
+         public RulesetInfo? Ruleset;
+@@ -300,6 +332,8 @@ public bool RequiresSorting(FilterCriteria newCriteria)
+                 case SortMode.BPM:
+                 case SortMode.Length:
+                 case SortMode.Difficulty:
++                case SortMode.PerformancePoints:
++                case SortMode.Farmability:
+                     return true;
+ 
+                 default:
+diff --git a/osu.Game/Screens/Select/SongSelect.cs b/osu.Game/Screens/Select/SongSelect.cs
+index bc01c31758..fe8a55ca15 100644
+--- a/osu.Game/Screens/Select/SongSelect.cs
++++ b/osu.Game/Screens/Select/SongSelect.cs
+@@ -397,6 +397,7 @@ protected override void LoadComplete()
+             inputManager = GetContainingInputManager()!;
+ 
+             FilterControl.CriteriaChanged += criteriaChanged;
++            carousel.PerformanceProgressChanged += updateFilterStatusText;
+ 
+             modSelectOverlay.State.BindValueChanged(v =>
+             {
+@@ -727,6 +728,7 @@ private void onArrivingAtScreen()
+             modSelectOverlay.SelectedMods.BindTo(Mods);
+ 
+             carousel.VisuallyFocusSelected = false;
++            carousel.ResumePerformanceCalculations();
+ 
+             if (ControlGlobalMusic)
+             {
+@@ -764,6 +766,7 @@ private void updateVariousState(ValueChangedEvent<WorkingBeatmap> e)
+ 
+         private void onLeavingScreen()
+         {
++            carousel.SuspendPerformanceCalculations();
+             restoreBackground();
+ 
+             Beatmap.ValueChanged -= updateVariousState;
+@@ -898,6 +901,12 @@ private void criteriaChanged(FilterCriteria criteria)
+             filterDebounce = Scheduler.AddDelayed(() => carousel.Filter(criteria, !isSelectionValid), isFirstFilter || !isSelectionValid ? 0 : filter_delay);
+         }
+ 
++        // Patchsu: shows perfect-play PP calculation progress while it runs.
++        private void updateFilterStatusText()
++        {
++            FilterControl.StatusText = carousel.PerformanceProgressText ?? SongSelectStrings.MatchesCount(carousel.MatchedBeatmapsCount);
++        }
++
+         private void newItemsPresented(IEnumerable<CarouselItem> carouselItems)
+         {
+             if (carousel.Criteria == null)
+@@ -907,7 +916,7 @@ private void newItemsPresented(IEnumerable<CarouselItem> carouselItems)
+ 
+             updateNoResultsPlaceholder();
+ 
+-            FilterControl.StatusText = SongSelectStrings.MatchesCount(carousel.MatchedBeatmapsCount);
++            updateFilterStatusText();
+ 
+             // If there's already a selection update in progress, let's not interrupt it.
+             // Interrupting could cause the debounce interval to be reduced.

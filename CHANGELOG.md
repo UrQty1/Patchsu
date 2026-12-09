@@ -1,5 +1,52 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## V1.5 Release
+
+#### 9 December · 4 changes (Birthday refactor because LLM bullied me and said what I do is worthless)
+- **BREAKING**. Every patch is a folder now instead of one big `.patch` file: `Patchsu/patches/<id>-<Name>/` with `files/` (new C# files and assets as plain files, ~83% of all Patchsu code, readable right on GitHub), `edits.patch` (small diff for existing osu!lazer files, ~17%) and `tests/`. `patches.meta.json` uses `dir` instead of `file`, so older Patchsu-CLI versions can't build these, update to 1.5. Nothing changes in game
+- Tests moved from `Patchsu/work/p*-tests/` into each patch's `tests/` folder, shared performance tests are in `Patchsu/tests/opt-tests/`
+- New `Patchsu/tools/patchdev.py` helper for building and making patches: `list`, `apply`, `open` / `save`, `test`, `verify`. See [CONTRIBUTING.md](CONTRIBUTING.md)
+- `.gitattributes` keeps LF line endings in patches on every OS
+
+#### 8 December · 3 changes
+- Shared hooks for mods that never give PP (Practice), so they are left out of PP, local profiles, PP simulation and PP sorting even in builds without Practice mode (0001a, 0002, 0003, 0006, 0007, 0009)
+- **New Patch**. Practice mode (osu!std for now). Song Select options > Practice: loop up to 8 parts of a map with crossfaded audio, strain graph, live preview, "Save as beatmap", and separate Practice scores with their own score system and `P` rank badge. Not in Vanilla+ preset... yet (0011)
+
+Patchsu-CLI and releases
+- Patchsu-CLI 1.5, comes with all 17 patches built in. Releases now also have ready to launch builds made by GitHub Actions: Linux `.AppImage`, Windows portable `.exe` and macOS `.dmg` (`osx-arm64` and `osx-x64`)
+
+#### 6 December · 5 changes
+- Custom mod got updated hover tooltips with little pictures of what they do (0001a, 0500, 0501, 0502)
+- Mafham layer is generated on the loading screen now with "Generating Mafham layer" instead of in-game, disk cache got smaller and survives moving the playfield (0001a, 0502)
+- Streamline 'Auto' burst size tooltip shows the burst size of the map you have selected (0500)
+- Fixed Streamline splitting streams on maps with rounded timings, mid-stream BPM changes, and added 1/6 and 1/8 streams (0500)
+- "Approach circle after pause" shows up right away when you pause, not after resume (0502)
+
+#### 5 December · 4 changes
+- Optimisation and clean-up pass, a lot of dead code removed and fewer allocations (0002, 0006, 0010, 0500, 0501, 0502)
+- Random V2 pattern checkboxes are sorted alphabetically (0501)
+- Mafham now runs fine on 20 minute maps now and caches its pictures on disk in `patchsu-osu/mafham-cache/`, so retries start in about a second (0502)
+- **New Feature**. Mafham Customise toggles for an approach circle on the first object, after breaks and after pause. All off by default (0502)
+
+#### 4 December · 7 changes
+- Mods with a random seed show the star rating of the exact map you play, and custom mods are applied in a fixed order instead of blocking each other, so more combinations are allowed (0001a, 0500, 0501, 0502)
+- **New Feature**. 'Live Star Rating' skin element (Argon and Legacy style), shows star rating up to the note you are on. Skin editor groups for patch components moved into 0001a so 0003 and 0004 can both use them (0001a, 0003, 0004)
+- Beatmap carousel doesn't reset when your mouse goes to the left side while RMB menu is open (0003)
+- Streamline is reworked: streams become small bursts with 'Burst size' and 'Beat skips' settings. Old Streamline replays change (0500)
+- Random V2 got "Randomize" / "Patternize" sections, per note type patterns, literal shaped streams, Spiral pattern, Burst spacing and Equalize instead of Exponential (0501)
+- Random V2 jump patterns actually look like their shape now. Old Random V2 replays with jump patterns change (0501)
+- Random V2 triples, bursts and streams that end with a slider stay together (0501)
+
+#### 2 December · 1 change
+- Mod incompatibility works both ways now, so hovering a lazer mod like Hidden also shows patch mods it doesn't work with (Mafham), and synced incompatible pairs between custom mods (0001a, 0500, 0501, 0502)
+
+#### 1 December · 5 changes
+- Split non-offline Patchsu hooks, settings, menu colours and mod/variant plumbing out of `0001-Offline-Fix` into `0001a-Patchsu-Hooks` (0001, 0001a)
+- Separated RandomV2 (`V2`) out of `0500-Ritsu-Mods` so Ritsu mods build without it (0500)
+- **New Patch**. RandomV2 (`V2`) is now its own optional `0501-Random-V2` patch without the "from Modosu" plaque and with a `0.7x` score multiplier matching osu!'s Random mod (0501)
+- Fixed RandomV2 pattern generation (`fitPattern` now fits inside the playfield from entry instead of silently dropping runs on pinned exit distance) and mod tooltip descriptions showing readable pattern names instead of raw bitmask numbers (0501)
+- Beatmaps that are in both Parent and sub-collection show up in both, folder count shows only its own maps (0010)
+
 #### 28 November · 9 changes
 - Debug section now shows the Patchsu version, as well as what it was built on with exact tree it uses (0001)
 - Fixed mods not toggle each other when they are incompatable via adding a hook for it. (0001)
@@ -75,7 +122,6 @@ Patchsu-CLI
 
 **0500-0999 patches**
 0003-mods-from-Ritsu.patch > 0500-Ritsu-Mods.patch
-0004-mods-from-Torii.patch > 0501-Torii-Mods.patch
 0009-mcosu-mods.patch > 0502-McOsu-Mods.patch
 
 - **Patchsu single setting file**, `patchsu-osu/PatchsuSettings.json` in the osu! data folder (0001).
@@ -99,7 +145,7 @@ Patchsu-CLI
 - Fix replayless plays on leaderboard bind to player ID for right-click menu. (0002)
 - Custom mods now come after osu!'s own mods in every mod select column, RandomV2 still sits right under Random. (0003/0004/0009)
 - Plaque text could get stuck in the wrong selected colour on custom mods. (0003/0004/0009)
-- 0007b / 0007c replay toggles moved into 0003 (Ritsu mods) and 0004 (Torii mods) and don't need 0007's anymore. (0003/0004)
+- 0007b / 0007c replay toggles moved into 0003 (Ritsu mods) and don't need 0007's anymore. (0003)
 - Added plural variants for play/scorewithmod= filter. (0005)
 - New Feature. "Random" carousel sort F2 style. Reshuffles when selected again or on reopening song select. (0005)
 - Combine 0007a and 0007 to 0007. (0007)
@@ -139,7 +185,7 @@ Patchsu-CLI and build scripts
 - Pick your own profile page colour in settings. (0002)
 - Sudden Death / Perfect Death profiles name themselves ("SD Profile 3"). (0002)
 - The pause counter got its own section in the skin editor. (0006)
-- Grow / Deflate can be turned off in replays too, plus replay toggles for the Torii mods. (0007c)
+- Grow / Deflate can be turned off in replays too, plus replay toggles for the Ritsu mods. (0007c)
 - New patch. **PP simulation**: type in any accuracy, combo or misses and see what the play would be worth. (0008)
 
 #### 22 November · 30 changes
@@ -152,7 +198,7 @@ Patchsu-CLI and build scripts
 
 #### 21 November · 9 changes
 - The profile page got redone to look like the online profile in-game. (0002)
-- New patches. **Ported mods from Ritsu and Torii**. (0003/0004)
+- New patch. **Ported mods from Ritsu**. (0003)
 - New patch. **Interface tweaks**: reverse any sort with right-click, sort the leaderboard by PP, right-click the star rating bar, middle-click "Now playing" to mute. (0005)
 - New patch. **Pausing PP reduction**. (0006)
 

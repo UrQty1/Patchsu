@@ -15,20 +15,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/build"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/bundle"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/config"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/deps"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/download"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/manifest"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/paths"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/release"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/tui"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/build"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/bundle"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/config"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/deps"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/download"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/manifest"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/paths"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/release"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/tui"
 )
 
 // Version is set at release time with -ldflags "-X main.Version=...".
-var Version = "1.3"
+var Version = "1.5"
 
 // The Windows icon and version info of Patchsu-CLI.exe (rsrc_windows_*.syso, committed).
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --icon internal/bundle/logo/patchsu.ico --arch amd64,arm64 --manifest cli --product-name Patchsu-CLI --file-description "Patchsu-CLI: builds osu!lazer with Patchsu patches" --original-filename Patchsu-CLI.exe
@@ -46,7 +46,7 @@ Usage:
                                       write manifest.json + patches.zip for a GitHub release
 
 Flags:
-  --preset NAME      build: use a preset ("Vanilla+", "Local play", "Custom server")
+  --preset NAME      build: use a preset ("Vanilla+", "Patchsu")
   --patches LIST     build: comma-separated patch ids; what they need is added
   --server NAME      build: the custom server for the "Custom server" preset; the game is built as Patchsu-NAME
                      uninstall: remove Patchsu-NAME instead of Patchsu
@@ -548,26 +548,39 @@ func cmdMakeRelease(f *flags) error {
 		return err
 	}
 	defer zf.Close()
-	zw := zip.NewWriter(zf)
-	for _, p := range m.Patches {
-		w, err := zw.Create(p.File)
-		if err != nil {
-			return err
-		}
-		in, err := os.Open(filepath.Join(f.local, p.File))
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(w, in)
-		in.Close()
-		if err != nil {
-			return err
-		}
-	}
-	if err := zw.Close(); err != nil {
+	if err := writePatchesZip(zf, f.local, m); err != nil {
 		return err
 	}
 	say("Wrote %s and %s (%d patches, release %s)", filepath.Join(f.out, release.ManifestAsset),
 		filepath.Join(f.out, release.PatchesAsset), len(m.Patches), f.tag)
 	return nil
+}
+
+// writePatchesZip writes patches.zip: each patch's files (release.PatchFiles: a .patch file, or a patch folder's
+// edits.patch and files/**, never its tests/) at their slash paths in the patches folder dir.
+func writePatchesZip(out io.Writer, dir string, m *manifest.Manifest) error {
+	fsys := os.DirFS(dir)
+	zw := zip.NewWriter(out)
+	for _, p := range m.Patches {
+		files, _, err := release.PatchFiles(fsys, p.Entry())
+		if err != nil {
+			return fmt.Errorf("patch %s: %w", p.ID, err)
+		}
+		for _, name := range files {
+			w, err := zw.Create(name)
+			if err != nil {
+				return err
+			}
+			in, err := fsys.Open(name)
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(w, in)
+			in.Close()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return zw.Close()
 }

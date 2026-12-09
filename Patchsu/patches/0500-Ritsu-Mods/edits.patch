@@ -1,0 +1,668 @@
+Patchsu patch 500 (optional): gameplay mods from Ritsu (apply after 0001).
+
+Ported from Ritsu (preritsu/patches/client-offline.patch). Names and acronyms are kept as in Ritsu;
+none of them collide with stock osu!lazer mods. All are osu!standard only except Pitch Adjust (all rulesets).
+
+  Difficulty reduction: Streamline (SL)
+  Difficulty increase:  Miss Challenge (MC), No Sliding (NL), One Eye (OE), Decoy Circles (DY), Reversed Sliders (RS)
+  Conversion:           Circle Generation (CG), Spacing Adjust (SA) / Spacing Overtime (SP)
+  Fun:                  Metronome (ME), Hit Sounder (HS), Pitch Adjust (PA, osu!/taiko/catch/mania)
+  System:               Phrase Mirror (PMR), Echo (ECH), Swing (SWG)
+
+Mod select shows a "from Modosu" or "from Ritsu" plaque on each of these mods.
+
+Patchsu additions on top of Ritsu:
+- Decoy Circles: "Decoy marking" (cross or combo number), "Decoy number" (0-9), and "Match active combo number"
+  (the decoy shows the number the real circle has at that moment in the current combo).
+- No Sliding: "Stop converting past threshold (ms)" (shown when converting All sliders): longer sliders are not
+  converted; the last tick is "No threshold" (default).
+- Scores saved with an unresolved mod (acronym "XX??", e.g. imported before these mods existed or by another client
+  sharing the data folder) now resolve to the real mod, and unresolved mods are no longer saved as "XX??".
+
+Replay mod toggles (formerly the separate patches 0007b / 0007c, old numbering; built only when 0005 is applied too, which defines
+PATCHSU_REPLAY_MOD_TOGGLES in Directory.Build.props). These mods join the "Mod effects" group and the clickable mod icons in a replay:
+  One Eye        hit objects appear with the beatmap's real approach rate again (only the approach timing
+                 changes; positions, stacking and judgements stay exactly as recorded)
+  Decoy Circles  decoys become invisible but stay in play, so a click on one still counts as the miss it was
+                 (the miss marker still shows where it happened)
+  Metronome      the ticks stop
+  Hit Sounder    key presses stop making sounds and the notes get the map's own hitsounds back
+  Pitch Adjust   the song plays at its normal pitch
+As with 0005, the replay, its score and the results screen are unchanged.
+
+Supporting changes: beatmap-variant plumbing (IBeatmapVariant, converter can detach native objects so variants
+never modify the shared beatmap), difficulty mods applied in a defined order (One Eye applies last), the Decoy
+Circle hit object (excluded from difficulty, autoplay and hit blocking), hidden mod settings, Ritsu mod icons and
+logo embedded in osu.Game. Miss Challenge "Use best local score" reads the active Patchsu profile's scores.
+
+Mod compatibility: variants (Streamline, Reversed Sliders, Decoy Circles, ...) only block Circle Generation and Target Practice,
+which replace the map. No Sliding is applied before the variants and Decoy Circles after Random / Spacing Adjust / Spacing
+Overtime / Random V2, whatever the selection order (IAppliesAfterMods, 0001a). Classic's note lock skips decoys, so Decoy Circles
+works with Classic. Blocked for real problems: Decoy Circles + Relax / Traceable, Circle Generation + Strict Tracking (kicksliders
+crash it), Miss Challenge + Target Practice, Hit Sounder + Relax.
+
+Not ported: Directional Flicks (work in progress in Ritsu itself), Ritsu's replay-player panel for Spacing Adjust, Ritsu's Autopilot linearisation tweak, automatic
+Pitch Adjust / pitch-changing DT-HT deselection.
+
+Modosu-derived files are GPL-3.0 (Modosu by Azuuryy, MOsu by p-720); see LICENCE-Modosu.txt.
+
+diff --git a/osu.Game.Rulesets.Catch/CatchRuleset.cs b/osu.Game.Rulesets.Catch/CatchRuleset.cs
+index 7ac18f1d4d..186e21616d 100644
+--- a/osu.Game.Rulesets.Catch/CatchRuleset.cs
++++ b/osu.Game.Rulesets.Catch/CatchRuleset.cs
+@@ -174,6 +174,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new CatchModNoScope(),
+                         new CatchModMovingFast(),
+                         new CatchModSynesthesia(),
++                        new ModPitchAdjust(),
+                     };
+ 
+                 case ModType.System:
+diff --git a/osu.Game.Rulesets.Mania/ManiaRuleset.cs b/osu.Game.Rulesets.Mania/ManiaRuleset.cs
+index 79c3150fce..ccdd42b5e1 100644
+--- a/osu.Game.Rulesets.Mania/ManiaRuleset.cs
++++ b/osu.Game.Rulesets.Mania/ManiaRuleset.cs
+@@ -296,7 +296,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                     {
+                         new MultiMod(new ModWindUp(), new ModWindDown()),
+                         new ManiaModMuted(),
+-                        new ModAdaptiveSpeed()
++                        new ModAdaptiveSpeed(),
++                        new ModPitchAdjust(),
+                     };
+ 
+                 case ModType.System:
+diff --git a/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs b/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs
+index aa8326c60c..d390a5082a 100644
+--- a/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs
++++ b/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs
+@@ -46,7 +46,9 @@ protected override IEnumerable<OsuHitObject> ConvertHitObject(HitObject original
+                         ComboOffset = comboData?.ComboOffset ?? 0,
+                         // prior to v8, speed multipliers don't adjust for how many ticks are generated over the same distance.
+                         // this results in more (or less) ticks being generated in <v8 maps for the same time duration.
+-                        TickDistanceMultiplier = beatmap.BeatmapVersion < 8 ? 1f / ((LegacyControlPointInfo)beatmap.ControlPointInfo).DifficultyPointAt(original.StartTime).SliderVelocity : 1,
++                        TickDistanceMultiplier = original is Slider slider ? slider.TickDistanceMultiplier : beatmap.BeatmapVersion < 8
++                            ? 1f / ((LegacyControlPointInfo)beatmap.ControlPointInfo).DifficultyPointAt(original.StartTime).SliderVelocity
++                            : 1,
+                         GenerateTicks = generateTicksData?.GenerateTicks ?? true,
+                         SliderVelocityMultiplier = sliderVelocityData?.SliderVelocityMultiplier ?? 1,
+                     }.Yield();
+diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyAttributes.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyAttributes.cs
+index 9437a4ac5f..a334844f47 100644
+--- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyAttributes.cs
++++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyAttributes.cs
+@@ -48,6 +48,9 @@ public class OsuDifficultyAttributes : DifficultyAttributes
+         [JsonProperty("reading_difficulty")]
+         public double ReadingDifficulty { get; set; }
+ 
++        [JsonProperty("decoy_performance_bonus")]
++        public double DecoyPerformanceBonus { get; set; }
++
+         /// <summary>
+         /// Describes how much of <see cref="AimDifficulty"/> is contributed to by hitcircles or sliders.
+         /// A value closer to 1.0 indicates most of <see cref="AimDifficulty"/> is contributed by hitcircles.
+diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
+index c0d2124a3b..08fcb0ee95 100644
+--- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
++++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
+@@ -60,11 +60,38 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
+ 
+             double difficultSliders = aim.GetDifficultSliders();
+ 
+-            int hitCircleCount = beatmap.HitObjects.Count(h => h is HitCircle);
+-            int sliderCount = beatmap.HitObjects.Count(h => h is Slider);
+-            int spinnerCount = beatmap.HitObjects.Count(h => h is Spinner);
++            // Ritsu Decoy Circles: decoys are not judged notes, but raise difficulty slightly.
++            int hitCircleCount = 0;
++            int sliderCount = 0;
++            int spinnerCount = 0;
++            int decoyCount = 0;
++            int weightedDecoyCount = 0;
++            var hitObjects = beatmap.HitObjects;
++            for (int i = 0; i < hitObjects.Count; i++)
++            {
++                switch (hitObjects[i])
++                {
++                    case DecoyCircle decoy:
++                        decoyCount++;
++                        weightedDecoyCount += decoy.Style == DecoyCircleStyle.Grayscale ? 1 : 2;
++                        break;
++
++                    case HitCircle:
++                        hitCircleCount++;
++                        break;
++
++                    case Slider:
++                        sliderCount++;
++                        break;
++
++                    case Spinner:
++                        spinnerCount++;
++                        break;
++                }
++            }
+ 
+-            int totalHits = beatmap.HitObjects.Count;
++            int totalHits = beatmap.HitObjects.Count - decoyCount;
++            double decoyPerformanceBonus = 0.1 * weightedDecoyCount / (20 + decoyCount);
+ 
+             double aimRating = calculateAimDifficultyRating(aimDifficultyValue);
+             double aimNoSlidersRating = calculateAimDifficultyRating(aimNoSlidersDifficultyValue);
+@@ -99,11 +126,12 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
+ 
+             double basePerformance = DiffUtils.Norm(OsuPerformanceCalculator.PERFORMANCE_NORM_EXPONENT, baseAimPerformance, baseSpeedPerformance, baseCognitionPerformance);
+ 
+-            double starRating = calculateStarRating(basePerformance);
++            double starRating = calculateStarRating(basePerformance * (1 + decoyPerformanceBonus));
+ 
+             OsuDifficultyAttributes attributes = new OsuDifficultyAttributes
+             {
+                 StarRating = starRating,
++                DecoyPerformanceBonus = decoyPerformanceBonus,
+                 Mods = mods,
+                 AimDifficulty = aimRating,
+                 AimDifficultSliderCount = difficultSliders,
+@@ -158,9 +186,16 @@ protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(I
+ 
+             // The first jump is formed by the first two hitobjects of the map.
+             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
+-            for (int i = 1; i < beatmap.HitObjects.Count; i++)
++            var hitObjects = beatmap.HitObjects;
++            osu.Game.Rulesets.Objects.HitObject? previous = null;
++            for (int i = 0; i < hitObjects.Count; i++)
+             {
+-                objects.Add(new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count));
++                var current = hitObjects[i];
++                if (current is DecoyCircle)
++                    continue;
++                if (previous != null)
++                    objects.Add(new OsuDifficultyHitObject(current, previous, clockRate, objects, objects.Count));
++                previous = current;
+             }
+ 
+             return objects;
+diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs
+index 12fa68ca85..93aec9928c 100644
+--- a/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs
++++ b/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs
+@@ -91,7 +91,7 @@ protected override PerformanceAttributes CreatePerformanceAttributes(ScoreInfo s
+ 
+             var difficulty = score.BeatmapInfo!.Difficulty.Clone();
+ 
+-            score.Mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
++            IApplicableToDifficulty.InApplicationOrder(score.Mods).ForEach(m => m.ApplyToDifficulty(difficulty));
+ 
+             clockRate = ModUtils.CalculateRateWithMods(score.Mods);
+ 
+@@ -132,7 +132,7 @@ protected override PerformanceAttributes CreatePerformanceAttributes(ScoreInfo s
+                 speedEstimatedSliderBreaks = calculateEstimatedSliderBreaks(osuAttributes.SpeedTopWeightedSliderFactor, osuAttributes);
+             }
+ 
+-            double multiplier = PERFORMANCE_BASE_MULTIPLIER;
++            double multiplier = PERFORMANCE_BASE_MULTIPLIER * (1 + osuAttributes.DecoyPerformanceBonus);
+ 
+             if (score.Mods.Any(m => m is OsuModNoFail))
+                 multiplier *= Math.Max(0.90, 1.0 - 0.02 * effectiveMissCount);
+diff --git a/osu.Game.Rulesets.Osu/HUD/AimErrorMeter.cs b/osu.Game.Rulesets.Osu/HUD/AimErrorMeter.cs
+index 46593a56bb..ad4ef7af10 100644
+--- a/osu.Game.Rulesets.Osu/HUD/AimErrorMeter.cs
++++ b/osu.Game.Rulesets.Osu/HUD/AimErrorMeter.cs
+@@ -270,7 +270,7 @@ private void load(IBindable<WorkingBeatmap> beatmap, ScoreProcessor processor)
+ 
+             var mods = processor.Mods.Value;
+ 
+-            foreach (var mod in mods.OfType<IApplicableToDifficulty>())
++            foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
+                 mod.ApplyToDifficulty(newDifficulty);
+ 
+             objectRadius = OsuHitObject.OBJECT_RADIUS * LegacyRulesetExtensions.CalculateScaleFromCircleSize(newDifficulty.CircleSize, true);
+diff --git a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
+index b2e80702d6..976d659de8 100644
+--- a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
++++ b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
+@@ -30,6 +30,7 @@ public partial class DrawableHitCircle : DrawableOsuHitObject, IHasApproachCircl
+     {
+         public OsuAction? HitAction => HitArea.HitAction;
+         protected virtual OsuSkinComponents CirclePieceComponent => OsuSkinComponents.HitCircle;
++        protected virtual Drawable CreateDefaultCirclePiece() => new MainCirclePiece();
+ 
+         public SkinnableDrawable ApproachCircle { get; private set; } = null!;
+         public HitReceptor HitArea { get; private set; } = null!;
+@@ -81,7 +82,7 @@ private void load(OsuRulesetConfigManager? osuConfig)
+                             RelativeSizeAxes = Axes.Both,
+                             Children = new Drawable[]
+                             {
+-                                CirclePiece = new SkinnableDrawable(new OsuSkinComponentLookup(CirclePieceComponent), _ => new MainCirclePiece())
++                                CirclePiece = new SkinnableDrawable(new OsuSkinComponentLookup(CirclePieceComponent), _ => CreateDefaultCirclePiece())
+                                 {
+                                     Anchor = Anchor.Centre,
+                                     Origin = Anchor.Centre,
+diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+index 60e4d3f27c..46e568e6b7 100644
+--- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
++++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+@@ -186,6 +186,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new OsuModEasy(),
+                         new OsuModNoFail(),
+                         new MultiMod(new OsuModHalfTime(), new OsuModDaycore()),
++                        new OsuModHalfStream(),
+                     };
+ 
+                 case ModType.DifficultyIncrease:
+@@ -198,6 +199,11 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new MultiMod(new OsuModFlashlight(), new OsuModBlinds()),
+                         new OsuModStrictTracking(),
+                         new OsuModAccuracyChallenge(),
++                        new OsuModMissChallenge(),
++                        new OsuModNoSliding(),
++                        new OsuModOneEye(),
++                        new OsuModDecoyCircles(),
++                        new OsuModReversedSliders(),
+                     };
+ 
+                 case ModType.Conversion:
+@@ -210,6 +216,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new OsuModMirror(),
+                         new MultiMod(new OsuModAlternate(), new OsuModSingleTap()),
+                         // Patchsu conversion mods
++                        new OsuModCircleGeneration(),
++                        new MultiMod(new OsuModSpacingAdjust(), new OsuModSpacingOvertime()),
+                     };
+ 
+                 case ModType.Automation:
+@@ -240,6 +248,9 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new OsuModSynesthesia(),
+                         new OsuModDepth(),
+                         new OsuModBloom(),
++                        new OsuModMetronome(),
++                        new OsuModHitSounder(),
++                        new ModPitchAdjust(),
+                     };
+ 
+                 case ModType.System:
+@@ -247,6 +258,9 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                     {
+                         new OsuModTouchDevice(),
+                         new ModScoreV2(),
++                        new OsuModPhraseMirror(),
++                        new OsuModEcho(),
++                        new OsuModSwing(),
+                     };
+ 
+                 default:
+diff --git a/osu.Game.Rulesets.Osu/OsuSkinComponents.cs b/osu.Game.Rulesets.Osu/OsuSkinComponents.cs
+index 52fdfea95f..08d9e9fbd7 100644
+--- a/osu.Game.Rulesets.Osu/OsuSkinComponents.cs
++++ b/osu.Game.Rulesets.Osu/OsuSkinComponents.cs
+@@ -22,5 +22,6 @@ public enum OsuSkinComponents
+         SpinnerBody,
+         CursorSmoke,
+         ApproachCircle,
++        DecoyCircle,
+     }
+ }
+diff --git a/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs b/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
+index f08e813323..1ba83a7a1e 100644
+--- a/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
++++ b/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
+@@ -75,17 +75,17 @@ public override Replay Generate()
+ 
+             AddFrameToReplay(new OsuReplayFrame(Beatmap.HitObjects[0].StartTime - 1500, new Vector2(256, 500)));
+ 
+-            for (int i = 0; i < Beatmap.HitObjects.Count; i++)
++            OsuHitObject? previous = null;
++            foreach (var h in Beatmap.HitObjects)
+             {
+-                OsuHitObject h = Beatmap.HitObjects[i];
+-
+-                if (DelayedMovements && i > 0)
+-                {
+-                    OsuHitObject prev = Beatmap.HitObjects[i - 1];
+-                    addDelayedMovements(h, prev);
+-                }
++                // Ritsu Decoy Circles must not be clicked.
++                if (h is DecoyCircle)
++                    continue;
++                if (DelayedMovements && previous != null)
++                    addDelayedMovements(h, previous);
+ 
+                 addHitObjectReplay(h);
++                previous = h;
+             }
+ 
+             return Replay;
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs
+index 7508a689d2..fefa0627f5 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs
+@@ -127,7 +127,10 @@ protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+-            indexInCurrentCombo.BindValueChanged(index => number.Text = (index.NewValue + 1).ToString(), true);
++            if (DrawableDecoyCircle.HidesComboNumber(drawableObject))
++                number.Text = string.Empty;
++            else
++                indexInCurrentCombo.BindValueChanged(index => number.Text = (index.NewValue + 1).ToString(), true);
+ 
+             accentColour.BindValueChanged(colour =>
+             {
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
+index bcea33f63c..cb07338212 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
+@@ -66,7 +66,10 @@ protected override void LoadComplete()
+                 circle.Colour = colour.NewValue;
+             }, true);
+ 
+-            indexInCurrentCombo.BindValueChanged(index => number.Text = (index.NewValue + 1).ToString(), true);
++            if (DrawableDecoyCircle.HidesComboNumber(drawableObject))
++                number.Text = string.Empty;
++            else
++                indexInCurrentCombo.BindValueChanged(index => number.Text = (index.NewValue + 1).ToString(), true);
+ 
+             drawableObject.ApplyCustomUpdateState += updateStateTransforms;
+             updateStateTransforms(drawableObject, drawableObject.State.Value);
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
+index bece7a30b2..6d0fe53dc9 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
+@@ -151,7 +151,7 @@ protected override void LoadComplete()
+                 CircleSprite.KiaiGlowColour = LegacyColourCompatibility.DisallowZeroAlpha(kiaiTintColour);
+             }, true);
+ 
+-            if (hasNumber)
++            if (hasNumber && !DrawableDecoyCircle.HidesComboNumber(drawableObject))
+                 indexInCurrentCombo.BindValueChanged(index => hitCircleText.Text = (index.NewValue + 1).ToString(), true);
+ 
+             if (drawableObject != null)
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Legacy/OsuLegacySkinTransformer.cs b/osu.Game.Rulesets.Osu/Skinning/Legacy/OsuLegacySkinTransformer.cs
+index 7393fc8b12..44b60e90eb 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Legacy/OsuLegacySkinTransformer.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Legacy/OsuLegacySkinTransformer.cs
+@@ -289,6 +289,9 @@ public OsuLegacySkinTransformer(ISkin skin)
+ 
+                             return null;
+ 
++                        case OsuSkinComponents.DecoyCircle:
++                            return null;
++
+                         default:
+                             throw new UnsupportedSkinComponentException(lookup);
+                     }
+diff --git a/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs b/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs
+index daf498581e..10cbccd9ce 100644
+--- a/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs
++++ b/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs
+@@ -53,7 +53,8 @@ public virtual ClickAction CheckHittable(DrawableHitObject hitObject, double tim
+ 
+             foreach (DrawableHitObject testObject in aliveObjects)
+             {
+-                if (testObject.AllJudged)
++                // Ritsu Decoy Circles are never clicked, so they must not lock the notes after them.
++                if (testObject.AllJudged || testObject is DrawableDecoyCircle)
+                     continue;
+ 
+                 // if we found the object being checked, we can move on to the final timing test.
+diff --git a/osu.Game.Rulesets.Osu/UI/OsuPlayfield.cs b/osu.Game.Rulesets.Osu/UI/OsuPlayfield.cs
+index e379c44314..b598826dcd 100644
+--- a/osu.Game.Rulesets.Osu/UI/OsuPlayfield.cs
++++ b/osu.Game.Rulesets.Osu/UI/OsuPlayfield.cs
+@@ -139,6 +139,8 @@ private void load(OsuRulesetConfigManager? config, IBeatmap? beatmap)
+             var osuBeatmap = (OsuBeatmap?)beatmap;
+ 
+             RegisterPool<HitCircle, DrawableHitCircle>(20, 100);
++            if (osuBeatmap?.HitObjects.Any(o => o is DecoyCircle) == true)
++                RegisterPool<DecoyCircle, DrawableDecoyCircle>(4, 16);
+ 
+             // handle edge cases where a beatmap has a slider with many repeats.
+             int maxRepeatsOnOneSlider = 0;
+diff --git a/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs b/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs
+index 8073247c5f..8e794b6a83 100644
+--- a/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs
++++ b/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs
+@@ -82,7 +82,7 @@ public void HandleHit(DrawableHitObject hitObject)
+         /// </summary>
+         /// <param name="hitObject">The <see cref="HitObject"/> to test.</param>
+         private static bool hitObjectCanBlockFutureHits(DrawableHitObject hitObject)
+-            => hitObject is DrawableHitCircle;
++            => hitObject is DrawableHitCircle and not DrawableDecoyCircle;
+ 
+         private IEnumerable<DrawableHitObject> enumerateHitObjectsUpTo(double targetTime)
+         {
+diff --git a/osu.Game.Rulesets.Taiko/TaikoRuleset.cs b/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
+index bc9f1c5f25..f9d62c3c5a 100644
+--- a/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
++++ b/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
+@@ -194,7 +194,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                     {
+                         new MultiMod(new ModWindUp(), new ModWindDown()),
+                         new TaikoModMuted(),
+-                        new ModAdaptiveSpeed()
++                        new ModAdaptiveSpeed(),
++                        new ModPitchAdjust(),
+                     };
+ 
+                 case ModType.System:
+diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
+index 1135b21114..5808d0d0cc 100644
+--- a/osu.Game/Graphics/OsuIcon.cs
++++ b/osu.Game/Graphics/OsuIcon.cs
+@@ -186,6 +186,8 @@ public static class OsuIcon
+         public static IconUsage ModNoScope => get(OsuIconMapping.ModNoScope);
+         public static IconUsage ModOneKey => get(OsuIconMapping.ModOneKey);
+         public static IconUsage ModPerfect => get(OsuIconMapping.ModPerfect);
++        public static IconUsage ModPitchAdjust => get(OsuIconMapping.ModPitchAdjust); // Ritsu mod icon (embedded in osu.Game).
++        public static IconUsage ModHitSounder => get(OsuIconMapping.ModHitSounder); // Ritsu mod icon (embedded in osu.Game).
+         public static IconUsage ModRandom => get(OsuIconMapping.ModRandom);
+         public static IconUsage ModRelax => get(OsuIconMapping.ModRelax);
+         public static IconUsage ModRepel => get(OsuIconMapping.ModRepel);
+@@ -211,6 +213,17 @@ public static class OsuIcon
+         public static IconUsage ModWindDown => get(OsuIconMapping.ModWindDown);
+         public static IconUsage ModWindUp => get(OsuIconMapping.ModWindUp);
+ 
++        // Ritsu mod icons (embedded in osu.Game: Textures/Icons/Mods/ritsu-*.png).
++        public static IconUsage ModStreamline => get(OsuIconMapping.ModStreamline);
++        public static IconUsage ModNoSliding => get(OsuIconMapping.ModNoSliding);
++        public static IconUsage ModDecoyCircles => get(OsuIconMapping.ModDecoyCircles);
++        public static IconUsage ModReversedSliders => get(OsuIconMapping.ModReversedSliders);
++        public static IconUsage ModOneEye => get(OsuIconMapping.ModOneEye);
++        public static IconUsage ModSpacingAdjust => get(OsuIconMapping.ModSpacingAdjust);
++        public static IconUsage ModSpacingOvertime => get(OsuIconMapping.ModSpacingOvertime);
++        public static IconUsage ModCircleGeneration => get(OsuIconMapping.ModCircleGeneration);
++        public static IconUsage ModMissChallenge => get(OsuIconMapping.ModMissChallenge);
++
+         private static IconUsage get(OsuIconMapping glyph) => new IconUsage((char)glyph, FONT_NAME);
+ 
+         private enum OsuIconMapping
+@@ -682,6 +695,12 @@ private enum OsuIconMapping
+             [Description(@"Mods/mod-perfect")]
+             ModPerfect,
+ 
++            [Description(@"Mods/ritsu-pitch-adjust")]
++            ModPitchAdjust,
++
++            [Description(@"Mods/ritsu-hit-sounder")]
++            ModHitSounder,
++
+             [Description(@"Mods/mod-random")]
+             ModRandom,
+ 
+@@ -753,6 +772,34 @@ private enum OsuIconMapping
+ 
+             [Description(@"Mods/mod-wind-up")]
+             ModWindUp,
++
++            [Description(@"Mods/ritsu-streamline")]
++            ModStreamline,
++
++            [Description(@"Mods/ritsu-no-sliding")]
++            ModNoSliding,
++
++            [Description(@"Mods/ritsu-decoy-circles")]
++            ModDecoyCircles,
++
++            [Description(@"Mods/ritsu-reversed-sliders")]
++            ModReversedSliders,
++
++            [Description(@"Mods/ritsu-one-eye")]
++            ModOneEye,
++
++            [Description(@"Mods/ritsu-spacing-adjust")]
++            ModSpacingAdjust,
++
++            [Description(@"Mods/ritsu-spacing-overtime")]
++            ModSpacingOvertime,
++
++            [Description(@"Mods/ritsu-circle-generation")]
++            ModCircleGeneration,
++
++            [Description(@"Mods/ritsu-miss-challenge")]
++            ModMissChallenge,
++
+         }
+ 
+         public class OsuIconStore : ITextureStore, ITexturedGlyphLookupStore
+diff --git a/osu.Game/Online/API/APIMod.cs b/osu.Game/Online/API/APIMod.cs
+index 3c7cb0b913..5984982651 100644
+--- a/osu.Game/Online/API/APIMod.cs
++++ b/osu.Game/Online/API/APIMod.cs
+@@ -34,7 +34,8 @@ public APIMod()
+ 
+         public APIMod(Mod mod)
+         {
+-            Acronym = mod.Acronym;
++            // Save an unresolved mod under its original acronym, not the "XX??" placeholder, so it resolves once the mod exists.
++            Acronym = mod is UnknownMod unknown ? unknown.OriginalAcronym : mod.Acronym;
+ 
+             foreach (var (_, property) in mod.GetSettingsSourceProperties())
+             {
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index 948a5cf4de..ff277ffd7a 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -282,6 +282,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+             }
+ 
+             Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
++            // Ritsu mod icons are embedded in this assembly.
++            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
+ 
+             dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
+ 
+diff --git a/osu.Game/Overlays/Mods/ModPanel.cs b/osu.Game/Overlays/Mods/ModPanel.cs
+index df72692f48..e639296caa 100644
+--- a/osu.Game/Overlays/Mods/ModPanel.cs
++++ b/osu.Game/Overlays/Mods/ModPanel.cs
+@@ -74,8 +74,14 @@ protected override void LoadComplete()
+                 else
+                     Content.EdgeEffect = default;
+             }, true);
++
++            // Patchsu 0500: "from Modosu" / "from Ritsu" plaque.
++            RitsuModPlaque.TryAttach(Mod, MainContentContainer, Active, textures);
+         }
+ 
++        [Resolved]
++        private osu.Framework.Graphics.Textures.TextureStore textures { get; set; } = null!;
++
+         protected override void Select()
+         {
+             modState.PendingConfiguration = Mod.RequiresConfiguration;
+diff --git a/osu.Game/Rulesets/Judgements/Judgement.cs b/osu.Game/Rulesets/Judgements/Judgement.cs
+index d4d06167f1..0b047ab5df 100644
+--- a/osu.Game/Rulesets/Judgements/Judgement.cs
++++ b/osu.Game/Rulesets/Judgements/Judgement.cs
+@@ -22,6 +22,8 @@ public class Judgement
+         /// </summary>
+         public virtual HitResult MaxResult => HitResult.Perfect;
+ 
++        public virtual bool IsValidResult(HitResult result) => result.IsValidHitResult(MinResult, MaxResult);
++
+         /// <summary>
+         /// The minimum <see cref="HitResult"/> that can be achieved - the inverse of <see cref="MaxResult"/>.
+         /// </summary>
+diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+index a012c34e26..09d9080c54 100644
+--- a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
++++ b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+@@ -735,7 +735,7 @@ protected void ApplyResult<T>(Action<JudgementResult, T> application, T state)
+ 
+             HitResultExtensions.ValidateHitResultPair(Result.Judgement.MaxResult, Result.Judgement.MinResult);
+ 
+-            if (!Result.Type.IsValidHitResult(Result.Judgement.MinResult, Result.Judgement.MaxResult))
++            if (!Result.Judgement.IsValidResult(Result.Type))
+             {
+                 throw new InvalidOperationException(
+                     $"{GetType().ReadableName()} applied an invalid hit result (was: {Result.Type}, expected: [{Result.Judgement.MinResult} ... {Result.Judgement.MaxResult}]).");
+diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
+index 3ff18386ef..38ba32fbf3 100644
+--- a/osu.Game/Rulesets/Ruleset.cs
++++ b/osu.Game/Rulesets/Ruleset.cs
+@@ -431,7 +431,7 @@ public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatm
+         {
+             BeatmapDifficulty adjustedDifficulty = new BeatmapDifficulty(beatmapInfo.Difficulty);
+ 
+-            foreach (var mod in mods.OfType<IApplicableToDifficulty>())
++            foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
+                 mod.ApplyToDifficulty(adjustedDifficulty);
+ 
+             return adjustedDifficulty;
+diff --git a/osu.Game/Scoring/IConfiguredMod.cs b/osu.Game/Scoring/IConfiguredMod.cs
+index c49bf360e6..90cd5f63b9 100644
+--- a/osu.Game/Scoring/IConfiguredMod.cs
++++ b/osu.Game/Scoring/IConfiguredMod.cs
+@@ -43,10 +43,38 @@ public static Mod ToMod(this IConfiguredMod configuredMod, Ruleset ruleset)
+ 
+             Mod? resultMod = ruleset.CreateModFromAcronym(configuredMod.Acronym);
+ 
++            // Scores imported while a mod was unknown (e.g. before 0500 was built in, or by another client
++            // sharing this data folder) were saved with the placeholder acronym "XX??". Recover the real mod.
++            string recoveredAcronym = configuredMod.Acronym;
++
++            while (resultMod == null && recoveredAcronym.EndsWith(@"??", StringComparison.Ordinal) && recoveredAcronym.Length > 2)
++            {
++                recoveredAcronym = recoveredAcronym[..^2];
++                resultMod = ruleset.CreateModFromAcronym(recoveredAcronym);
++            }
++
++            // 0500 mods that changed acronym. Keep older scores and replays loading them.
++            if (resultMod == null)
++            {
++                string? renamed = recoveredAcronym switch
++                {
++                    @"DCY" => @"DY",
++                    @"HST" => @"SL",
++                    @"HFR" => @"OE",
++                    @"RDV2" => @"V2",
++                    @"RSL" => @"RS",
++                    @"SOT" => @"SP",
++                    _ => null
++                };
++
++                if (renamed != null)
++                    resultMod = ruleset.CreateModFromAcronym(renamed);
++            }
++
+             if (resultMod == null)
+             {
+                 Logger.Log($@"There is no mod in the ruleset ({ruleset.ShortName}) matching the acronym {configuredMod.Acronym}.");
+-                return new UnknownMod(configuredMod.Acronym);
++                return new UnknownMod(recoveredAcronym);
+             }
+ 
+             if (configuredMod.Settings.Count > 0)
+diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
+index 91a13c3859..f0b72cdab9 100644
+--- a/osu.Game/osu.Game.csproj
++++ b/osu.Game/osu.Game.csproj
+@@ -47,4 +47,8 @@
+     <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0"/>
+     <PackageReference Include="TagLibSharp" Version="2.3.0"/>
+   </ItemGroup>
++  <ItemGroup Label="Ritsu mod icons">
++    <EmbeddedResource Include="Textures\Icons\Mods\ritsu-*.png" />
++    <EmbeddedResource Include="Textures\Ritsu\logo.png" />
++  </ItemGroup>
+ </Project>
+

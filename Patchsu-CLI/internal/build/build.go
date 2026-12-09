@@ -4,6 +4,7 @@ package build
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/bundle"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/deps"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/manifest"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/paths"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/release"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/bundle"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/deps"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/manifest"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/paths"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/release"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // Runtime performance options baked into the build, the same as build-patchsu.sh:
@@ -125,17 +126,18 @@ func (b *Builder) Run(ctx context.Context, events chan<- Event) (err error) {
 	}
 	emit(Done, "")
 
-	// 2. Patches, in manifest order: plain apply first, a 3-way merge if the code moved.
+	// 2. Patches, in manifest order. A patch folder's files/ are copied over the source first, then its
+	//    edits.patch (or the .patch file) is applied: plain apply first, a 3-way merge if the code moved.
 	for _, id := range m.IDs(b.Selection) {
 		step++
 		emit(Running, "applying")
-		file := b.Source.PatchPath(id)
-		if err := run(src, b.Tools.Git, "apply", "--whitespace=nowarn", file); err != nil {
-			line("plain apply failed, retrying as a 3-way merge")
-			if err := run(src, b.Tools.Git, "apply", "--3way", "--whitespace=nowarn", file); err != nil {
+		git := func(args ...string) error { return run(src, b.Tools.Git, args...) }
+		if err := applyPatch(src, b.Source.PatchPath(id), git, line); err != nil {
+			if errors.Is(err, errNoApply) {
 				return fmt.Errorf("%s doesn't apply to osu! %s. The patch needs updating for this osu! version",
-					m.Patch(id).File, shortCommit(m.OsuCommit))
+					m.Patch(id).Entry(), shortCommit(m.OsuCommit))
 			}
+			return fmt.Errorf("%s: %w", m.Patch(id).Entry(), err)
 		}
 		emit(Done, "")
 	}
@@ -191,6 +193,81 @@ func (b *Builder) Run(ctx context.Context, events chan<- Event) (err error) {
 	}
 	emit(Done, "")
 	return nil
+}
+
+var errNoApply = errors.New("the patch doesn't apply")
+
+// applyPatch applies one patch to the source folder src. For a patch folder, its files/ are copied over src first,
+// then its edits.patch (if it has a diff) is applied; a .patch file is applied as it is. git runs git in src.
+func applyPatch(src, patch string, git func(args ...string) error, line func(string)) error {
+	if info, err := os.Stat(patch); err != nil {
+		return err
+	} else if info.IsDir() {
+		if err := copyTree(filepath.Join(patch, release.FilesDir), src); err != nil {
+			return fmt.Errorf("copying its files: %w", err)
+		}
+		patch = filepath.Join(patch, release.EditsFile)
+		if !hasDiff(patch) {
+			return nil
+		}
+	}
+	if err := git("apply", "--whitespace=nowarn", patch); err != nil {
+		line("plain apply failed, retrying as a 3-way merge")
+		if err := git("apply", "--3way", "--whitespace=nowarn", patch); err != nil {
+			return errNoApply
+		}
+	}
+	return nil
+}
+
+// copyTree copies every regular file under from (if it exists) to the same path under to, keeping its permissions.
+func copyTree(from, to string) error {
+	if _, err := os.Stat(from); os.IsNotExist(err) {
+		return nil
+	}
+	return filepath.WalkDir(from, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return copyFile(path, filepath.Join(to, rel), info.Mode().Perm())
+	})
+}
+
+func copyFile(from, to string, perm os.FileMode) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm|0o200)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(to, perm|0o200) // an existing file keeps its old mode with OpenFile
+}
+
+// hasDiff reports whether a patch file exists and has something to apply.
+func hasDiff(path string) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && strings.Contains(string(data), "diff --git ")
 }
 
 var progressLine = regexp.MustCompile(`\s+$`)

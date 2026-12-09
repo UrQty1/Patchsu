@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/paths"
-	"github.com/PorkingMane/Patchsu/Patchsu-CLI/internal/sysinfo"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/paths"
+	"github.com/UrQty1/Patchsu/Patchsu-CLI/internal/sysinfo"
 )
 
 // Downloads the real .NET SDK (~230 MB). Run with PATCHSU_NET_TEST=<empty dir>.

@@ -1,0 +1,80 @@
+Patchsu patch 501 (optional): RandomV2 (V2) mod separated from Ritsu mods (apply after 0001).
+
+Standalone conversion mod for osu!standard with spacing, exponential curves, angle styles, pattern reshaping,
+hover previews and readable tooltip setting descriptions (0.7x score multiplier, matching osu!'s Random mod).
+
+Modosu-derived files are GPL-3.0 (Modosu by Azuuryy, MOsu by p-720); see LICENCE-Modosu-RandomV2.txt.
+
+diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+index 60e4d3f27c..bdd28ba2f9 100644
+--- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
++++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+@@ -207,6 +207,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+                         new OsuModDifficultyAdjust(),
+                         new OsuModClassic(),
+                         new OsuModRandom(),
++                        new OsuModRandomV2(),
+                         new OsuModMirror(),
+                         new MultiMod(new OsuModAlternate(), new OsuModSingleTap()),
+                         // Patchsu conversion mods
+diff --git a/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs b/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs
+index a197fe697b..d4e48d8915 100644
+--- a/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs
++++ b/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs
+@@ -61,6 +61,7 @@ public OsuScoreMultiplierCalculatorV2(ScoreMultiplierContext context)
+             Single<OsuModDifficultyAdjust>(hasMultiplier: difficultyAdjust => difficultyAdjustMultiplier(difficultyAdjust, Context.BeatmapDifficultyWithoutMods));
+             Single<OsuModClassic>(hasMultiplier: classic => classic.ClassicNoteLock.Value ? 0.985 : 0.96);
+             Single<OsuModRandom>(hasMultiplier: 0.7);
++            Single<OsuModRandomV2>(hasMultiplier: 0.7);
+             // Mirror (1.0x)
+             // Alternate (1.0x)
+             // Single Tap (1.0x)
+diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
+index 1135b21114..600ce1ac11 100644
+--- a/osu.Game/Graphics/OsuIcon.cs
++++ b/osu.Game/Graphics/OsuIcon.cs
+@@ -162,6 +162,7 @@ public static class OsuIcon
+         public static IconUsage ModDoubleTime => get(OsuIconMapping.ModDoubleTime);
+         public static IconUsage ModDualStages => get(OsuIconMapping.ModDualStages);
+         public static IconUsage ModEasy => get(OsuIconMapping.ModEasy);
++        public static IconUsage ModRandomV2 => get(OsuIconMapping.ModRandomV2);
+         public static IconUsage ModEightKeys => get(OsuIconMapping.ModEightKeys);
+         public static IconUsage ModFadeIn => get(OsuIconMapping.ModFadeIn);
+         public static IconUsage ModFiveKeys => get(OsuIconMapping.ModFiveKeys);
+@@ -610,6 +611,9 @@ private enum OsuIconMapping
+             [Description(@"Mods/mod-easy")]
+             ModEasy,
+ 
++            [Description(@"Mods/patchsu-random-v2")]
++            ModRandomV2,
++
+             [Description(@"Mods/mod-eight-keys")]
+             ModEightKeys,
+ 
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index 948a5cf4de..54a861cd86 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -511,6 +511,8 @@ protected virtual void InitialiseFonts()
+             AddFont(Resources, @"Fonts/Venera/Venera-Bold");
+             AddFont(Resources, @"Fonts/Venera/Venera-Black");
+ 
++            // RandomV2 mod icon is embedded in this assembly.
++            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
+             Fonts.AddStore(new OsuIcon.OsuIconStore(Textures));
+         }
+ 
+diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
+index 91a13c3859..8216d980c0 100644
+--- a/osu.Game/osu.Game.csproj
++++ b/osu.Game/osu.Game.csproj
+@@ -11,6 +11,9 @@
+     <PackageIcon>icon.png</PackageIcon>
+     <IsPackable>true</IsPackable>
+   </PropertyGroup>
++  <ItemGroup Label="RandomV2 mod icon">
++    <EmbeddedResource Include="Textures\Icons\Mods\patchsu-random-v2.png" />
++  </ItemGroup>
+   <ItemGroup Label="Icon">
+     <None Include="..\assets\lazer-nuget.png">
+       <Pack>True</Pack>

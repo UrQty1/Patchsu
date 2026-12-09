@@ -1,16 +1,29 @@
-Initially I didn't think that this repo will grow out of hand very quickly, but it actually happened... Video showcase probably would cover most of the information anyway, so this file is just for myself keeping track of big features and features that differ from initial osu!lazer.
+Initially I didn't think that this repo will grow out of hand very quickly, but lines of code kept stacking and stacking... Video showcase probably would cover most of the information anyway, so this file is just for myself keeping track of big features and features that differ from initial osu!lazer.
 
-These are all patches for now that are available in this github repo, I tried to explain each change as simple as possible. Again, I'm not a programmer, especially in C#, but I do understand every change that these patches do even without Claude explaining them to me, so everything is tested and *should* work fine, if not, create Issue on github or join Discord and tell me your problem.
+These are all patches for now that are available in this github repo, I tried to explain each change as simple as possible. Again, I'm not a programmer, especially in C#, but I do understand every change that these patches do even without any AI explaining them to me, so everything is tested and *should* work fine, if not, create Issue on github or join Discord and tell me your problem.
+
+If you want to look at the code itself: every patch is a folder in `Patchsu/patches/`. New C# files are in `files/` as plain files, so you can just open them on GitHub, `edits.patch` is the small part that changes existing osu!lazer files (description of the patch is on top of it) and `tests/` are tests for that patch.
 
 # Patch 0001. Offline-online-fix
-This disables any submission activity from this client, you can only retrieve information such as leaderboards, beatmaps, replays. It also keeps every patch's settings in one file, `patchsu-osu/PatchsuSettings.json` in your osu! data folder. Every patch is dependent on it for obvious reasons, we don't want to submit anything nor make AI change something to allow this client submitting scores on Bancho. I do know that lazer itself is limiting capability of sending stuff to the servers whenever you run dev builds, but still think this is better than not having one.
+This disables any submission activity from this client, you can only retrieve information such as leaderboards, beatmaps, replays. Every patch is dependent on it for obvious reasons, we don't want to submit anything nor make AI change something to allow this client submitting scores on Bancho. I do know that lazer itself is limiting capability of sending stuff to the servers whenever you run dev builds, but still think this is better than not having one.
 
-# Features
-- Also adds 2 new colors for tooltips and popups. This differs from original osu!lazer, but this is smallest addition possible to make everything look neat
-- Also also adds a hook that other custom mods can latch onto to be interchangable with unavailable ones. Matches default lazer behaviour
+## Feature
+- Disable online thingies duh
+
+# Patch 0001a. Patchsu hooks
+This patch created to specifically hook other patches onto as its name suggest. Its easiest way to keep everything compatable while not changing big chunks of code or keep them in separate patches if we can retrieve everything from one.
+
+## Features
+- Adds 2 new colors for tooltips and popups. This differs from original osu!lazer, but this is smallest addition possible to make everything look neat
+- Adds a hook that other custom mods can latch onto to be interchangable with unavailable ones. Matches default lazer behaviour
+- Settings > Patchsu tab with one "Patch N." section per patch, every setting is saved in one file `patchsu-osu/PatchsuSettings.json` in your osu! folder
+- Hover tooltips with little pictures for custom mod settings. Tried to make them look the same as lazer mod tooltips
+- Mods can prepare heavy stuff while the loading screen is up (Mafham uses it), instead of lagging when map starts
+- Mods with random seed show the star rating of the exact map you play
+- Fixed order in which custom mods are applied to the map, so more mods can be combined without breaking each other
 
 # Patch 0002. Local profiles
-This is a massive one. Literally, it has 16k lines of code in it at the time of writing.
+This is a massive one. Literally, insane amount of features.
 
 ## Features
 - Local profiles with options to create profiles based on mod rules, as well as:
@@ -31,10 +44,10 @@ This is a massive one. Literally, it has 16k lines of code in it at the time of 
 
 ^ - if you have scores under same name in database (locally) as your local profile, game will suggest you to sync every single one of them to your profile. Changing your name/pfp/flag will reflect on local leaderboards as well if you sync them. Deleting your profile WITH scores that were synced WOULD NOT delete scores from database. They are kept as a separate connection and Patchsu gives them back to the player ID they belonged to before
 
-^^ - Require API key for users other than the one you login with. You can fetch ONCE per 10 minutes with a rate limit of 1 request per second, complying with osu!API rules.
+~~^^ - Require API key for users other than the one you login with. You can fetch ONCE per 10 minutes with a rate limit of 1 request per second, complying with osu!API rules.~~ Due to recent change on osu!web, this feature is removed and dropped, only account you login with is supported. Please read [this](https://github.com/ppy/osu-web/commit/229dc8f6fa66b08f459d3651bb8df3358773405b)
 
-This is a massive .patch file on top of basic osu!lazer profile and database system that allow you to do basically whatever you want locally, count anything you want towards PP as well as create some challanges for yourself... *ahem* youtubers *ahem*...
-I know the implementation itself might look a bit dry, but this is the best I could think of reusing same assets osu! already provides to not create something new, or something that looks vibecoded.
+This is a massive patch on top of basic osu!lazer profile and database system that allow you to do basically whatever you want locally, count anything you want towards PP as well as create some challanges for yourself... *ahem* youtubers *ahem*...
+I know the implementation itself might look a bit dry, but this is the best I could think of reusing same assets osu! already provides to not create something new/bad looking, or something that looks vibecoded.
 
 # Patch 0003 and 0003b. Interface improvements
 Lazer doesn't have a few basic features people actually want that I saw on GitHub discussions, so I added a few I read and could think of. They are split because 0003b feels kinda big for database and lookups imo, so I decided to split them just in case
@@ -55,13 +68,15 @@ Also automatically re-enable/unmuffle music whenever entering beatmap
 - Adds 'Look for similar' button that uses [Bobert](https://bobert-web.pages.dev/) to both RMB and Options menu
 - Consolidate options menu to allow for more things
 - Support for `0`, `-` and `=` in options menu, increasing number of buttons usable from keyboard only from 9 to 12
+- 'Live Star Rating' skin element (Argon and Legacy style) in skin editor under "Interface Improvements", shows star rating of the map up to the note you are on right now
+- Beatmap carousel doesn't jump around anymore when your mouse goes to left side while RMB menu is open
 
 ## Features 0003b:
 - Adds `scorewithmod=`, `scoreswithmod=`, `playwithmod=`, `playswithmod=` search function. Will show maps with local plays that were played with those mods. Supports acronyms `scorewithmod=DT`, multiple mods `=DT,HR,HD`, and full mod titles `scorewithmod='Double Time','Hidden'`. Also wrorks with `!` to exclude them
 - Adds `scoredate`,`datescore`,`playdate` search function. For example `playdate<=180d` will search for scores that are set within 180 days from now and show you those beatmaps. `<` `>` and `=` works as filters, as well as days `<30d`, weeks `>4w`, months `=1m` and years `<2y`. Example use case - whenever you import scores from Bancho to local profile you can filter out by date and remember your old maps without going through profile. Also works with `!` to exclude them
 
 # Patch 0004. Pause PP Penalty (Require 0002)
-First patch that requires local profiles to compile. I found out that Torii implemented skin element that counts your pauses in play, then found out that on any ranked play this will reduce your PP by 7% and it stacks, so 7% - 14% - 21% and so on. This worked on EVERY ranked play without an option to toggle... which is weird, so I added this in Settings > Patchsu > Patch 0004.
+First patch that requires local profiles to compile. I found out that Ritsu implemented skin element that counts your pauses in play, then found out that on any ranked play this will reduce your PP by 7% and it stacks, so 7% - 14% - 21% and so on. This worked on EVERY ranked play without an option to toggle... which is weird, so I added this in Settings > Patchsu > Patch 0004.
 0002 Dependency is here to actually track those pauses in .json file rather than adding counter directly to lazer database
 
 ## Features:
@@ -118,7 +133,7 @@ Lazer limits mods that can be combined with each other for various reasons, but 
 - Allow Hard Rock and Mirror to be combined again
 
 # Patch 0009. No-fail PP and Score Multiplier reduction remove (Require 0002)
-I like play with NF. I don't like how missing 1 time basically halves my PP on hard maps and I don't like that if I FC I get 0.52x score multiplier despite it being actual FC. This is local profile / cosmetic only change. Your scores stays intact whenever this applied. This will touch PP in-game simulation as well
+I like play with NF. I don't like how missing 1 time basically halves my PP on hard maps and I don't like that if I FC I get 0.52x score multiplier despite it being actual FC. This is local profile / cosmetic only change. Your scores stays intact whenever this applied. This will however touch PP in-game simulation if turned on
 
 ## Features:
 - Settings > Patchsu > Patch 9.
@@ -136,24 +151,49 @@ Remember osu!stable collection view? Think this but inside your lazer collection
 - Updated F3 collection menu to allow for subfolder
 - Sub-collections slide out from Parent collection do not make Parent hovered state unclickable^
 - "Manage Collection" menu improvements, allowing you to create sub-collections, slide them around while holding right-click and a popup menu when you click on collection with RMB
+- Beatmaps that are in both Parent and sub-collection show up in both, and folder count shows only maps that are in that folder itself
 
 ^ - Whenever you right click on beatmap/mapset, there is a 'Collection' section in the menu, which on hover show all your collections. Initially those menus are not clickable, however with this patch collections that are parents (so they show all subcollections) are clickable.
 
-# Patch 0500. Mods ported from Ritsu client
-Ritsu is a fork of Torii... which is a fork of osu!lazer with custom patches applied on top, so its a double-hop updates. Rather, I ported everything over to clean lazer, because I trust peppy more than Torii
+# Patch 0011. Practice mode
+osu!std only for now. Its a massive patch featuring almost Davinci Resolve/Audacity type UI to locally create beatmap loops/custom cuts
 
 ## Features:
-- Streamline, most long streams will be converted in single-tap jumps that follow stream pattern with occasional tripples/small streams
+- 'Practice' button in Song Select beatmap options (F3) and RMB menu
+- Strain graph on timeline to show exactly where is the hardest part (if KIAI doesn't exists)
+- Crossfaded audio between loops with different fade styles
+- Live preview of the actual playfield with audio while you set things up (yes, if you mix cuts it will show how it actually plays in-game)
+- "Play intro", "Play gaps between parts" and "Continue after loops" toggles
+- Up to 8 different segments creation
+- Target length to auto-distribute loops between sections
+- Your setup is saved automatically (for the last 20 beatmaps), undo/redo works
+- "Save as beatmap" exports your practice setup as creates a separate beatmap set with [Practice] appended to it with custom rendered audio that include between-fade!
+- Practice scores have their own score system and mint `P` rank badge. They are saved separately from normal scores, never count towards PP, local profiles, PP simulation or PP sorting, and vanilla lazer never sees them. RMB on Selected Mods filter in leaderboard > "Show practice scores". "Use this practice" on a score loads that setup again
+
+# Patch 0500. Mods ported from Ritsu client
+Ritsu is a fork of Torii, which is a fork of osu!lazer with custom patches applied on top, so it's a double-hop to update. Rather, I ported everything over to clean lazer, because I trust peppy more.
+
+## Features:
+- Streamline, long 1/4, 1/6 and 1/8 streams are cut into small bursts. 'Burst size' (Auto picks the most common burst of the map) and 'Beat skips' set how many notes are kept and removed
 - One eye, halves approach rate
 - Decoy Circles, spawn Decoys near single notes with configurable Minimum Interval between each (in beats), appearance (Gray or use Combo color) and numbers on them (Either a cross, think fruit ninja bombs; Combo number from 0 to 9; Actual combo number). My personal favorite from all of new mods, its surprisingly fun to play with, for me at least :D
 - Reversed sliders, make slider head appears on other end if sliders has no reverse arrows
-
-# Patch 0501. Mods ported from Torii client
-As stated above... I don't really like how there is big dependency chains while there is an active osu!lazer development happening as well, so its easier to update/port features to clean lazer than hoping for updates
-
-## Features:
 - Hit sounder, hit sounds follows your clicks rather than objects with a few settings
 - Pitch adjust, configures pitch of a song without actually speeding/slowing the map, useful if you run into copyright :D
+- Hover tooltips with previews on settings of Streamline, No Sliding, Decoy Circles, Spacing Adjust/Overtime and Circle Generation
+- Random V2 moved out into its own patch 0501
+
+# Patch 0501. Random V2
+Random V2 used to be inside 0500, now its separate so you can build Ritsu mods without it. Score multiplier is 0.7x, same as osu!'s Random.
+
+## Features:
+- Settings split into "Randomize" (spacing, angles) and "Patternize" (patterns) sections
+- Patterns can be picked separately for jumps, streams and bursts (default) or one list for everything
+- Jump patterns actually look like their shape now (triangle is a triangle, square is a square), without leaving the playfield
+- 'Literal shaped streams', streams trace the shape you picked, plus new Spiral pattern
+- Burst spacing and Equalize spacing for jumps / streams / bursts
+- Triples, bursts and streams that end with a slider stay together
+- Hover tooltips with animated previews of every pattern and spacing setting
 
 # Patch 0502. McOsu mods
 Another mod port, but this time from McOsu! I also got official approval from McKay for it :)
@@ -161,8 +201,10 @@ Another mod port, but this time from McOsu! I also got official approval from Mc
 ## Features:
 - Mafham mod. Biggest thing to port out of all tbh...
     - Optimised things as much as possible by culling objects in separate chunks that are drawn static as one object, until ~10 objects, then each one wakes up.
-    Tested on Ryzen 7 5600 + RTX 3060, easily renders 10 minute maps, so for average Mafham enjoyer this should be enough. I will try to optimise it until it can run Unforgiving, but I can't promise anything
+    Tested on Ryzen 7 5600 + RTX 3060, easily renders 10 minute maps, so for average Mafham enjoyer this should be enough. ~~I will try to optimise it until it can run Unforgiving, but I can't promise anything~~ Unforgiving works now with new cache system :D
     - Customised culled object brightness from 100%, which is default Mafham, to 10%, which is just fun reading challange :D
+    - Map pictures are generated on loading screen ("Generating Mafham layer") and cached on disk in `patchsu-osu/mafham-cache/`, so retries and next plays start in about a second.
+    - Optional approach circle on first object, after breaks and after pause (all off by default)
     - Can be toggled off in replay view to see what you actually missed on
     - Is fully compatable with any other mod besides one that change how approach circle works
     - AR shows as −∞ with a 'brightness exponent' :D

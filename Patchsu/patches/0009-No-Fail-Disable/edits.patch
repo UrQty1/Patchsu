@@ -1,0 +1,254 @@
+Patchsu patch 9 (optional): remove 'No Fail' from PP calculation.
+
+Needs 0001 + 0002. Also applies together with every other patch (in glob order).
+
+Settings → Patchsu → "Patch 9. Ignore No Fail" → "Remove 'No Fail' from PP calculation" (off by default). While it is on, plays
+with No Fail give PP as if No Fail wasn't selected: the NF PP reduction (osu! up to -10% by misses, catch -10%,
+mania -25%) is gone. The play itself keeps NF (mods, score multiplier, leaderboards show it as before).
+
+"Also remove 'No Fail' score reduction" (off by default, only while the option above is on): NF plays show their
+total score without NF's x0.5 multiplier (x2) everywhere scores are shown (leaderboards, results, HUD, profile
+ranked / total score), and leaderboards, the results screen's score panels and the in-game leaderboard sort by that score. The stored score is never changed.
+
+  Applies to:   every PP calculation — results screen, leaderboard PP and tooltip, the in-game PP counter,
+                0003's PP sort, 0006's simulation, local profile PP / best scores / other profiles' chips.
+  Toggling:     the profile page recalculates, the song select leaderboard is fetched again, and the active
+                profile's PP / estimated rank change shows on the toolbar (like the other PP options in 0002).
+
+How it works (for later patches):
+- osu.Game/LocalPriority/LocalNoFailPerformance.cs: the settings (the "NoFail" section of PatchsuSettings.json from 0001;
+  an old patchsu-osu/patch12.json is taken over once and deleted) and Apply(score), which gives the calculator a clone of the score
+  without NF. An AsyncLocal override (RunWith / Pin) lets one calculation use the other setting (for the toolbar's
+  before/after) and keeps a profile calculation on one setting even if it changes midway.
+- PerformanceCalculator.CalculateAsync / Calculate (base class, osu.Game) call Apply: one hook for all rulesets,
+  away from 0500's hunk in OsuPerformanceCalculator.
+- Profile PP: 0002's performance-cache.json keeps the normal values; NF plays calculated without NF are cached in
+  patchsu-osu/performance-cache-without-nofail.json, so toggling never recalculates every play.
+- LocalProfileManager.NoFail.cs: SetIgnoreNoFailPerformance (save, revision++, leaderboard refresh, toolbar
+  before/after). LocalNoFailPerformanceSettings.cs: the "Patch 9. Ignore No Fail" subsection (a
+  PatchSettingsSubsection from 0001, found and sorted by patch number, so LocalPrioritySection isn't edited).
+- Small hunks in 0002 files: LocalProfileStore (Load after BeatmapTags),
+  LocalProfileStatistics (ScoreSummary.HasNoFail, the NF branch at the top of the PP cache loop, ScoreSummary.TotalScore as shown).
+- Score display: Scoring/Legacy/ScoreInfoExtensions.GetDisplayScore (both overloads) and Scoring/ScoreInfoExtensions
+  (OrderByTotalScore, the Score sort) use LocalNoFailPerformance.DisplayTotalScore. The ScoreInfoExtensions section is
+  written with one line of context so it applies with or without 0003's hunk next to it.
+  Ranking/ScorePanelList (panel order), Ranking/SoloResultsScreen (own better score check) and
+  Play/Leaderboards/SoloGameplayLeaderboardProvider (HUD order, only while the score option is on) compare the score as shown.
+- Saved PP: ScoreInfo.PP was saved with No Fail, so Ranking/Expanded/Statistics/PerformanceStatistic (results screen) and
+  Select/BeatmapLeaderboardScore.Tooltip (leaderboard PP) skip it for No Fail plays while No Fail is ignored
+  (LocalNoFailPerformance.IgnoresSavedPerformance) and calculate instead. Written without leading context so they apply with or without 0004.
+
+diff --git a/osu.Game/LocalPriority/LocalProfileStatistics.cs b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+index 1cdbe44c6d..f96c6d632e 100644
+--- a/osu.Game/LocalPriority/LocalProfileStatistics.cs
++++ b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+@@ -213,6 +213,11 @@ private class ScoreSummary
+             public string? BeatmapMD5;
+             public bool GrantsPerformance;
+ 
++            /// <summary>
++            /// The play used No Fail (Patch 9 can calculate its PP without it).
++            /// </summary>
++            public bool HasNoFail;
++
+             /// <summary>
+             /// Why the score gives no PP on this profile (null when it does).
+             /// </summary>
+@@ -404,6 +409,8 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
+                         }
+                     }
+ 
++                    summary.HasNoFail = LocalNoFailPerformance.HasNoFail(score);
++                    summary.TotalScore = LocalNoFailPerformance.DisplayTotalScore(summary.TotalScore, summary.HasNoFail);
+                     list.Add(summary);
+                 }
+ 
+@@ -415,10 +422,20 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
+             var newlyCalculated = new Dictionary<Guid, double?>();
+             var difficulties = new Dictionary<string, DifficultyAttributes?>();
+ 
++            // Patch 9: No Fail plays get their PP without No Fail from a cache of their own (the setting stays the same until this returns).
++            bool ignoreNoFail = LocalNoFailPerformance.Pin();
++
+             foreach (var summary in scores)
+             {
+                 cancellationToken.ThrowIfCancellationRequested();
+ 
++                if (ignoreNoFail && summary.HasNoFail)
++                {
++                    performance[summary.ID] = await LocalNoFailPerformance.GetPerformanceAsync(summary.ID, () => realm.Run(r => r.Find<ScoreInfo>(summary.ID)?.Detach()),
++                        score => calculatePerformance(score, beatmaps, difficulties, cancellationToken)).ConfigureAwait(false);
++                    continue;
++                }
++
+                 if (store.TryGetCachedPerformance(summary.ID, out double? cached))
+                 {
+                     performance[summary.ID] = cached;
+diff --git a/osu.Game/LocalPriority/LocalProfileStore.cs b/osu.Game/LocalPriority/LocalProfileStore.cs
+index 70e506a38a..51bf13e12f 100644
+--- a/osu.Game/LocalPriority/LocalProfileStore.cs
++++ b/osu.Game/LocalPriority/LocalProfileStore.cs
+@@ -78,6 +78,9 @@ public LocalProfileStore(Storage storage)
+ 
+             BeatmapTags = new LocalBeatmapTags(storage);
+ 
++            // Patch 9: the "Remove 'No Fail' from PP calculation" setting (read before anything calculates PP).
++            LocalNoFailPerformance.Load(storage);
++
+             // Song select only sees local tags through this (diagnostics can turn them off).
+             LocalBeatmapTags.Current = LocalPriorityDiagnostics.IsDisabled(@"tags") ? null : BeatmapTags;
+         }
+diff --git a/osu.Game/Rulesets/Difficulty/PerformanceCalculator.cs b/osu.Game/Rulesets/Difficulty/PerformanceCalculator.cs
+index 966da0ff12..905b47ec86 100644
+--- a/osu.Game/Rulesets/Difficulty/PerformanceCalculator.cs
++++ b/osu.Game/Rulesets/Difficulty/PerformanceCalculator.cs
+@@ -4,6 +4,7 @@
+ using System.Threading;
+ using System.Threading.Tasks;
+ using osu.Game.Beatmaps;
++using osu.Game.LocalPriority;
+ using osu.Game.Scoring;
+ 
+ namespace osu.Game.Rulesets.Difficulty
+@@ -17,11 +18,16 @@ protected PerformanceCalculator(Ruleset ruleset)
+             Ruleset = ruleset;
+         }
+ 
++        // Patchsu (Patch 9): with Settings → Patchsu → "Remove 'No Fail' from PP calculation" on, PP is calculated as if No Fail wasn't selected.
++        // The setting is read here (not inside Task.Run) so a calculation started before it changes keeps the old setting.
+         public Task<PerformanceAttributes> CalculateAsync(ScoreInfo score, DifficultyAttributes attributes, CancellationToken cancellationToken)
+-            => Task.Run(() => CreatePerformanceAttributes(score, attributes), cancellationToken);
++        {
++            var scoreForPerformance = LocalNoFailPerformance.Apply(score);
++            return Task.Run(() => CreatePerformanceAttributes(scoreForPerformance, attributes), cancellationToken);
++        }
+ 
+         public PerformanceAttributes Calculate(ScoreInfo score, DifficultyAttributes attributes)
+-            => CreatePerformanceAttributes(score, attributes);
++            => CreatePerformanceAttributes(LocalNoFailPerformance.Apply(score), attributes);
+ 
+         public PerformanceAttributes Calculate(ScoreInfo score, IWorkingBeatmap beatmap)
+             => Calculate(score, Ruleset.CreateDifficultyCalculator(beatmap).Calculate(score.Mods));
+diff --git a/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs b/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs
+index 11519b80d2..d76c5bb8aa 100644
+--- a/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs
++++ b/osu.Game/Scoring/Legacy/ScoreInfoExtensions.cs
+@@ -4,6 +4,7 @@
+ using System;
+ using System.Collections.Generic;
+ using System.Linq;
++using osu.Game.LocalPriority;
+ using osu.Game.Online.Rooms;
+ using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Scoring;
+@@ -12,12 +13,15 @@ namespace osu.Game.Scoring.Legacy
+ {
+     public static class ScoreInfoExtensions
+     {
++        // Patchsu (Patch 9): with "Also remove 'No Fail' score reduction" on, No Fail plays show their score as if No Fail wasn't selected.
+         public static long GetDisplayScore(this ScoreProcessor scoreProcessor, ScoringMode mode)
+         {
+             if (scoreProcessor.HasCustomTotalScore)
+                 return scoreProcessor.TotalScore.Value;
+ 
+-            return getDisplayScore(scoreProcessor.Ruleset.RulesetInfo.OnlineID, scoreProcessor.TotalScore.Value, mode, scoreProcessor.MaximumStatistics);
++            return getDisplayScore(scoreProcessor.Ruleset.RulesetInfo.OnlineID,
++                LocalNoFailPerformance.DisplayTotalScore(scoreProcessor.TotalScore.Value, LocalNoFailPerformance.IgnoreScore && scoreProcessor.Mods.Value.Any(m => m is ModNoFail)),
++                mode, scoreProcessor.MaximumStatistics);
+         }
+ 
+         public static long GetDisplayScore(this IScoreInfo scoreInfo, ScoringMode mode)
+@@ -25,7 +29,7 @@ public static long GetDisplayScore(this IScoreInfo scoreInfo, ScoringMode mode)
+             if (NoPerformanceMods.IsNoPerformanceScore(scoreInfo))
+                 return scoreInfo.TotalScore;
+ 
+-            return getDisplayScore(scoreInfo.Ruleset.OnlineID, scoreInfo.TotalScore, mode, scoreInfo.MaximumStatistics);
++            return getDisplayScore(scoreInfo.Ruleset.OnlineID, LocalNoFailPerformance.DisplayTotalScore(scoreInfo), mode, scoreInfo.MaximumStatistics);
+         }
+ 
+         // TODO: implement `IScoreInfo` on `MultiplayerScore` and remove this overload
+diff --git a/osu.Game/Scoring/ScoreInfoExtensions.cs b/osu.Game/Scoring/ScoreInfoExtensions.cs
+index 9c60178e3b..11b81fb885 100644
+--- a/osu.Game/Scoring/ScoreInfoExtensions.cs
++++ b/osu.Game/Scoring/ScoreInfoExtensions.cs
+@@ -7,2 +7,3 @@
+ using osu.Game.Beatmaps;
++using osu.Game.LocalPriority;
+ using osu.Game.Models;
+@@ -30,3 +31,3 @@ public static IEnumerable<ScoreInfo> OrderByTotalScore(this IEnumerable<ScoreInf
+             => scores.OrderBy(NoPerformanceMods.IsNoPerformanceScore)
+-                     .ThenByDescending(s => s.TotalScore)
++                     .ThenByDescending(LocalNoFailPerformance.DisplayTotalScore) // Patchsu (Patch 9): as shown
+                      .ThenBy(s => s.OnlineID)
+@@ -49,3 +50,3 @@ private static IEnumerable<ScoreInfo> orderByCriteriaCore(IEnumerable<ScoreInfo>
+                 case LeaderboardSortMode.Score:
+-                    return scores.OrderByDescending(s => s.TotalScore);
++                    return scores.OrderByDescending(LocalNoFailPerformance.DisplayTotalScore); // Patchsu (Patch 9): as shown
+ 
+diff --git a/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs b/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
+index 62d1220c50..a112a12241 100644
+--- a/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
++++ b/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs
+@@ -68,7 +68,10 @@ private void sort()
+                 return;
+ 
+             var orderedByScore = scores
+-                                 .OrderByDescending(i => i.TotalScore.Value)
++                                 // Patchsu (Patch 9): ordered by the score as shown (No Fail plays without NF's reduction while that's on).
++                                 .OrderByDescending(i => LocalPriority.LocalNoFailPerformance.IgnoreScore && i.GetDisplayScore != null
++                                     ? i.GetDisplayScore(Rulesets.Scoring.ScoringMode.Standardised)
++                                     : i.TotalScore.Value)
+                                  .ThenBy(i => i.TotalScoreTiebreaker)
+                                  .ToList();
+ 
+diff --git a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
+index c9285dc68e..50a5d1526b 100644
+--- a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
++++ b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
+@@ -45,4 +45,5 @@
+-            if (score.PP.HasValue)
++            // Patchsu (Patch 9): a No Fail play's saved PP still has No Fail in it.
++            if (score.PP.HasValue && !LocalNoFailPerformance.IgnoresSavedPerformance(score))
+             {
+                 setPerformanceValue(score, score.PP.Value);
+             }
+diff --git a/osu.Game/Screens/Ranking/ScorePanelList.cs b/osu.Game/Screens/Ranking/ScorePanelList.cs
+index b0e1c89121..58b4c5c089 100644
+--- a/osu.Game/Screens/Ranking/ScorePanelList.cs
++++ b/osu.Game/Screens/Ranking/ScorePanelList.cs
+@@ -144,7 +144,8 @@ private void displayScore(ScorePanelTrackingContainer trackingContainer)
+ 
+             var score = trackingContainer.Panel.Score;
+ 
+-            flow.SetLayoutPosition(trackingContainer, score.TotalScore);
++            // Patchsu (Patch 9): ordered by the score as shown (No Fail plays without NF's reduction while that's on).
++            flow.SetLayoutPosition(trackingContainer, LocalPriority.LocalNoFailPerformance.DisplayTotalScore(score));
+ 
+             trackingContainer.Show();
+ 
+diff --git a/osu.Game/Screens/Ranking/SoloResultsScreen.cs b/osu.Game/Screens/Ranking/SoloResultsScreen.cs
+index ca1e08a02e..c5d8156503 100644
+--- a/osu.Game/Screens/Ranking/SoloResultsScreen.cs
++++ b/osu.Game/Screens/Ranking/SoloResultsScreen.cs
+@@ -103,7 +103,9 @@ protected override async Task<ScoreInfo[]> FetchScores()
+                 {
+                     bool isOnlineLeaderboard = criteria.Scope != BeatmapLeaderboardScope.Local;
+                     bool presentingLocalUserScore = Score.UserID == api.LocalUser.Value.OnlineID;
+-                    bool presentedLocalUserScoreIsBetter = presentingLocalUserScore && clonedScore.UserID == api.LocalUser.Value.OnlineID && clonedScore.TotalScore < Score.TotalScore;
++                    bool presentedLocalUserScoreIsBetter = presentingLocalUserScore && clonedScore.UserID == api.LocalUser.Value.OnlineID
++                                                          // Patchsu (Patch 9): compared as shown
++                                                          && LocalPriority.LocalNoFailPerformance.DisplayTotalScore(clonedScore) < LocalPriority.LocalNoFailPerformance.DisplayTotalScore(Score);
+ 
+                     if (isOnlineLeaderboard && presentedLocalUserScoreIsBetter && !Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(Score))
+                         continue;
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+index cd81e2bb5b..14d66df0e4 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+@@ -287,4 +287,5 @@
+-                    if (score.PP.HasValue)
++                    // Patchsu (Patch 9): a No Fail play's saved PP still has No Fail in it.
++                    if (score.PP.HasValue && !LocalNoFailPerformance.IgnoresSavedPerformance(score))
+                     {
+                         setPerformanceValue(score, score.PP.Value);
+                         return;

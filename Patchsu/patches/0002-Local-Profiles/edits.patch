@@ -1,0 +1,1711 @@
+Patchsu patch 2 of 2: local profiles (apply after 0001).
+
+- Right-click your name in the top bar to switch between the online account and local profiles;
+  left-click opens the local profile page (stats, PP graph, best/recent scores, editing in place).
+- Local profiles send nothing to osu! servers, unless Settings -> Patchsu -> online lookups is on:
+  then beatmap info/downloads, tags and leaderboards use the signed-in online account (scores are still never submitted).
+- Per-profile play count, play time, hits, PP; optional Relax/Autopilot PP and count-all-as-ranked.
+- Profile scores: click opens the results on top of song select at that map + difficulty (Esc returns there);
+  right-click: view results, watch replay, show in song select, export replay, delete score.
+- Plays already saved under a profile's name (online account, guest, older profile) can be synced to it
+  (asked after creating/renaming; also on the profile chip's right-click menu): they are moved to the profile, and "unsync" gives them back.
+- Settings -> Patchsu -> Patch 2. Local profiles: delete without asking (keeping / with scores), same-name sync suggestion on/off,
+  and "create profiles with mod rules" (extra button in the profile page and switcher; opens mod select with "Profile rules":
+  block / only allow / only allow with exact settings / select on switch).
+- Profiles can be dragged into any order (profile page chips and switcher rows); trash button per profile in the switcher.
+- Profile stats row laid out like the website (info left, grades right); scores follow Settings -> Gameplay -> Score display mode.
+- Profile chips stay on one row (scrolls sideways, fades at the edges); compact "+ mods" button for profiles with mod rules.
+- Mod rules picker: hides the profile page, behaves like song select's mod select (conflicting mods greyed out and unclickable),
+  "Customise" on the left holds the profile rules, create button to its right. Mods a profile's rules don't allow are greyed out
+  and unclickable in song select.
+- "Transfer score" (under Export, on the song select leaderboard and the profile page) moves a score to another local profile in the database.
+- "Only allow with exact settings": the profile's mod settings are put back whenever a play starts from song select.
+- Renaming a profile / changing its flag updates its scores in the database; profile pictures show on leaderboards;
+  clicking a local profile's picture opens its profile page (a note if it was deleted; guest plays do nothing).
+- "Historical" on the profile page: Play History chart (months or weeks) and Most Played Beatmaps.
+- An attempt counts as a play after 10 seconds, 30 judged objects or a 30 combo, whichever comes first.
+- Local beatmap tags ("Local tags" in song select's beatmap details; searchable with tag="..."! or plain text), kept in patchsu-osu/.
+- Auto-switch rules per profile (tags / star rating / BPM / length / mapper / name): selecting a matching beatmap in song select
+  switches to that profile, and back again on beatmaps no profile wants.
+- Auto-switching waits until a beatmap stays selected for 2 seconds; its notifications have a 3 second cooldown and can be
+  turned off in Settings -> Patchsu. Lighter profile lookups for song select / leaderboards.
+- Starting a beatmap always checks auto-switch rules first and switches immediately (profile, PP settings, mod rules),
+  even when the beatmap was picked less than 2 seconds before starting it.
+- "Total Accuracy" in the profile statistics: accuracy over every recorded judgement (all counted attempts, failed / quit too),
+  next to "Hit Accuracy" (which only uses saved scores).
+- Auto-switch rules can require selected mods ("Selected mods" button in the rules editor opens the mod rules picker):
+  all of them / any of them / exactly this combination, optionally only with the exact settings. Changing mods re-checks the rules.
+- Settings -> Patchsu: switch profiles on beatmap start, calculate and show total hit accuracy, count everything as ranked
+  (every local profile), and do not hide unranked scores (best scores list shows scores without PP, faded and not weighted).
+- Scores that give no PP on the profile are shown faded (their PP like an unranked play on the results screen), with the reason on hover.
+- Profile page sections default to Scores first, then Historical (a dragged order is kept).
+- Import replays (.osr) from a folder (subfolders included) as a local profile: Settings -> Patchsu (active profile) or the profile's
+  right-click menu. Imported plays are synced to the profile ("unsync" gives them back); the .osr files are left untouched.
+- Export a profile's top 50 replays (current mode, numbered by PP) or all its replays to a chosen folder: same two places.
+- Settings -> Patchsu "Fetch top 200 plays of <profile> from osu!" (LocalProfileManager.BanchoImport.cs): the best plays (current mode)
+  of the osu! player with the profile's name are added to the profile as plays without replays (no online ID, so the results
+  screen never offers a replay that isn't there). Plays already there (same beatmap, within 2 s) are skipped. Beatmaps you don't
+  have: a dialog asks, then they are downloaded (two at a time) and imported quietly under ONE progress notification that counts
+  how many are downloaded and how many are left; each play is added as soon as its beatmap is in. Then the replays osu! has
+  for the plays (that have none yet) are downloaded and imported the same way: the replay's score moves to the profile (synced,
+  like imported replays) and the play without a replay is removed. Plays are matched by osu!'s score IDs, then beatmap + date.
+  The notification can be swiped away (or clicked / closed) from the pop-up tray while it runs: that only moves it to the
+  notification list (BanchoFetchNotification); closing it there cancels. Plays get ScoreInfo.BeatmapHash
+  (a score only links to its beatmap while it matches); plays fetched before that was set are repaired on startup
+  (LocalProfileManager.repairScoresWithoutBeatmapHash). Needs "Online lookups on local profiles": while it's off the button is
+  greyed out but still clickable and leads to that setting. Also needs the online account signed in.
+  Fetched plays count towards play count, hits and play time like synced plays (one play each, the map's length / rate as time):
+  LocalProfile.BanchoScores lists the ones without a replay; ones fetched by older builds are marked once on startup
+  (LocalProfileManager.migrateBanchoScores, profiles.json Version 2).
+- Total Play Time is shown like the website / lazer: "5h 12m", "3d 4h 12m" from 24 hours on; the tooltip shows the total in hours
+  (rounded), or in minutes under 2 hours.
+- Settings -> Patchsu "Remove every play dated before the year 2000" (asks first): deletes local profiles' scores with broken dates
+  (e.g. 1 January 0001) and forgets plays recorded on such days. Play History ignores such dates either way.
+- Beatmaps whose difficulty can't be calculated are reported once (one notification) and never calculated again (no error popups);
+  their scores can be removed from the notification or Settings -> Patchsu "Remove scores whose beatmap difficulty can't be calculated".
+- "Exclude from PP" (every local profile): right-click a difficulty or beatmap set in song select, or a local score (song select
+  leaderboard / profile page: this play, its difficulty or its whole set). Excluded plays stay in recent scores, play count and most played.
+- Toolbar statistics update for local profiles: after a saved score, the profile button animates the PP and the estimated
+  global rank (before -> change -> after), like lazer does for the online account after a score is processed. Deleting one of the
+  active profile's scores or excluding / including plays, difficulties or beatmap sets from PP shows the PP lost or gained the same way.
+- Fewer hint texts in Settings -> Patchsu; score rows show a coloured hover box (combo gold for a full combo, green with only slider ends missed; judgements; no-PP reason).
+- The switcher's profile rows have the same right-click menu as the profile page.
+- Profile pictures are stored at most 256 px (older ones are scaled down once) and decoded once for all avatars;
+  song select skips the online beatmap lookup while the network is off (no blocked-request exceptions per beatmap change).
+- Diagnostics: OSU_LOCAL_DISABLE=tags,autoswitch,... (or local-priority/osu-local-diagnose.sh / .cmd) turns Patchsu features
+  off one by one at launch, to find which one costs performance.
+- Profile page: statistics read only the needed values from the database; full scores / beatmaps are loaded only for shown rows,
+  other profiles only compute their PP total, and results are kept until something changes (no rebuild flash).
+- Profile page laid out like the regular player profile: compact header with cover toggle, rankings / small values / grades,
+  profile chips in the buttons bar, info line, section tabs, Historical and Scores sections, website-style score rows.
+- Failed and quit plays (once they count as a play) show in the profile's Recent Plays like on the website: rank F, no PP,
+  not clickable, no right-click menu. They are kept in patchsu-osu/unfinished-plays.json (never in the score database)
+  and forgotten after 24 hours.
+- Profile score rows expand customised mods to show their value (e.g. "1.30x"), like the results screen.
+- Settings -> Patchsu "Count LOCAL maps towards PP" (off by default): when off, plays on beatmaps marked LOCAL (changed in the editor)
+  give no PP and are left out of profiles entirely (scores, recent plays, most played), whatever "Gray out scores..." says.
+- Profile section tabs are slimmer, and the area behind the sections' rounded panels has the tabs' colour, like the website.
+- Settings -> Patchsu (the tab and PatchSettingsSubsection come from 0001) has one "Patch N. ..." subsection per patch
+  with settings, each in that patch's own file; the section finds them by reflection and sorts them by number, so
+  patches never edit its list. 0002's own is "Patch 2. Local profiles"; its "Profile Colors" and "Online lookups"
+  parts are LocalSettingsGroups headed by a plaque (the suggested-offset note style). The profile colour picker is
+  LocalCompactColourPicker: hue/saturation square on the left, presets + hex code + page shades on the right.
+- Settings (Patch 2's options and "Online lookups") are in the "LocalProfiles" section of PatchsuSettings.json (from 0001),
+  not in profiles.json any more: older profiles.json files have them taken over once and removed. Everything else lives in
+  <osu! data>/patchsu-osu/ (LocalProfileStore.DIRECTORY = PatchsuSettings.DIRECTORY; the folder used to be "osu-local").
+
+diff --git a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
+index 18bdc442e1..1b06c1c50e 100644
+--- a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
++++ b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
+@@ -12,6 +12,7 @@
+ using osu.Framework.Logging;
+ using osu.Framework.Platform;
+ using osu.Game.Database;
++using osu.Game.LocalPriority;
+ using SharpCompress.Compressors;
+ using SharpCompress.Compressors.BZip2;
+ using SQLitePCL;
+@@ -175,6 +176,10 @@ public Task FetchCache()
+             if (DebugUtils.IsNUnitRunning)
+                 return Task.CompletedTask;
+ 
++            // local-priority: offline profiles never download the metadata cache.
++            if (!LocalPriorityPolicy.AllowOnlineResources)
++                return Task.CompletedTask;
++
+             bool isRefetch = storage.Exists(cache_database_name);
+ 
+             string cacheFilePath = storage.GetFullPath(cache_database_name);
+diff --git a/osu.Game/Online/API/APIAccess.cs b/osu.Game/Online/API/APIAccess.cs
+index 19f20b1567..eb678da2e2 100644
+--- a/osu.Game/Online/API/APIAccess.cs
++++ b/osu.Game/Online/API/APIAccess.cs
+@@ -22,6 +22,7 @@
+ using osu.Framework.Localisation;
+ using osu.Framework.Logging;
+ using osu.Game.Configuration;
++using osu.Game.LocalPriority;
+ using osu.Game.Localisation;
+ using osu.Game.Online.API.Requests;
+ using osu.Game.Online.API.Requests.Responses;
+@@ -109,7 +110,20 @@ public APIAccess(OsuGameBase game, OsuConfigManager config, EndpointConfiguratio
+ 
+             AddInternal(localUserState = new LocalUserState(this, config));
+ 
+-            if (HasLogin)
++            // Patchsu: if a local profile was active when the game was last closed, start in it without touching the network.
++            var initialLocalUser = LocalPriorityPolicy.TakeInitialLocalUser();
++
++            if (initialLocalUser != null)
++            {
++                offlineUser = initialLocalUser;
++                LocalPriorityPolicy.OfflineProfileActive = true;
++                localUserState.SetOfflineLocalUser(initialLocalUser, immediate: true);
++
++                // Patchsu: with online lookups on, the saved online account still signs in quietly in the background.
++                if (LocalPriorityPolicy.LocalProfilesUseOnlineAccount && HasLogin)
++                    state.Value = APIState.Connecting;
++            }
++            else if (HasLogin)
+             {
+                 // Early call to ensure the local user / "logged in" state is correct immediately.
+                 localUserState.SetPlaceholderLocalUser(ProvidedUsername);
+@@ -180,6 +194,19 @@ private void run()
+         {
+             while (!cancellationToken.IsCancellationRequested)
+             {
++                // Patchsu: a local profile never connects, probes or logs in (unless it may use the online account for lookups).
++                // The thread sleeps until the profile or that setting changes (instead of waking up every 50 ms).
++                offlineWake.Reset();
++
++                if (offlineUser != null && !LocalPriorityPolicy.LocalProfilesUseOnlineAccount)
++                {
++                    if (state.Value != APIState.Offline)
++                        state.Value = APIState.Offline;
++
++                    WaitHandle.WaitAny(offlineWakeHandles ??= new[] { offlineWake.WaitHandle, cancellationToken.Token.WaitHandle }, 1000);
++                    continue;
++                }
++
+                 if (state.Value == APIState.Failing)
+                 {
+                     log.Add($@"{nameof(APIAccess)} is in a failing state, waiting a bit before we try again...");
+@@ -436,6 +463,23 @@ private void attemptConnect()
+                     {
+                         Debug.Assert(ThreadSafety.IsUpdateThread);
+ 
++                        // Patchsu: a local profile is shown as the player.
++                        if (offlineUser != null)
++                        {
++                            // Fully offline: the user switched to a local profile while this login was in flight.
++                            if (!LocalPriorityPolicy.LocalProfilesUseOnlineAccount)
++                                return;
++
++                            // Online lookups: the account is signed in, but the local profile stays the player.
++                            LocalPriorityPolicy.OnlineAccountUser = me;
++                            SessionVerificationMethod = me.SessionVerificationMethod;
++                            state.Value = SessionVerificationMethod == null ? APIState.Online : APIState.RequiresSecondFactorAuth;
++                            livenessStopwatch.Restart();
++                            failureCount = 0;
++                            return;
++                        }
++
++                        LocalPriorityPolicy.OnlineAccountUser = me;
+                         localUserState.SetLocalUser(me);
+                         ScoreProcessingNoticeUrl = me.ScoreProcessingNoticeUrl;
+                         SessionVerificationMethod = me.SessionVerificationMethod;
+@@ -482,10 +526,130 @@ public void Login(string username, string password)
+         {
+             Debug.Assert(State.Value == APIState.Offline);
+ 
++            // Patchsu: signing in from the login panel switches back to the online account.
++            if (offlineUser != null)
++            {
++                SetOfflineProfile(null);
++                OnlineAccountRequested?.Invoke();
++            }
++
+             ProvidedUsername = username;
+             this.password = password;
+         }
+ 
++        #region Patchsu profiles
++
++        /// <summary>
++        /// The active local profile's user, or null when the online account is active.
++        /// Read from the API thread, so kept volatile.
++        /// </summary>
++        private volatile APIUser offlineUser;
++
++        /// <summary>
++        /// Wakes the API thread when the local profile (or whether it may use the online account) changes.
++        /// </summary>
++        private readonly ManualResetEventSlim offlineWake = new ManualResetEventSlim();
++
++        private WaitHandle[] offlineWakeHandles;
++
++        /// <summary>
++        /// The active local profile's user, or null when the online account is in use.
++        /// </summary>
++        public APIUser ActiveOfflineUser => offlineUser;
++
++        /// <summary>
++        /// Invoked when signing in from the login panel switched away from a local profile, so the profile list can follow.
++        /// </summary>
++        public event Action OnlineAccountRequested;
++
++        /// <summary>
++        /// Switch to a local profile (no network access at all, scores stay local), or back to the online account by passing null.
++        /// The online account's saved login is kept while a local profile is active.
++        /// </summary>
++        public void SetOfflineProfile([CanBeNull] APIUser localUser)
++        {
++            var previous = offlineUser;
++
++            if (localUser == null && previous == null)
++                return;
++
++            if (localUser != null && previous != null && localUser.Id == previous.Id)
++            {
++                // Same profile; refresh the local user if the name or flag changed, or if anything replaced it in the meantime
++                // (so scores are always saved under the active profile).
++                var current = LocalUser.Value;
++
++                if (localUser.Username != previous.Username || localUser.CountryCode != previous.CountryCode
++                    || current.Id != localUser.Id || current.Username != localUser.Username)
++                {
++                    offlineUser = localUser;
++                    localUserState.SetOfflineLocalUser(localUser);
++                }
++
++                return;
++            }
++
++            offlineUser = localUser;
++            LocalPriorityPolicy.OfflineProfileActive = localUser != null;
++            offlineWake.Set();
++
++            if (localUser != null)
++            {
++                log.Add($@"Switched to local profile ""{localUser.Username}"".");
++
++                // With online lookups on, the online account stays signed in underneath; only the shown player changes.
++                if (!LocalPriorityPolicy.LocalProfilesUseOnlineAccount)
++                {
++                    state.Value = APIState.Offline;
++                    flushQueue();
++                }
++
++                localUserState.SetOfflineLocalUser(localUser);
++            }
++            else
++            {
++                log.Add(@"Switched to the online account.");
++
++                // Back to "guest" until the API thread re-authenticates with the saved token (if there is one).
++                localUserState.ClearLocalUser();
++
++                if (HasLogin)
++                {
++                    state.Value = APIState.Connecting;
++                    Schedule(() => localUserState.SetPlaceholderLocalUser(ProvidedUsername));
++                }
++            }
++        }
++
++        /// <summary>
++        /// Settings → Patchsu: let local profiles use the signed-in online account for read-only lookups, or keep them fully offline.
++        /// </summary>
++        public void SetLocalProfilesUseOnlineAccount(bool value)
++        {
++            if (LocalPriorityPolicy.LocalProfilesUseOnlineAccount == value)
++                return;
++
++            LocalPriorityPolicy.LocalProfilesUseOnlineAccount = value;
++            offlineWake.Set();
++
++            if (offlineUser == null)
++                return;
++
++            if (value)
++            {
++                // The API thread picks this up and signs in with the saved login (the local profile stays the player).
++                if (HasLogin && state.Value == APIState.Offline)
++                    state.Value = APIState.Connecting;
++            }
++            else
++            {
++                state.Value = APIState.Offline;
++                flushQueue();
++            }
++        }
++
++        #endregion
++
+         public void AuthenticateSecondFactor(string code)
+         {
+             Debug.Assert(State.Value == APIState.RequiresSecondFactorAuth);
+@@ -698,8 +862,13 @@ public void Logout()
+             password = null;
+             SecondFactorCode = null;
+             authentication.Clear();
++            LocalPriorityPolicy.OnlineAccountUser = null;
+ 
+-            localUserState.ClearLocalUser();
++            // Patchsu: signing out of the online account while an offline profile is active keeps the offline profile shown.
++            if (offlineUser != null)
++                localUserState.SetOfflineLocalUser(offlineUser);
++            else
++                localUserState.ClearLocalUser();
+ 
+             state.Value = APIState.Offline;
+             flushQueue();
+diff --git a/osu.Game/Online/API/APIRequest.cs b/osu.Game/Online/API/APIRequest.cs
+index df2044d2ab..5ce8281cb7 100644
+--- a/osu.Game/Online/API/APIRequest.cs
++++ b/osu.Game/Online/API/APIRequest.cs
+@@ -98,9 +98,9 @@ public abstract class APIRequest
+         };
+ 
+         /// <summary>
+-        /// Patched: whether this request may be performed.
++        /// Patched: whether this request may be performed (also refused while a local profile keeps the game offline).
+         /// </summary>
+-        public bool IsAllowedOnline => allowed_requests.Contains(GetType());
++        public bool IsAllowedOnline => allowed_requests.Contains(GetType()) && osu.Game.LocalPriority.LocalPriorityPolicy.NetworkAllowed;
+ 
+         protected abstract string Target { get; }
+ 
+diff --git a/osu.Game/Online/API/LocalUserState.cs b/osu.Game/Online/API/LocalUserState.cs
+index 3aecf82b01..43c150f2a8 100644
+--- a/osu.Game/Online/API/LocalUserState.cs
++++ b/osu.Game/Online/API/LocalUserState.cs
+@@ -72,6 +72,34 @@ public void SetPlaceholderLocalUser(string username)
+             };
+         }
+ 
++        /// <summary>
++        /// Patchsu: show a local, offline-only profile as the local user. Scores set while it is active are stored locally under this user.
++        /// </summary>
++        /// <param name="user">The local profile's user (negative ID, name and flag).</param>
++        /// <param name="immediate">Set the user right away instead of on the next update frame (only safe before this component is loaded).</param>
++        public void SetOfflineLocalUser(APIUser user, bool immediate = false)
++        {
++            if (immediate)
++                apply();
++            else
++                Schedule(apply);
++
++            void apply()
++            {
++                localUser.Value = new APIUser
++                {
++                    Username = user.Username,
++                    Id = user.Id,
++                    CountryCode = user.CountryCode,
++                };
++
++                configSupporter.Value = false;
++                friends.Clear();
++                blocks.Clear();
++                favouriteBeatmapSets.Clear();
++            }
++        }
++
+         public void SetLocalUser(APIMe me)
+         {
+             localUser.Value = me;
+diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
+index d4a258a307..f1e269ed42 100644
+--- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
++++ b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
+@@ -13,6 +13,7 @@
+ using osu.Game.Beatmaps;
+ using osu.Game.Database;
+ using osu.Game.Extensions;
++using osu.Game.LocalPriority;
+ using osu.Game.Online.API;
+ using osu.Game.Online.API.Requests;
+ using osu.Game.Rulesets;
+@@ -69,7 +70,12 @@ public void FetchWithCriteria(LeaderboardCriteria newCriteria, bool forceRefresh
+                 return;
+             }
+ 
+-            switch (newCriteria.Scope)
++            // local-priority: offline profiles never fetch online leaderboards; every scope shows the local scores instead
++            // (unless they may use the online account for lookups, in which case that account's leaderboards are shown).
++            var scope = LocalPriorityPolicy.NetworkAllowed || LocalPriorityDiagnostics.IsDisabled(@"leaderboard") ? newCriteria.Scope : BeatmapLeaderboardScope.Local;
++            var accountUser = LocalPriorityPolicy.OfflineProfileActive ? LocalPriorityPolicy.OnlineAccountUser ?? api.LocalUser.Value : api.LocalUser.Value;
++
++            switch (scope)
+             {
+                 case BeatmapLeaderboardScope.Local:
+                 {
+@@ -105,13 +111,13 @@ public void FetchWithCriteria(LeaderboardCriteria newCriteria, bool forceRefresh
+                         return;
+                     }
+ 
+-                    if ((newCriteria.Scope.RequiresSupporter(newCriteria.ExactMods != null)) && !api.LocalUser.Value.IsSupporter)
++                    if ((newCriteria.Scope.RequiresSupporter(newCriteria.ExactMods != null)) && !accountUser.IsSupporter)
+                     {
+                         scores.Value = LeaderboardScores.Failure(LeaderboardFailState.NotSupporter);
+                         return;
+                     }
+ 
+-                    if (newCriteria.Scope == BeatmapLeaderboardScope.Team && api.LocalUser.Value.Team == null)
++                    if (newCriteria.Scope == BeatmapLeaderboardScope.Team && accountUser.Team == null)
+                     {
+                         scores.Value = LeaderboardScores.Failure(LeaderboardFailState.NoTeam);
+                         return;
+diff --git a/osu.Game/Online/TrustedDomainOnlineStore.cs b/osu.Game/Online/TrustedDomainOnlineStore.cs
+index 2b47f159e6..ab8059f8e9 100644
+--- a/osu.Game/Online/TrustedDomainOnlineStore.cs
++++ b/osu.Game/Online/TrustedDomainOnlineStore.cs
+@@ -4,6 +4,7 @@
+ using System;
+ using osu.Framework.IO.Stores;
+ using osu.Framework.Logging;
++using osu.Game.LocalPriority;
+ 
+ namespace osu.Game.Online
+ {
+@@ -11,6 +12,10 @@ public sealed class TrustedDomainOnlineStore : OnlineStore
+     {
+         protected override string GetLookupUrl(string url)
+         {
++            // local-priority: offline profiles fetch nothing (avatars, covers, audio previews).
++            if (!LocalPriorityPolicy.AllowOnlineResources)
++                return string.Empty;
++
+             if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || !uri.Host.EndsWith(@".ppy.sh", StringComparison.OrdinalIgnoreCase))
+             {
+                 Logger.Log($@"Blocking resource lookup from external website: {url}", LoggingTarget.Network, LogLevel.Important);
+diff --git a/osu.Game/OsuGame.cs b/osu.Game/OsuGame.cs
+index 08b4b8a100..10b87975ff 100644
+--- a/osu.Game/OsuGame.cs
++++ b/osu.Game/OsuGame.cs
+@@ -47,6 +47,7 @@
+ using osu.Game.IO;
+ using osu.Game.IPC;
+ using osu.Game.IPC.DataSources;
++using osu.Game.LocalPriority;
+ using osu.Game.Localisation;
+ using osu.Game.Online;
+ using osu.Game.Online.API;
+@@ -160,6 +161,10 @@ public partial class OsuGame : OsuGameBase, IKeyBindingHandler<GlobalAction>, IL
+ 
+         private Container topMostOverlayContent;
+ 
++        private LocalProfileSwitcher localProfileSwitcher;
++
++        private LocalProfileOverlay localProfileOverlay;
++
+         private Container footerBasedOverlayContent;
+ 
+         protected ScalingContainer ScreenContainer { get; private set; }
+@@ -601,7 +606,40 @@ public void ShowChannel(string channel) => waitForReady(() => channelManager, _
+         /// Show a user's profile as an overlay.
+         /// </summary>
+         /// <param name="user">The user to display.</param>
+-        public void ShowUser(IUser user) => waitForReady(() => userProfile, _ => userProfile.ShowUser(user));
++        public void ShowUser(IUser user)
++        {
++            // Patchsu: local profiles open their own profile page (if the profile still exists); guest plays have no profile at all.
++            if (user.OnlineID <= LocalPriorityPolicy.LOCAL_PROFILE_ID_CEILING)
++            {
++                showLocalProfile(user);
++                return;
++            }
++
++            // Guest / system user (offline plays without an account); a name without an ID (e.g. a beatmap's mapper) is looked up by name.
++            if (user.OnlineID <= 1 && (string.IsNullOrEmpty(user.Username) || string.Equals(user.Username, @"Guest", StringComparison.OrdinalIgnoreCase)))
++                return;
++
++            waitForReady(() => userProfile, _ => userProfile.ShowUser(user));
++        }
++
++        private void showLocalProfile(IUser user)
++        {
++            var profile = Dependencies.Get<LocalProfileManager>()?.Store.GetProfileByUserId(user.OnlineID);
++
++            if (profile == null)
++            {
++                Notifications.Post(new SimpleNotification
++                {
++                    Text = $@"There is no local profile called ""{user.Username}"" anymore (it was deleted). Its scores are still in the database.",
++                });
++                return;
++            }
++
++            if (localProfileOverlay == null)
++                return;
++
++            waitForReady(() => localProfileOverlay, _ => localProfileOverlay.ShowProfile(profile.Id));
++        }
+ 
+         /// <summary>
+         /// Show a beatmap's set as an overlay, displaying the given beatmap.
+@@ -1252,6 +1290,41 @@ protected override void LoadComplete()
+                 Origin = Anchor.TopRight,
+             }, rightFloatingOverlayContent.Add, true);
+ 
++            // Patchsu: local profile page (left-click on the account button) and profile switcher (right-click).
++            bool profileUi = !LocalPriorityDiagnostics.IsDisabled(@"profile-ui");
++
++            if (profileUi)
++                loadComponentSingleFile(localProfileOverlay = new LocalProfileOverlay(), overlayContent.Add, true);
++
++            var localProfiles = Dependencies.Get<LocalProfileManager>();
++            if (localProfiles != null)
++            {
++                localProfiles.PostNotification = n => Notifications.Post(n);
++                localProfiles.PushDialog = d => dialogOverlay?.Push(d);
++            }
++
++            // The switcher's rows have right-click menus; they open in a full-screen layer so the small switcher panel doesn't cut them off.
++            if (profileUi)
++            {
++                loadComponentSingleFile(localProfileSwitcher = new LocalProfileSwitcher
++                {
++                    Anchor = Anchor.TopRight,
++                    Origin = Anchor.TopRight,
++                }, d =>
++                {
++                    if (LocalPriorityDiagnostics.IsDisabled(@"switcher-menu"))
++                        rightFloatingOverlayContent.Add(d);
++                    else
++                    {
++                        rightFloatingOverlayContent.Add(new osu.Game.Graphics.Cursor.OsuContextMenuContainer
++                        {
++                            RelativeSizeAxes = Axes.Both,
++                            Child = d,
++                        });
++                    }
++                }, true);
++            }
++
+             loadComponentSingleFile(new AccountCreationOverlay(), topMostOverlayContent.Add, true);
+             loadComponentSingleFile<IDialogOverlay>(dialogOverlay = new DialogOverlay(), topMostOverlayContent.Add, true);
+             loadComponentSingleFile(new MedalOverlay(), topMostOverlayContent.Add);
+@@ -1266,7 +1339,7 @@ protected override void LoadComplete()
+             Add(new FriendPresenceNotifier());
+ 
+             // side overlays which cancel each other.
+-            var singleDisplaySideOverlays = new OverlayContainer[] { Settings, Notifications, FirstRunOverlay, loginOverlay, nowPlayingOverlay };
++            var singleDisplaySideOverlays = new OverlayContainer[] { Settings, Notifications, FirstRunOverlay, loginOverlay, nowPlayingOverlay, localProfileSwitcher }.Where(o => o != null).ToArray();
+ 
+             foreach (var overlay in singleDisplaySideOverlays)
+             {
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index 948a5cf4de..03b520e0d0 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -47,6 +47,7 @@
+ using osu.Game.Input;
+ using osu.Game.Input.Bindings;
+ using osu.Game.IO;
++using osu.Game.LocalPriority;
+ using osu.Game.Localisation;
+ using osu.Game.Online;
+ using osu.Game.Online.API;
+@@ -208,6 +209,8 @@ public virtual string Version
+ 
+         private BeatmapDifficultyCache difficultyCache;
+ 
++        private LocalProfileManager localProfileManager;
++
+         private IBeatmapUpdater beatmapUpdater;
+         private OnlineAssetCachingStore onlineAssetStore;
+ 
+@@ -323,6 +326,14 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+ 
+             CurrentLanguage.BindValueChanged(val => frameworkLocale.Value = val.NewValue.ToCultureCode());
+ 
++            // Patchsu: local profiles live in "patchsu-osu/" next to the shared database. They are loaded before the API is created,
++            // so that a game started in a local profile never touches the network.
++            var localProfileStore = new LocalProfileStore(Storage);
++            LocalPriorityPolicy.LocalProfilesUseOnlineAccount = localProfileStore.LocalProfilesUseOnlineAccount;
++            LocalPriorityPolicy.SetInitialLocalUser(localProfileStore.ActiveProfile?.ToUser());
++            dependencies.Cache(localProfileManager = new LocalProfileManager(localProfileStore));
++            localProfileManager.BindGameMods(SelectedMods);
++
+             dependencies.CacheAs(API ??= new APIAccess(this, LocalConfig, endpoints, VersionHash));
+ 
+             var defaultBeatmap = new DummyWorkingBeatmap(Audio, Textures);
+@@ -390,6 +401,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+             if (API is APIAccess apiAccess)
+                 base.Content.Add(apiAccess);
+ 
++            // Patchsu: online account / local profile switching.
++            base.Content.Add(localProfileManager);
++
+             base.Content.Add(SpectatorClient);
+             base.Content.Add(MultiplayerClient);
+             base.Content.Add(metadataClient);
+diff --git a/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs b/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs
+index 84336319b7..eff970e7db 100644
+--- a/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs
++++ b/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs
+@@ -42,9 +42,47 @@ protected override void LoadComplete()
+ 
+         private void updateIncompatibility()
+         {
+-            incompatible.Value = selectedMods.Value.Count > 0
+-                                 && selectedMods.Value.All(selected => selected.GetType() != Mod.GetType())
+-                                 && !ModUtils.CheckCompatibleSet(selectedMods.Value.Append(Mod));
++            conflicting = selectedMods.Value.Count > 0
++                          && selectedMods.Value.All(selected => selected.GetType() != Mod.GetType())
++                          && !ModUtils.CheckCompatibleSet(selectedMods.Value.Append(Mod));
++
++            // Patchsu: mods the active local profile's rules don't allow are shown like incompatible ones (and can't be selected).
++            disallowedByProfile = !IgnoreLocalProfileRules && localProfiles?.IsModAllowed(Mod) == false && !Active.Value;
++
++            incompatible.Value = conflicting || disallowedByProfile;
++        }
++
++        [Resolved(canBeNull: true)]
++        private osu.Game.LocalPriority.LocalProfileManager? localProfiles { get; set; }
++
++        private bool conflicting;
++        private bool disallowedByProfile;
++
++        /// <summary>
++        /// Patchsu: conflicting mods can't be clicked at all (instead of replacing the conflicting selection).
++        /// </summary>
++        protected bool BlockConflictingSelection { get; set; }
++
++        /// <summary>
++        /// Patchsu: don't apply the active profile's mod rules (used while choosing a profile's mod rules).
++        /// </summary>
++        protected bool IgnoreLocalProfileRules { get; set; }
++
++        protected override void Select()
++        {
++            if (disallowedByProfile || (BlockConflictingSelection && conflicting))
++                return;
++
++            base.Select();
++        }
++
++        protected override void Deselect()
++        {
++            // Patchsu: a Sudden Death / Perfect Death profile's own mod can't be turned off.
++            if (!IgnoreLocalProfileRules && localProfiles?.IsModLocked(Mod) == true)
++                return;
++
++            base.Deselect();
+         }
+ 
+         protected override Colour4 BackgroundColour => incompatible.Value ? ColourProvider.Background6 : base.BackgroundColour;
+diff --git a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
+index e6d73fe092..a4193b589b 100644
+--- a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
++++ b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
+@@ -178,11 +178,38 @@ private void updateDisplay()
+             }
+         }
+ 
++        [Resolved(canBeNull: true)]
++        private osu.Game.LocalPriority.LocalProfileManager? localProfiles { get; set; }
++
++        private Drawable? extraSection;
++
++        /// <summary>
++        /// Patchsu: an extra section shown above the mods' settings (the local profile mod rules picker puts its rules here).
++        /// </summary>
++        public Drawable? ExtraSection
++        {
++            get => extraSection;
++            set
++            {
++                extraSection = value;
++
++                if (IsLoaded)
++                    updateMods();
++            }
++        }
++
+         private void updateMods()
+         {
+             ExpandedState.Value = ModCustomisationPanelState.Collapsed;
++
++            if (extraSection != null && extraSection.Parent == sectionsFlow)
++                sectionsFlow.Remove(extraSection, false);
++
+             sectionsFlow.Clear();
+ 
++            if (extraSection != null)
++                sectionsFlow.Add(extraSection);
++
+             // Importantly, the selected mods bindable is already ordered by the mod select overlay (following the order of mod columns and panels).
+             // Using AsOrdered produces a slightly different order (e.g. DT and NC no longer becoming adjacent),
+             // which breaks user expectations when interacting with the overlay.
+@@ -190,6 +217,10 @@ private void updateMods()
+             {
+                 var settings = mod.CreateSettingsControls().ToList();
+ 
++                // Patchsu: Sudden Death / Perfect Death profiles never restart on fail, so that setting isn't offered.
++                if (localProfiles != null)
++                    settings.RemoveAll(control => localProfiles.IsModSettingHidden(mod, control));
++
+                 if (settings.Count > 0)
+                     sectionsFlow.Add(new ModCustomisationSection(mod, settings));
+             }
+diff --git a/osu.Game/Overlays/Mods/ModSelectFooterContent.cs b/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
+index 10f8976c49..4b8120cc59 100644
+--- a/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
++++ b/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
+@@ -7,6 +7,7 @@
+ using osu.Framework.Bindables;
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Containers;
++using osu.Game.LocalPriority;
+ using osu.Game.Beatmaps;
+ using osu.Game.Configuration;
+ using osu.Game.Graphics.UserInterface;
+@@ -130,7 +131,8 @@ private void updateInformation()
+                 double multiplier = scoreMultiplierCalculator?.CalculateFor(ActiveMods.Value) ?? 1;
+ 
+                 rankingInformationDisplay.ModMultiplier.Value = multiplier;
+-                rankingInformationDisplay.Ranked.Value = ActiveMods.Value.All(m => m.Ranked);
++                // Patchsu: the active local profile may count these mods as ranked.
++                rankingInformationDisplay.Ranked.Value = ActiveMods.Value.All(LocalPriorityPolicy.IsModRanked);
+             }
+ 
+             beatmapAttributesDisplay?.Mods.Value = ActiveMods.Value;
+diff --git a/osu.Game/Overlays/Mods/ModSelectOverlay.cs b/osu.Game/Overlays/Mods/ModSelectOverlay.cs
+index df6000920f..766f5b9b08 100644
+--- a/osu.Game/Overlays/Mods/ModSelectOverlay.cs
++++ b/osu.Game/Overlays/Mods/ModSelectOverlay.cs
+@@ -117,6 +117,12 @@ public string SearchTerm
+         private Container aboveColumnsContent = null!;
+         private ModCustomisationPanel customisationPanel = null!;
+ 
++        // Patchsu: the local profile mod rules picker moves "Customise" and adds its rules to it.
++        protected ModCustomisationPanel CustomisationPanel => customisationPanel;
++
++        // Patchsu: keep "Customise" usable even when no selected mod has settings (it also holds the profile rules there).
++        protected virtual bool AlwaysEnableCustomisation => false;
++
+         protected virtual SelectAllModsButton? SelectAllModsButton => null;
+ 
+         private Sample? columnAppearSample;
+@@ -392,7 +398,7 @@ private void updateCustomisation()
+                 modState.PendingConfiguration = false;
+             }
+ 
+-            if (anyCustomisableModActive)
++            if (anyCustomisableModActive || AlwaysEnableCustomisation)
+             {
+                 customisationPanel.Enabled.Value = true;
+ 
+diff --git a/osu.Game/Overlays/OverlayColourProvider.cs b/osu.Game/Overlays/OverlayColourProvider.cs
+index 9f5583cf73..0ecd9e819d 100644
+--- a/osu.Game/Overlays/OverlayColourProvider.cs
++++ b/osu.Game/Overlays/OverlayColourProvider.cs
+@@ -1,6 +1,7 @@
+ ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+ // See the LICENCE file in the repository root for full licence text.
+ 
++using System;
+ using osuTK.Graphics;
+ 
+ namespace osu.Game.Overlays
+@@ -65,8 +66,23 @@ public OverlayColourProvider(int hue)
+         /// Note that this does not trigger any kind of signal to any drawable that received colours from here, all drawables need to be updated manually.
+         /// </summary>
+         /// <param name="hue">The proposed hue degree.</param>
+-        public void ChangeColourScheme(int hue) => Hue = hue;
++        public void ChangeColourScheme(int hue) => ChangeColourScheme(hue, 1);
+ 
+-        private Color4 getColour(float saturation, float lightness) => Framework.Graphics.Colour4.FromHSL(Hue / 360f, saturation, lightness);
++        /// <summary>
++        /// How strongly every shade is coloured, from 0 (grey) to 1 (normal). Patchsu: local profile page colours (Settings → Profile Colors).
++        /// </summary>
++        public float Saturation { get; private set; } = 1;
++
++        /// <summary>
++        /// Changes the <see cref="Hue"/> and <see cref="Saturation"/>.
++        /// Note that this does not trigger any kind of signal to any drawable that received colours from here, all drawables need to be updated manually.
++        /// </summary>
++        public void ChangeColourScheme(int hue, float saturation)
++        {
++            Hue = hue;
++            Saturation = Math.Clamp(saturation, 0, 1);
++        }
++
++        private Color4 getColour(float saturation, float lightness) => Framework.Graphics.Colour4.FromHSL(Hue / 360f, saturation * Saturation, lightness);
+     }
+ }
+diff --git a/osu.Game/Overlays/Profile/Sections/Historical/ProfileLineChart.cs b/osu.Game/Overlays/Profile/Sections/Historical/ProfileLineChart.cs
+index 5711bfc046..f424e3f0e9 100644
+--- a/osu.Game/Overlays/Profile/Sections/Historical/ProfileLineChart.cs
++++ b/osu.Game/Overlays/Profile/Sections/Historical/ProfileLineChart.cs
+@@ -37,6 +37,14 @@ public APIUserHistoryCount[] Values
+         }
+ 
+         private readonly UserHistoryGraph graph;
++
++        // Patchsu: the local profile also shows play history per week.
++        public string TickDateFormat { get; set; } = "MMM yyyy";
++
++        public string TooltipDateFormat
++        {
++            set => graph.TooltipDateFormat = value;
++        }
+         private readonly Container<TickText> rowTicksContainer;
+         private readonly Container<TickText> columnTicksContainer;
+         private readonly Container<TickLine> rowLinesContainer;
+@@ -192,7 +200,7 @@ private void addColumnTick(float x, DateTime value)
+             {
+                 Origin = Anchor.CentreLeft,
+                 RelativePositionAxes = Axes.X,
+-                Text = value.ToLocalisableString("MMM yyyy"),
++                Text = value.ToLocalisableString(TickDateFormat),
+                 Font = OsuFont.GetFont(size: 12, weight: FontWeight.SemiBold),
+                 Rotation = 45,
+                 X = x
+diff --git a/osu.Game/Overlays/Profile/Sections/Historical/UserHistoryGraph.cs b/osu.Game/Overlays/Profile/Sections/Historical/UserHistoryGraph.cs
+index 0259231001..f216e41477 100644
+--- a/osu.Game/Overlays/Profile/Sections/Historical/UserHistoryGraph.cs
++++ b/osu.Game/Overlays/Profile/Sections/Historical/UserHistoryGraph.cs
+@@ -14,6 +14,9 @@ public partial class UserHistoryGraph : UserGraph<DateTime, long>
+     {
+         private readonly LocalisableString tooltipCounterName;
+ 
++        // Patchsu: the local profile also shows play history per week.
++        public string TooltipDateFormat { get; set; } = "MMMM yyyy";
++
+         public APIUserHistoryCount[]? Values
+         {
+             set => Data = value?.Select(v => new KeyValuePair<DateTime, long>(v.Date, v.Count)).ToArray();
+@@ -31,7 +34,7 @@ protected override UserGraphTooltipContent GetTooltipContent(DateTime date, long
+             {
+                 Name = tooltipCounterName,
+                 Count = playCount.ToLocalisableString("N0"),
+-                Time = date.ToLocalisableString("MMMM yyyy")
++                Time = date.ToLocalisableString(TooltipDateFormat)
+             };
+     }
+ }
+diff --git a/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs b/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs
+index d8350ce451..1c74bc2434 100644
+--- a/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs
++++ b/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs
+@@ -12,12 +12,15 @@
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Sprites;
+ using osu.Game.Graphics.UserInterface;
++using osu.Framework.Input.Events;
++using osu.Game.LocalPriority;
+ using osu.Game.Localisation;
+ using osu.Game.Online.API;
+ using osu.Game.Online.API.Requests.Responses;
+ using osu.Game.Users.Drawables;
+ using osuTK;
+ using osuTK.Graphics;
++using osuTK.Input;
+ 
+ namespace osu.Game.Overlays.Toolbar
+ {
+@@ -35,6 +38,21 @@ public partial class ToolbarUserButton : ToolbarOverlayToggleButton
+ 
+         private OsuSpriteText usernameText = null!;
+ 
++        // Patchsu: local profile picture, shown instead of the online avatar while a local profile is active.
++        private LocalProfileAvatar localAvatar = null!;
++
++        [Resolved]
++        private LocalProfileManager localProfiles { get; set; } = null!;
++
++        [Resolved]
++        private LocalProfileSwitcher? profileSwitcher { get; set; }
++
++        [Resolved]
++        private LocalProfileOverlay? localProfileOverlay { get; set; }
++
++        private readonly IBindable<int> localProfileRevision = new Bindable<int>();
++        private readonly IBindable<LocalProfile?> activeLocalProfile = new Bindable<LocalProfile?>();
++
+         public ToolbarUserButton()
+         {
+             ButtonContent.AutoSizeAxes = Axes.X;
+@@ -70,6 +88,11 @@ private void load(OsuColour colours, IAPIProvider api, LoginOverlay? login)
+                         {
+                             RelativeSizeAxes = Axes.Both,
+                         },
++                        localAvatar = new LocalProfileAvatar
++                        {
++                            RelativeSizeAxes = Axes.Both,
++                            Alpha = 0,
++                        },
+                         spinner = new LoadingLayer(dimBackground: true, withBox: false)
+                         {
+                             BlockPositionalInput = false,
+@@ -102,13 +125,81 @@ private void load(OsuColour colours, IAPIProvider api, LoginOverlay? login)
+             localUser.BindValueChanged(userChanged, true);
+ 
+             StateContainer = login;
++
++            // Patchsu diagnostics (OSU_LOCAL_DISABLE=toolbar): the button only shows the profile name / picture once, at startup.
++            if (LocalPriorityDiagnostics.IsDisabled(@"toolbar"))
++            {
++                Schedule(updateLocalProfileDisplay);
++                return;
++            }
++
++            localProfileRevision.BindTo(localProfiles.Revision);
++            localProfileRevision.BindValueChanged(_ => Schedule(updateLocalProfileDisplay));
++            activeLocalProfile.BindTo(localProfiles.ActiveProfile);
++            activeLocalProfile.BindValueChanged(_ => Schedule(updateLocalProfileDisplay));
+         }
+ 
+-        private void userChanged(ValueChangedEvent<APIUser> user) => Schedule(() =>
++        private void userChanged(ValueChangedEvent<APIUser> user) => Schedule(updateLocalProfileDisplay);
++
++        /// <summary>
++        /// Patchsu: show the active local profile's picture and flag (or the online account as usual).
++        /// </summary>
++        private void updateLocalProfileDisplay()
+         {
+-            usernameText.Text = user.NewValue.Username;
+-            avatar.User = user.NewValue;
+-        });
++            // The active local profile decides what is shown, so the name and picture follow a switch immediately.
++            var profile = localProfiles.ActiveProfile.Value;
++            bool local = profile != null;
++
++            avatar.Alpha = local ? 0 : 1;
++            localAvatar.Alpha = local ? 1 : 0;
++
++            if (profile != null)
++            {
++                usernameText.Text = profile.Name;
++                localAvatar.AvatarFile = profile.AvatarFile;
++            }
++            else
++            {
++                var user = localUser.Value;
++                usernameText.Text = LocalPriorityPolicy.IsOfflineProfileUser(user) ? string.Empty : user.Username;
++                avatar.User = LocalPriorityPolicy.IsOfflineProfileUser(user) ? null : user;
++            }
++
++            // Same two-line look as the other toolbar buttons (bold title, small subtext).
++            TooltipMain = local ? "local profile" : "Online Account";
++            TooltipSub = local
++                ? "play locally, free of charge!"
++                : "right-click to switch between profiles";
++        }
++
++        /// <summary>
++        /// Patchsu: while a local profile is active, a click opens its profile page instead of the login panel.
++        /// </summary>
++        protected override bool OnClick(ClickEvent e)
++        {
++            if (localProfiles.IsLocalProfileActive && localProfileOverlay != null)
++            {
++                var loginAction = Action;
++                Action = localProfileOverlay.ToggleVisibility;
++                base.OnClick(e);
++                Action = loginAction;
++                return true;
++            }
++
++            return base.OnClick(e);
++        }
++
++        /// <summary>
++        /// Patchsu: right-click opens the profile switcher (online account / local profiles).
++        /// </summary>
++        protected override bool OnMouseDown(MouseDownEvent e)
++        {
++            if (e.Button != MouseButton.Right)
++                return base.OnMouseDown(e);
++
++            profileSwitcher?.ToggleVisibility();
++            return true;
++        }
+ 
+         private void onlineStateChanged(ValueChangedEvent<APIState> state) => Schedule(() =>
+         {
+diff --git a/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs b/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs
+index e5df7a65dc..82b16c7fd2 100644
+--- a/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs
++++ b/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs
+@@ -13,6 +13,7 @@
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Sprites;
+ using osu.Game.Graphics.UserInterface;
++using osu.Game.LocalPriority;
+ using osu.Game.Online;
+ using osu.Game.Resources.Localisation.Web;
+ using osuTK;
+@@ -23,13 +24,16 @@ public partial class TransientUserStatisticsUpdateDisplay : CompositeDrawable
+     {
+         public Bindable<ScoreBasedUserStatisticsUpdate?> LatestUpdate { get; } = new Bindable<ScoreBasedUserStatisticsUpdate?>();
+ 
++        // Patchsu: the active local profile's PP and estimated global rank after a saved score, shown the same way.
++        private readonly Bindable<ScoreBasedUserStatisticsUpdate?> latestLocalUpdate = new Bindable<ScoreBasedUserStatisticsUpdate?>();
++
+         private Statistic<int> globalRank = null!;
+         private Statistic<int> pp = null!;
+ 
+         private ScheduledDelegate? shrinkDelegate;
+ 
+         [BackgroundDependencyLoader]
+-        private void load(UserStatisticsWatcher? userStatisticsWatcher)
++        private void load(UserStatisticsWatcher? userStatisticsWatcher, LocalProfileManager? localProfiles)
+         {
+             RelativeSizeAxes = Axes.Y;
+ 
+@@ -49,19 +53,25 @@ private void load(UserStatisticsWatcher? userStatisticsWatcher)
+ 
+             if (userStatisticsWatcher != null)
+                 ((IBindable<ScoreBasedUserStatisticsUpdate?>)LatestUpdate).BindTo(userStatisticsWatcher.LatestUpdate);
++
++            if (localProfiles != null)
++                ((IBindable<ScoreBasedUserStatisticsUpdate?>)latestLocalUpdate).BindTo(localProfiles.LatestStatisticsUpdate);
+         }
+ 
+         protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+-            LatestUpdate.BindValueChanged(val =>
++            LatestUpdate.BindValueChanged(val => display(val.NewValue));
++            latestLocalUpdate.BindValueChanged(val => display(val.NewValue));
++        }
++
++        private void display(ScoreBasedUserStatisticsUpdate? update)
++        {
+             {
+-                if (val.NewValue == null)
++                if (update == null)
+                     return;
+ 
+-                var update = val.NewValue;
+-
+                 // null handling here is best effort because it is annoying.
+ 
+                 globalRank.Alpha = update.After.GlobalRank == null ? 0 : 1;
+@@ -104,7 +114,7 @@ protected override void LoadComplete()
+                         this.ResizeWidthTo(0, 500, Easing.OutQuint);
+                     });
+                 }
+-            });
++            }
+         }
+ 
+         private partial class Statistic<T> : CompositeDrawable
+diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
+index 1330620555..d7b2b9e6e9 100644
+--- a/osu.Game/Screens/Play/SubmittingPlayer.cs
++++ b/osu.Game/Screens/Play/SubmittingPlayer.cs
+@@ -10,12 +10,14 @@
+ using JetBrains.Annotations;
+ using osu.Framework.Allocation;
+ using osu.Framework.Graphics;
++using osu.Framework.Graphics.Containers;
+ using osu.Framework.Localisation;
+ using osu.Framework.Logging;
+ using osu.Framework.Screens;
+ using osu.Game.Beatmaps;
+ using osu.Game.Configuration;
+ using osu.Game.Database;
++using osu.Game.LocalPriority;
+ using osu.Game.Localisation;
+ using osu.Game.Online;
+ using osu.Game.Online.API;
+@@ -24,9 +26,11 @@
+ using osu.Game.Online.Spectator;
+ using osu.Game.Overlays;
+ using osu.Game.Overlays.Notifications;
++using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
+ using osu.Game.Screens.Ranking;
++using osu.Game.Utils;
+ 
+ namespace osu.Game.Screens.Play
+ {
+@@ -42,6 +46,16 @@ public abstract partial class SubmittingPlayer : Player
+ 
+         private static readonly bool score_submission_stripped = true;
+ 
++        [Resolved(canBeNull: true)]
++        [CanBeNull]
++        private LocalProfileManager localProfiles { get; set; }
++
++        private bool localPlayRecorded;
++
++        // Patchsu: the local profile's PP / estimated rank from before this play, for the toolbar statistics update.
++        [CanBeNull]
++        private LocalStatisticsUpdateTracker localStatisticsUpdate;
++
+         [Resolved]
+         private IAPIProvider api { get; set; }
+ 
+@@ -208,6 +222,8 @@ protected override async Task PrepareScoreForResultsAsync(Score score)
+ 
+             score.ScoreInfo.Date = DateTimeOffset.Now;
+ 
++            recordLocalPlay(score);
++
+             await submitScore(score).ConfigureAwait(false);
+             spectatorClient.EndPlaying(token, GameplayState);
+             userStatisticsWatcher?.RegisterForStatisticsUpdateAfter(score.ScoreInfo);
+@@ -229,6 +245,21 @@ protected override void StartGameplay()
+             });
+ 
+             spectatorClient.BeginPlaying(token, GameplayState, Score);
++
++            if (!LocalPriorityDiagnostics.IsDisabled(@"recording") && !GameplayState.Mods.Any(static m => m is INoPerformanceMod))
++                localStatisticsUpdate = localProfiles?.BeginStatisticsUpdate(Ruleset.Value);
++        }
++
++        protected override async Task ImportScore(Score score)
++        {
++            await base.ImportScore(score).ConfigureAwait(false);
++
++            // Patchsu: show how the saved score changed the local profile's PP and estimated rank (once per play).
++            var tracker = localStatisticsUpdate;
++            localStatisticsUpdate = null;
++
++            if (tracker != null)
++                localProfiles?.CompleteStatisticsUpdate(tracker, score.ScoreInfo);
+         }
+ 
+         public override bool Pause()
+@@ -243,15 +274,39 @@ public override bool Pause()
+             return paused;
+         }
+ 
++        protected override void PerformFail()
++        {
++            // Patchsu: failing as a Sudden Death / Perfect Death profile ends the profile. The fail screen still shows, but without
++            // retrying or restarting on fail; then its scores are shown one last time and it is deleted (see LocalProfileOverlay).
++            if (!GameplayState.Mods.Any(static m => m is INoPerformanceMod) && localProfiles?.BeginProfileDeath(Score.ScoreInfo.UserID) == true)
++            {
++                Configuration.AllowRestart = false;
++
++                foreach (var failMod in GameplayState.Mods.OfType<ModFailCondition>())
++                    failMod.Restart.Value = false;
++
++                // The profile's scores open together with the fail screen's buttons.
++                FailOverlay.State.BindValueChanged(state =>
++                {
++                    if (state.NewValue == Visibility.Visible)
++                        localProfiles?.FailScreenShown();
++                });
++            }
++
++            base.PerformFail();
++        }
++
+         protected override void ConcludeFailedScore(Score score)
+         {
+             base.ConcludeFailedScore(score);
++            recordLocalPlay(score);
+             submitFromFailOrQuit(score);
+         }
+ 
+         public override bool OnExiting(ScreenExitEvent e)
+         {
+             bool exiting = base.OnExiting(e);
++            recordLocalPlay(Score);
+             submitFromFailOrQuit(Score);
+             statics.SetValue(Static.LastLocalUserScore, Score?.ScoreInfo.DeepClone());
+             return exiting;
+@@ -272,6 +327,62 @@ private void submitFromFailOrQuit(Score score)
+             }
+         }
+ 
++        /// <summary>
++        /// Patchsu: count this attempt for the active local profile, once, whether it was finished, failed, quit or restarted
++        /// (the website counts every submitted attempt the same way). Play time is how far into the map the attempt got,
++        /// from the first to the last object, in real seconds (adjusted for rate-changing mods).
++        /// </summary>
++        private void recordLocalPlay(Score score)
++        {
++            if (localPlayRecorded || score == null || !LoadedBeatmapSuccessfully || LocalPriorityDiagnostics.IsDisabled(@"recording"))
++                return;
++
++            localPlayRecorded = true;
++
++            try
++            {
++                int userId = score.ScoreInfo.UserID;
++
++                if (localProfiles == null || userId > LocalPriorityPolicy.LOCAL_PROFILE_ID_CEILING)
++                    return;
++
++                if (Mods.Value.Any(m => !m.UserPlayable))
++                    return;
++
++                var hits = new System.Collections.Generic.Dictionary<HitResult, int>(score.ScoreInfo.Statistics);
++
++                double seconds = 0;
++
++                if (GameplayState?.Beatmap != null && GameplayClockContainer != null)
++                {
++                    (double start, double end) = GameplayState.Beatmap.CalculatePlayableBounds();
++                    double rate = ModUtils.CalculateRateWithMods(GameplayState.Mods);
++                    double reached = Math.Clamp(GameplayClockContainer.CurrentTime, start, Math.Max(start, end));
++
++                    if (rate > 0 && double.IsFinite(reached - start))
++                        seconds = (reached - start) / 1000 / rate;
++                }
++
++                // An attempt counts as a play once it reached whichever comes first: 10 seconds played,
++                // 30 judged objects (hit or missed), or a 30 combo.
++                int judgedObjects = hits.Where(h => h.Key.IsBasic()).Sum(h => h.Value);
++
++                if (seconds < 10 && judgedObjects < 30 && score.ScoreInfo.MaxCombo < 30)
++                    return;
++
++                string beatmapHash = score.ScoreInfo.BeatmapInfo?.MD5Hash ?? GameplayState?.Beatmap.BeatmapInfo.MD5Hash;
++
++                // Failed and quit plays are listed in the profile's Recent Plays for a day (rank F, no PP), like on the website.
++                var unfinished = GameplayState?.HasPassed == false ? LocalUnfinishedPlay.From(score.ScoreInfo, beatmapHash ?? string.Empty) : null;
++
++                localProfiles.RecordPlay(userId, score.ScoreInfo.Ruleset.ShortName, seconds, hits, beatmapHash, unfinished);
++            }
++            catch (Exception ex)
++            {
++                Logger.Error(ex, "Patchsu: could not record play statistics.");
++            }
++        }
++
+         /// <summary>
+         /// Construct a request to be used for retrieval of the score token.
+         /// Can return null, at which point <see cref="ShouldExitOnTokenRetrievalFailure"/> will be fired.
+diff --git a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
+index 1c0ad8c88e..c9285dc68e 100644
+--- a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
++++ b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
+@@ -11,6 +11,7 @@
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Cursor;
+ using osu.Framework.Localisation;
++using osu.Game.LocalPriority;
+ using osu.Game.Beatmaps;
+ using osu.Game.Graphics.UserInterface;
+ using osu.Game.Resources.Localisation.Web;
+@@ -69,7 +70,8 @@ private void setPerformanceValue(ScoreInfo scoreInfo, double? pp)
+             {
+                 performance.Value = (int)Math.Round(pp.Value, MidpointRounding.AwayFromZero);
+ 
+-                if (!scoreInfo.BeatmapInfo!.Status.GrantsPerformancePoints())
++                // Patchsu: a local profile can count every play as ranked (this profile only).
++                if (!LocalPriorityPolicy.GrantsPerformance(scoreInfo.BeatmapInfo!.Status))
+                 {
+                     Alpha = 0.5f;
+                     TooltipText = ResultsScreenStrings.NoPPForUnrankedBeatmaps;
+@@ -99,7 +101,7 @@ private static bool hasUnrankedMods(ScoreInfo scoreInfo)
+             if (scoreInfo.IsLegacyScore)
+                 modsToCheck = modsToCheck.Where(m => m is not ModClassic);
+ 
+-            return modsToCheck.Any(m => !m.Ranked);
++            return modsToCheck.Any(m => !LocalPriorityPolicy.IsModRanked(m));
+         }
+ 
+         public override void Appear()
+diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
+index 5011166bb1..c0ff63b8d7 100644
+--- a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
++++ b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
+@@ -8,6 +8,7 @@
+ using System.Threading.Tasks;
+ using osu.Game.Beatmaps;
+ using osu.Game.Graphics.Carousel;
++using osu.Game.LocalPriority;
+ using osu.Game.Utils;
+ 
+ namespace osu.Game.Screens.Select
+@@ -67,6 +68,15 @@ public static bool CheckCriteriaMatch(BeatmapInfo beatmap, FilterCriteria criter
+             {
+                 match = beatmap.Match(criteria.SearchTerms);
+ 
++                // Patchsu: plain search also finds beatmaps by the tags given to them locally (every term must match metadata or a local tag).
++                if (!match)
++                {
++                    var localTags = LocalBeatmapTags.Current?.Get(beatmap) ?? Array.Empty<string>();
++
++                    if (localTags.Count > 0)
++                        match = criteria.SearchTerms.All(term => beatmap.Match(term) || localTags.Any(tag => term.Matches(tag)));
++                }
++
+                 // if a match wasn't found via text matching of terms, do a second catch-all check matching against online IDs.
+                 // this should be done after text matching so we can prioritise matching numbers in metadata.
+                 if (!match && criteria.SearchNumber.HasValue)
+@@ -117,13 +127,17 @@ public static bool CheckCriteriaMatch(BeatmapInfo beatmap, FilterCriteria criter
+ 
+             if (criteria.UserTags.Any())
+             {
++                // Patchsu: tags given to the beatmap locally count like voted tags.
++                var localUserTags = LocalBeatmapTags.Current?.Get(beatmap) ?? Array.Empty<string>();
++                IEnumerable<string> allUserTags = localUserTags.Count == 0 ? beatmap.Metadata.UserTags : beatmap.Metadata.UserTags.Concat(localUserTags).ToArray();
++
+                 foreach (var tagFilter in criteria.UserTags)
+                 {
+                     if (tagFilter.ExcludeTerm)
+                     {
+                         // if `ExcludeTerm` is true, `Matches()` will return true if a user tag *doesn't match* the excluded term.
+                         // thus, every user tag must pass this filter.
+-                        foreach (string tag in beatmap.Metadata.UserTags)
++                        foreach (string tag in allUserTags)
+                             match &= tagFilter.Matches(tag);
+                     }
+                     else
+@@ -132,7 +146,7 @@ public static bool CheckCriteriaMatch(BeatmapInfo beatmap, FilterCriteria criter
+                         // the expected behaviour is that a beatmap should be displayed if at least one of the user tags passes the filter.
+                         bool anyTagMatched = false;
+ 
+-                        foreach (string tag in beatmap.Metadata.UserTags)
++                        foreach (string tag in allUserTags)
+                             anyTagMatched |= tagFilter.Matches(tag);
+ 
+                         match &= anyTagMatched;
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+index e1fe77f386..cd81e2bb5b 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+@@ -18,6 +18,7 @@
+ using osu.Framework.Graphics.Shapes;
+ using osu.Framework.Localisation;
+ using osu.Framework.Utils;
++using osu.Game.LocalPriority;
+ using osu.Game.Beatmaps;
+ using osu.Game.Configuration;
+ using osu.Game.Graphics;
+@@ -309,7 +310,8 @@ private void setPerformanceValue(ScoreInfo scoreInfo, double pp)
+                     int ppValue = (int)Math.Round(pp, MidpointRounding.AwayFromZero);
+                     ValueText.Text = LocalisableString.Interpolate(@$"{ppValue:N0}pp");
+ 
+-                    if (!scoreInfo.BeatmapInfo!.Status.GrantsPerformancePoints() || hasUnrankedMods(scoreInfo))
++                    // Patchsu: a local profile can count every play as ranked (this profile only).
++                    if (!LocalPriorityPolicy.GrantsPerformance(scoreInfo.BeatmapInfo!.Status) || hasUnrankedMods(scoreInfo))
+                         Alpha = 0.5f;
+                     else
+                         Alpha = 1f;
+@@ -322,7 +324,7 @@ private static bool hasUnrankedMods(ScoreInfo scoreInfo)
+                     if (scoreInfo.IsLegacyScore)
+                         modsToCheck = modsToCheck.Where(m => m is not ModClassic);
+ 
+-                    return modsToCheck.Any(m => !m.Ranked);
++                    return modsToCheck.Any(m => !LocalPriorityPolicy.IsModRanked(m));
+                 }
+             }
+ 
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
+index ff34c9ef38..711efd2d6f 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
+@@ -81,6 +81,12 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
+         [Resolved]
+         private IAPIProvider api { get; set; } = null!;
+ 
++        [Resolved(canBeNull: true)]
++        private osu.Game.LocalPriority.LocalProfileManager? localProfiles { get; set; }
++
++        [Resolved]
++        private osu.Game.Database.RealmAccess realm { get; set; } = null!;
++
+         private const float expanded_right_content_width = 200;
+         private const float grade_width = 35;
+         private const float username_min_width = 120;
+@@ -612,6 +618,32 @@ private DisplayMode getCurrentDisplayMode()
+         ScoreInfo IHasCustomTooltip<ScoreInfo>.TooltipContent => Score;
+ 
+         MenuItem[] IHasContextMenu.ContextMenuItems
++        {
++            get
++            {
++                var items = vanillaContextMenuItems;
++
++                // Patchsu: the menu below stops after "Use these mods" when a score has no replay file, so plays fetched from osu!
++                // (top 200, no replay) couldn't be deleted or moved. Saved scores without a replay get those items here; online
++                // leaderboard scores aren't in the database, so they still don't.
++                if (Score.Files.Count > 0 || localProfiles == null || !realm.Run(r => r.Find<ScoreInfo>(Score.ID) is ScoreInfo saved && !saved.DeletePending))
++                    return items;
++
++                var withLocal = items.ToList();
++
++                if (withLocal.Count > 0)
++                    withLocal.Add(new OsuMenuItemSpacer());
++
++                withLocal.Add(osu.Game.LocalPriority.LocalProfileScoreTransfer.CreateMenuItem(localProfiles, Score));
++                if (!NoPerformanceMods.IsNoPerformanceScore(Score))
++                    withLocal.Add(osu.Game.LocalPriority.LocalPerformanceExclusions.CreateScoreMenuItem(localProfiles, Score));
++                withLocal.Add(new OsuMenuItem(Resources.Localisation.Web.CommonStrings.ButtonsDelete, MenuItemType.Destructive, () => dialogOverlay?.Push(new LocalScoreDeleteDialog(Score))));
++
++                return withLocal.ToArray();
++            }
++        }
++
++        private MenuItem[] vanillaContextMenuItems
+         {
+             get
+             {
+@@ -634,6 +666,15 @@ MenuItem[] IHasContextMenu.ContextMenuItems
+                 if (ShowReplay != null)
+                     items.Add(new OsuMenuItem(SongSelectStrings.WatchReplay, MenuItemType.Standard, () => ShowReplay.Invoke(Score)));
+                 items.Add(new OsuMenuItem(CommonStrings.Export, MenuItemType.Standard, () => scoreManager.Export(Score)));
++
++                // Patchsu: move this score to another local profile (changes its player in the database).
++                if (localProfiles != null)
++                {
++                    items.Add(osu.Game.LocalPriority.LocalProfileScoreTransfer.CreateMenuItem(localProfiles, Score));
++                    if (!NoPerformanceMods.IsNoPerformanceScore(Score))
++                        items.Add(osu.Game.LocalPriority.LocalPerformanceExclusions.CreateScoreMenuItem(localProfiles, Score));
++                }
++
+                 items.Add(new OsuMenuItem(Resources.Localisation.Web.CommonStrings.ButtonsDelete, MenuItemType.Destructive, () => dialogOverlay?.Push(new LocalScoreDeleteDialog(Score))));
+ 
+                 return items.ToArray();
+diff --git a/osu.Game/Screens/Select/BeatmapMetadataWedge.cs b/osu.Game/Screens/Select/BeatmapMetadataWedge.cs
+index 4fa8deb941..97fec80dbf 100644
+--- a/osu.Game/Screens/Select/BeatmapMetadataWedge.cs
++++ b/osu.Game/Screens/Select/BeatmapMetadataWedge.cs
+@@ -175,6 +175,8 @@ private void load(AudioManager audio)
+                                                 Alpha = 0,
+                                             },
+                                             mapperTags = new MetadataDisplay(BeatmapsetsStrings.ShowInfoMapperTags),
++                                            // Patchsu: tags given to this difficulty locally (online tag voting is stripped).
++                                            osu.Game.LocalPriority.LocalPriorityDiagnostics.IsDisabled(@"tags") ? Empty() : new osu.Game.LocalPriority.LocalBeatmapTagsDisplay(beatmap, t => songSelect?.AddToSearch(t)),
+                                         },
+                                     },
+                                 },
+diff --git a/osu.Game/Screens/Select/FooterButtonMods.cs b/osu.Game/Screens/Select/FooterButtonMods.cs
+index 95328ee848..5ee1edc2ac 100644
+--- a/osu.Game/Screens/Select/FooterButtonMods.cs
++++ b/osu.Game/Screens/Select/FooterButtonMods.cs
+@@ -15,6 +15,7 @@
+ using osu.Framework.Graphics.Sprites;
+ using osu.Framework.Input.Events;
+ using osu.Framework.Localisation;
++using osu.Game.LocalPriority;
+ using osu.Game.Beatmaps;
+ using osu.Game.Configuration;
+ using osu.Game.Graphics;
+@@ -228,7 +229,8 @@ private void updateDisplay()
+             }
+             else
+             {
+-                if (Mods.Value.Any(m => !m.Ranked))
++                // Patchsu: no "unranked" badge when the active local profile counts these mods as ranked.
++                if (Mods.Value.Any(m => !LocalPriorityPolicy.IsModRanked(m)))
+                 {
+                     unrankedBadge.MoveToX(0, duration, easing);
+                     unrankedBadge.FadeIn(duration, easing);
+diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+index 8ed7ab585e..1783433b1d 100644
+--- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
++++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+@@ -39,6 +39,9 @@ public partial class Popover : OsuPopover
+             public ISongSelect? SongSelect { get; init; }
+             public required OverlayColourProvider ColourProvider { get; init; }
+ 
++            [Resolved]
++            private LocalPriority.LocalProfileManager? localProfiles { get; set; }
++
+             public Popover(FooterButtonOptions footerButton, BeatmapInfo beatmap)
+             {
+                 this.footerButton = footerButton;
+@@ -62,14 +65,41 @@ private void load(OsuColour colours)
+ 
+                 Debug.Assert(beatmap.BeatmapSet != null);
+                 addHeader(SongSelectStrings.ForAllDifficulties, beatmap.BeatmapSet.ToString());
++
++                // Patchsu: never give PP on local profiles for any difficulty of this set.
++                if (localProfiles != null)
++                {
++                    var exclude = LocalPriority.LocalPerformanceExclusions.CreateBeatmapSetMenuItem(localProfiles, beatmap.BeatmapSet, allDifficulties: true);
++                    addButton(exclude.Text.Value, exclude.Icon, exclude.Action.Value, exclusionColour(exclude, colours), MOD_ICON_SCALE);
++                }
++
+                 addButton(Resources.Localisation.Web.CommonStrings.ButtonsDelete, FontAwesome.Solid.Trash, () => SongSelect?.Delete(beatmap.BeatmapSet), colours.Red1);
+ 
+                 addHeader(SongSelectStrings.ForSelectedDifficulty, beatmap.DifficultyName);
+ 
+                 if (SongSelect == null) return;
+ 
+-                foreach (OsuMenuItem item in SongSelect.GetForwardActions(beatmap))
++                var actions = SongSelect.GetForwardActions(beatmap).ToList();
++
++                // Patchsu: "Exclude this difficulty from PP" goes right after "Edit" (before the first spacer),
++                // not where the right-click menu has it.
++                var excludeDifficulty = actions.OfType<LocalPriority.LocalPerformanceExclusions.BeatmapMenuItem>().FirstOrDefault();
++
++                if (excludeDifficulty != null)
+                 {
++                    actions.Remove(excludeDifficulty);
++                    int firstSpacer = actions.FindIndex(i => i is OsuMenuItemSpacer);
++                    actions.Insert(firstSpacer < 0 ? actions.Count : firstSpacer, excludeDifficulty);
++                }
++
++                foreach (OsuMenuItem item in actions)
++                {
++                    if (item == excludeDifficulty)
++                    {
++                        addButton(item.Text.Value, item.Icon, item.Action.Value, exclusionColour(item, colours), MOD_ICON_SCALE);
++                        continue;
++                    }
++
+                     // We can't display menus with child items here, so just ignore them.
+                     if (item.Items.Any())
+                         continue;
+@@ -125,12 +155,19 @@ private void addHeader(LocalisableString text, string? context = null)
+                 buttonFlow.Add(textFlow);
+             }
+ 
+-            private void addButton(LocalisableString text, IconUsage? icon, Action? action, Color4? colour = null)
++            // Patchsu: mod icons have more empty space around them than FontAwesome ones.
++            private const float MOD_ICON_SCALE = 1.9f;
++
++            // Patchsu: red while it excludes, green once it includes the difficulties again.
++            private static Color4 exclusionColour(OsuMenuItem item, OsuColour colours) => item.Type == MenuItemType.Destructive ? colours.Red1 : colours.Green1;
++
++            private void addButton(LocalisableString text, IconUsage? icon, Action? action, Color4? colour = null, float iconScale = 1)
+             {
+                 var button = new OptionButton
+                 {
+                     Text = text,
+                     Icon = icon ?? new IconUsage(),
++                    IconScale = iconScale,
+                     BackgroundColour = ColourProvider.Background3,
+                     TextColour = colour,
+                     Action = () =>
+@@ -168,6 +205,7 @@ private partial class OptionButton : OsuButton
+             {
+                 public IconUsage Icon { get; init; }
+                 public Color4? TextColour { get; init; }
++                public float IconScale { get; init; } = 1;
+ 
+                 public OptionButton()
+                 {
+@@ -184,8 +222,8 @@ private void load()
+                     {
+                         Anchor = Anchor.CentreLeft,
+                         Origin = Anchor.CentreLeft,
+-                        Size = new Vector2(17),
+-                        X = 15,
++                        Size = new Vector2(17 * IconScale),
++                        X = 15 - 17 * (IconScale - 1) / 2,
+                         Icon = Icon,
+                         Colour = TextColour ?? Color4.White,
+                     });
+diff --git a/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs b/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs
+index 99b6bc45e1..022ea5dbf8 100644
+--- a/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs
++++ b/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs
+@@ -4,6 +4,7 @@
+ using osu.Framework.Allocation;
+ using osu.Framework.Extensions;
+ using osu.Framework.Localisation;
++using osu.Game.LocalPriority;
+ using osu.Game.Overlays.Dialog;
+ using osu.Game.Scoring;
+ 
+@@ -19,10 +20,15 @@ public LocalScoreDeleteDialog(ScoreInfo score)
+         }
+ 
+         [BackgroundDependencyLoader]
+-        private void load(ScoreManager scoreManager)
++        private void load(ScoreManager scoreManager, LocalProfileManager? localProfiles)
+         {
+             BodyText = LocalisableString.Interpolate($"{score.User} ({score.DisplayAccuracy}, {score.Rank.GetLocalisableDescription()})");
+-            DangerousAction = () => scoreManager.Delete(score);
++
++            // Patchsu: deleting a local profile's score shows the PP it loses on the toolbar.
++            if (localProfiles != null)
++                DangerousAction = () => localProfiles.DeleteScoreShowingChange(score, () => scoreManager.Delete(score));
++            else
++                DangerousAction = () => scoreManager.Delete(score);
+         }
+     }
+ }
+diff --git a/osu.Game/Screens/Select/PanelBeatmapSet.cs b/osu.Game/Screens/Select/PanelBeatmapSet.cs
+index 87a85cf85d..5ce1f210d4 100644
+--- a/osu.Game/Screens/Select/PanelBeatmapSet.cs
++++ b/osu.Game/Screens/Select/PanelBeatmapSet.cs
+@@ -66,6 +66,9 @@ public partial class PanelBeatmapSet : Panel
+         [Resolved]
+         private OsuGame? game { get; set; }
+ 
++        [Resolved]
++        private osu.Game.LocalPriority.LocalProfileManager? localProfiles { get; set; }
++
+         [Resolved]
+         private IAPIProvider api { get; set; } = null!;
+ 
+@@ -278,6 +281,10 @@ public override MenuItem[] ContextMenuItems
+                 if (beatmapSet.Beatmaps.Any(b => b.Hidden))
+                     items.Add(new OsuMenuItem(SongSelectStrings.RestoreAllHidden, MenuItemType.Standard, () => songSelect?.RestoreAllHidden(beatmapSet)));
+ 
++                // Patchsu: never give PP on local profiles for any difficulty of this set.
++                if (localProfiles != null)
++                    items.Add(osu.Game.LocalPriority.LocalPerformanceExclusions.CreateBeatmapSetMenuItem(localProfiles, beatmapSet));
++
+                 items.Add(new OsuMenuItem(WebCommonStrings.ButtonsDelete, MenuItemType.Destructive, () => songSelect?.Delete(beatmapSet)));
+                 return items.ToArray();
+             }
+diff --git a/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs b/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
+index 023e9f73c3..7f17596c44 100644
+--- a/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
++++ b/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
+@@ -40,6 +40,11 @@ public partial class RealmPopulatingOnlineLookupSource : Component
+ 
+         public Task<APIBeatmapSet?> GetBeatmapSetAsync(int id, CancellationToken token = default)
+         {
++            // Patchsu: while the network is off for the local profile, don't queue a request that can only be refused
++            // (each refusal is an exception plus a logged stack trace, on every beatmap change in song select).
++            if (!osu.Game.LocalPriority.LocalPriorityPolicy.NetworkAllowed)
++                return Task.FromResult<APIBeatmapSet?>(null);
++
+             var request = new GetBeatmapSetRequest(id);
+             var tcs = new TaskCompletionSource<APIBeatmapSet?>();
+ 
+diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
+index 623b78b8bf..d640f32751 100644
+--- a/osu.Game/Screens/Select/SoloSongSelect.cs
++++ b/osu.Game/Screens/Select/SoloSongSelect.cs
+@@ -46,6 +46,9 @@ public partial class SoloSongSelect : SongSelect
+         [Resolved]
+         private INotificationOverlay? notifications { get; set; }
+ 
++        [Resolved]
++        private osu.Game.LocalPriority.LocalProfileManager? localProfiles { get; set; }
++
+         [Resolved]
+         private IDialogOverlay? dialogOverlay { get; set; }
+ 
+@@ -92,6 +95,10 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+                 Icon = FontAwesome.Solid.Eraser
+             };
+ 
++            // Patchsu: never give PP on local profiles for this difficulty (e.g. a map made for skill testing).
++            if (localProfiles != null)
++                yield return osu.Game.LocalPriority.LocalPerformanceExclusions.CreateBeatmapMenuItem(localProfiles, beatmap);
++
+             if (beatmaps.CanHide(beatmap))
+                 yield return new OsuMenuItem(WebCommonStrings.ButtonsHide.ToSentence(), MenuItemType.Standard, () => beatmaps.Hide(beatmap));
+         }
+@@ -100,6 +107,10 @@ protected override void OnStart()
+         {
+             if (playerLoader != null) return;
+ 
++            // Patchsu: a profile that only allows its mods with exact settings puts those settings back before every play.
++            localProfiles?.CheckAutoSwitchNow();
++            localProfiles?.ResetFixedModSettings();
++
+             modsAtGameplayStart = Mods.Value.Select(m => m.DeepClone()).ToArray();
+ 
+             // Ctrl+Enter should start map with autoplay enabled.
+diff --git a/osu.Game/Users/Drawables/DrawableAvatar.cs b/osu.Game/Users/Drawables/DrawableAvatar.cs
+index 137bff6af2..1c9e5e5766 100644
+--- a/osu.Game/Users/Drawables/DrawableAvatar.cs
++++ b/osu.Game/Users/Drawables/DrawableAvatar.cs
+@@ -31,9 +31,21 @@ public DrawableAvatar(IUser user = null)
+             Origin = Anchor.Centre;
+         }
+ 
++        [Resolved(canBeNull: true)]
++        private osu.Game.LocalPriority.LocalProfileManager localProfiles { get; set; }
++
+         [BackgroundDependencyLoader]
+         private void load(LargeTextureStore textures, OnlineAssetCachingStore onlineTextures)
+         {
++            // Patchsu: local profiles (negative IDs) show their own picture, wherever an avatar is drawn (leaderboards, results...).
++            if (user != null && localProfiles != null && !osu.Game.LocalPriority.LocalPriorityDiagnostics.IsDisabled(@"avatars") && user.OnlineID <= osu.Game.LocalPriority.LocalPriorityPolicy.LOCAL_PROFILE_ID_CEILING)
++            {
++                string file = localProfiles.Store.GetAvatarFile(user.OnlineID);
++
++                if (file != null)
++                    Texture = localProfiles.GetAvatarTexture(file);
++            }
++
+             if (user != null && user.OnlineID > 1)
+                 // TODO: The fallback here should not need to exist. Users should be looked up and populated via UserLookupCache or otherwise
+                 // in remaining cases where this is required (chat tabs, local leaderboard), at which point this should be removed.

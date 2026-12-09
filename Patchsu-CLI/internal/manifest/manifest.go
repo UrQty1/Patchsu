@@ -53,16 +53,26 @@ func ValidServerName(name string) bool {
 	return serverName.MatchString(name) && !strings.HasSuffix(name, ".")
 }
 
-// Patch is one .patch file.
+// Patch is one patch: a single .patch file (File) or a patch folder (Dir) with files/ copied over the osu! source
+// and an optional edits.patch.
 type Patch struct {
 	ID          string   `json:"id"`
-	File        string   `json:"file"`
+	File        string   `json:"file,omitempty"`
+	Dir         string   `json:"dir,omitempty"`
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Needs       []string `json:"needs"`
 	Required    bool     `json:"required,omitempty"`
 	Note        string   `json:"note,omitempty"` // short hint shown in the list, e.g. "big, slower build"
 	SHA256      string   `json:"sha256,omitempty"`
+}
+
+// Entry is the patch's path in the patches folder: its folder, else its .patch file.
+func (p Patch) Entry() string {
+	if p.Dir != "" {
+		return p.Dir
+	}
+	return p.File
 }
 
 // Preset is a named selection. Patches is either a list of ids or the string "*" (every patch).
@@ -121,8 +131,8 @@ func (m *Manifest) validate() error {
 	}
 	seen := map[string]bool{}
 	for _, p := range m.Patches {
-		if p.ID == "" || p.File == "" {
-			return fmt.Errorf("manifest: a patch has no id or file")
+		if p.ID == "" || p.Entry() == "" {
+			return fmt.Errorf("manifest: a patch has no id, file or dir")
 		}
 		if seen[p.ID] {
 			return fmt.Errorf("manifest: patch %s is listed twice", p.ID)
@@ -549,7 +559,7 @@ func (m *Manifest) CheckCLI(version string) error {
 		return nil
 	}
 	if compareVersions(version, m.MinCLI) < 0 {
-		return fmt.Errorf("patch release %s needs Patchsu-CLI %s or newer (this is %s). Download the newest Patchsu-CLI from github.com/PorkingMane/Patchsu/releases",
+		return fmt.Errorf("patch release %s needs Patchsu-CLI %s or newer (this is %s). Download the newest Patchsu-CLI from github.com/UrQty1/Patchsu/releases",
 			m.Release, m.MinCLI, version)
 	}
 	return nil

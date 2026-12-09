@@ -160,10 +160,12 @@ func TestUpdateBranch(t *testing.T) {
 <entry><id>tag:github.com,2008:Grit::Commit/%[3]s</id><updated>2020-01-01T00:00:00Z</updated></entry></feed>`, commit, date, strings.Repeat("0", 40))
 		case "/api/commits":
 			fmt.Fprintf(w, `[{"sha":%q,"commit":{"committer":{"date":%q}}}]`, commit, date)
-		case "/api/contents/" + PatchesPath:
+		case "/api/git/trees/" + commit:
 			listed++
-			fmt.Fprintf(w, `[{"name":%q,"sha":%q,"size":%d,"type":"file"},{"name":"0001-a.patch","sha":%q,"size":%d,"type":"file"}]`,
-				MetaFile, gitBlob([]byte(meta)), len(meta), gitBlob([]byte(patch)), len(patch))
+			fmt.Fprintf(w, `{"tree":[{"path":"README.md","type":"blob","sha":"x","size":1},{"path":%q,"type":"tree","sha":"y"},
+ {"path":%q,"type":"blob","sha":%q,"size":%d},{"path":%q,"type":"blob","sha":%q,"size":%d}],"truncated":false}`,
+				PatchesPath, PatchesPath+"/"+MetaFile, gitBlob([]byte(meta)), len(meta),
+				PatchesPath+"/0001-a.patch", gitBlob([]byte(patch)), len(patch))
 		case "/raw/" + commit + "/" + PatchesPath + "/" + MetaFile:
 			fmt.Fprint(w, meta)
 		case "/raw/" + commit + "/" + PatchesPath + "/0001-a.patch":

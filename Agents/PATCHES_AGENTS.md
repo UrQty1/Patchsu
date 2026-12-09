@@ -1,84 +1,129 @@
 # Patches
 
 Every patch is made against upstream osu!lazer commit [`8cb6e6e68d`](https://github.com/ppy/osu/commit/8cb6e6e68db6ad3387004c004ed2eb5f9728be37)
-(the `Patchsu/osu-lazer` submodule) and is applied with `git apply` in file-name order. The files are in
-[`Patchsu/patches/`](Patchsu/patches/). Each `.patch` starts with a plain-text description, which is the most detailed and up-to-date explanation of that patch (yet to be checked how readable it is for humans).
+(the `Patchsu/osu-lazer` submodule) and is applied in file-name order. Every patch is a folder in
+[`Patchsu/patches/`](Patchsu/patches/) (since v1.5, 2026-12-09):
+
+- `files/`: new files (C#, assets) as plain files, copied over the osu! source as-is (~83% of Patchsu code).
+- `edits.patch`: `git diff --binary` of existing upstream / earlier-patch files only (~17%), applied with `git apply` after `files/` is copied.
+- `tests/`: that patch's unit / visual tests, never applied to game builds. Cross-patch / performance tests are in `Patchsu/tests/opt-tests/`.
+
+Each `edits.patch` starts with a plain-text description (0003 and 0004 have none), which is the most detailed and up-to-date explanation of that patch (yet to be checked how readable it is for humans).
+`Patchsu/tools/patchdev.py` applies, opens, saves, tests and verifies patches (see [AGENTS.md](../AGENTS.md)).
 
 The machine-readable source of names, dependencies and presets is
 [`Patchsu/patches/patches.meta.json`](Patchsu/patches/patches.meta.json). Patchsu-CLI and the release manifest are generated from it.
 
 ## Dependencies and presets
 
-Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods from other clients (Ritsu, Torii, McOsu),
+Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods from other clients (Ritsu, McOsu),
 **1000+** connect to custom servers (hidden from the patch list, only with the "Custom server" preset). The old numbers
 (before 2026-11-26) are listed in [CHANGELOG_AGENTS.md](CHANGELOG_AGENTS.md).
 
 | Patch | Name | Needs | Notes |
 |---|---|---|---|
 | 0001 | Offline fix | – | **required**, every other patch builds on it |
-| 0002 | Local profiles | 0001 | big, slower build |
+| 0001a | Patchsu hooks | 0001 | shared Patchsu settings, menu colours and mod/variant plumbing |
+| 0002 | Local profiles | 0001a | big, slower build |
 | 0002b | P2P multiplayer | 0002 | very early test: LAN lobby by code, no gameplay yet |
-| 0003 | Interface adjustments | 0001 | |
-| 0003b | Search adjustments | 0001 | `scorewithmod=` (play mods) and `playdate=` (play date) search keywords |
-| 0004 | Pause PP penalty | 0002 | Taken from Torii client |
-| 0005 | Replay toggles | 0001 | Applies to plain osu!lazer as well |
-| 0006 | PP simulation | 0001 | also applies to plain osu!lazer |
-| 0007 | PP aware carousel | 0001 | |
-| 0008 | Mod compatability | 0001 | |
+| 0003 | Interface adjustments | 0001a | |
+| 0003b | Search adjustments | 0001a | `scorewithmod=` (play mods) and `playdate=` (play date) search keywords |
+| 0004 | Pause PP penalty | 0002 | Taken from Ritsu client |
+| 0005 | Replay toggles | 0001a | Applies to plain osu!lazer as well |
+| 0006 | PP simulation | 0001a | also applies to plain osu!lazer |
+| 0007 | PP aware carousel | 0001a | |
+| 0008 | Mod compatability | 0001a | |
 | 0009 | No Fail disable | 0002 | |
-| 0010 | Collection folders | 0001 | |
-| 0500 | Ritsu mods | 0001 | osu! ruleset only; Modosu parts are GPL-3.0; replay toggles with 0005 |
-| 0501 | Torii mods | 0001 | replay toggles with 0005 |
-| 0502 | McOsu mods | 0001 | osu! ruleset only |
-
-0500 and 0501 can be used together or alone, in any order.
+| 0010 | Collection folders | 0001a | |
+| 0011 | Practice mode | 0001a | osu!std section looping, live preview, map creation on based setting with .osz, isolated Practice scores with custom score system |
+| 0500 | Ritsu mods | 0001a | mods ported from Ritsu custom client |
+| 0501 | Random V2 | 0001a | standalone RandomV2 mod (`0.7x` multiplier), Modosu-derived parts are GPL-3.0 |
+| 0502 | McOsu mods | 0001a | osu! ruleset only |
 
 In mod select, the mods added by 0500, 0501 and 0502 come after osu!'s own mods in each column (in patch order),
 except RandomV2, which sits right under Random.
 
 | Preset | Patches (0001 is always included) | Builds |
 |---|---|---|
-| Vanilla+ | 0003, 0003b, 0005, 0006, 0007, 0010 | Patchsu |
-| Local play | every patch | Patchsu |
+| Vanilla+ | 0001a, 0003, 0003b, 0005, 0006, 0007, 0010 | Patchsu |
+| Patchsu | every patch | Patchsu |
 
-Patches that have settings put them in **Settings → Patchsu → "Patch N. …"**, one subsection per patch (the tab comes with 0001, so it works without 0002).
-Every setting (UI state like reversed sorts too) is saved in **`<osu data>/patchsu-osu/PatchsuSettings.json`**, owned by 0001:
+Patches that have settings put them in **Settings → Patchsu → "Patch N. …"**, one subsection per patch (the tab comes with 0001a, so it works without 0002).
+Every setting (UI state like reversed sorts too) is saved in **`<osu data>/patchsu-osu/PatchsuSettings.json`**, owned by 0001a:
 one section per patch, only values that differ from the default. Nothing goes into game.ini / `OsuSetting` or a patch's own file.
 
 ## 0001 · Offline fix
 
-Only cuts online access, nothing else.
+Only cuts online access and sets the Patchsu app name.
 
 - Only read-only requests reach osu! servers (an allow-list inside `APIRequest`): logging in, beatmaps (lookup / search /
   download), beatmap tags, leaderboards, player profiles and replay downloads. Everything else fails before it touches the network.
 - No score submission, no chat / notifications / spectator / multiplayer / presence connections, no crash reports, no update
   checks, no account creation.
-- `PatchsuSettings` (`LocalPriority/PatchsuSettings.cs`): every patch's settings in `patchsu-osu/PatchsuSettings.json`.
+- News, changelog, wiki, rankings, chat and social buttons and multiplayer / playlists / daily challenge are removed from the menus.
+- The game calls itself "Patchsu" (window title, app name). The data folder stays the official `osu` one.
+
+## 0001a · Patchsu hooks
+
+Shared hooks, settings storage, colours and mod plumbing that the feature and mod patches build on:
+
+- `PatchSettings` (`LocalPriority/PatchSettings.cs`) & `PatchsuSettings` (`LocalPriority/PatchsuSettings.cs`): Settings → "Patchsu" tab and `patchsu-osu/PatchsuSettings.json`.
   `PatchsuSettings.Current.GetBindable(section, key, default, oldGameIniKey)` / `BindWith(…)` for single values (shared
   bindables, written 250 ms after a change and on exit), `Get` / `Set` for whole objects. Loaded in `OsuGameBase.SetHost`
   before game.ini; on the first start it renames `osu-local/` to `patchsu-osu/` and remembers game.ini's lines so settings
   that used to be there are taken over (osu! drops the unknown lines from game.ini on its next save).
   Sections: `LocalProfiles` (0002 + 0004's pause penalty inside its options), `Interface` (0003's reversed sorts),
   `PPAwareCarousel` (0007), `ModCompatibility` (0008), `NoFail` (0009).
-- News, changelog, wiki, rankings, chat and social buttons and multiplayer / playlists / daily challenge are removed from the menus.
-- The game calls itself "Patchsu" (window title, app name). The data folder stays the official `osu` one.
 - Settings footer (`SettingsFooter`): reads `patchsu-build.json` (written by Patchsu-CLI next to the game binary,
   `AppContext.BaseDirectory`) once when settings load. With it: "Patchsu V<cliVersion>" and "osu! <osuBase> · <osuCommit[..10]>"
   (LMB opens `osuTree` on GitHub, RMB copies the line). Without it (`build-patchsu.sh`, dev builds): vanilla name + version line.
   `osuBase` comes from `patches.meta.json`: `git describe` of the osu! commit as "<last release>+<commits since>"
   (2026.1117.0-lazer-6-g8cb6e6e68d → "2026.1117.0+6"). **Update it whenever `osuCommit` changes.**
-
-Shared menu colour (not part of the offline purpose, lives here so patches don't conflict):
-
-- `MenuItemType.Positive` → `OsuColour.Green1` in `DrawableOsuMenuItem`, for items that undo a destructive one (0002's
+- Shared menu colour: `MenuItemType.Positive` → `OsuColour.Green1` in `DrawableOsuMenuItem`, for items that undo a destructive one (0002's
   "Include ... in PP again"). 0003's `External` is added after it, so 0003's hunks have `Positive` as context.
-
-Shared mod select fix (lives here because 0500, 0501 and 0502 all need it and only share 0001):
-
-- `UserModSelectOverlay.ComputeNewModsFromSelection`: a clicked mod also drops selected mods that list it in their
-  `IncompatibleMods`. Patch mods list vanilla mods one way (No Sliding → Strict Tracking, Streamline → RandomV2 …), so lazer's
-  swap only flagged the clicked mod and `OsuGameBase` then removed it: the click did nothing. Vanilla mods' lists are symmetric,
-  so nothing changes for them.
+- Symmetric mod compatibility (`ModUtils`, `IncompatibilityDisplayingTooltip`, `ModPresetPanel`, `DifficultyCalculator`):
+  - `ModUtils.CheckCompatibleSet` flags both sides of any `IncompatibleMods` conflict (avoiding duplicate entries in `invalidMods`) so `UserModSelectOverlay`, `SoloSongSelect`, `SkinEditorOverlay`, etc. drop one-way conflicting mods regardless of selection order; `ModUtils.AreIncompatible(first, second)` checks both directions.
+  - `ModPresetPanel.Select` and `DifficultyCalculator.CreateDifficultyAdjustmentModCombinations` use `ModUtils.AreIncompatible`.
+  - `IncompatibilityDisplayingTooltip.UpdateDisplay` uses `ModUtils.AreIncompatible` (so hovering vanilla mods like `Hidden` shows conflicting patch mods like `Mafham`) and hides unplayable placeholder system mods (`candidate.HasImplementation && (candidate.Type != ModType.System || candidate.UserPlayable)`, hiding `PMR`, `ECH`, `SWG`, `SV2` while keeping `TD`, `AT`, `CN`).
+- Shared mod/beatmap plumbing: `OsuRuleset.cs` trailing commas (`Bloom`, `SingleTap` + marker comment), `SettingSourceAttribute.HideInSettings`,
+  and `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty` application order shared by `0500` and `0501`.
+- `IAppliesAfterMods` (`osu.Game/Rulesets/Mods/IAppliesAfterMods.cs`): `WorkingBeatmap.GetPlayableBeatmap` runs the
+  `IApplicableAfterBeatmapConversion` and `IApplicableToBeatmap` loops through `IAppliesAfterMods.InApplicationOrder<T>`. A mod with
+  `AppliesAfter(other) == true` is moved right after the last such mod; selections without such a pair keep their selection order (no
+  allocation then), so existing replays of already allowed combinations are unchanged. Also defines `IAppliesBeforeMods` to stably move
+  a mod (e.g. Practice) to the front before `IAppliesAfterMods` runs.
+- `INoPerformanceMod` / `NoPerformanceMods` (`osu.Game/Rulesets/Mods/INoPerformanceMod.cs`): marks mods excluded from PP totals, local
+  profiles, PP simulation, PP carousel sorting, leaderboard mod filter, gameplay leaderboard, and personal bests. `OsuGameBase` registers
+  acronyms via `GetAllModsFor` (`Ruleset.GetExtraSystemMods()` avoids System mod array collisions), and `"PR"` is pre-seeded so shared
+  Realm databases exclude Practice scores even in builds without `0011`.
+- `OsuMenuItem.CustomColour` (`OsuMenuItem.cs`, `DrawableOsuMenuItem.cs`, `FooterButtonOptions.Popover.cs`), `ScoreProcessor` custom
+  total score hook (`HasCustomTotalScore` / `SetCustomTotalScoreCalculator`, honoured in `Legacy/ScoreInfoExtensions.cs`), `partial record LeaderboardCriteria` + `BeatmapLeaderboardWedge.createLeaderboardCriteria`, and `ScoreInfoExtensions` demotion of `INoPerformanceMod` scores.
+- Seeded-mod (`IHasSeed`) star rating sync (`BeatmapDifficultyCache`, `PlayerLoader`, `BeatmapMetadataDisplay`, `BeatmapAttributeText`):
+  `BeatmapDifficultyCache.computeDifficulty` clones `key.OrderedMods` with preview `Seed = 0` when any `IHasSeed` mod has `Seed == null`,
+  preventing `ApplyToBeatmap` from mutating the cache key in place and leaking orphan entries. `PlayerLoader` pushes
+  `CurrentPlayer.GameplayState.Mods` to `BeatmapMetadataDisplay.UpdateStarDifficulty` when the player loads with an unseeded mod, and
+  `BeatmapAttributeText` resolves `GameplayState?` to query `difficultyCache.GetDifficultyAsync` using `gameplayState.Mods` during play.
+- Skin editor component groups (`SkinComponentGroupAttribute`, `SkinComponentToolbox`, `SkinEditor`): moved from 0004 into 0001a so any
+  patch can group its skinnable components into a dedicated sidebar section (hidden when no components in that group can be placed on the
+  current layer), ordered alphabetically after the regular "Components" sections. Used by 0003 ("Interface Improvements") and 0004
+  ("Pause reduction patch").
+- `IPreparesInPlayerLoader` (`osu.Game/Rulesets/Mods/IPreparesInPlayerLoader.cs`, `PlayerConfiguration`, `Player`, `PlayerLoader`, `BeatmapMetadataDisplay`):
+  lets a mod run heavy visual/GPU preparation in an invisible `AlwaysPresent` container directly inside `PlayerLoader` before `Player` is pushed
+  (including `QuickRestart`). `PlayerLoader` sets `CurrentPlayer.Configuration.PreparedByLoader = true` (forwarded onto cloned `gameplayMods` in `Player`),
+  compensates `preparationContainer.Height` for `OsuGame.ScreenOffsetContainer.Padding.Top` while the toolbar is visible so prebaked geometry matches
+  full-height `Player` once the toolbar hides, runs each mod's `CreateLoaderPreparation(player, onComplete)` after `LoadComponentAsync`, blocks push until
+  all finish, and cancels/disposes them immediately on `OnExiting`/`OnResuming`/`OnSuspending`. `BeatmapMetadataDisplay.PreparationText` reuses the existing
+  `blockingLoadLayer` with the same 500 ms delay and pulse loop, tinted `YellowDarker` and hiding the loading spinner once faded in; pink `UserBlocked`
+  ("Loading paused...") still takes priority when both are active. Used by `0502` (Mafham).
+- Shared custom mod setting tooltips (`ModPreviewTooltip.cs`, `SettingsItem.cs`, `OsuSliderBar.cs`, `SettingSourceAttribute.cs`):
+  `IHasModSettingPreview` + `ModPreviewTooltip` + `ModPreviewContent` + Argon diagram primitives (`ArgonPreviewCirclePiece`, `ArgonPreviewSliderPiece`,
+  `PreviewBracketPiece`, dotted follow points, and optional `AnimateTransitions` circle/line/label morphing) matching `ModTooltip` surface (`Background6`,
+  `CornerRadius = 7`, feathered `Black.Opacity(0.20f)` shadow, `OverlayColourProvider` `Content1`/`Content2`/`Foreground1` Torus SemiBold typography, `340px`
+  outer width). `SettingSourceExtensions.CreateSettingsControls` attaches the mod source and bindable via `IModPreviewSettingsTarget` to every created
+  `SettingsItem<T>` (stored as `object` rather than `IBindable` so `Drawable.UnbindAllBindables()` never unbinds a mod's master bindable when temporary
+  controls from `ModSettingChangeTracker` are disposed); `SettingsItem<T>` implements `IHasCustomTooltip`, passes its resolved `OverlayColourProvider` to `ModPreviewTooltip`, resolves the selected `WorkingBeatmap` via a bound copy (`previewBeatmap`) and passes it to `IHasModSettingPreview.CreateSettingPreview(IBindable, WorkingBeatmap?)`, invalidates on beatmap change, and caches the preview
+  until `SettingChanged` or subscribed dependencies (`ModPreviewSubscription`) fire, and forwards `IHasCustomTooltip` through `OsuSliderBar<T>` so sliders
+  update live while dragging without breaking standard `OsuTooltip` fallback when `TooltipContent` is `null`. Used by `0500`, `0501`, and `0502`.
 
 ## 0002 · Local profiles
 
@@ -125,7 +170,7 @@ Data: `<osu data>/patchsu-osu/` (profiles, caches, tags; was `osu-local/`). Its 
 
 ## 0002b · P2P multiplayer
 
-File `0002b-P2P-Multiplayer.patch`. Very early test of local P2P multiplayer: only connecting, LAN (or VPN) only, no gameplay yet.
+Folder `0002b-P2P-Multiplayer/`. Very early test of local P2P multiplayer: only connecting, LAN (or VPN) only, no gameplay yet.
 
 - Main menu → Play → "multi" (0001 removed lazer's multiplayer buttons) opens `P2PScreen` ("Multiplayer · P2P").
 - Entering it opens a lobby on this machine: `P2PLobby.Host` listens on TCP **13381**. "Create Code" shows the code and copies it;
@@ -140,7 +185,7 @@ File `0002b-P2P-Multiplayer.patch`. Very early test of local P2P multiplayer: on
   `P2PFloatingAvatar`s around it (motion and appear sounds from ranked play's `QueueVisualisation.MovingAvatar`), help text right.
 - Planned next (agreed in conversation): UPnP + IPv6 for internet play, host-run room logic from `TestMultiplayerClient`,
   spectator relay for the live leaderboard, local scores/results, beatmap download by online ID when logged in.
-- Tests: `work/p2b-tests/P2PLobbyTest.cs` (codes, join/leave over loopback).
+- Tests: `Patchsu/patches/0002b-P2P-Multiplayer/tests/P2PLobbyTest.cs` (codes, join/leave over loopback).
 
 ## 0003 · Interface adjustments
 
@@ -179,13 +224,26 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
   only moves the submenu's own `X`; the framework's placement of the parent's submenu container is left alone, so its
   `positionLayout` stays valid (no per-frame re-layout). A submenu with nested items that has less room on its right than its own
   width (guessed child width) opens left from the start when left fits, so its children follow it left instead of flipping over the root menu.
+- Context menu suppresses carousel reset: `OsuContextMenuContainer.IsMenuOpen` (`menu?.State == MenuState.Open`) is resolved by
+  `LeftSideInteractionContainer`, which skips `resetCarouselPosition` (while still marking `mouseContained = true`) when moving the
+  cursor into the left side of song select while a context menu is open, so deep left-expanding collection submenus don't scroll the
+  carousel back to the selected beatmap.
 - Skip button in breaks (solo plays and replays only): skips to 3 seconds before the break ends, shown when at least 1 s can be
   skipped. Settings → Patchsu → "Patch 3. Interface Improvements" → "Allow skipping breaks longer than 3 seconds" (on by
   default, `PatchsuSettings` "Interface"/"SkipBreaks"). Files: `LocalPriority/LocalInterfaceSettings.cs`, `Screens/Play/Player.cs`.
+- Live Star Rating HUD skin components (`LiveStarRating`, `ArgonLiveStarRating`, `LegacyLiveStarRating`): shows the cumulative star rating
+  of the beatmap up to the current point in the play (2 decimals, invariant dot separator, rolling counter animation). `ArgonLiveStarRating`
+  uses `ArgonCounterTextComponent` with label `"SR"` (`WireframeOpacity` / `ShowLabel` settings, `"##.##"` wireframe); `LegacyLiveStarRating`
+  uses `LegacySpriteText(LegacyFont.Score)` showing the bare number (e.g. `"4.73"`). Listed in the skin editor under `"Interface Improvements"`
+  (via 0001a's `SkinComponentGroupAttribute`), not added to any default skin layout. Updates on `ScoreProcessor.NewJudgement` and
+  `JudgementReverted` (reverting to the previous hit event's end time, or `0` when all judgements are reverted). `GameplayState` owns one
+  lazily started `GetTimedDifficultyAttributesAsync` task (shared with `PerformancePointsCounter`, not tied to any consumer's cancellation
+  token but cancelled in `Player.Dispose`, cloning mods and reusing `GameplayState.Beatmap` via `GameplayWorkingBeatmap`) and a zero-allocation binary search
+  `FindTimedDifficultyAttributes` used by both counters. Handles empty lists, failed tasks (`OnlyOnRanToCompletion`), and non-finite values.
 
 ## 0003b · Search adjustments
 
-File `0003b-Search-Adjustments.patch` (was `0003b-Scoreswithmod-Search.patch`). Song select search keywords that show only
+Folder `0003b-Search-Adjustments/` (was `0003b-Scoreswithmod-Search.patch`). Song select search keywords that show only
 beatmaps you have a local play on (in the selected ruleset).
 
 ### Play mods: `scorewithmod=`
@@ -240,14 +298,14 @@ Filters by how long ago the play was set, counted back from now:
   gets it as `GetBeatmapsWithMatchingScore`. The result is cached by user + ruleset + both filters' `Key`; ages are not in
   the key (they move with the clock), so with `playdate` the cache is reused for at most a minute. Score inserts / deletes
   drop the cache and refilter.
-- Tests (not in the patch): `Patchsu/work/p3b-tests/ScoreWithModFilterTest.cs`, `ScoreDateFilterTest.cs`,
-  `TestSceneSongSelectScoreWithMod.cs` (song select with real scores, date and mod cases together). Work clone: `work/p3b`.
+- Tests (not in the game build): `Patchsu/patches/0003b-Search-Adjustments/tests/ScoreWithModFilterTest.cs`, `ScoreDateFilterTest.cs`,
+  `TestSceneSongSelectScoreWithMod.cs` (song select with real scores, date and mod cases together). Work clone: `patchdev.py open 0003b` (`work/p0003b`).
 
 ## 0004 · Pause PP penalty
 
-Optional PP reduction for pausing: ×0.93 per pause (from Torii's pause penalty), on every map. Settings → Patchsu →
-"Patch 4. Pause PP penalty". Shown on the results screen (with Torii's animation), leaderboard tooltips and the profile.
-Toggling it animates the toolbar PP / rank. Also yoinkes a **pause counter** skin component, listed in its own skin editor section. Needs 0002
+Optional PP reduction for pausing: ×0.93 per pause (from Ritsu's pause penalty), on every map. Settings → Patchsu →
+"Patch 4. Pause PP penalty". Shown on the results screen (with Ritsu's animation), leaderboard tooltips and the profile.
+Toggling it animates the toolbar PP / rank. Also yoinkes a **pause counter** skin component, listed in its own skin editor section ("Pause reduction patch", using 0001a's `SkinComponentGroupAttribute`). Needs 0002
 
 Pauses before the first hit object, inside a break (`BreakPeriod.HasEffect` + `Contains`, same as `BreakTracker`) or after the last hit object are free:
 `LocalPausePenalty.CountPenalisedPauses` checks `ScoreInfo.Pauses` timestamps against the beatmap (`GetBeatmap`, set by `LocalProfileManager`;
@@ -304,12 +362,13 @@ The results screen and leaderboard tooltip don't use a NF play's saved PP (it ha
 Sub-collections: a collection named `Parent/Child` sits inside `Parent`. Nothing else is stored, so vanilla osu! still sees normal
 collections and removing the patch loses nothing.
 
-- Group by Collections shows nested folder rows that open like beatmap sets (sub-folders first, then the sets).
+- Group by Collections shows nested folder rows that open like beatmap sets (sub-folders first, then the sets); each folder's
+  count pill shows only the sets/beatmaps directly in that folder, not its sub-folders.
 - The Collection filter includes sub-collections: with Group by None they're folder rows at the top, followed by the
   collection's own sets. The list updates as soon as collections change.
 - Left / right arrows from a folder row go on to the next / previous beatmap (into the folder, opening it if closed)
   instead of opening and closing it; shift+arrows step into an opened folder's sub-folders.
-- A beatmap in both a collection and its sub-collection shows only in the outer folder.
+- A beatmap in both a collection and its sub-collection(s) shows in both (and in both the sub-folder and loose list in Collection filter).
 - Right-click a folder: new sub-collection, rename, move to, merge into parent (a sub-folder's beatmaps go into the parent
   collection), manage, delete (with its sub-collections).
 - Nested submenus in beatmap collection menus (a parent is still clickable), a tree with "+" and delete buttons in Manage collections.
@@ -318,6 +377,23 @@ collections and removing the patch loses nothing.
   itself), "Rename", "New sub-collection". Holding right-click 500 ms drags a see-through copy: middle of a row = merge into it
   (yellow border), top edge = move next to it, bottom edge = move inside it (yellow line, indented where it lands).
   Merging flattens the collection and its sub-collections into the target, without asking; moving keeps sub-collections.
+
+## 0011 · Practice mode
+
+In-game section practice for osu!std (needs `0001a`; applies cleanly alone or with the full stack):
+
+- Accessed from Song Select beatmap options / context menu ("Practice", mint-teal `#60DEAD`).
+- `PracticeSetupOverlay` (`osu.Game/Practice/PracticeSetupOverlay*.cs`) + `PracticeSummaryTimeline` + `PracticePreviewPlayfield`:
+  interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount` + fade style),
+  "Play intro" / "Play gaps between parts" / "Continue after loops" toggles, target length spread, live playfield preview with audio,
+  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz`).
+- `ModPractice` / `OsuModPractice` (`PR`, `INoPerformanceMod`, `IAppliesBeforeMods`, incompatible with `OsuModTargetPractice` and `OsuModMafham` when `0502` is present):
+  unrolls selected sections into a playable beatmap with `PracticeAudioCache` crossfaded looped audio (Cut, OutIn, Smooth, Beat, Stagger, Blend)
+  and custom Practice score calculation (`round(stars^4 * notesPlayed^0.4 * rankWeight * accuracy^4)`).
+- Scores are saved with a variant beatmap hash (`practice:<originalHash>:<settingsDigest>`) so vanilla osu!lazer sharing the Realm
+  never lists them. Shown after normal scores in the local leaderboard with mint-teal `P` + sub-rank badges (`PracticeRankBadge`),
+  toggleable via right-click on the Selected Mods filter ("Show practice scores"), with "Use this practice" context menu action, and
+  excluded from PP totals, local profiles (`0002`), PP simulation (`0006`), and PP carousel sorting (`0007`).
 
 ## 0500 · Ritsu mods
 
@@ -328,48 +404,99 @@ acronyms kept as in Ritsu.
 |---|---|
 | Difficulty reduction | Streamline (HST) |
 | Difficulty increase | Miss Challenge (MC), No Sliding (NL), One Eye (HFR), Decoy Circles (DCY), Reversed Sliders (RSL) |
-| Conversion | Circle Generation (CG), RandomV2 (V2), Spacing Adjust (SA) / Spacing Overtime (SOT) |
+| Conversion | Circle Generation (CG), Spacing Adjust (SA) / Spacing Overtime (SOT) |
 | Fun | Metronome (ME) |
 | System | Phrase Mirror (PMR), Echo (ECH), Swing (SWG) |
 
 Patchsu additions: No Sliding length threshold, and scores saved with an unresolved mod (`XX??`)
-resolve to the real mod, as do old acronyms of renamed mods (DCY, HST, HFR, RDV2, RSL, SOT). Own mod icons for Decoy Circles, Miss Challenge, No Sliding and RandomV2 (`ritsu-*.png`). Not ported: Directional Flicks, RandomV2 / Spacing Adjust replay panels.
-RandomV2 settings are reordered (`OrderPosition`: spacing, angles, patterns, Seed last) and reworded. "Angle style"
+resolve to the real mod, as do old acronyms of renamed mods (DCY, HST, HFR, RDV2, RSL, SOT). Own mod icons for Decoy Circles, Miss Challenge and No Sliding (`ritsu-*.png`). Not ported: Directional Flicks, Spacing Adjust replay panel. `0500` looks up `OsuModRandomV2` (`0501`) and `OsuModMafham` (`0502`) dynamically via `OsuModBeatmapVariant.OptionalTypes` so `0500` builds cleanly with or without `0501`/`0502`/`0005`. Compatibility (2026-12-04 pass): `OsuModBeatmapVariant` only excludes `CircleGeneration` and `TargetPractice` (they replace the map) plus the order-dependent variant pairs in `conflicting_variant_pairs`; Mirror, Random, Spacing Adjust/Overtime, Random V2 and No Sliding are allowed with every variant. Order is fixed through `IAppliesAfterMods` (0001a): variants apply after `NoSliding` (same stage), `DecoyCircles` after `OsuModRandom` / `SpacingAdjust` / `SpacingOvertime` / `OsuModRandomV2`, `HitSounder` after `CircleGeneration` / `TargetPractice` (their new circles get key-press hitsounds too). `LegacyHitPolicy` (Classic note lock) skips `DrawableDecoyCircle` like `StartTimeOrderedHitPolicy`, so `DecoyCircles` + Classic is allowed. Still excluded: `DecoyCircles` + Relax / Traceable / Mafham, `CircleGeneration` + `StrictTracking` (kickslider tails are not `StrictTrackingDrawableSliderTail`, `.First()` throws), `NoSliding` + Target Practice, `MissChallenge` + Perfect / Sudden Death / Target Practice, `HitSounder` + Autoplay (Cinema) / Relax, `SpacingAdjust` + `SpacingOvertime`, both + `OsuModRandomV2`. `CircleGeneration` + Hard Rock and Pitch Adjust + Adaptive Speed are allowed now. Kept compatible by earlier maintainer decision (`ModCompatibilitySyncTest`): Circle Generation with Target Practice / Random / Random V2 / No Sliding / Mirror / Spacing Adjust/Overtime / Hit Sounder, Spacing Adjust/Overtime + Target Practice, Random V2 + Random, Mafham + Target Practice.
+The Modosu-derived files are **GPL-3.0** (`LICENCE-Modosu.txt` is added by the patch).
+
+Also includes **Hit Sounder** (HS, osu!) and **Pitch Adjust** (PA, all rulesets), with their own mod icons (`ritsu-*.png`, embedded in osu.Game).
+
+**Streamline** (`OsuModHalfStream`, SL) cuts runs of 1/4, 1/6, or 1/8 circles (at least `max(7, burst + skips + 1)` notes, using proportional step tolerance `min(step * 0.12, clamp(step * 0.1, 3, 10))` and per-interval midpoint timing point lookup so integer-rounded timestamps and mid-stream redlines including BPM rescaling do not split runs; trailing sliders stay attached) into
+groups: "Burst size" notes kept, then "Beat skips" notes removed, repeating. Burst size 0-16, 0 = Auto (default): the map's
+most common burst length among 1/4, 1/6, or 1/8 runs of 3-6 circles (ties go to the shorter one, no bursts -> 3); Beat skips 1-8 (default 1).
+Shorter runs are untouched. A removed note's new combo moves to the next kept note (or the object after the run, never a spinner).
+Old Streamline replays (keep every other note) are not kept: maintainer decision, the mod was only played locally.
+
+Visual mod setting tooltips (`RitsuModSettingPreviews.cs`, wired through `0001a`'s `IHasModSettingPreview`): live hover/drag Argon previews for
+Streamline (`BurstSize` and `BeatSkips`, capped to 10 visible slots with inline ellipses at high values; Auto resolves the selected beatmap's real 3-6 burst length via a 1-entry `WeakReference<IBeatmap>` cache so `Auto (N)` and the diagram match the active map), No Sliding (`Conversion` with `[Description]` labels
+"Head only"/"Head and tail", `Target`, `ShortSliderThreshold`, `StopConvertingThreshold`, `BeatDivisor`, `DeathstreamsSlowingDown`, `FastPartsSlowingDown`),
+Decoy Circles (`Style`, `Marking`, `DecoyNumber`, `MatchComboNumber`, aligned directly under Note 2), Spacing Adjust (`ObjectSpacing`, `MaximumJumpDistance`),
+Spacing Overtime (`StartSpacing`, `EndSpacing`), and Circle Generation (`Kickslider`).
+
+## 0501 · Random V2
+
+Conversion mod **RandomV2** (`V2`, legacy acronym `RDV2`, osu! ruleset only), separated from `0500` into its own optional patch (`needs`: `0001a`, `0001`). Optionally looks up `OsuModBeatmapVariant` (`0500`) to mark variant mods incompatible when `0500` is also applied. Own mod icon (`ritsu-randomv2.png`) and **GPL-3.0** `LICENCE-Modosu.txt` (shared cleanly if combined with `0500`). Not ported: RandomV2 replay panel.
+Score multiplier matches vanilla `OsuModRandom` (`0.7x`), and `fitPattern` keeps reshaped patterns within the `[0..512, 0..384]` playfield.
+RandomV2 settings are reordered (`OrderPosition`: spacing, angles, patterns, Seed last) and reworded, with readable pattern names in `SettingDescription`. "Angle style"
 (Random / Star / 45° / 90°, `AngleStyleSetting`) replaces the "Custom angle" toggle: it drives the still saved `CustomAngle` +
 `Angle` (Random = `CustomAngle` off, or on with `AngleEnum.Custom` while patterns are selected; picking a pattern turns it on), so
 old scores/replays keep their settings and maps (`RitsuVariantOutputTest` dump identical). Sharpness sliders show only for Random;
 "Pattern mode" dropdown (one list / per note type, copies the selection when switching) replaces "Separate pattern selections";
-Mirrored / Progressive show only with a pattern selected. Hover previews (`OsuModRandomV2.Previews.cs`, `CirclePreviewTooltip`,
-built lazily on hover from the real spacing / angle formulas): rhythm rows for Jump / Stream spacing, the Exponential toggles
-and Stream threshold (sliders update while dragging, `SpacingSliderSetting` + `PreviewSliderBar`), angle path, each pattern's
-shape, mirrored pair, stacks. Exponential spacing returns the distance unchanged at 1.0x and below, so its preview says so there.
-`CirclePreviewTooltip` always animates between contents (reuses circles by index, new ones grow in, extra ones shrink out and
-expire, `PreviewLine`s track their two circles). Pattern checkboxes use padding instead of flow spacing, so moving between them never falls through to the "Patterns" tooltip.
-The Modosu-derived files are **GPL-3.0** (`LICENCE-Modosu.txt` is added by the patch).
-
-## 0501 · Torii mods
-
-Mods from Torii (by ShikkesoraSIM): **Hit Sounder** (HS, osu!) and **Pitch Adjust** (PA, all rulesets). Both have their own
-mod icons (`torii-*.png`, embedded in osu.Game).
+Mirrored / Progressive show only with a pattern selected. Hover previews (`OsuModRandomV2.Previews.cs`, built on `0001a`'s shared `ModPreviewTooltip`
+with `AnimateTransitions = true`, `OverlayColourProvider` `Background6` surface, and `CultureInfo.InvariantCulture` formatting): rhythm rows for Jump / Stream spacing,
+the Equalize toggles and Stream threshold (sliders update while dragging via `OsuSliderBar<T>` forwarding), angle path, each pattern's shape, mirrored pair,
+and stacks. `ModPreviewTooltip` animates between contents (reuses `ArgonPreviewCirclePiece`s by index, new ones grow in, extra ones shrink out and expire,
+`AnimatedPreviewLine`s track their two circles). Pattern checkboxes are sorted alphabetically column-down (`patterns_by_name`, keeping bit indices `0..15` untouched for saved scores/replays and RNG, with `formatPatternMask` using the same alphabetical order) and use padding instead of flow spacing, so moving between them never falls through to the "Patterns" tooltip.
+Settings are split under section headers "Randomize" (spacing, threshold, angles) and "Patternize" (pattern mode onwards, Remove stacks
+last). "Per note type" is the default pattern mode; scores whose per-type lists are empty keep the old shared selection (`usesSeparatePatterns`).
+"Literal shaped streams" (`LiteralStreamPatterns`, shown only while streams have patterns) traces closed shapes once per chunk with notes
+spread along the edges (`Pattern.LiteralNotesPerEdge`), grows a chunk until non-adjacent notes are >= 1.6r apart (capped by Stream spacing),
+spreads Hub/Spoke and crossing stacks into rings, and adds a "Spiral" pattern (bit 15). "Burst spacing" (default 1x = same as streams, keeps old
+replays) applies to every 3-5 circle fast run (`markBurstSteps`) and above 1x is measured from the map's own burst distances. "Exponential"
+toggles are now "Equalize" (jumps / streams / bursts): the old curve pulled halfway towards the curve of the map's per-type average.
+Spacing tooltips show one row per note type (map in grey above "now Nx", own scale); preview circles use `FastCircle` layers
+(spacing tooltip 102 -> 38 draw calls). `OriginalStateStore` snapshots positions/control points in flat arrays and `Reposition` uses
+struct working objects (no LINQ / per-object allocations).
+Jump patterns (`scanJumpRun` / `fitJumpPattern`): a jump run is circles plus sliders of at most 1 beat (`isJumpObject`), split at
+single 1/4 doubles (`isRapidStep`; a leading double keeps its anchor, trailing 1/4 circles or sliders are carried by their original offset
+with sliders oriented by `orientTrailingSlider`) and at
+`isJumpPatternBoundary` (rest gap measured tail to head). Rapid runs (`isPatternRapidPair`) allow a terminating `Slider` (keeping `left`
+as `HitCircle` so triples, bursts and streams ending in a slider stay intact instead of getting split by an adjacent jump run, with
+`orientTrailingSlider` keeping the ending slider inside playfield bounds and flowing outward). Shapes use their true edge proportions at the run's average map distance
+(sliders get a spacing floor so the next note clears the slider end, and are turned along the shape edge inside bounds by
+`orientSliderInBounds`). Open shapes walk `EdgeVectors`; periodic ones (first edge == last edge) continue seamlessly, wide or
+non-periodic ones are fitted in chunks. Jumps fit with a 24px playfield margin and only shift instead of shrinking below 0.99x
+(`fitStepSequence` `shiftThreshold` / `playfieldMargin`, defaults keep streams and bursts identical). The shared-list path
+(`applyPatterns`, version 1) uses the same jump runs.
 
 ## 0502 · McOsu mods
 
 Two mods from McOsu, osu! ruleset only. Mod select shows a green "from McOsu" plaque on both. Both have their own mod icons
-(`mcosu-*.png`, embedded in osu.Game the same way as 0500/0501, so 0502 still needs only 0001).
+(`mcosu-*.png`, embedded in osu.Game the same way as 0500, so 0502 still needs only 0001).
 
 - **Mafham** (MH, Fun), "Maybe infinity IS finite after all?": approach rate is set to negative infinity. Every object except spinners is on screen
   at once, without approach circles, follow points or the "not hittable yet" dim. Gameplay doesn't change: hit windows,
   stacking and autoplay stay the same. Reading doesn't count: the star rating and PP leave out their reading part. Like McOsu, the whole map appears together 3 s before the first
-  object, after a 3 s lead-in in which it's drawn invisibly. Objects that aren't close yet are drawn into cached frame buffers
-  (like McOsu), so a 3-minute map with ~960 objects runs with the same draw calls and frame times as without the mod. The
-  pictures look exactly like the objects, so nothing changes on screen when an object becomes playable (circles, slider ends
-  and repeats don't flash in kiai sections, since pictures can't). A retry of the same map keeps the pictures, so the map appears
-  1 s after a retry instead of 3 s. Song select and the mod select footer show AR as −∞. "Far objects brightness" in Customise
-  darkens the objects that aren't within the normal approach rate yet, so the next ones stand out; below 100% it's shown as a
-  small exponent on that −∞ (−∞^.5 at 50%, down to −∞^.1 at the 10% minimum) that rolls to its new value like the AR number does. While watching a replay,
+  object. When launched through `PlayerLoader` (including `QuickRestart`), cold cache generation runs in `PlayerLoader` via `0001a`'s `IPreparesInPlayerLoader`
+  (`MafhamLoaderPrebaker` mirroring `Player`'s `RulesetSkinProvidingContainer` + `ScalingContainer(ScalingMode.Gameplay)` + `OsuRulesetConfigManager`, showing
+  the delayed yellow `"Generating Mafham layer"` banner and immediately freeing all FBOs/pools without touching caches if cancelled), hands off via
+  `MafhamLayer.AdoptCache()`, and enters `Player` with only the 1 s `RETRY_PREPARE_TIME` lead-in; direct `Player` pushes without `PlayerLoader` keep the
+  3 s–20 s in-game cold lead-in fallback.
+  Pages use unbounded exponential doubling in cost (16, 16, 32, 64, 128... -> O(log N), ~11 pages on a 20-minute map), lazy pooled
+  `FrozenObject`s inside a `FrozenSkinSource` wrapper (preventing O(N²) `ISkinSource.SourceChanged` delegate churn), 64-cost ping-pong
+  chunked building with `PremultipliedOver` blending, proactive background binary splitting, and non-blocking seek/rewind. The
+  pictures look identical to live objects, so nothing changes on screen when an object becomes playable (circles, slider ends
+  and repeats don't flash in kiai sections, since pictures can't). Rendered page pictures are kept in memory (`PictureCache`,
+  drawn directly via `PremultipliedPictureView` with no duplicate per-page FBOs) and compressed via streaming zlib into
+  `<osu data>/patchsu-osu/mafham-cache/{playHash}_{pfW}x{pfH}.mhc` (v2 format: fixed 28-byte header with magic, format/render version, and a 16-byte SHA256
+  digest covering the deterministic FNV-1a play key, cached skin file fingerprint, beatmap skin/colour/`SnakingInSliders`/set hash, playfield pixel size,
+  and 1-bit `IsUvOriginTopLeft`; no assembly MVIDs or renderer class names; skin/setting changes overwrite in place; `Page.SnapshotFits` checks width/height
+  within 1 px and aligns to current top-left so `ScalingPositionX/Y` shifts reuse cached `.mhc`; atomic rename, 512 MB global LRU, max 2 playfield sizes/map,
+  auto-pruning corrupt/stale files), so retries and restarts appear in 1 s (~430 ms prep on 20-minute maps). Song select and the mod select footer show AR as −∞. "Not active brightness" (`FarObjectBrightness`) in Customise
+  darkens the objects that aren't within the normal approach rate yet, so active objects stand out; below 100% it's shown as a
+  small exponent on that −∞ (−∞^.5 at 50%, down to −∞^.1 at the 10% minimum) that rolls to its new value like the AR number does. Both
+  "Not active brightness" and "First object approach circle" show a live `ModPreviewTooltip` (`IHasModSettingPreview`) illustrating note 1
+  ("First" when approach circle is enabled, "Next" when off) and dimmed "Not active" notes 2–5. Three
+  separate Customise toggles (all off by default) restore the normal-AR approach circle on the map's first object ("First object approach circle"),
+  on the first non-spinner object after each effective break ("Approach circle after breaks"), and/or on the next unjudged non-spinner object when
+  pausing ("Approach circle after pause", shown immediately while paused and during the resume circle if already within normal preempt); frozen copies never draw approach circles so cached pages stay unaffected. While watching a replay,
   clicking its icon fades those objects to 10% (each fades in when it becomes playable). Doesn't combine with mods that
   animate or move objects or need approach circles (Hidden, Traceable, Approach Different, Freeze Frame, Transform, Wiggle,
-  Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll).
+  Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye via optional type lookup when `0500` is applied),
+  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures).
 - **Click Control** (CC, Difficulty Increase), McOsu's "Jigsaw 1": a click that doesn't hit anything counts as a miss. It breaks
   combo, lowers accuracy and health and can fail Sudden Death / Perfect. There's no limit (more misses than objects is possible),
   but the map's max combo stays the same. Clicks before the first object, after the last one, in breaks and in gaps over 5 s don't

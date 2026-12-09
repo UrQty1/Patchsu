@@ -15,13 +15,17 @@
 /Patchsu/github readme.md
 /Patchsu/Patchsu-CLI
 
-# Patchsu/work: clones and builds stay local, test files and the review are tracked
+# Patchsu/work: clones and builds stay local, notes stay tracked
 /Patchsu/work/*
-!/Patchsu/work/*-tests/
 !/Patchsu/work/notes/
 /Patchsu/work/notes/*
 !/Patchsu/work/notes/patch-optimisation-review.md
-/Patchsu/work/*-tests/*.log
+
+# Local test logs inside patch/shared test folders
+/Patchsu/patches/*/tests/*.log
+/Patchsu/tests/**/*.log
 
 # Patchsu patches that should not be present publically just yet
 /Patchsu/patches/1[0-9][0-9][0-9]-*.patch
+/Patchsu/patches/1[0-9][0-9][0-9]-*/
+/Patchsu/internal-patches/

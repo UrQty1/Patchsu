@@ -1,4 +1,4 @@
-module github.com/PorkingMane/Patchsu/Patchsu-CLI
+module github.com/UrQty1/Patchsu/Patchsu-CLI
 
 go 1.27.4
 

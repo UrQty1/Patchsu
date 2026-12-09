@@ -1,0 +1,837 @@
+Patchsu patch 5 (optional, standalone): switch mod effects off while watching a replay.
+
+Applies on its own to plain osu!lazer (commit 8cb6e6e68d), and also together with any other patch.
+0500 (Ritsu mods: One Eye, Decoy Circles, Metronome, Hit Sounder, Pitch Adjust) carries its
+own toggles behind PATCHSU_REPLAY_MOD_TOGGLES, which this patch defines in Directory.Build.props, so they switch on
+whenever this patch is applied with it (they used to be the separate patches 0007b and 0007c, old numbering).
+
+While a replay plays, the settings panel on the right has a new "Mod effects" group with one checkbox per mod
+that can be switched off. The mod icons on screen (top right, and a skin's own mod display) can be clicked to do
+the same; a switched-off mod's icon is greyed out. Icons and checkboxes always stay in sync. Unticking a mod only changes what you see and hear: the replay frames, judgements,
+score, accuracy, combo, hit timing statistics and spinner spins are exactly the same, and the results screen
+still shows the original score. Ticking it again brings the effect back at once.
+
+  Speed:      Half Time, Daycore, Double Time, Nightcore, Wind Up, Wind Down
+              The replay plays at normal speed and pitch (Nightcore's drum beat stops too). The playback speed
+              slider still works on top. The gameplay rate that judgements and spinners use is untouched.
+  Audio:      Muted (track, hit sounds and the metronome go back to normal)
+  Visual:     Hidden, Traceable, Flashlight, Blinds, No Scope, Bloom, Grow, Deflate
+              Hidden's approach circles and fade-outs come back, and its shorter fade-in is undone too.
+              Grow / Deflate objects show at full size, with their approach circles. Bloom's cursor goes back to normal size.
+
+Rulesets: the speed mods, Muted and Flashlight work in every ruleset; Hidden, Traceable, Blinds, No Scope, Bloom, Grow
+and Deflate are the osu! ones.
+
+How it works (for later patches):
+- IToggleableInReplay (osu.Game/Rulesets/Mods) marks a mod as toggleable. ReplayPlayer is also cached as
+  IReplayModEffectToggles (one BindableBool per mod); ModDisplay uses it to show ReplayToggleableModIcon. ReplayPlayer calls
+  SetReplayEffectsEnabled(enabled, context) and then refreshes the state transforms of everything on screen.
+- Track adjustments: ReplayPlayer applies each toggleable mod to its own AudioAdjustments (still bound into
+  AdjustmentsFromMods, so GetTrueGameplayRate never changes) and cancels the switched-off ones on the audible track
+  through MasterGameplayClockContainer.ReplayTrackAdjustments (Player.ApplyModToTrack is the new hook).
+- Hit object timing (TimePreempt / TimeFadeIn): OsuReplayHitObjectTiming builds a separate playable beatmap without
+  the switched-off IAdjustsOsuHitObjectTiming mods and copies only those two values over. Positions, stacking,
+  hit windows and object lifetimes are left as they were.
+- Other patches put their IToggleableInReplay code inside #if PATCHSU_REPLAY_MOD_TOGGLES (defined here in
+  Directory.Build.props), so they still build when this patch is left out.
+
+diff --git a/Directory.Build.props b/Directory.Build.props
+index 1e2f52d415..1af9aa11fa 100644
+--- a/Directory.Build.props
++++ b/Directory.Build.props
+@@ -10,6 +10,10 @@
+     <!-- https://github.com/dotnet/runtime/issues/129562 -->
+     <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+   </PropertyGroup>
++  <PropertyGroup Label="Patchsu">
++    <!-- Patchsu 0005 (replay mod toggles): also builds the replay toggles that 0500 and 0501 contain for their mods. -->
++    <DefineConstants>$(DefineConstants);PATCHSU_REPLAY_MOD_TOGGLES</DefineConstants>
++  </PropertyGroup>
+   <PropertyGroup>
+     <ApplicationManifest>$(MSBuildThisFileDirectory)app.manifest</ApplicationManifest>
+   </PropertyGroup>
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModBlinds.cs b/osu.Game.Rulesets.Osu/Mods/OsuModBlinds.cs
+index 09097e8758..62ff6f9bb9 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModBlinds.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModBlinds.cs
+@@ -21,7 +21,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+-    public partial class OsuModBlinds : ModBlinds, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToHealthProcessor
++    public partial class OsuModBlinds : ModBlinds, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToHealthProcessor, IToggleableInReplay
+     {
+         public override string Name => "Blinds";
+         public override LocalisableString Description => "Play with blinds on your screen.";
+@@ -40,6 +40,12 @@ public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset
+             drawableRuleset.Overlays.Add(blinds = new DrawableOsuBlinds(drawableRuleset.Playfield, drawableRuleset.Beatmap));
+         }
+ 
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++            // the blinds keep animating with health underneath, so they are back in the right place when switched on again.
++            blinds.Alpha = enabled ? 1 : 0;
++        }
++
+         public void ApplyToHealthProcessor(HealthProcessor healthProcessor)
+         {
+             healthProcessor.Health.ValueChanged += health => { blinds.AnimateClosedness((float)health.NewValue); };
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs b/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs
+index 688e22810a..bd71ddcbfe 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs
+@@ -19,7 +19,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+-    public class OsuModBloom : Mod, IApplicableToScoreProcessor, IUpdatableByPlayfield, IApplicableToPlayer
++    public class OsuModBloom : Mod, IApplicableToScoreProcessor, IUpdatableByPlayfield, IApplicableToPlayer, IToggleableInReplay
+     {
+         public override string Name => "Bloom";
+         public override string Acronym => "BM";
+@@ -60,6 +60,11 @@ public class OsuModBloom : Mod, IApplicableToScoreProcessor, IUpdatableByPlayfie
+ 
+         public ScoreRank AdjustRank(ScoreRank rank, double accuracy) => rank;
+ 
++        private bool replayEffectsEnabled = true;
++
++        // Patchsu (patch 5): switched off in a replay, the cursor eases back to its normal size.
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context) => replayEffectsEnabled = enabled;
++
+         public void ApplyToPlayer(Player player)
+         {
+             IsBreakTime.BindTo(player.IsBreakTime);
+@@ -81,7 +86,10 @@ public void Update(Playfield playfield)
+             if (IsBreakTime.Value)
+                 cursor.ModScaleAdjust.Value = 1;
+             else
+-                cursor.ModScaleAdjust.Value = (float)Interpolation.Lerp(cursor.ModScaleAdjust.Value, currentSize, Math.Clamp(cursor.Time.Elapsed / TRANSITION_DURATION, 0, 1));
++            {
++                float targetSize = replayEffectsEnabled ? currentSize : 1;
++                cursor.ModScaleAdjust.Value = (float)Interpolation.Lerp(cursor.ModScaleAdjust.Value, targetSize, Math.Clamp(cursor.Time.Elapsed / TRANSITION_DURATION, 0, 1));
++            }
+         }
+     }
+ 
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
+index d3ac5ce50c..9d4a03c925 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
+@@ -18,7 +18,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+-    public class OsuModHidden : ModHidden, IHidesApproachCircles
++    public class OsuModHidden : ModHidden, IHidesApproachCircles, IAdjustsOsuHitObjectTiming
+     {
+         [SettingSource("Only fade approach circles", "The main object body will not fade when enabled.")]
+         public Bindable<bool> OnlyFadeApproachCircles { get; } = new BindableBool();
+@@ -50,6 +50,14 @@ static void applyFadeInAdjustment(OsuHitObject osuObject)
+             }
+         }
+ 
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++            VisibilityAdjustmentsEnabled = enabled;
++
++            // Hidden also shortens the fade-in of hit objects; restore it as it would be without Hidden.
++            OsuReplayHitObjectTiming.Update(context);
++        }
++
+         protected override void ApplyIncreasedVisibilityState(DrawableHitObject hitObject, ArmedState state)
+         {
+             applyHiddenState(hitObject, true);
+@@ -185,8 +193,11 @@ private void applyHiddenState(DrawableHitObject drawableObject, bool increaseVis
+             }
+         }
+ 
+-        private static void hideSpinnerApproachCircle(DrawableSpinner spinner)
++        private void hideSpinnerApproachCircle(DrawableSpinner spinner)
+         {
++            if (!VisibilityAdjustmentsEnabled)
++                return;
++
+             var approachCircle = (spinner.Body.Drawable as IHasApproachCircle)?.ApproachCircle;
+             if (approachCircle == null)
+                 return;
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModNoScope.cs b/osu.Game.Rulesets.Osu/Mods/OsuModNoScope.cs
+index 57d540a7d4..d65537c911 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModNoScope.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModNoScope.cs
+@@ -16,7 +16,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+-    public class OsuModNoScope : ModNoScope, IUpdatableByPlayfield, IApplicableToBeatmap
++    public class OsuModNoScope : ModNoScope, IUpdatableByPlayfield, IApplicableToBeatmap, IToggleableInReplay
+     {
+         public override LocalisableString Description => "Where's the cursor?";
+ 
+@@ -30,6 +30,10 @@ public class OsuModNoScope : ModNoScope, IUpdatableByPlayfield, IApplicableToBea
+             MaxValue = 50,
+         };
+ 
++        private bool replayEffectsEnabled = true;
++
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context) => replayEffectsEnabled = enabled;
++
+         public void ApplyToBeatmap(IBeatmap beatmap)
+         {
+             spinnerPeriods = new PeriodTracker(beatmap.HitObjects.OfType<Spinner>().Select(b => new Period(b.StartTime - TRANSITION_DURATION, b.EndTime)));
+@@ -40,7 +44,7 @@ public void Update(Playfield playfield)
+             var osuPlayfield = (OsuPlayfield)playfield;
+             Debug.Assert(osuPlayfield.Cursor != null);
+ 
+-            bool shouldAlwaysShowCursor = IsBreakTime.Value || spinnerPeriods.IsInAny(osuPlayfield.Clock.CurrentTime);
++            bool shouldAlwaysShowCursor = !replayEffectsEnabled || IsBreakTime.Value || spinnerPeriods.IsInAny(osuPlayfield.Clock.CurrentTime);
+             float targetAlpha = shouldAlwaysShowCursor ? 1 : ComboBasedAlpha;
+             float currentAlpha = (float)Interpolation.Lerp(osuPlayfield.Cursor.Alpha, targetAlpha, Math.Clamp(osuPlayfield.Time.Elapsed / TRANSITION_DURATION, 0, 1));
+ 
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModObjectScaleTween.cs b/osu.Game.Rulesets.Osu/Mods/OsuModObjectScaleTween.cs
+index a09f96f978..31b7d86e51 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModObjectScaleTween.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModObjectScaleTween.cs
+@@ -9,13 +9,14 @@
+ using osu.Game.Rulesets.Objects.Drawables;
+ using osu.Game.Rulesets.Osu.Objects;
+ using osu.Game.Rulesets.Osu.Objects.Drawables;
++using osuTK;
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+     /// <summary>
+     /// Adjusts the size of hit objects during their fade in animation.
+     /// </summary>
+-    public abstract class OsuModObjectScaleTween : ModWithVisibilityAdjustment, IHidesApproachCircles
++    public abstract class OsuModObjectScaleTween : ModWithVisibilityAdjustment, IHidesApproachCircles, IToggleableInReplay
+     {
+         public override ModType Type => ModType.Fun;
+ 
+@@ -32,6 +33,19 @@ protected override void ApplyIncreasedVisibilityState(DrawableHitObject hitObjec
+ 
+         protected override void ApplyNormalVisibilityState(DrawableHitObject hitObject, ArmedState state) => applyCustomState(hitObject, state);
+ 
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++            VisibilityAdjustmentsEnabled = enabled;
++        }
++
++        protected override void ApplyUnadjustedVisibilityState(DrawableHitObject hitObject, ArmedState state)
++        {
++            // the scale isn't a transform the state refresh resets, so put it back by hand.
++            // (the approach circles come back on their own: they are shown again by the object's own transforms.)
++            if (hitObject is DrawableSlider or DrawableHitCircle)
++                hitObject.Scale = Vector2.One;
++        }
++
+         private void applyCustomState(DrawableHitObject drawable, ArmedState state)
+         {
+             if (drawable is DrawableSpinner)
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs b/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
+index f48d04dc9e..79c3dc7b96 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
+@@ -16,7 +16,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+-    public class OsuModTraceable : ModTraceable, IRequiresApproachCircles
++    public class OsuModTraceable : ModTraceable, IRequiresApproachCircles, IToggleableInReplay
+     {
+         public override string Name => "Traceable";
+         public override string Acronym => "TC";
+@@ -35,6 +35,15 @@ protected override void ApplyIncreasedVisibilityState(DrawableHitObject hitObjec
+ 
+         protected override void ApplyNormalVisibilityState(DrawableHitObject hitObject, ArmedState state) => applyTraceableState(hitObject, state);
+ 
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context) => VisibilityAdjustmentsEnabled = enabled;
++
++        protected override void ApplyUnadjustedVisibilityState(DrawableHitObject hitObject, ArmedState state)
++        {
++            // the slider body colours are set directly (not with transforms), so they have to be put back by hand.
++            if (hitObject is DrawableSlider slider && slider.Body.Drawable is PlaySliderBody body)
++                body.RestoreDefaultColours();
++        }
++
+         private void applyTraceableState(DrawableHitObject drawable, ArmedState state)
+         {
+             if (!(drawable is DrawableOsuHitObject))
+@@ -59,7 +68,11 @@ private void applyTraceableState(DrawableHitObject drawable, ArmedState state)
+                     break;
+ 
+                 case DrawableSlider slider:
+-                    slider.Body.OnSkinChanged += () => applySliderState(slider);
++                    slider.Body.OnSkinChanged += () =>
++                    {
++                        if (VisibilityAdjustmentsEnabled)
++                            applySliderState(slider);
++                    };
+                     applySliderState(slider);
+                     break;
+             }
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs b/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
+index 7b43886057..e89504144c 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
+@@ -25,9 +25,13 @@ public abstract partial class PlaySliderBody : SnakingSliderBody
+ 
+         private readonly Bindable<bool> configSnakingOut = new Bindable<bool>();
+ 
++        private ISkinSource skin = null!;
++
+         [BackgroundDependencyLoader]
+         private void load(ISkinSource skin, DrawableHitObject drawableObject)
+         {
++            this.skin = skin;
++
+             var drawableSlider = (DrawableSlider)drawableObject;
+ 
+             ScaleBindable = drawableSlider.ScaleBindable.GetBoundCopy();
+@@ -47,6 +51,20 @@ private void load(ISkinSource skin, DrawableHitObject drawableObject)
+             BorderColour = GetBorderColour(skin);
+         }
+ 
++        /// <summary>
++        /// Patchsu: puts back the skin's body and border colours, after a mod changed them directly (Traceable switched off in a replay).
++        /// </summary>
++        public void RestoreDefaultColours()
++        {
++            BorderColour = GetBorderColour(skin);
++
++            // re-run every accent colour handler (some skins also derive the border colour from it).
++            if (AccentColourBindable is Bindable<Color4> accentColour)
++                accentColour.TriggerChange();
++            else
++                AccentColour = GetBodyAccentColour(skin, AccentColourBindable.Value);
++        }
++
+         protected virtual Color4 GetBorderColour(ISkinSource skin) => Color4.White;
+ 
+         protected virtual Color4 GetBodyAccentColour(ISkinSource skin, Color4 hitObjectAccentColour) => hitObjectAccentColour;
+diff --git a/osu.Game/Rulesets/Mods/ModFlashlight.cs b/osu.Game/Rulesets/Mods/ModFlashlight.cs
+index bebeedbd55..9e5865fe60 100644
+--- a/osu.Game/Rulesets/Mods/ModFlashlight.cs
++++ b/osu.Game/Rulesets/Mods/ModFlashlight.cs
+@@ -50,7 +50,7 @@ public abstract class ModFlashlight : Mod
+         public abstract float DefaultFlashlightSize { get; }
+     }
+ 
+-    public abstract partial class ModFlashlight<T> : ModFlashlight, IApplicableToDrawableRuleset<T>, IApplicableToScoreProcessor
++    public abstract partial class ModFlashlight<T> : ModFlashlight, IApplicableToDrawableRuleset<T>, IApplicableToScoreProcessor, IToggleableInReplay
+         where T : HitObject
+     {
+         public const double FLASHLIGHT_FADE_DURATION = 800;
+@@ -76,6 +76,15 @@ public ScoreRank AdjustRank(ScoreRank rank, double accuracy)
+             }
+         }
+ 
++        // Patchsu: the overlay holding the flashlight, hidden while the mod is switched off in a replay.
++        private Container? flashlightOverlay;
++
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++            if (flashlightOverlay != null)
++                flashlightOverlay.Alpha = enabled ? 1 : 0;
++        }
++
+         public virtual void ApplyToDrawableRuleset(DrawableRuleset<T> drawableRuleset)
+         {
+             var flashlight = CreateFlashlight();
+@@ -90,7 +99,7 @@ public virtual void ApplyToDrawableRuleset(DrawableRuleset<T> drawableRuleset)
+             drawableRuleset.PlayfieldAdjustmentContainer.Add(playfieldDrawInfoTracker);
+             flashlight.PlayfieldDrawInfoTracker = playfieldDrawInfoTracker;
+ 
+-            drawableRuleset.Overlays.Add(new Container
++            drawableRuleset.Overlays.Add(flashlightOverlay = new Container
+             {
+                 RelativeSizeAxes = Axes.Both,
+                 // workaround for 1px gaps on the edges of the playfield which would sometimes show with "gameplay" screen scaling active.
+diff --git a/osu.Game/Rulesets/Mods/ModMuted.cs b/osu.Game/Rulesets/Mods/ModMuted.cs
+index 3f19cd8c16..282b940bde 100644
+--- a/osu.Game/Rulesets/Mods/ModMuted.cs
++++ b/osu.Game/Rulesets/Mods/ModMuted.cs
+@@ -29,12 +29,18 @@ public abstract class ModMuted : Mod
+         public override bool ValidForFreestyleAsRequiredMod => true;
+     }
+ 
+-    public abstract class ModMuted<TObject> : ModMuted, IApplicableToDrawableRuleset<TObject>, IApplicableToTrack, IApplicableToScoreProcessor
++    public abstract class ModMuted<TObject> : ModMuted, IApplicableToDrawableRuleset<TObject>, IApplicableToTrack, IApplicableToScoreProcessor, IToggleableInReplay
+         where TObject : HitObject
+     {
+         private readonly BindableNumber<double> mainVolumeAdjust = new BindableDouble(0.5);
+         private readonly BindableNumber<double> metronomeVolumeAdjust = new BindableDouble(0.5);
+ 
++        // Patchsu: what is actually applied to the track / hit sounds / metronome.
++        // These follow the adjustments above, unless the mod is switched off while watching a replay.
++        private readonly BindableNumber<double> appliedMainVolume = new BindableDouble(0.5);
++        private readonly BindableNumber<double> appliedMetronomeVolume = new BindableDouble(0.5);
++        private bool replayEffectsEnabled = true;
++
+         private readonly BindableNumber<int> currentCombo = new BindableInt();
+ 
+         [SettingSource("Start muted", "Increase volume as combo builds.")]
+@@ -56,11 +62,26 @@ public abstract class ModMuted<TObject> : ModMuted, IApplicableToDrawableRuleset
+         protected ModMuted()
+         {
+             InverseMuting.BindValueChanged(i => MuteComboCount.MinValue = i.NewValue ? 1 : 0, true);
++
++            mainVolumeAdjust.BindValueChanged(_ => updateAppliedVolumes());
++            metronomeVolumeAdjust.BindValueChanged(_ => updateAppliedVolumes());
++        }
++
++        private void updateAppliedVolumes()
++        {
++            appliedMainVolume.Value = replayEffectsEnabled ? mainVolumeAdjust.Value : 1;
++            appliedMetronomeVolume.Value = replayEffectsEnabled ? metronomeVolumeAdjust.Value : 0;
++        }
++
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++            replayEffectsEnabled = enabled;
++            updateAppliedVolumes();
+         }
+ 
+         public void ApplyToTrack(IAdjustableAudioComponent track)
+         {
+-            track.AddAdjustment(AdjustableProperty.Volume, mainVolumeAdjust);
++            track.AddAdjustment(AdjustableProperty.Volume, appliedMainVolume);
+         }
+ 
+         public void ApplyToDrawableRuleset(DrawableRuleset<TObject> drawableRuleset)
+@@ -72,11 +93,11 @@ public void ApplyToDrawableRuleset(DrawableRuleset<TObject> drawableRuleset)
+                 // Importantly, this is added to FrameStableComponents and not Overlays as the latter would cause it to be self-muted by the mod's volume adjustment.
+                 drawableRuleset.FrameStableComponents.Add(metronomeBeat = new MetronomeBeat(drawableRuleset.Beatmap.HitObjects.First().StartTime));
+ 
+-                metronomeBeat.AddAdjustment(AdjustableProperty.Volume, metronomeVolumeAdjust);
++                metronomeBeat.AddAdjustment(AdjustableProperty.Volume, appliedMetronomeVolume);
+             }
+ 
+             if (AffectsHitSounds.Value)
+-                drawableRuleset.Audio.AddAdjustment(AdjustableProperty.Volume, mainVolumeAdjust);
++                drawableRuleset.Audio.AddAdjustment(AdjustableProperty.Volume, appliedMainVolume);
+         }
+ 
+         public void ApplyToScoreProcessor(ScoreProcessor scoreProcessor)
+diff --git a/osu.Game/Rulesets/Mods/ModNightcore.cs b/osu.Game/Rulesets/Mods/ModNightcore.cs
+index e1421880ae..49a6eefc26 100644
+--- a/osu.Game/Rulesets/Mods/ModNightcore.cs
++++ b/osu.Game/Rulesets/Mods/ModNightcore.cs
+@@ -62,13 +62,22 @@ public override void ApplyToTrack(IAdjustableAudioComponent track)
+     public abstract partial class ModNightcore<TObject> : ModNightcore, IApplicableToDrawableRuleset<TObject>
+         where TObject : HitObject
+     {
++        private NightcoreBeatContainer? beatContainer;
++
+         public void ApplyToDrawableRuleset(DrawableRuleset<TObject> drawableRuleset)
+         {
+             // from stable:
+             // > (in a perfect world) tick rates other than 2 imply there isn't a regular offbeat, so offbeat hats would stand out.
+             // > only enable them if tick rate is a multiple of 2.
+             bool playHats = Precision.AlmostEquals(drawableRuleset.Beatmap.Difficulty.SliderTickRate % 2, 0);
+-            drawableRuleset.Overlays.Add(new NightcoreBeatContainer(playHats));
++            drawableRuleset.Overlays.Add(beatContainer = new NightcoreBeatContainer(playHats));
++        }
++
++        public override void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++            // Patchsu: the track's speed / pitch is handled by the replay player; the drum beat is ours to silence.
++            if (beatContainer != null)
++                beatContainer.Silenced = !enabled;
+         }
+ 
+         public partial class NightcoreBeatContainer : BeatSyncedContainer
+@@ -83,6 +92,11 @@ public partial class NightcoreBeatContainer : BeatSyncedContainer
+ 
+             private readonly bool playHats;
+ 
++            /// <summary>
++            /// Patchsu: when set, no beat samples are played (used when Nightcore is switched off while watching a replay).
++            /// </summary>
++            public bool Silenced { get; set; }
++
+             public NightcoreBeatContainer(bool playHats = true)
+             {
+                 this.playHats = playHats;
+@@ -132,6 +146,9 @@ private void playBeatFor(int beatIndex, int segmentLength, TimingControlPoint ti
+ 
+                 lastBeat = beatIndex;
+ 
++                if (Silenced)
++                    return;
++
+                 int beatInSegment = beatIndex % segmentLength;
+ 
+                 if (beatInSegment == 0)
+diff --git a/osu.Game/Rulesets/Mods/ModRateAdjust.cs b/osu.Game/Rulesets/Mods/ModRateAdjust.cs
+index 49bdd93bc6..96e9b7f224 100644
+--- a/osu.Game/Rulesets/Mods/ModRateAdjust.cs
++++ b/osu.Game/Rulesets/Mods/ModRateAdjust.cs
+@@ -9,7 +9,7 @@
+ 
+ namespace osu.Game.Rulesets.Mods
+ {
+-    public abstract class ModRateAdjust : Mod, IApplicableToRate
++    public abstract class ModRateAdjust : Mod, IApplicableToRate, IToggleableInReplay
+     {
+         public sealed override bool ValidForFreestyleAsRequiredMod => true;
+         public sealed override bool ValidForMultiplayerAsFreeMod => false;
+@@ -25,6 +25,13 @@ public virtual void ApplyToSample(IAdjustableAudioComponent sample)
+ 
+         public double ApplyToRate(double time, double rate) => rate * SpeedChange.Value;
+ 
++        /// <summary>
++        /// Patchsu: the speed / pitch change on the track is cancelled by the replay player itself; override to switch off anything else (e.g. extra sounds).
++        /// </summary>
++        public virtual void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++        }
++
+         public override Type[] IncompatibleMods => new[] { typeof(ModTimeRamp), typeof(ModAdaptiveSpeed), typeof(ModRateAdjust) };
+ 
+         public override IEnumerable<(LocalisableString setting, LocalisableString value)> SettingDescription
+diff --git a/osu.Game/Rulesets/Mods/ModTimeRamp.cs b/osu.Game/Rulesets/Mods/ModTimeRamp.cs
+index 3462b9f560..2086a7c2f1 100644
+--- a/osu.Game/Rulesets/Mods/ModTimeRamp.cs
++++ b/osu.Game/Rulesets/Mods/ModTimeRamp.cs
+@@ -14,7 +14,7 @@
+ 
+ namespace osu.Game.Rulesets.Mods
+ {
+-    public abstract class ModTimeRamp : Mod, IUpdatableByPlayfield, IApplicableToBeatmap, IApplicableToRate
++    public abstract class ModTimeRamp : Mod, IUpdatableByPlayfield, IApplicableToBeatmap, IApplicableToRate, IToggleableInReplay
+     {
+         /// <summary>
+         /// The point in the beatmap at which the final ramping rate should be reached.
+@@ -106,5 +106,12 @@ public virtual void Update(Playfield playfield)
+         /// Adjust the rate along the specified ramp.
+         /// </summary>
+         private void applyRateAdjustment(double time) => SpeedChange.Value = ApplyToRate(time);
++
++        /// <summary>
++        /// Patchsu: nothing to do here, the replay player cancels the speed ramp on the track itself.
++        /// </summary>
++        public void SetReplayEffectsEnabled(bool enabled, ReplayModToggleContext context)
++        {
++        }
+     }
+ }
+diff --git a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
+index 2e3619ec63..656fe5cab1 100644
+--- a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
++++ b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
+@@ -48,6 +48,19 @@ public abstract class ModWithVisibilityAdjustment : Mod, IReadFromConfig, IAppli
+         /// <param name="state">The state of the hitobject.</param>
+         protected abstract void ApplyNormalVisibilityState(DrawableHitObject hitObject, ArmedState state);
+ 
++        /// <summary>
++        /// Patchsu: whether the visibility adjustments are applied. Only ever false while the mod is switched off in a replay.
++        /// </summary>
++        protected bool VisibilityAdjustmentsEnabled { get; set; } = true;
++
++        /// <summary>
++        /// Patchsu: applied instead of the visibility adjustments while <see cref="VisibilityAdjustmentsEnabled"/> is false.
++        /// Override to undo changes that aren't transforms (transforms are reset with every state update anyway).
++        /// </summary>
++        protected virtual void ApplyUnadjustedVisibilityState(DrawableHitObject hitObject, ArmedState state)
++        {
++        }
++
+         public virtual void ReadFromConfig(OsuConfigManager config)
+         {
+             config.BindWith(OsuSetting.IncreaseFirstObjectVisibility, IncreaseFirstObjectVisibility);
+@@ -77,6 +90,12 @@ public virtual void ApplyToDrawableHitObject(DrawableHitObject dho)
+         {
+             dho.ApplyCustomUpdateState += (o, state) =>
+             {
++                if (!VisibilityAdjustmentsEnabled)
++                {
++                    ApplyUnadjustedVisibilityState(o, state);
++                    return;
++                }
++
+                 // Increased visibility is applied to the entire first object, including all of its nested hitobjects.
+                 if (IncreaseFirstObjectVisibility.Value && isObjectEqualToOrNestedIn(o.HitObject, FirstObject))
+                     ApplyIncreasedVisibilityState(o, state);
+diff --git a/osu.Game/Screens/Play/HUD/ModDisplay.cs b/osu.Game/Screens/Play/HUD/ModDisplay.cs
+index 986bc525cc..b2192a6593 100644
+--- a/osu.Game/Screens/Play/HUD/ModDisplay.cs
++++ b/osu.Game/Screens/Play/HUD/ModDisplay.cs
+@@ -3,6 +3,7 @@
+ 
+ using System;
+ using System.Collections.Generic;
++using osu.Framework.Allocation;
+ using osu.Framework.Bindables;
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Containers;
+@@ -75,6 +76,10 @@ public FillDirection FillDirection
+ 
+         private readonly FillFlowContainer<ModIcon> iconsContainer;
+ 
++        // Patchsu: present while watching a replay; mods that can be switched off get clickable icons.
++        [Resolved(CanBeNull = true)]
++        private IReplayModEffectToggles? replayModToggles { get; set; }
++
+         public ModDisplay(bool showExtendedInformation = true)
+         {
+             this.showExtendedInformation = showExtendedInformation;
+@@ -101,7 +106,13 @@ private void updateDisplay(ValueChangedEvent<IReadOnlyList<Mod>> mods)
+             iconsContainer.Clear();
+ 
+             foreach (Mod mod in mods.NewValue.AsOrdered())
+-                iconsContainer.Add(new ModIcon(mod, showExtendedInformation: showExtendedInformation) { Scale = new Vector2(MOD_ICON_SCALE) });
++            {
++                var effectsEnabled = replayModToggles?.GetEffectsEnabled(mod);
++
++                iconsContainer.Add(effectsEnabled != null
++                    ? new ReplayToggleableModIcon(mod, effectsEnabled, showExtendedInformation) { Scale = new Vector2(MOD_ICON_SCALE) }
++                    : new ModIcon(mod, showExtendedInformation: showExtendedInformation) { Scale = new Vector2(MOD_ICON_SCALE) });
++            }
+         }
+ 
+         private void updateExpansionMode(double duration = 500)
+diff --git a/osu.Game/Screens/Play/MasterGameplayClockContainer.cs b/osu.Game/Screens/Play/MasterGameplayClockContainer.cs
+index c9db6009d0..4a225b66c1 100644
+--- a/osu.Game/Screens/Play/MasterGameplayClockContainer.cs
++++ b/osu.Game/Screens/Play/MasterGameplayClockContainer.cs
+@@ -40,6 +40,15 @@ public partial class MasterGameplayClockContainer : GameplayClockContainer, IBea
+             Precision = 0.01,
+         };
+ 
++        /// <summary>
++        /// Extra adjustments applied to the audible track only, never to <see cref="GameplayClockContainer.AdjustmentsFromMods"/>.
++        /// Like <see cref="UserPlaybackRate"/>, these change how fast the replay plays, but not the gameplay rate that judgements use.
++        /// </summary>
++        /// <remarks>
++        /// Patchsu: used by <see cref="ReplayPlayer"/> to cancel the track effects of mods switched off while watching.
++        /// </remarks>
++        public readonly AudioAdjustments ReplayTrackAdjustments = new AudioAdjustments();
++
+         /// <summary>
+         /// Whether the audio playback rate should be validated.
+         /// Mostly disabled for tests.
+@@ -208,6 +217,7 @@ private void addAdjustmentsToTrack()
+ 
+             track.BindAdjustments(AdjustmentsFromMods);
+             track.AddAdjustment(AdjustableProperty.Frequency, UserPlaybackRate);
++            track.BindAdjustments(ReplayTrackAdjustments);
+ 
+             speedAdjustmentsApplied = true;
+         }
+@@ -219,6 +229,7 @@ private void removeAdjustmentsFromTrack()
+ 
+             track.UnbindAdjustments(AdjustmentsFromMods);
+             track.RemoveAdjustment(AdjustableProperty.Frequency, UserPlaybackRate);
++            track.UnbindAdjustments(ReplayTrackAdjustments);
+ 
+             speedAdjustmentsApplied = false;
+         }
+diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
+index 084401c5dd..a7335fd024 100644
+--- a/osu.Game/Screens/Play/Player.cs
++++ b/osu.Game/Screens/Play/Player.cs
+@@ -1154,7 +1154,7 @@ public override void OnEntering(ScreenTransitionEvent e)
+                 mod.ApplyToHUD(HUDOverlay);
+ 
+             foreach (var mod in GameplayState.Mods.OfType<IApplicableToTrack>())
+-                mod.ApplyToTrack(GameplayClockContainer.AdjustmentsFromMods);
++                ApplyModToTrack(mod);
+ 
+             updateGameplayState();
+ 
+@@ -1164,6 +1164,15 @@ public override void OnEntering(ScreenTransitionEvent e)
+             OnGameplayStarted?.Invoke();
+         }
+ 
++        /// <summary>
++        /// Applies a mod's track adjustments (speed, pitch, volume) for gameplay.
++        /// </summary>
++        /// <remarks>
++        /// Patchsu: <see cref="ReplayPlayer"/> overrides this to keep each mod's adjustments separate,
++        /// so a mod's effect on the track can be switched off while watching.
++        /// </remarks>
++        protected virtual void ApplyModToTrack(IApplicableToTrack mod) => mod.ApplyToTrack(GameplayClockContainer.AdjustmentsFromMods);
++
+         /// <summary>
+         /// Called to trigger the starting of the gameplay clock and underlying gameplay.
+         /// This will be called on entering the player screen once. A derived class may block the first call to this to delay the start of gameplay.
+diff --git a/osu.Game/Screens/Play/ReplayPlayer.cs b/osu.Game/Screens/Play/ReplayPlayer.cs
+index b2c4dc02a7..77736b0af8 100644
+--- a/osu.Game/Screens/Play/ReplayPlayer.cs
++++ b/osu.Game/Screens/Play/ReplayPlayer.cs
+@@ -6,6 +6,8 @@
+ using System.Linq;
+ using System.Threading.Tasks;
+ using osu.Framework.Allocation;
++using osu.Framework.Audio;
++using osu.Framework.Bindables;
+ using osu.Framework.Graphics;
+ using osu.Framework.Input.Bindings;
+ using osu.Framework.Input.Events;
+@@ -16,6 +18,7 @@
+ using osu.Game.Graphics.Containers;
+ using osu.Game.Input.Bindings;
+ using osu.Game.Rulesets.Mods;
++using osu.Game.Rulesets.Objects.Drawables;
+ using osu.Game.Scoring;
+ using osu.Game.Screens.Play.HUD;
+ using osu.Game.Screens.Play.Leaderboards;
+@@ -28,7 +31,8 @@
+ namespace osu.Game.Screens.Play
+ {
+     [Cached]
+-    public partial class ReplayPlayer : Player, IKeyBindingHandler<GlobalAction>
++    [Cached(typeof(IReplayModEffectToggles))]
++    public partial class ReplayPlayer : Player, IKeyBindingHandler<GlobalAction>, IReplayModEffectToggles
+     {
+         public const double BASE_SEEK_AMOUNT = 1000;
+ 
+@@ -52,6 +56,21 @@ public partial class ReplayPlayer : Player, IKeyBindingHandler<GlobalAction>
+ 
+         public ReplayOverlay ReplayOverlay { get; private set; } = null!;
+ 
++        // Patchsu: mods whose effects the viewer switched off (see IToggleableInReplay).
++        private readonly HashSet<Mod> modsWithEffectsOff = new HashSet<Mod>();
++
++        // Patchsu: the on/off state of each toggleable mod, shared by the settings checkboxes and the mod icons.
++        private readonly Dictionary<Mod, BindableBool> modEffectToggles = new Dictionary<Mod, BindableBool>();
++
++        // Patchsu: each toggleable mod's own track adjustments (all still bound into AdjustmentsFromMods, which judgements use).
++        private readonly Dictionary<Mod, AudioAdjustments> modTrackAdjustments = new Dictionary<Mod, AudioAdjustments>();
++
++        // Patchsu: cancels the speed / pitch of switched-off mods on the audible track only.
++        private readonly BindableDouble trackTempoCompensation = new BindableDouble(1);
++        private readonly BindableDouble trackFrequencyCompensation = new BindableDouble(1);
++
++        private ReplayModToggleContext? modToggleContext;
++
+         protected override bool CheckModsAllowFailure()
+         {
+             // autoplay should be able to fail if the beatmap is not humanly beatable
+@@ -108,6 +127,8 @@ private void load(OsuConfigManager config)
+ 
+             ReplayOverlay.Settings.AddAtStart(playbackSettings);
+ 
++            loadModToggles();
++
+             OsuTextFlowContainer message = new OsuTextFlowContainer(cp => cp.Font = OsuFont.Style.Body) { AutoSizeAxes = Axes.Both };
+             message.AddText("Watching ");
+             message.AddText(Score.ScoreInfo.User.Username, s => s.Font = s.Font.With(weight: FontWeight.SemiBold));
+@@ -146,6 +167,117 @@ private void load(OsuConfigManager config)
+             config.BindWith(OsuSetting.BeatmapHitsounds, rulesetSkinProvider.BeatmapHitsounds);
+         }
+ 
++        #region Patchsu: switching mod effects off while watching
++
++        private void loadModToggles()
++        {
++            var toggleableMods = GameplayState.Mods.Where(m => m is IToggleableInReplay).ToArray();
++
++            if (toggleableMods.Length == 0)
++                return;
++
++            if (GameplayClockContainer is MasterGameplayClockContainer master)
++            {
++                master.ReplayTrackAdjustments.AddAdjustment(AdjustableProperty.Tempo, trackTempoCompensation);
++                master.ReplayTrackAdjustments.AddAdjustment(AdjustableProperty.Frequency, trackFrequencyCompensation);
++            }
++
++            modToggleContext = new ReplayModToggleContext
++            {
++                DrawableRuleset = DrawableRuleset,
++                PlayableBeatmap = GameplayState.Beatmap,
++                Mods = GameplayState.Mods,
++                IsEnabled = mod => !modsWithEffectsOff.Contains(mod),
++                CreatePlayableBeatmap = mods => Beatmap.Value.GetPlayableBeatmap(GameplayState.Ruleset.RulesetInfo, mods.Select(m => m.DeepClone()).ToArray()),
++            };
++
++            foreach (var mod in toggleableMods)
++            {
++                var toggle = new BindableBool(true);
++                toggle.BindValueChanged(e => setModEffectsEnabled(mod, e.NewValue));
++                modEffectToggles[mod] = toggle;
++            }
++
++            ReplayOverlay.Settings.Add(new ReplayModSettings(modEffectToggles.Select(kv => (kv.Key, kv.Value)).ToArray()));
++        }
++
++        public BindableBool? GetEffectsEnabled(Mod mod)
++        {
++            if (modEffectToggles.TryGetValue(mod, out var toggle))
++                return toggle;
++
++            // e.g. the skin's mod display shows the global mod selection, which holds different instances of the same mods.
++            return modEffectToggles.FirstOrDefault(kv => kv.Key.GetType() == mod.GetType()).Value;
++        }
++
++        protected override void ApplyModToTrack(IApplicableToTrack mod)
++        {
++            if (mod is not (Mod gameplayMod and IToggleableInReplay))
++            {
++                base.ApplyModToTrack(mod);
++                return;
++            }
++
++            // Keep this mod's adjustments separate, so they can be cancelled on the track while the mod is switched off.
++            // They still go into AdjustmentsFromMods as usual: the gameplay rate (spinners, hit timing statistics) never changes.
++            var adjustments = new AudioAdjustments();
++            mod.ApplyToTrack(adjustments);
++            GameplayClockContainer.AdjustmentsFromMods.BindAdjustments(adjustments);
++            modTrackAdjustments[gameplayMod] = adjustments;
++        }
++
++        private void setModEffectsEnabled(Mod mod, bool enabled)
++        {
++            if (modToggleContext == null || !(enabled ? modsWithEffectsOff.Remove(mod) : modsWithEffectsOff.Add(mod)))
++                return;
++
++            ((IToggleableInReplay)mod).SetReplayEffectsEnabled(enabled, modToggleContext);
++            updateTrackCompensation();
++
++            // re-run the state transforms of everything on screen, so visibility changes apply immediately.
++            foreach (var drawableObject in DrawableRuleset.Playfield.AllHitObjects)
++                refreshStateTransforms(drawableObject);
++
++            static void refreshStateTransforms(DrawableHitObject drawableObject)
++            {
++                drawableObject.RefreshStateTransforms();
++
++                foreach (var nested in drawableObject.NestedHitObjects)
++                    refreshStateTransforms(nested);
++            }
++        }
++
++        private void updateTrackCompensation()
++        {
++            double tempo = 1;
++            double frequency = 1;
++
++            foreach (var (mod, adjustments) in modTrackAdjustments)
++            {
++                if (!modsWithEffectsOff.Contains(mod))
++                    continue;
++
++                if (adjustments.AggregateTempo.Value > 0)
++                    tempo /= adjustments.AggregateTempo.Value;
++                if (adjustments.AggregateFrequency.Value > 0)
++                    frequency /= adjustments.AggregateFrequency.Value;
++            }
++
++            trackTempoCompensation.Value = tempo;
++            trackFrequencyCompensation.Value = frequency;
++        }
++
++        protected override void Update()
++        {
++            base.Update();
++
++            // some mods change speed over time (Wind Up / Wind Down).
++            if (modsWithEffectsOff.Count > 0)
++                updateTrackCompensation();
++        }
++
++        #endregion
++
+         protected override void PrepareReplay()
+         {
+             DrawableRuleset?.SetReplayScore(Score);

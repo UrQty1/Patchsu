@@ -1,5 +1,5 @@
 {
-  "minCli": "1.0",
+  "minCli": "1.5",
   "osuCommit": "8cb6e6e68db6ad3387004c004ed2eb5f9728be37",
   "osuBase": "2026.1117.0+6",
   "osuRepo": "https://github.com/ppy/osu",
@@ -7,108 +7,154 @@
   "patches": [
     {
       "id": "0001",
-      "file": "0001-Offline-Fix.patch",
+      "dir": "0001-Offline-Fix",
       "name": "Offline fix",
       "required": true,
       "needs": [],
       "description": "Turns off everything but Beatmap downloads; metadata updates; leaderboards; profile lookups and replay downloads. Every other patch builds on top of this one."
     },
     {
+      "id": "0001a",
+      "dir": "0001a-Patchsu-Hooks",
+      "name": "Patchsu hooks",
+      "needs": [
+        "0001"
+      ],
+      "description": "Shared Patchsu hooks: Settings -> Patchsu tab, PatchsuSettings.json, green MenuItemType.Positive, custom OsuMenuItem colour, build info footer, skin editor component groups, one-way mod compatibility, IAppliesBeforeMods/IAppliesAfterMods ordering, INoPerformanceMod plumbing, GetExtraSystemMods, seeded-mod star rating sync, PlayerLoader mod preparation hook, shared custom mod setting preview tooltips, and beatmap-variant/mod plumbing."
+    },
+    {
       "id": "0002",
-      "file": "0002-Local-Profiles.patch",
+      "dir": "0002-Local-Profiles",
       "name": "Local profiles",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "A fully local, overengineered profile page. I really recommend to try it if you also do content!"
     },
     {
       "id": "0002b",
-      "file": "0002b-P2P-Multiplayer.patch",
+      "dir": "0002b-P2P-Multiplayer",
       "name": "P2P multiplayer",
-      "needs": ["0002"],
+      "needs": [
+        "0002"
+      ],
       "description": "Very early test: Play -> multi opens a P2P lobby. Share an 8 symbol code to let others on your network join; they float around your avatar. No gameplay yet."
     },
     {
       "id": "0003",
-      "file": "0003-Interface-Adjustments.patch",
+      "dir": "0003-Interface-Adjustments",
       "name": "Interface adjustments",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "Various small UI tweaks that should be in base lazer, but not yet. Check GitHub for every change"
     },
     {
       "id": "0003b",
-      "file": "0003b-Search-Adjustments.patch",
+      "dir": "0003b-Search-Adjustments",
       "name": "Search adjustments",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "Search keywords for your own local plays: scorewithmod= (also scoreswithmod= / playwithmod=) shows only beatmaps you have a play on with the given mods, and playdate= (also scoredate= / datescore=) with < > = filters by when the play was set, e.g. playdate<=180d or playdate>4w. Both together match the same play. Uses the scores osu! already keeps, nothing new is stored."
     },
     {
       "id": "0004",
-      "file": "0004-Pause-PP-Penalty.patch",
+      "dir": "0004-Pause-PP-Penalty",
       "name": "Pause PP penalty",
-      "needs": ["0002"],
-      "description": "Optional PP reduction for pausing (7% per pause, from Torii by ShikkesoraSIM), on every map. Pauses before the first object, in breaks or after the last object are free. Settings > Patchsu > Patch 4. Adds a pause counter skin component."
+      "needs": [
+        "0002"
+      ],
+      "description": "Optional PP reduction for pausing (7% per pause, from Ritsu), on every map. Pauses before the first object, in breaks or after the last object are free. Settings > Patchsu > Patch 4. Adds a pause counter skin component."
     },
     {
       "id": "0005",
-      "file": "0005-Replay-Toggles.patch",
+      "dir": "0005-Replay-Toggles",
       "name": "Replay toggles",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "Turn visual and pitch mods on and off while watching a replay."
     },
     {
       "id": "0006",
-      "file": "0006-PP-Simulation.patch",
+      "dir": "0006-PP-Simulation",
       "name": "PP simulation",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "A results-style panel where you can simulate scores directly in-game (osu!std only ruleset for now)."
     },
     {
       "id": "0007",
-      "file": "0007-PP-Aware-Carousel.patch",
+      "dir": "0007-PP-Aware-Carousel",
       "name": "PP aware beatmap carousel",
-      "needs": ["0001"],
-      "description": "Ritsu feature ported to clean lazer instead of depending on Torii. Right-click on \"Show converts\"."
+      "needs": [
+        "0001a"
+      ],
+      "description": "Ritsu feature ported to clean lazer. Right-click on \"Show converts\"."
     },
     {
       "id": "0008",
-      "file": "0008-Mod-Compatability.patch",
+      "dir": "0008-Mod-Compatability",
       "name": "Return mod compatability",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "Settings → Patchsu → Patch 8. Hard Rock + Mirror for now."
     },
     {
       "id": "0009",
-      "file": "0009-No-Fail-Disable.patch",
+      "dir": "0009-No-Fail-Disable",
       "name": "No Fail disabling",
-      "needs": ["0002"],
+      "needs": [
+        "0002"
+      ],
       "description": "Settings → Patchsu → Patch 9. Also an option to remove No Fail score reduction."
     },
     {
       "id": "0010",
-      "file": "0010-Collection-Folders.patch",
+      "dir": "0010-Collection-Folders",
       "name": "Collection folders",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "Sub-collections: a collection named \"Parent/Child\" sits inside \"Parent\". Nested submenus in beatmap menus, a tree in Manage collections with right-click merge, and hold right-click to drag a collection to merge or move it."
     },
     {
+      "id": "0011",
+      "dir": "0011-Practice-Mode",
+      "name": "Practice mode",
+      "needs": [
+        "0001a"
+      ],
+      "description": "In-game Practice mode (osu!std): open Practice from Song Select beatmap options to loop one or more sections of a beatmap with crossfaded audio, strain timeline, live preview, Save as beatmap (.osz), and isolated Practice scores."
+    },
+    {
       "id": "0500",
-      "file": "0500-Ritsu-Mods.patch",
+      "dir": "0500-Ritsu-Mods",
       "name": "Ritsu mods",
-      "needs": ["0001"],
-      "description": "Mods from Ritsu by Azury. One Eye, Decoy Circles and Metronome can be switched off in replays."
+      "needs": [
+        "0001a"
+      ],
+      "description": "Mods from Ritsu by Azury. One Eye, Decoy Circles, Metronome, Hit Sounder and Pitch Adjust can be switched off in replays."
     },
     {
       "id": "0501",
-      "file": "0501-Torii-Mods.patch",
-      "name": "Torii mods",
-      "needs": ["0001"],
-      "description": "Mods from Torii by ShikkesoraSIM. Hit Sounder and Pitch Adjust, both can be switched off in replays."
+      "dir": "0501-Random-V2",
+      "name": "Random V2",
+      "needs": [
+        "0001a"
+      ],
+      "description": "RandomV2 conversion mod (separated from Ritsu mods, 0.7x score multiplier) with literal shaped streams, burst spacing, equalized spacing and per note type previews."
     },
     {
       "id": "0502",
-      "file": "0502-McOsu-Mods.patch",
+      "dir": "0502-McOsu-Mods",
       "name": "McOsu mods",
-      "needs": ["0001"],
+      "needs": [
+        "0001a"
+      ],
       "description": "Mods from McOsu. Mafham and Click Control (Jigsaw 1). Both are osu!std ruleset only for now."
     }
   ],
@@ -116,11 +162,18 @@
     {
       "name": "Vanilla+",
       "description": "Close to vanilla: UI tweaks, play-mod search, replay mod toggles, PP simulation, perfect-play PP sorting, collection folders.",
-      "patches": ["0003", "0003b", "0005", "0006", "0007", "0010"]
+      "patches": [
+        "0003",
+        "0003b",
+        "0005",
+        "0006",
+        "0007",
+        "0010"
+      ]
     },
     {
       "name": "Patchsu",
-      "description": "Every patch: Vanilla+ plus local profiles, the Ritsu, Torii and McOsu mods, mod compatibility, PP options and collection folders.",
+      "description": "Every patch: Vanilla+ plus local profiles, the Ritsu and McOsu mods, mod compatibility, PP options and collection folders.",
       "patches": "*"
     }
   ]

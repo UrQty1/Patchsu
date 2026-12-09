@@ -1,0 +1,22 @@
+# Keep consistent LF line endings across OSes so patch hashes and git apply behave identically everywhere.
+Patchsu/patches/**/files/**/*.cs text diff=csharp eol=lf
+Patchsu/patches/**/files/**/*.csproj text eol=lf
+Patchsu/patches/**/files/**/*.props text eol=lf
+Patchsu/patches/**/files/**/*.targets text eol=lf
+Patchsu/patches/**/files/**/*.json text eol=lf
+Patchsu/patches/**/files/**/*.md text eol=lf
+Patchsu/patches/**/files/**/*.txt text eol=lf
+Patchsu/patches/**/files/**/*.xml text eol=lf
+Patchsu/patches/**/tests/**/*.cs text diff=csharp eol=lf
+Patchsu/patches/**/tests/**/*.csproj text eol=lf
+Patchsu/patches/**/edits.patch text eol=lf
+Patchsu/patches/patches.meta.json text eol=lf
+
+# Binary assets inside patch overlays
+Patchsu/patches/**/files/**/*.png binary
+Patchsu/patches/**/files/**/*.ico binary
+Patchsu/patches/**/files/**/*.ttf binary
+Patchsu/patches/**/files/**/*.otf binary
+Patchsu/patches/**/files/**/*.wav binary
+Patchsu/patches/**/files/**/*.mp3 binary
+Patchsu/patches/**/files/**/*.ogg binary

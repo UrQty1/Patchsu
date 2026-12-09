@@ -1,0 +1,45 @@
+Patchsu patch 2b (optional, very early test): P2P multiplayer lobby, LAN only for now.
+
+Needs 0002 (applies to plain osu!lazer 8cb6e6e68d + 0001 + 0002).
+
+- Main menu -> Play -> "multi" opens Multiplayer · P2P (0001 removed the online multiplayer buttons).
+- Entering the screen opens a lobby on this machine (TCP port 13381). "Create Code" shows its 8 symbol code
+  (XXXX-XXXX, the machine's local IPv4 address with a checksum) and copies it; "Connect via Code" joins someone else's lobby.
+- Everyone else in the lobby floats around your own avatar, moving like the avatars in ranked play's queue.
+  Local profiles send their profile picture (at most 512 KB); online accounts show their osu! avatar.
+- No gameplay yet: this only tests connecting. Both players have to be on the same network (or VPN).
+- No new dependencies (plain .NET sockets, Newtonsoft.Json from osu!).
+
+diff --git a/osu.Game/Screens/Menu/ButtonSystem.cs b/osu.Game/Screens/Menu/ButtonSystem.cs
+index 3f299228b1..a0107ed844 100644
+--- a/osu.Game/Screens/Menu/ButtonSystem.cs
++++ b/osu.Game/Screens/Menu/ButtonSystem.cs
+@@ -47,6 +47,7 @@ public partial class ButtonSystem : Container, IStateful<ButtonSystemState>, IKe
+         public Action? OnSolo;
+         public Action? OnSettings;
+         public Action? OnMultiplayer;
++        public Action? OnP2PMultiplayer;
+         public Action? OnQuickPlay;
+         public Action? OnRankedPlay;
+         public Action? OnPlaylists;
+@@ -154,6 +155,8 @@ private void load(AudioManager audio, IdleTracker? idleTracker, GameHost host)
+                 Padding = new MarginPadding { Left = WEDGE_WIDTH },
+             });
+             // Patched: multiplayer, ranked play, playlists and daily challenge are stripped.
++            // Patchsu: P2P multiplayer in their place.
++            buttonsPlay.Add(new MainMenuButton(ButtonSystemStrings.Multi, @"button-default-select", OsuIcon.Online, new Color4(94, 63, 186, 255), (_, _) => OnP2PMultiplayer?.Invoke(), Key.M));
+             buttonsPlay.ForEach(b => b.VisibleState = ButtonSystemState.Play);
+ 
+             buttonsMulti.Add(new MainMenuButton(ButtonSystemStrings.Lounge, @"button-default-select", FontAwesome.Solid.Couch, new Color4(94, 63, 186, 255), onMultiplayer, Key.L, Key.M)
+diff --git a/osu.Game/Screens/Menu/MainMenu.cs b/osu.Game/Screens/Menu/MainMenu.cs
+index 24d3d71292..d0c9885320 100644
+--- a/osu.Game/Screens/Menu/MainMenu.cs
++++ b/osu.Game/Screens/Menu/MainMenu.cs
+@@ -160,6 +160,7 @@ private void load(BeatmapListingOverlay beatmapListing, SettingsOverlay settings
+                             },
+                             OnSolo = loadSongSelect,
+                             OnMultiplayer = () => this.Push(new Multiplayer()),
++                            OnP2PMultiplayer = () => this.Push(new osu.Game.Screens.OnlinePlay.P2P.P2PScreen()),
+                             OnQuickPlay = loadQuickPlay,
+                             OnRankedPlay = loadRankedPlay,
+                             OnPlaylists = () => this.Push(new Playlists()),
