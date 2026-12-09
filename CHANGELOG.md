@@ -10,7 +10,7 @@ Changelog go in patch numerical order, so 0001 will be first and 1000 will be la
 
 #### 8 December · 3 changes
 - Shared hooks for mods that never give PP (Practice), so they are left out of PP, local profiles, PP simulation and PP sorting even in builds without Practice mode (0001a, 0002, 0003, 0006, 0007, 0009)
-- **New Patch**. Practice mode (osu!std). Song Select options > Practice: loop up to 8 parts of a map with crossfaded audio, strain graph, live preview, "Save as beatmap" (.osz), and separate Practice scores with their own score system and `P` rank badge. Not in Vanilla+ preset (0011)
+- **New Patch**. Practice mode (osu!std for now). Song Select options > Practice: loop up to 8 parts of a map with crossfaded audio, strain graph, live preview, "Save as beatmap", and separate Practice scores with their own score system and `P` rank badge. Not in Vanilla+ preset... yet (0011)
 
 Patchsu-CLI and releases
 - Patchsu-CLI 1.5, comes with all 17 patches built in. Releases now also have ready to launch builds made by GitHub Actions: Linux `.AppImage`, Windows portable `.exe` and macOS `.dmg` (`osx-arm64` and `osx-x64`)

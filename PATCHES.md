@@ -17,13 +17,13 @@ This patch created to specifically hook other patches onto as its name suggest. 
 - Adds 2 new colors for tooltips and popups. This differs from original osu!lazer, but this is smallest addition possible to make everything look neat
 - Adds a hook that other custom mods can latch onto to be interchangable with unavailable ones. Matches default lazer behaviour
 - Settings > Patchsu tab with one "Patch N." section per patch, every setting is saved in one file `patchsu-osu/PatchsuSettings.json` in your osu! folder
-- Hover tooltips with little pictures for custom mod settings, so you can see what Burst size / Spacing / etc. do before playing. Looks the same as lazer mod tooltips
+- Hover tooltips with little pictures for custom mod settings. Tried to make them look the same as lazer mod tooltips
 - Mods can prepare heavy stuff while the loading screen is up (Mafham uses it), instead of lagging when map starts
 - Mods with random seed show the star rating of the exact map you play
 - Fixed order in which custom mods are applied to the map, so more mods can be combined without breaking each other
 
 # Patch 0002. Local profiles
-This is a massive one. Literally, it has 16k lines of code in it at the time of writing.
+This is a massive one. Literally, insane amount of features.
 
 ## Features
 - Local profiles with options to create profiles based on mod rules, as well as:
@@ -44,10 +44,10 @@ This is a massive one. Literally, it has 16k lines of code in it at the time of 
 
 ^ - if you have scores under same name in database (locally) as your local profile, game will suggest you to sync every single one of them to your profile. Changing your name/pfp/flag will reflect on local leaderboards as well if you sync them. Deleting your profile WITH scores that were synced WOULD NOT delete scores from database. They are kept as a separate connection and Patchsu gives them back to the player ID they belonged to before
 
-^^ - Require API key for users other than the one you login with. You can fetch ONCE per 10 minutes with a rate limit of 1 request per second, complying with osu!API rules.
+~~^^ - Require API key for users other than the one you login with. You can fetch ONCE per 10 minutes with a rate limit of 1 request per second, complying with osu!API rules.~~ Due to recent change on osu!web, this feature is removed and dropped, only account you login with is supported. Please read [this](https://github.com/ppy/osu-web/commit/229dc8f6fa66b08f459d3651bb8df3358773405b)
 
-This is a massive .patch file on top of basic osu!lazer profile and database system that allow you to do basically whatever you want locally, count anything you want towards PP as well as create some challanges for yourself... *ahem* youtubers *ahem*...
-I know the implementation itself might look a bit dry, but this is the best I could think of reusing same assets osu! already provides to not create something new, or something that looks vibecoded.
+This is a massive patch on top of basic osu!lazer profile and database system that allow you to do basically whatever you want locally, count anything you want towards PP as well as create some challanges for yourself... *ahem* youtubers *ahem*...
+I know the implementation itself might look a bit dry, but this is the best I could think of reusing same assets osu! already provides to not create something new/bad looking, or something that looks vibecoded.
 
 # Patch 0003 and 0003b. Interface improvements
 Lazer doesn't have a few basic features people actually want that I saw on GitHub discussions, so I added a few I read and could think of. They are split because 0003b feels kinda big for database and lookups imo, so I decided to split them just in case
@@ -133,7 +133,7 @@ Lazer limits mods that can be combined with each other for various reasons, but 
 - Allow Hard Rock and Mirror to be combined again
 
 # Patch 0009. No-fail PP and Score Multiplier reduction remove (Require 0002)
-I like play with NF. I don't like how missing 1 time basically halves my PP on hard maps and I don't like that if I FC I get 0.52x score multiplier despite it being actual FC. This is local profile / cosmetic only change. Your scores stays intact whenever this applied. This will touch PP in-game simulation as well
+I like play with NF. I don't like how missing 1 time basically halves my PP on hard maps and I don't like that if I FC I get 0.52x score multiplier despite it being actual FC. This is local profile / cosmetic only change. Your scores stays intact whenever this applied. This will however touch PP in-game simulation if turned on
 
 ## Features:
 - Settings > Patchsu > Patch 9.
@@ -156,17 +156,19 @@ Remember osu!stable collection view? Think this but inside your lazer collection
 ^ - Whenever you right click on beatmap/mapset, there is a 'Collection' section in the menu, which on hover show all your collections. Initially those menus are not clickable, however with this patch collections that are parents (so they show all subcollections) are clickable.
 
 # Patch 0011. Practice mode
-osu!std only for now. I always wanted to loop hard parts of the map without making separate difficulties in editor, so here it is. Doesn't need local profiles.
+osu!std only for now. Its a massive patch featuring almost Davinci Resolve/Audacity type UI to locally create beatmap loops/custom cuts
 
 ## Features:
 - 'Practice' button in Song Select beatmap options (F3) and RMB menu
-- Strain graph of the whole map where you pick up to 8 parts to practice, each with its own loop count
-- Crossfaded audio between loops with different fade styles, so it doesn't sound cut
-- Live preview of the actual playfield with audio while you set things up
-- "Play intro", "Play gaps between parts" and "Continue after loops" toggles, target length that picks the closest loop count for you
+- Strain graph on timeline to show exactly where is the hardest part (if KIAI doesn't exists)
+- Crossfaded audio between loops with different fade styles
+- Live preview of the actual playfield with audio while you set things up (yes, if you mix cuts it will show how it actually plays in-game)
+- "Play intro", "Play gaps between parts" and "Continue after loops" toggles
+- Up to 8 different segments creation
+- Target length to auto-distribute loops between sections
 - Your setup is saved automatically (for the last 20 beatmaps), undo/redo works
-- "Save as beatmap" exports your practice setup as `.osz`, so you can play it anywhere
-- Practice scores have their own score system and mint `P` rank badge. They are saved separately from normal scores, never count towards PP, local profiles, PP simulation or PP sorting, and vanilla lazer never sees them. RMB on Selected Mods filter in leaderboard > "Show practice scores" to see them, "Use this practice" on a score loads that setup again
+- "Save as beatmap" exports your practice setup as creates a separate beatmap set with [Practice] appended to it with custom rendered audio that include between-fade!
+- Practice scores have their own score system and mint `P` rank badge. They are saved separately from normal scores, never count towards PP, local profiles, PP simulation or PP sorting, and vanilla lazer never sees them. RMB on Selected Mods filter in leaderboard > "Show practice scores". "Use this practice" on a score loads that setup again
 
 # Patch 0500. Mods ported from Ritsu client
 Ritsu is a fork of Torii, which is a fork of osu!lazer with custom patches applied on top, so it's a double-hop to update. Rather, I ported everything over to clean lazer, because I trust peppy more.
@@ -199,9 +201,9 @@ Another mod port, but this time from McOsu! I also got official approval from Mc
 ## Features:
 - Mafham mod. Biggest thing to port out of all tbh...
     - Optimised things as much as possible by culling objects in separate chunks that are drawn static as one object, until ~10 objects, then each one wakes up.
-    Tested on Ryzen 7 5600 + RTX 3060, easily renders 10 minute maps, so for average Mafham enjoyer this should be enough. I will try to optimise it until it can run Unforgiving, but I can't promise anything
-    - Customised culled object brightness from 100%, which is default Mafham, to 10%, which is just fun reading challange :D (called "Not active brightness" in Customise now)
-    - Map pictures are generated on loading screen ("Generating Mafham layer") and cached on disk in `patchsu-osu/mafham-cache/`, so retries and next plays start in about a second. 20 minute maps work fine now
+    Tested on Ryzen 7 5600 + RTX 3060, easily renders 10 minute maps, so for average Mafham enjoyer this should be enough. ~~I will try to optimise it until it can run Unforgiving, but I can't promise anything~~ Unforgiving works now with new cache system :D
+    - Customised culled object brightness from 100%, which is default Mafham, to 10%, which is just fun reading challange :D
+    - Map pictures are generated on loading screen ("Generating Mafham layer") and cached on disk in `patchsu-osu/mafham-cache/`, so retries and next plays start in about a second.
     - Optional approach circle on first object, after breaks and after pause (all off by default)
     - Can be toggled off in replay view to see what you actually missed on
     - Is fully compatable with any other mod besides one that change how approach circle works

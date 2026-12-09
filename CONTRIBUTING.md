@@ -10,7 +10,7 @@ Point your agent at [AGENTS.md](AGENTS.md), it gives them everything they need t
 
 ## Suggesting a feature / reporting a bug
 
-Open an issue if you found something / want to suggest, but don't want to use AI or don't want to write things yourself. If this is an actual problem and/or you are being reasonable, I'll try to implement it ASAP :)
+Open an issue if you found something / want to suggest, but don't want to use AI or don't want to write things yourself. If this is an actual problem and/or you are being reasonable, I'll try to implement/figure it out ASAP :)
 
 For a bug, say which patches (or preset) you built, your OS, and the steps how can I reproduce it. Attach latest `runtime.log` and `performance.log` from the osu! data folder (`~/.local/share/osu/logs` on Linux, `%APPDATA%\osu\logs` on Windows) if the bug is severe and not simple thing.
 
@@ -28,7 +28,7 @@ Since v1.5 a patch is a folder, `Patchsu/patches/<id>-<Name>/`, made against the
 
 - `files/` - new files (C#, images, etc.) as plain files, copied into osu! as they are. Most of the code lives here, so people can read it on GitHub without digging through a diff.
 - `edits.patch` - a small `git diff` of the existing osu!lazer (or earlier patch) files you had to change, with a plain-text header on top.
-- `tests/` - tests for your patch. They never go into the game build.
+- `tests/` - tests for your patch, please write tests that thouroughly test new features, or at least core functionality for performance/edge-cases.
 
 You don't have to put this together by hand, `Patchsu/tools/patchdev.py` (Python 3) does it:
 
