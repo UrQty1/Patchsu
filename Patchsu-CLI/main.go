@@ -548,26 +548,39 @@ func cmdMakeRelease(f *flags) error {
 		return err
 	}
 	defer zf.Close()
-	zw := zip.NewWriter(zf)
-	for _, p := range m.Patches {
-		w, err := zw.Create(p.File)
-		if err != nil {
-			return err
-		}
-		in, err := os.Open(filepath.Join(f.local, p.File))
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(w, in)
-		in.Close()
-		if err != nil {
-			return err
-		}
-	}
-	if err := zw.Close(); err != nil {
+	if err := writePatchesZip(zf, f.local, m); err != nil {
 		return err
 	}
 	say("Wrote %s and %s (%d patches, release %s)", filepath.Join(f.out, release.ManifestAsset),
 		filepath.Join(f.out, release.PatchesAsset), len(m.Patches), f.tag)
 	return nil
+}
+
+// writePatchesZip writes patches.zip: each patch's files (release.PatchFiles: a .patch file, or a patch folder's
+// edits.patch and files/**, never its tests/) at their slash paths in the patches folder dir.
+func writePatchesZip(out io.Writer, dir string, m *manifest.Manifest) error {
+	fsys := os.DirFS(dir)
+	zw := zip.NewWriter(out)
+	for _, p := range m.Patches {
+		files, _, err := release.PatchFiles(fsys, p.Entry())
+		if err != nil {
+			return fmt.Errorf("patch %s: %w", p.ID, err)
+		}
+		for _, name := range files {
+			w, err := zw.Create(name)
+			if err != nil {
+				return err
+			}
+			in, err := fsys.Open(name)
+			if err != nil {
+				return err
+			}
+			_, err = io.Copy(w, in)
+			in.Close()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return zw.Close()
 }

@@ -1,6 +1,7 @@
 // Package bundle holds what is built into the Patchsu-CLI binary: the Patchsu logo and the patches.
 //
-// The files are copies. `go generate ./...` (sync.go) refreshes them from ../assets and ../Patchsu/patches.
+// The files are copies. `go generate ./...` (sync.go) refreshes them from ../assets and ../Patchsu/patches
+// (patches.meta.json + each listed .patch file or patch folder, without its tests/).
 // The patch copies aren't committed: a CLI built without `go generate` has no built-in patches and
 // takes them from the newest GitHub patch release instead.
 package bundle
@@ -44,7 +45,8 @@ func Finishing() [][]byte {
 	return out
 }
 
-// Patches returns the built-in patches folder (patches.meta.json + *.patch), or nil when the binary has none.
+// Patches returns the built-in patches folder (patches.meta.json + .patch files / patch folders), or nil when the
+// binary has none.
 func Patches() fs.FS {
 	sub, err := fs.Sub(patchFiles, "patches")
 	if err != nil {

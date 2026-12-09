@@ -20,7 +20,7 @@ func TestShowPicker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &model{opts: Options{Version: "1.0"}, info: sysinfo.Detect(), cfg: &config.Config{}, width: 110, height: 42, dataDir: data}
+	m := &model{opts: Options{Version: "1.5"}, info: sysinfo.Detect(), cfg: &config.Config{}, width: 110, height: 42, dataDir: data}
 	_, cmd := m.Update(releaseMsg{src: src})
 	t.Log("\n" + m.View())
 	m.Update(cmd()) // the background check

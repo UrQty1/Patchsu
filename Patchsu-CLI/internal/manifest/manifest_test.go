@@ -113,11 +113,33 @@ func TestValidation(t *testing.T) {
 		`{"osuCommit":"x","patches":[{"id":"a","file":"a","needs":["zz"]}]}`,
 		`{"osuCommit":"x","patches":[{"id":"a","file":"a"}],"presets":[{"name":"p","patches":["zz"]}]}`,
 		`{"osuCommit":"x","patches":[{"id":"a","file":"a"},{"id":"a","file":"b"}]}`,
+		`{"osuCommit":"x","patches":[{"id":"a"}]}`,
 	}
 	for _, b := range bad {
 		if _, err := Parse([]byte(b)); err == nil {
 			t.Errorf("accepted %s", b)
 		}
+	}
+}
+
+// TestPatchEntry: a patch is a .patch file (legacy) or a patch folder; the folder wins when both are set.
+func TestPatchEntry(t *testing.T) {
+	m, err := Parse([]byte(`{"osuCommit":"x","patches":[{"id":"a","file":"a.patch"},{"id":"b","dir":"b-folder","needs":["a"]},` +
+		`{"id":"c","file":"c.patch","dir":"c-folder"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"a": "a.patch", "b": "b-folder", "c": "c-folder"} {
+		if got := m.Patch(id).Entry(); got != want {
+			t.Errorf("%s: entry %q, want %q", id, got, want)
+		}
+	}
+	data, err := m.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"dir": ""`) || strings.Contains(string(data), `"file": ""`) {
+		t.Errorf("empty file/dir written:\n%s", data)
 	}
 }
 

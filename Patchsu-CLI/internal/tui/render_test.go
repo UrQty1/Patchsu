@@ -258,7 +258,7 @@ func typeText(m *model, s string) {
 // and the config is saved into a temporary file (the real Patchsu-CLI.json stays untouched).
 func newTestModel(t *testing.T, src *release.Source) *model {
 	t.Setenv("PATCHSU_CLI_CONFIG", filepath.Join(t.TempDir(), "Patchsu-CLI.json"))
-	m := &model{opts: Options{Version: "1.0", Prefix: filepath.Join(os.TempDir(), "patchsu-test-no-install")},
+	m := &model{opts: Options{Version: "1.5", Prefix: filepath.Join(os.TempDir(), "patchsu-test-no-install")},
 		info: sysinfo.Detect(), cfg: &config.Config{}, width: 100, height: 40}
 	m.Update(releaseMsg{src: src})
 	return m
