@@ -92,12 +92,8 @@ jobs:
         run: |
           set -euo pipefail
           git clone --shared --no-tags Patchsu/osu-lazer work-src
+          python3 Patchsu/tools/patchdev.py apply work-src --strict
           pushd work-src
-          mapfile -d '' -t PATCHES < <(printf '%s\0' ../Patchsu/patches/0*.patch | LC_ALL=C sort -z)
-          for p in "${PATCHES[@]}"; do
-            echo "==> Applying $(basename "$p")"
-            git apply --whitespace=nowarn "$p"
-          done
           cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
           dotnet publish osu.Desktop/osu.Desktop.csproj \
             -c Release -r linux-x64 --self-contained true \
@@ -167,12 +163,8 @@ jobs:
         run: |
           set -euo pipefail
           git clone --shared --no-tags Patchsu/osu-lazer work-src
+          python Patchsu/tools/patchdev.py apply work-src --strict
           pushd work-src
-          mapfile -d '' -t PATCHES < <(printf '%s\0' ../Patchsu/patches/0*.patch | LC_ALL=C sort -z)
-          for p in "${PATCHES[@]}"; do
-            echo "==> Applying $(basename "$p")"
-            git apply --whitespace=nowarn "$p"
-          done
           cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
           dotnet publish osu.Desktop/osu.Desktop.csproj \
             -c Release -r win-x64 --self-contained true \
@@ -243,12 +235,8 @@ jobs:
         run: |
           set -euo pipefail
           git clone --shared --no-tags Patchsu/osu-lazer work-src
+          python3 Patchsu/tools/patchdev.py apply work-src --strict
           pushd work-src
-          mapfile -d '' -t PATCHES < <(printf '%s\0' ../Patchsu/patches/0*.patch | LC_ALL=C sort -z)
-          for p in "${PATCHES[@]}"; do
-            echo "==> Applying $(basename "$p")"
-            git apply --whitespace=nowarn "$p"
-          done
           cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
           dotnet publish osu.Desktop/osu.Desktop.csproj \
             -c Release -r "${{ matrix.rid }}" --self-contained true \

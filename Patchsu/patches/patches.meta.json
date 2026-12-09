@@ -1,5 +1,5 @@
 {
-  "minCli": "1.0",
+  "minCli": "1.5",
   "osuCommit": "8cb6e6e68db6ad3387004c004ed2eb5f9728be37",
   "osuBase": "2026.1117.0+6",
   "osuRepo": "https://github.com/ppy/osu",
@@ -7,7 +7,7 @@
   "patches": [
     {
       "id": "0001",
-      "file": "0001-Offline-Fix.patch",
+      "dir": "0001-Offline-Fix",
       "name": "Offline fix",
       "required": true,
       "needs": [],
@@ -15,7 +15,7 @@
     },
     {
       "id": "0001a",
-      "file": "0001a-Patchsu-Hooks.patch",
+      "dir": "0001a-Patchsu-Hooks",
       "name": "Patchsu hooks",
       "needs": [
         "0001"
@@ -24,7 +24,7 @@
     },
     {
       "id": "0002",
-      "file": "0002-Local-Profiles.patch",
+      "dir": "0002-Local-Profiles",
       "name": "Local profiles",
       "needs": [
         "0001a"
@@ -33,7 +33,7 @@
     },
     {
       "id": "0002b",
-      "file": "0002b-P2P-Multiplayer.patch",
+      "dir": "0002b-P2P-Multiplayer",
       "name": "P2P multiplayer",
       "needs": [
         "0002"
@@ -42,7 +42,7 @@
     },
     {
       "id": "0003",
-      "file": "0003-Interface-Adjustments.patch",
+      "dir": "0003-Interface-Adjustments",
       "name": "Interface adjustments",
       "needs": [
         "0001a"
@@ -51,7 +51,7 @@
     },
     {
       "id": "0003b",
-      "file": "0003b-Search-Adjustments.patch",
+      "dir": "0003b-Search-Adjustments",
       "name": "Search adjustments",
       "needs": [
         "0001a"
@@ -60,7 +60,7 @@
     },
     {
       "id": "0004",
-      "file": "0004-Pause-PP-Penalty.patch",
+      "dir": "0004-Pause-PP-Penalty",
       "name": "Pause PP penalty",
       "needs": [
         "0002"
@@ -69,7 +69,7 @@
     },
     {
       "id": "0005",
-      "file": "0005-Replay-Toggles.patch",
+      "dir": "0005-Replay-Toggles",
       "name": "Replay toggles",
       "needs": [
         "0001a"
@@ -78,7 +78,7 @@
     },
     {
       "id": "0006",
-      "file": "0006-PP-Simulation.patch",
+      "dir": "0006-PP-Simulation",
       "name": "PP simulation",
       "needs": [
         "0001a"
@@ -87,7 +87,7 @@
     },
     {
       "id": "0007",
-      "file": "0007-PP-Aware-Carousel.patch",
+      "dir": "0007-PP-Aware-Carousel",
       "name": "PP aware beatmap carousel",
       "needs": [
         "0001a"
@@ -96,25 +96,25 @@
     },
     {
       "id": "0008",
-      "file": "0008-Mod-Compatability.patch",
+      "dir": "0008-Mod-Compatability",
       "name": "Return mod compatability",
       "needs": [
         "0001a"
       ],
-      "description": "Settings \u2192 Patchsu \u2192 Patch 8. Hard Rock + Mirror for now."
+      "description": "Settings → Patchsu → Patch 8. Hard Rock + Mirror for now."
     },
     {
       "id": "0009",
-      "file": "0009-No-Fail-Disable.patch",
+      "dir": "0009-No-Fail-Disable",
       "name": "No Fail disabling",
       "needs": [
         "0002"
       ],
-      "description": "Settings \u2192 Patchsu \u2192 Patch 9. Also an option to remove No Fail score reduction."
+      "description": "Settings → Patchsu → Patch 9. Also an option to remove No Fail score reduction."
     },
     {
       "id": "0010",
-      "file": "0010-Collection-Folders.patch",
+      "dir": "0010-Collection-Folders",
       "name": "Collection folders",
       "needs": [
         "0001a"
@@ -123,7 +123,7 @@
     },
     {
       "id": "0011",
-      "file": "0011-Practice-Mode.patch",
+      "dir": "0011-Practice-Mode",
       "name": "Practice mode",
       "needs": [
         "0001a"
@@ -132,7 +132,7 @@
     },
     {
       "id": "0500",
-      "file": "0500-Ritsu-Mods.patch",
+      "dir": "0500-Ritsu-Mods",
       "name": "Ritsu mods",
       "needs": [
         "0001a"
@@ -141,7 +141,7 @@
     },
     {
       "id": "0501",
-      "file": "0501-Random-V2.patch",
+      "dir": "0501-Random-V2",
       "name": "Random V2",
       "needs": [
         "0001a"
@@ -150,7 +150,7 @@
     },
     {
       "id": "0502",
-      "file": "0502-McOsu-Mods.patch",
+      "dir": "0502-McOsu-Mods",
       "name": "McOsu mods",
       "needs": [
         "0001a"

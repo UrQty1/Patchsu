@@ -1,0 +1,375 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using osu.Framework.Extensions;
+using osu.Framework.Logging;
+using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Formats;
+using osu.Game.Database;
+using osu.Game.Extensions;
+using osu.Game.Models;
+using osu.Game.Rulesets;
+using osu.Game.Rulesets.Mods;
+using osu.Game.Utils;
+using Realms;
+
+namespace osu.Game.Practice
+{
+    /// <summary>
+    /// Patchsu: saves the current Practice setup as a plain difficulty in a local "[Practice]" copy of the original beatmap set.
+    /// One practice set exists per original set; it is found by a hidden tag in the difficulty metadata.
+    /// </summary>
+    public sealed class PracticeBeatmapSaver
+    {
+        public const string SET_TAG_PREFIX = @"patchsu-practice:";
+        public const string SETUP_TAG_PREFIX = @"patchsu-practice-setup:";
+        public const string TITLE_SUFFIX = @" [Practice]";
+
+        private const int copy_buffer_size = 256 * 1024;
+
+        private readonly BeatmapManager beatmaps;
+        private readonly RealmAccess realm;
+        private readonly IBeatmapUpdater? beatmapUpdater;
+
+        public PracticeBeatmapSaver(BeatmapManager beatmaps, RealmAccess realm, IBeatmapUpdater? beatmapUpdater)
+        {
+            this.beatmaps = beatmaps;
+            this.realm = realm;
+            this.beatmapUpdater = beatmapUpdater;
+        }
+
+        public enum SaveResultKind
+        {
+            CreatedSet,
+            AddedDifficulty,
+            Duplicate,
+        }
+
+        public readonly record struct SaveResult(SaveResultKind Kind, BeatmapInfo Beatmap);
+
+        /// <summary>
+        /// <c>{name} {start}–{end} ×{loops}</c> for one part, <c>{name} {N} parts ×{total loops} ({total length})</c> for several.
+        /// </summary>
+        public static string GetDefaultDifficultyName(string? originalName, IReadOnlyList<ModPractice.PracticePart> parts, double totalLengthMs)
+        {
+            string name = originalName?.Trim() ?? string.Empty;
+            string suffix;
+
+            if (parts.Count == 1)
+                suffix = $@"{ModPractice.FormatTimestamp(parts[0].StartTime)}–{ModPractice.FormatTimestamp(parts[0].EndTime)} ×{Math.Max(1, parts[0].LoopCount)}";
+            else
+                suffix = $@"{parts.Count} parts ×{parts.Sum(static p => Math.Max(1, p.LoopCount))} ({ModPractice.FormatTimestamp(totalLengthMs)})";
+
+            return name.Length > 0 ? $@"{name} {suffix}" : suffix;
+        }
+
+        /// <summary>
+        /// The identifier stored in <see cref="SET_TAG_PREFIX"/>: the online ID when the set has one, otherwise its local ID.
+        /// </summary>
+        public static string GetOriginalSetKey(BeatmapSetInfo set)
+            => set.OnlineID > 0 ? set.OnlineID.ToString(CultureInfo.InvariantCulture) : set.ID.ToString(@"N");
+
+        /// <summary>
+        /// Digest of the original difficulty and the Practice settings, used to detect duplicate saves.
+        /// </summary>
+        public static string GetSetupDigest(string originalBeatmapMd5, ModPractice mod)
+        {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(originalBeatmapMd5, @":", PracticeScoreHelper.GetSettingsDigest(mod))));
+            return Convert.ToHexStringLower(hash.AsSpan(0, 8));
+        }
+
+        public static bool HasTag(string? tags, string tag)
+        {
+            if (string.IsNullOrEmpty(tags))
+                return false;
+
+            foreach (string t in tags.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (string.Equals(t, tag, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static string? findTagWithPrefix(string? tags, string prefix)
+        {
+            if (string.IsNullOrEmpty(tags))
+                return null;
+
+            foreach (string t in tags.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return t;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Limits the loop counts like gameplay does with the decoded audio, so the saved beatmap and its WAV match a real run.
+        /// </summary>
+        public static void ClampToAudio(ModPractice mod, DecodedPcmAudio pcm)
+        {
+            var parts = mod.GetParts();
+            if (parts.Count > 0)
+                mod.SetParts(ModPractice.ClampPartsToWavCap(pcm.DurationMs, parts, mod.PlayGaps.Value, mod.ContinueAfterLoop.Value, pcm.ByteRate));
+        }
+
+        /// <summary>
+        /// The tag that marks the practice set of <paramref name="original"/>. Saving from a practice difficulty keeps using its set.
+        /// </summary>
+        public static string GetSetTag(WorkingBeatmap original)
+            => findTagWithPrefix(original.Metadata.Tags, SET_TAG_PREFIX) ?? string.Concat(SET_TAG_PREFIX, GetOriginalSetKey(original.BeatmapSetInfo));
+
+        public BeatmapSetInfo? FindPracticeSet(string setTag) => realm.Run(r =>
+        {
+            foreach (var b in r.All<BeatmapInfo>().Filter($@"{nameof(BeatmapInfo.BeatmapSet)}.{nameof(BeatmapSetInfo.DeletePending)} == false && {nameof(BeatmapInfo.Metadata)}.{nameof(BeatmapMetadata.Tags)} CONTAINS[c] $0", setTag))
+            {
+                if (b.BeatmapSet != null && HasTag(b.Metadata.Tags, setTag))
+                    return b.BeatmapSet.Detach();
+            }
+
+            return null;
+        });
+
+        /// <summary>
+        /// The difficulty already saved with the same original difficulty and settings, if any. <paramref name="mod"/> gets clamped to the audio.
+        /// </summary>
+        public BeatmapInfo? FindDuplicate(WorkingBeatmap original, ModPractice mod, DecodedPcmAudio pcm)
+        {
+            ClampToAudio(mod, pcm);
+            return findDuplicate(FindPracticeSet(GetSetTag(original)), string.Concat(SETUP_TAG_PREFIX, GetSetupDigest(original.BeatmapInfo.MD5Hash, mod)));
+        }
+
+        private static BeatmapInfo? findDuplicate(BeatmapSetInfo? practiceSet, string setupTag)
+            => practiceSet?.Beatmaps.FirstOrDefault(b => HasTag(b.Metadata.Tags, setupTag));
+
+        /// <summary>
+        /// Writes the practice-transformed difficulty with its own looped WAV into the practice set of <paramref name="original"/>, creating the set if needed.
+        /// Thread-safe; meant to run off the update thread. The realm changes are one transaction, so a failure leaves nothing behind.
+        /// </summary>
+        /// <remarks>
+        /// Follows <see cref="BeatmapManager.Save"/> for a new difficulty, but with the realm-transaction file APIs:
+        /// <see cref="BeatmapManager.Save"/> and the detached <c>AddFile</c> only work on the update thread and recalculate every difficulty of the set there.
+        /// </remarks>
+        public SaveResult Save(WorkingBeatmap original, ModPractice mod, string difficultyName, DecodedPcmAudio pcm, Action<float>? onProgress = null, CancellationToken cancellationToken = default)
+        {
+            var originalInfo = original.BeatmapInfo;
+            var rulesetInfo = originalInfo.Ruleset;
+
+            ClampToAudio(mod, pcm);
+
+            string setTag = GetSetTag(original);
+            string setupDigest = GetSetupDigest(originalInfo.MD5Hash, mod);
+            string setupTag = string.Concat(SETUP_TAG_PREFIX, setupDigest);
+
+            var practiceSet = FindPracticeSet(setTag);
+            var duplicate = findDuplicate(practiceSet, setupTag);
+            if (duplicate != null)
+                return new SaveResult(SaveResultKind.Duplicate, duplicate);
+
+            // Same as gameplay with the Practice mod alone.
+            var playable = original.GetPlayableBeatmap(rulesetInfo, new Mod[] { mod }, cancellationToken);
+            var section = mod.LastAppliedSection ?? throw new InvalidOperationException(@"the practice section has no hit objects");
+
+            onProgress?.Invoke(0.05f);
+
+            string wavName = $@"practice-{setupDigest[..8]}.wav";
+            string tempPath = Path.GetTempFileName();
+
+            try
+            {
+                using (var wav = new VirtualLoopedWavStream(pcm, section, controlPoints: original.Beatmap.ControlPointInfo))
+                using (var output = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, copy_buffer_size))
+                    copyWithProgress(wav, output, p => onProgress?.Invoke(0.05f + p * 0.8f), cancellationToken);
+
+                var info = new BeatmapInfo(rulesetInfo, new BeatmapDifficulty(), new BeatmapMetadata())
+                {
+                    DifficultyName = NamingUtils.GetNextBestName(practiceSet?.Beatmaps.Select(b => b.DifficultyName) ?? Enumerable.Empty<string>(), difficultyName),
+                    BeatDivisor = originalInfo.BeatDivisor,
+                    Status = BeatmapOnlineStatus.LocallyModified,
+                    LastLocalUpdate = DateTimeOffset.Now,
+                };
+
+                applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, wavName,
+                    (int)Math.Round(ModPractice.MapOriginalTimeToPractice(section.Parts[0].StartTime, section)));
+
+                playable.Difficulty.CopyTo(info.Difficulty);
+                playable.BeatmapInfo = info;
+                // Bookmarks point at original times.
+                playable.Bookmarks = Array.Empty<int>();
+
+                using var osuStream = new MemoryStream();
+                using (var writer = new StreamWriter(osuStream, Encoding.UTF8, 1024, true))
+                    new LegacyBeatmapEncoder(playable, original.Skin, null).Encode(writer);
+
+                osuStream.Seek(0, SeekOrigin.Begin);
+                info.MD5Hash = osuStream.ComputeMD5Hash();
+                info.Hash = osuStream.ComputeSHA2Hash();
+
+                var m = info.Metadata;
+                string osuName = $@"{m.Artist} - {m.Title} ({m.Author.Username}) [{info.DifficultyName}].osu".GetValidFilename();
+                string? background = string.IsNullOrEmpty(original.Metadata.BackgroundFile) ? null : original.Metadata.BackgroundFile;
+                string? backgroundPath = background == null ? null : original.BeatmapSetInfo.GetPathForFile(background);
+
+                cancellationToken.ThrowIfCancellationRequested();
+
+                bool createdSet = false;
+
+                Guid beatmapId = realm.Write(r =>
+                {
+                    var set = practiceSet == null ? null : r.Find<BeatmapSetInfo>(practiceSet.ID);
+
+                    if (set == null || set.DeletePending)
+                    {
+                        set = r.Add(new BeatmapSetInfo
+                        {
+                            DateAdded = DateTimeOffset.UtcNow,
+                            Status = BeatmapOnlineStatus.LocallyModified,
+                        });
+                        createdSet = true;
+                    }
+
+                    if (set.GetFile(osuName) != null)
+                        throw new InvalidOperationException($@"the practice set already has a file named ""{osuName}""");
+
+                    using (var wavFile = File.OpenRead(tempPath))
+                        beatmaps.AddFile(set, wavFile, wavName, r);
+
+                    // Content-addressed: this only adds a reference to the original's file.
+                    if (background != null && backgroundPath != null && set.GetFile(background) == null)
+                    {
+                        using var backgroundStream = original.GetStream(backgroundPath);
+                        if (backgroundStream != null)
+                            beatmaps.AddFile(set, backgroundStream, background, r);
+                    }
+
+                    beatmaps.AddFile(set, osuStream, osuName, r);
+
+                    info.Ruleset = r.Find<RulesetInfo>(rulesetInfo.ShortName)!;
+                    info.BeatmapSet = set;
+                    set.Beatmaps.Add(info);
+
+                    set.Status = BeatmapOnlineStatus.LocallyModified;
+                    set.Hash = computeSetHash(set);
+                    return info.ID;
+                });
+
+                onProgress?.Invoke(0.9f);
+
+                // Star rating, length, BPM and object counts, like after an import or an editor save.
+                if (beatmapUpdater != null)
+                {
+                    try
+                    {
+                        realm.Run(r =>
+                        {
+                            if (r.Find<BeatmapInfo>(beatmapId)?.BeatmapSet is BeatmapSetInfo set)
+                                beatmapUpdater.Process(set, MetadataLookupScope.None);
+                        });
+                    }
+                    catch (Exception e)
+                    {
+                        Logger.Log($@"Practice beatmap saved, but processing it failed: {e.Message}", level: LogLevel.Important);
+                    }
+                }
+
+                onProgress?.Invoke(1);
+
+                var saved = realm.Run(r => r.Find<BeatmapInfo>(beatmapId)!.Detach());
+                return new SaveResult(createdSet ? SaveResultKind.CreatedSet : SaveResultKind.AddedDifficulty, saved);
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch
+                {
+                    // A leftover temp file is harmless.
+                }
+            }
+        }
+
+        /// <summary>
+        /// Changes whenever a difficulty of the set changes, like the importer's hash of the set's beatmap files.
+        /// </summary>
+        private static string computeSetHash(BeatmapSetInfo set)
+        {
+            var sb = new StringBuilder();
+
+            foreach (string hash in set.Beatmaps.Select(b => b.Hash).OrderBy(h => h, StringComparer.Ordinal))
+                sb.Append(hash);
+
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
+        }
+
+        private static void applyMetadata(BeatmapMetadata target, IBeatmapMetadataInfo source, string setTag, string setupTag, string audioFile, int previewTime)
+        {
+            bool alreadyPractice = findTagWithPrefix(source.Tags, SET_TAG_PREFIX) != null;
+
+            target.Title = alreadyPractice ? source.Title : source.Title + TITLE_SUFFIX;
+            target.TitleUnicode = alreadyPractice || string.IsNullOrEmpty(source.TitleUnicode) ? source.TitleUnicode : source.TitleUnicode + TITLE_SUFFIX;
+            target.Artist = source.Artist;
+            target.ArtistUnicode = source.ArtistUnicode;
+            target.Author = new RealmUser
+            {
+                OnlineID = source.Author.OnlineID,
+                Username = source.Author.Username,
+            };
+            target.Source = source.Source;
+            target.AudioFile = audioFile;
+            target.BackgroundFile = source.BackgroundFile;
+            target.PreviewTime = previewTime;
+
+            var tags = new StringBuilder();
+
+            foreach (string t in source.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (t.StartsWith(SET_TAG_PREFIX, StringComparison.OrdinalIgnoreCase) || t.StartsWith(SETUP_TAG_PREFIX, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                tags.Append(t).Append(' ');
+            }
+
+            tags.Append(setTag).Append(' ').Append(setupTag);
+            target.Tags = tags.ToString();
+        }
+
+        private static void copyWithProgress(Stream source, Stream destination, Action<float> onProgress, CancellationToken cancellationToken)
+        {
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(copy_buffer_size);
+
+            try
+            {
+                long total = Math.Max(1, source.Length);
+                long copied = 0;
+                int read;
+
+                while ((read = source.Read(buffer, 0, copy_buffer_size)) > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    destination.Write(buffer, 0, read);
+                    copied += read;
+                    onProgress((float)((double)copied / total));
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+    }
+}

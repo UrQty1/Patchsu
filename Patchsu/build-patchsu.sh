@@ -75,7 +75,7 @@ for tool in git dotnet; do
 done
 
 [ -d "$REPO_DIR/.git" ] || fail "Expected the osu! git checkout at $REPO_DIR"
-ls "$PATCH_DIR"/*.patch >/dev/null 2>&1 || fail "No patches found in $PATCH_DIR"
+[ -f "$PATCH_DIR/patches.meta.json" ] || fail "No patches.meta.json found in $PATCH_DIR"
 
 say "Preparing a clean copy of $(git -C "$REPO_DIR" rev-parse --short HEAD) in $SRC_DIR"
 mkdir -p "$WORK_DIR"
@@ -88,12 +88,31 @@ git config user.name "patchsu"
 git config user.email "patchsu@localhost"
 
 # Sort under C locale so `0001-Offline-Fix` precedes `0001a-Patchsu-Hooks` (UTF-8 locales ignore hyphens).
-mapfile -d '' -t PATCHES < <(printf '%s\0' "$PATCH_DIR"/*.patch | LC_ALL=C sort -z)
+shopt -s nullglob
+PATCH_ENTRIES=("$PATCH_DIR"/0*/)
+[ ${#PATCH_ENTRIES[@]} -eq 0 ] && PATCH_ENTRIES=("$PATCH_DIR"/0*.patch)
+shopt -u nullglob
+[ ${#PATCH_ENTRIES[@]} -gt 0 ] || fail "No patches found in $PATCH_DIR"
+
+mapfile -d '' -t PATCHES < <(printf '%s\0' "${PATCH_ENTRIES[@]}" | LC_ALL=C sort -z)
 for patch in "${PATCHES[@]}"; do
-    say "Applying $(basename "$patch")"
-    # Plain apply first; if the code moved (newer osu! checkout), retry as a 3-way merge against the original base.
-    if ! git apply --whitespace=nowarn "$patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch"; then
-        fail "$(basename "$patch") does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
+    patch="${patch%/}"
+    name="$(basename "$patch")"
+    say "Applying $name"
+    if [ -d "$patch" ]; then
+        if [ -d "$patch/files" ]; then
+            cp -a -- "$patch/files/." "$SRC_DIR/"
+        fi
+        if [ -f "$patch/edits.patch" ] && grep -q '^diff --git ' "$patch/edits.patch"; then
+            if ! git apply --whitespace=nowarn "$patch/edits.patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch/edits.patch"; then
+                fail "$name/edits.patch does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
+            fi
+        fi
+    else
+        # Legacy single .patch file fallback
+        if ! git apply --whitespace=nowarn "$patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch"; then
+            fail "$name does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
+        fi
     fi
 done
 

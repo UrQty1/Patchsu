@@ -1,0 +1,737 @@
+Patchsu patch 10 (optional): collection folders.
+
+Needs only 0001 (applies to plain osu!lazer 8cb6e6e68d + 0001). Also applies together with every other patch.
+
+A collection named "Parent/Child" is a sub-collection of "Parent". Nothing else is stored, so vanilla osu! and
+collection exports keep seeing ordinary collections with longer names, and removing the patch loses nothing.
+Spaces around "/" and empty parts are ignored ("A / B" = "A//B" = "A/B").
+
+Song select, "Group by: Collections":
+- Each collection is a thin folder row (30 px, as tall as the Sort / Group dropdowns): folder icon, name, set count
+  (counts only the sets directly in that folder, not sub-folders).
+  Opening one works like a beatmap set: white strip on the left with the chevron (pointing down), and the folder
+  shows its sub-folders first, then its own beatmap sets, which open into their collected difficulties only.
+- Sub-folders and everything in them are indented 20 px per level. Folder rows don't slide right when closed.
+- One chain of folders is open at a time: opening a sub-folder keeps its parents open, closing a folder closes
+  everything inside it, opening a folder elsewhere closes the chain. Selecting a beatmap opens its folder chain;
+  selecting one in an already open parent keeps the open sub-folders open.
+- A beatmap in both a collection and its sub-collection(s) is shown in both (and in both the sub-folder and the loose list
+  when filtering by the parent collection).
+- Search / star range / other filters apply inside folders; folders left empty are hidden (so are empty collections,
+  like vanilla). "Not in collection" stays a top level folder at the end.
+- Right-click a folder: Expand / Collapse, "New sub-collection..." and "Rename..." (a small name box, Enter to
+  confirm, "/" nests deeper), "Move to" (Top level or any other folder), "Merge into parent" (sub-folders: their
+  beatmaps, sub-collections included, go into the parent collection), "Manage collections...", "Delete" (deletes
+  the folder and all its sub-collections, asks first unless it's a single empty collection). Renaming / moving a
+  folder carries its sub-collections along.
+- Keyboard: left/right from a folder header go to the next / previous beatmap set (into the folder, opening it if
+  closed) instead of opening and closing the folder. Group traversal (shift+left/right) skips closed sub-folders and
+  steps into an opened folder's sub-folders; shift+enter on a set toggles the set's own folder. Random picks inside
+  the open folder, sub-folders included.
+
+Song select, collection filter (the "Collection" dropdown):
+- Only top level collections are listed (no "Parent/Child" entries).
+- Picking a collection also shows the beatmaps of its sub-collections. If it has sub-collections and "Group by" is None,
+  they are folder rows at the top (same folders as above), and the collection's own sets follow them loose.
+  Without sub-collections it looks exactly like vanilla.
+- The list refreshes as soon as the collection (or a sub-collection) changes. Vanilla only did this in
+  "Group by: Collections", so with a filter you had to re-open song select or switch profiles.
+
+Elsewhere:
+- Beatmap right-click → Collections (set panel, difficulty panel, results screen collection button): sub-collections
+  are nested submenus: "Parent" is still its own toggle (click it), and hovering it opens its sub-collections.
+- Manage collections dialog: listed as a tree (sub-collections indented under their parent, which shows only the
+  rest of the name), a "+" button per collection adds "New collection" inside it and focuses its name. Renaming a
+  parent renames its sub-collections too. The dialog's delete button still deletes only that one collection.
+- Manage collections, right-click a collection (the menu opens on release): "Merge into" (nested like the beatmap
+  menus; a parent's submenu starts with the parent itself; not itself or its own sub-collections), "Rename" (focuses
+  the name), "New sub-collection" (same as "+"). Merging moves the beatmaps of the collection and all its
+  sub-collections into the target (flattened) and removes them, straight away.
+- Holding the right mouse button on a collection for 500 ms drags it: a see-through copy of its name box follows the
+  cursor. Over the middle of a row, that row gets a yellow border and releasing merges into it. Over a row's top edge a
+  yellow line above it moves the collection next to that row (into the row's parent, top level for top level rows);
+  over its bottom edge a line one level deeper moves it inside that row as a sub-collection. Sub-collections move along.
+  Nothing shows for a spot that would put it inside itself or where it already is. Released anywhere else cancels.
+  Released before 500 ms it's a normal right click.
+
+How it works (for later patches):
+- New files: Collections/CollectionFolders.cs (path parsing, tree, nested menus, create / rename / move / merge / delete),
+  Collections/DrawableCollectionList(Item).CollectionFolders.cs (manage dialog right-click menu and merge drag),
+  Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs (builds the folder items; also defines
+  CollectionFolderGroupDefinition, equal by path, with a Parent chain), Screens/Select/BeatmapCarousel.CollectionFolders.cs
+  (open chain, visibility, indent, spacing), Screens/Select/PanelCollectionFolder.cs.
+- Carousel item order is depth first. A folder's GroupItems cover its whole subtree. ExpandedGroup is the deepest open
+  folder; its parents count as open.
+- Collection filter: FilterControl.CollectionFolders.cs collects the hashes of the collection and its sub-collections and
+  sets FilterCriteria.CollectionFolder (the path) when there are sub-collections; the folder builder then starts there,
+  with the root's own beatmaps under a null group (always open).
+- Small hooks: BeatmapCarouselFilterGrouping.Run (folder modes return early into the folder builder), FilterControl
+  (collection subscription condition, CreateCriteria), FilterCriteria.CollectionFolder,
+  BeatmapCarousel (spacing, activation, selection, group traversal, setExpandedGroup, set visibility, X offset, pool,
+  panel), Carousel.TryFindOwnGroupItem (shift+enter) and ShouldActivateKeyboardSelectionBeforeSetTraversal
+  (left/right from a folder header), Panel.ShiftWhenCollapsed, the collection menu builders in
+  PanelBeatmapSet / SongSelect / CollectionPopover, DrawableCollectionList(Item), ManageCollectionsDialog (context menu
+  container outside the rounded mask), CollectionDropdown (top level query), DrawableStatefulMenuItem (a toggle
+  with a submenu still toggles on click; the framework only opens the submenu).
+
+diff --git a/osu.Game/Collections/DrawableCollectionList.cs b/osu.Game/Collections/DrawableCollectionList.cs
+index 5c79549c0a..6692cae212 100644
+--- a/osu.Game/Collections/DrawableCollectionList.cs
++++ b/osu.Game/Collections/DrawableCollectionList.cs
+@@ -73,40 +73,128 @@ protected override void OnItemsChanged()
+                 if (createdItem != null)
+                 {
+                     ScheduleAfterChildren(() => scroll.ScrollIntoView(createdItem));
++
++                    // Patchsu patch 10: a new sub-collection is named straight away.
++                    if (focusNextCreated && createdItem is DrawableCollectionListItem drawable)
++                        ScheduleAfterChildren(drawable.FocusName);
+                 }
+ 
++                focusNextCreated = false;
+                 lastCreated = null;
+             }
+         }
+ 
++        /// <summary>
++        /// Patchsu patch 10: where each collection sits in the folder tree (indent level, and the existing parent collection path).
++        /// </summary>
++        private Dictionary<Guid, (int depth, string[] parent)> folderLayout = new Dictionary<Guid, (int, string[])>();
++
++        /// <summary>
++        /// Patchsu patch 10: focus the name of the next created collection (a sub-collection made with "+").
++        /// </summary>
++        private bool focusNextCreated;
++
+         private void collectionsChanged(IRealmCollection<BeatmapCollection> collections, ChangeSet? changes)
+         {
++            // Patchsu patch 10: sub-collections ("Parent/Child") are listed under their parent, depth first.
++            var tree = CollectionFolders.BuildTree(collections.AsEnumerable());
++            var ordered = new List<BeatmapCollection>();
++            var newLayout = new Dictionary<Guid, (int, string[])>();
++
++            void visit(CollectionFolders.Node node, int depth, string[] parent)
++            {
++                foreach (var c in node.Collections)
++                {
++                    ordered.Add(c);
++                    newLayout[c.ID] = (depth, parent);
++                }
++
++                // folders without a collection of their own don't get a row, their children show the longer name instead.
++                bool hasRow = node.Collections.Count > 0;
++
++                foreach (var child in node.Children)
++                    visit(child, hasRow ? depth + 1 : depth, hasRow ? node.Segments : parent);
++            }
++
++            foreach (var root in tree)
++                visit(root, 0, Array.Empty<string>());
++
++            var oldLayout = folderLayout;
++            folderLayout = newLayout;
++
+             if (changes == null)
+             {
+-                Items.AddRange(collections.AsEnumerable().Select(c => c.ToLive(realm)));
++                Items.AddRange(ordered.Select(c => c.ToLive(realm)));
+                 return;
+             }
+ 
+-            foreach (int i in changes.DeletedIndices.OrderDescending())
+-                Items.RemoveAt(i);
++            var byId = ordered.ToDictionary(c => c.ID);
+ 
+-            foreach (int i in changes.InsertedIndices)
+-                Items.Insert(i, collections[i].ToLive(realm));
++            for (int i = Items.Count - 1; i >= 0; i--)
++            {
++                if (!byId.ContainsKey(Items[i].ID))
++                    Items.RemoveAt(i);
++            }
+ 
+-            if (changes.InsertedIndices.Length == 1)
+-                lastCreated = collections[changes.InsertedIndices[0]].ID;
++            // a rename that changes the sort order comes in as a deletion plus an insertion, so treat insertions as modifications too.
++            var modified = changes.NewModifiedIndices.Concat(changes.InsertedIndices).Select(i => collections[i].ID).ToHashSet();
++
++            for (int i = 0; i < Items.Count; i++)
++            {
++                Guid id = Items[i].ID;
++
++                // re-create rows whose contents or place in the tree changed.
++                bool layoutChanged = !oldLayout.TryGetValue(id, out var before) || before.depth != newLayout[id].Item1 || !before.parent.SequenceEqual(newLayout[id].Item2);
++
++                if (modified.Contains(id) || layoutChanged)
++                {
++                    Items.RemoveAt(i);
++                    Items.Insert(i, byId[id].ToLive(realm));
++                }
++            }
+ 
+-            foreach (int i in changes.NewModifiedIndices)
++            for (int target = 0; target < ordered.Count; target++)
+             {
+-                var updatedItem = collections[i];
++                if (target < Items.Count && Items[target].ID == ordered[target].ID)
++                    continue;
++
++                int existing = -1;
++
++                for (int i = target + 1; i < Items.Count; i++)
++                {
++                    if (Items[i].ID == ordered[target].ID)
++                    {
++                        existing = i;
++                        break;
++                    }
++                }
+ 
+-                Items.RemoveAt(i);
+-                Items.Insert(i, updatedItem.ToLive(realm));
++                if (existing >= 0)
++                    Items.Move(existing, target);
++                else
++                    Items.Insert(target, ordered[target].ToLive(realm));
+             }
++
++            if (changes.InsertedIndices.Length == 1)
++                lastCreated = collections[changes.InsertedIndices[0]].ID;
+         }
+ 
+-        protected override OsuRearrangeableListItem<Live<BeatmapCollection>> CreateOsuDrawable(Live<BeatmapCollection> item) =>
+-            new DrawableCollectionListItem(item, true);
++        protected override OsuRearrangeableListItem<Live<BeatmapCollection>> CreateOsuDrawable(Live<BeatmapCollection> item)
++        {
++            var (depth, parent) = folderLayout.GetValueOrDefault(item.ID, (0, Array.Empty<string>()));
++
++            return new DrawableCollectionListItem(item, true)
++            {
++                FolderDepth = depth,
++                FolderParent = parent,
++                BeginMergeDrag = beginMergeDrag,
++                AddSubCollection = segments =>
++                {
++                    focusNextCreated = true;
++                    CollectionFolders.CreateCollection(realm, segments, "New collection");
++                },
++            };
++        }
+ 
+         protected override void Dispose(bool isDisposing)
+         {
+diff --git a/osu.Game/Collections/DrawableCollectionListItem.cs b/osu.Game/Collections/DrawableCollectionListItem.cs
+index 2dae6db912..6c9da8b2e5 100644
+--- a/osu.Game/Collections/DrawableCollectionListItem.cs
++++ b/osu.Game/Collections/DrawableCollectionListItem.cs
+@@ -60,7 +60,13 @@ public DrawableCollectionListItem(Live<BeatmapCollection> item, bool isCreated)
+             CornerExponent = 2.5f;
+         }
+ 
+-        protected override Drawable CreateContent() => content = new ItemContent(Model);
++        protected override Drawable CreateContent() => content = new ItemContent(Model)
++        {
++            FolderParent = FolderParent,
++            AddSubCollection = AddSubCollection,
++            // Patchsu patch 10: sub-collections are indented under their parent.
++            Indent = FolderDepth * FOLDER_INDENT,
++        };
+ 
+         /// <summary>
+         /// The main content of the <see cref="DrawableCollectionListItem"/>.
+@@ -89,13 +95,18 @@ private void load()
+                         {
+                             Anchor = Anchor.CentreRight,
+                             Origin = Anchor.CentreRight,
++                            // Patchsu patch 10: with the "+" button beside it, it doesn't reach under it (they'd both hover at once).
++                            Width = showAddButton ? folder_button_width : button_width + item_height / 2,
++                            IconOffset = showAddButton ? folder_button_width * 0.5f : button_width * 0.6f,
+                             IsTextBoxHovered = v => TextBox.ReceivePositionalInputAt(v)
+                         }
+                         : Empty(),
++                    // Patchsu patch 10: "+" adds a sub-collection.
++                    showAddButton ? createAddSubCollectionButton() : Empty(),
+                     new Container
+                     {
+                         RelativeSizeAxes = Axes.Both,
+-                        Padding = new MarginPadding { Right = collection.IsManaged ? button_width : 0 },
++                        Padding = new MarginPadding { Right = collection.IsManaged ? (showAddButton ? folder_button_width * 2 : button_width) : 0 },
+                         Children = new Drawable[]
+                         {
+                             TextBox = new ItemTextBox(collection)
+@@ -114,15 +125,11 @@ protected override void LoadComplete()
+                 base.LoadComplete();
+ 
+                 // Bind late, as the collection name may change externally while still loading.
+-                TextBox.Current.Value = collection.PerformRead(c => c.IsValid ? c.Name : string.Empty);
++                TextBox.Current.Value = displayName(collection.PerformRead(c => c.IsValid ? c.Name : string.Empty));
+                 TextBox.OnCommit += onCommit;
+             }
+ 
+-            private void onCommit(TextBox sender, bool newText)
+-            {
+-                if (collection.IsManaged && collection.Value.Name != TextBox.Current.Value)
+-                    collection.PerformWrite(c => c.Name = TextBox.Current.Value);
+-            }
++            private void onCommit(TextBox sender, bool newText) => commitFolderName();
+         }
+ 
+         private partial class ItemTextBox : OsuTextBox
+@@ -198,6 +205,11 @@ public DeleteButton(Live<BeatmapCollection> collection)
+                 Width = button_width + item_height / 2; // add corner radius to cover with fill
+             }
+ 
++            /// <summary>
++            /// Patchsu patch 10: distance of the icon from the right edge.
++            /// </summary>
++            public float IconOffset { get; init; } = button_width * 0.6f;
++
+             [BackgroundDependencyLoader]
+             private void load(OsuColour colours)
+             {
+@@ -216,7 +228,7 @@ private void load(OsuColour colours)
+                         {
+                             Anchor = Anchor.CentreRight,
+                             Origin = Anchor.Centre,
+-                            X = -button_width * 0.6f,
++                            X = -IconOffset,
+                             Size = new Vector2(10),
+                             Icon = FontAwesome.Solid.Trash
+                         }
+diff --git a/osu.Game/Collections/ManageCollectionsDialog.cs b/osu.Game/Collections/ManageCollectionsDialog.cs
+index 958e169542..bf7e46d86c 100644
+--- a/osu.Game/Collections/ManageCollectionsDialog.cs
++++ b/osu.Game/Collections/ManageCollectionsDialog.cs
+@@ -10,6 +10,7 @@
+ using osu.Game.Database;
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Containers;
++using osu.Game.Graphics.Cursor;
+ using osu.Game.Graphics.Sprites;
+ using osu.Game.Graphics.UserInterface;
+ using osu.Game.Localisation;
+@@ -43,10 +44,23 @@ public ManageCollectionsDialog()
+             RelativeSizeAxes = Axes.Both;
+             Size = new Vector2(0.5f, 0.8f);
+ 
+-            Masking = true;
+-            CornerRadius = 10;
++            // Patchsu patch 10: right-click menu on collections, outside the rounded mask so its submenus aren't cut off.
++            InternalChild = new OsuContextMenuContainer
++            {
++                RelativeSizeAxes = Axes.Both,
++                Child = content = new Container
++                {
++                    RelativeSizeAxes = Axes.Both,
++                    Masking = true,
++                    CornerRadius = 10,
++                }
++            };
+         }
+ 
++        private readonly Container content;
++
++        protected override Container<Drawable> Content => content;
++
+         [BackgroundDependencyLoader]
+         private void load(OsuColour colours)
+         {
+diff --git a/osu.Game/Graphics/Carousel/Carousel.cs b/osu.Game/Graphics/Carousel/Carousel.cs
+index b6240a833d..9957a24c57 100644
+--- a/osu.Game/Graphics/Carousel/Carousel.cs
++++ b/osu.Game/Graphics/Carousel/Carousel.cs
+@@ -268,6 +268,22 @@ protected virtual void HandleFilterCompleted()
+         /// <returns>Whether the provided item is a valid group target. If <c>false</c>, more panels will be checked in the user's requested direction until a valid target is found.</returns>
+         protected virtual bool CheckValidForGroupSelection(CarouselItem item) => false;
+ 
++        /// <summary>
++        /// Patchsu patch 10: finds the group header <paramref name="item"/> belongs to, when the closest group header above it
++        /// may not be it. Returns false to use the closest header above; <paramref name="groupItem"/> null means no group.
++        /// </summary>
++        protected virtual bool TryFindOwnGroupItem(CarouselItem item, out CarouselItem? groupItem)
++        {
++            groupItem = null;
++            return false;
++        }
++
++        /// <summary>
++        /// Patchsu patch 10: whether set traversal should first activate a keyboard selection which isn't the current selection.
++        /// When false, set traversal starts from the keyboard selection instead.
++        /// </summary>
++        protected virtual bool ShouldActivateKeyboardSelectionBeforeSetTraversal(CarouselItem keyboardItem) => true;
++
+         /// <summary>
+         /// When a user is traversing the carousel via set selection keys, assert whether the item provided is a valid target.
+         /// </summary>
+@@ -522,6 +538,12 @@ public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
+                         // If keyboard selection is a group, toggle group and then change keyboard selection to actual selection.
+                         Activate(currentKeyboardSelection.CarouselItem);
+                     }
++                    else if (TryFindOwnGroupItem(currentKeyboardSelection.CarouselItem, out var ownGroup))
++                    {
++                        // Patchsu patch 10: nested groups (collection folders) know their own header.
++                        if (ownGroup != null)
++                            Activate(ownGroup);
++                    }
+                     else
+                     {
+                         // If current keyboard selection is not a group, toggle the closest group and move keyboard selection to that group.
+@@ -731,13 +753,46 @@ private void traverseSetSelection(int direction)
+             // It is assumed that selecting a set will immediately change selection to one of its children.
+             if (currentKeyboardSelection.CarouselItem != null && currentSelection.CarouselItem != currentKeyboardSelection.CarouselItem)
+             {
+-                Activate(currentKeyboardSelection.CarouselItem);
+-                return;
++                // Patchsu patch 10: a collection folder header isn't toggled (that would only open and close it), the
++                // traversal starts from it instead.
++                if (ShouldActivateKeyboardSelectionBeforeSetTraversal(currentKeyboardSelection.CarouselItem))
++                {
++                    Activate(currentKeyboardSelection.CarouselItem);
++                    return;
++                }
++
++                if (!CheckValidForSetSelection(currentKeyboardSelection.CarouselItem))
++                {
++                    traverseSelectionFrom(currentKeyboardSelection.Index, direction, CheckValidForSetSelection);
++                    return;
++                }
+             }
+ 
+             traverseSelection(direction, CheckValidForSetSelection);
+         }
+ 
++        /// <summary>
++        /// Patchsu patch 10: the first item matching <paramref name="predicate"/> after (or before) <paramref name="startIndex"/>,
++        /// without the backwards step to the current item's own set header (the start isn't inside a set).
++        /// </summary>
++        private void traverseSelectionFrom(int? startIndex, int direction, Func<CarouselItem, bool> predicate)
++        {
++            if (carouselItems == null || carouselItems.Count == 0 || startIndex == null) return;
++
++            int index = startIndex.Value;
++
++            for (int i = 1; i < carouselItems.Count; i++)
++            {
++                var item = carouselItems[(index + direction * i + carouselItems.Count * i) % carouselItems.Count];
++
++                if (!item.IsExpanded && predicate(item))
++                {
++                    Activate(item);
++                    return;
++                }
++            }
++        }
++
+         private void traverseSelection(int direction, Func<CarouselItem, bool> predicate)
+         {
+             if (carouselItems == null || carouselItems.Count == 0) return;
+diff --git a/osu.Game/Graphics/UserInterface/DrawableStatefulMenuItem.cs b/osu.Game/Graphics/UserInterface/DrawableStatefulMenuItem.cs
+index 8812696493..63d5641d2a 100644
+--- a/osu.Game/Graphics/UserInterface/DrawableStatefulMenuItem.cs
++++ b/osu.Game/Graphics/UserInterface/DrawableStatefulMenuItem.cs
+@@ -4,6 +4,7 @@
+ using osu.Framework.Bindables;
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Sprites;
++using osu.Framework.Input.Events;
+ using osuTK;
+ 
+ namespace osu.Game.Graphics.UserInterface
+@@ -19,6 +20,16 @@ public DrawableStatefulMenuItem(StatefulMenuItem item)
+         {
+         }
+ 
++        protected override bool OnClick(ClickEvent e)
++        {
++            // Patchsu patch 10: a toggle with a submenu (a collection with sub-collections) still toggles when clicked.
++            // The framework only opens the submenu for such items and never runs their action.
++            if (Item.Items.Count > 0 && !Item.Action.Disabled)
++                Item.Action.Value?.Invoke();
++
++            return base.OnClick(e);
++        }
++
+         protected override TextContainer CreateTextContainer() => new ToggleTextContainer(Item);
+ 
+         private partial class ToggleTextContainer : TextContainer
+diff --git a/osu.Game/Screens/Ranking/CollectionPopover.cs b/osu.Game/Screens/Ranking/CollectionPopover.cs
+index 2795627b44..68c5d57f68 100644
+--- a/osu.Game/Screens/Ranking/CollectionPopover.cs
++++ b/osu.Game/Screens/Ranking/CollectionPopover.cs
+@@ -56,10 +56,10 @@ private OsuMenuItem[] items
+         {
+             get
+             {
+-                var collectionItems = realm.Realm.All<BeatmapCollection>()
+-                                           .OrderBy(c => c.Name)
+-                                           .AsEnumerable()
+-                                           .Select(c => new CollectionToggleMenuItem(c.ToLive(realm), beatmapInfo)).Cast<OsuMenuItem>().ToList();
++                // Patchsu patch 10: sub-collections are nested submenus.
++                var collectionItems = CollectionFolders.CreateMenuItems(realm.Realm.All<BeatmapCollection>()
++                                                                             .OrderBy(c => c.Name)
++                                                                             .AsEnumerable(), c => new CollectionToggleMenuItem(c.ToLive(realm), beatmapInfo));
+ 
+                 collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, () => manageCollectionsDialog?.Show()));
+ 
+diff --git a/osu.Game/Screens/Select/BeatmapCarousel.cs b/osu.Game/Screens/Select/BeatmapCarousel.cs
+index 7fb8883dbc..dd10e91d05 100644
+--- a/osu.Game/Screens/Select/BeatmapCarousel.cs
++++ b/osu.Game/Screens/Select/BeatmapCarousel.cs
+@@ -65,6 +65,10 @@ public partial class BeatmapCarousel : Carousel<BeatmapInfo>
+ 
+         protected override float GetSpacingBetweenPanels(CarouselItem top, CarouselItem bottom)
+         {
++            // Patchsu patch 10: collection folders.
++            if (getFolderSpacing(top, bottom) is float folderSpacing)
++                return folderSpacing;
++
+             // Group panels do not overlap with any other panel but should overlap with themselves.
+             if ((top.Model is GroupDefinition) ^ (bottom.Model is GroupDefinition))
+                 return SPACING * 2;
+@@ -365,6 +369,10 @@ protected override void HandleItemActivated(CarouselItem item)
+                 switch (item.Model)
+                 {
+                     case GroupDefinition group:
++                        // Patchsu patch 10: collection folders open and close as a chain.
++                        if (activateFolder(group))
++                            return;
++
+                         // Special case – collapsing an open group.
+                         if (ExpandedGroup == group)
+                         {
+@@ -413,7 +421,7 @@ protected override void HandleItemSelected(object? model)
+                     throw new InvalidOperationException("Groups should never become selected");
+ 
+                 case GroupedBeatmap groupedBeatmap:
+-                    setExpandedGroup(groupedBeatmap.Group);
++                    setExpandedGroup(groupToExpandForSelection(groupedBeatmap.Group));
+ 
+                     setExpandedSet(new GroupedBeatmapSet(groupedBeatmap.Group, groupedBeatmap.Beatmap.BeatmapSet!));
+                     break;
+@@ -572,7 +580,7 @@ private void attemptSelectSingleFilteredResult()
+             RequestRecommendedSelection(beatmaps);
+         }
+ 
+-        protected override bool CheckValidForGroupSelection(CarouselItem item) => item.Model is GroupDefinition;
++        protected override bool CheckValidForGroupSelection(CarouselItem item) => item.Model is GroupDefinition && isReachableGroup(item);
+ 
+         protected override bool CheckValidForSetSelection(CarouselItem item)
+         {
+@@ -594,6 +602,14 @@ protected override bool CheckValidForSetSelection(CarouselItem item)
+ 
+         private void setExpandedGroup(GroupDefinition? group)
+         {
++            // Patchsu patch 10: collection folders.
++            if (grouping.UsesCollectionFolders)
++            {
++                ExpandedGroup = group;
++                refreshFolderVisibility();
++                return;
++            }
++
+             if (ExpandedGroup != null)
+                 setExpansionStateOfGroup(ExpandedGroup, false);
+ 
+@@ -675,7 +691,7 @@ private void setExpansionStateOfSetItems(GroupedBeatmapSet? set, bool expanded)
+             if (set == null)
+                 return;
+ 
+-            bool canMakeVisible = !grouping.GroupItems.Any() || ExpandedGroup == set.Group;
++            bool canMakeVisible = !grouping.GroupItems.Any() || ExpandedGroup == set.Group || isFolderOpen(set.Group);
+ 
+             if (grouping.SetItems.TryGetValue(set, out var items))
+             {
+@@ -774,7 +790,7 @@ protected override void Update()
+ 
+         protected override float GetPanelXOffset(Drawable panel)
+         {
+-            return base.GetPanelXOffset(panel) + (((ICarouselPanel)panel).Selected.Value ? 0 : selectionFocusOffset);
++            return base.GetPanelXOffset(panel) + (((ICarouselPanel)panel).Selected.Value ? 0 : selectionFocusOffset) + getFolderIndent(panel);
+         }
+ 
+         #endregion
+@@ -881,6 +897,7 @@ protected virtual Dictionary<Guid, ScoreRank> GetBeatmapInfoGuidToTopRankMapping
+ 
+         private void setupPools()
+         {
++            AddInternal(folderPanelPool);
+             AddInternal(statusGroupPanelPool);
+             AddInternal(ranksGroupPanelPool);
+             AddInternal(starsGroupPanelPool);
+@@ -934,6 +951,9 @@ protected override Drawable GetDrawableForDisplay(CarouselItem item)
+         {
+             switch (item.Model)
+             {
++                case CollectionFolderGroupDefinition:
++                    return folderPanelPool.Get();
++
+                 case RankedStatusGroupDefinition:
+                     return statusGroupPanelPool.Get();
+ 
+diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs
+index aaca52e297..cdb5693576 100644
+--- a/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs
++++ b/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs
+@@ -19,7 +19,7 @@
+ 
+ namespace osu.Game.Screens.Select
+ {
+-    public class BeatmapCarouselFilterGrouping : ICarouselFilter
++    public partial class BeatmapCarouselFilterGrouping : ICarouselFilter
+     {
+         public bool BeatmapSetsGroupedTogether { get; private set; }
+ 
+@@ -63,6 +63,22 @@ public async Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, Cance
+ 
+                 BeatmapSetsGroupedTogether = ShouldGroupBeatmapsTogether(criteria);
+ 
++                // Patchsu patch 10: collections are shown as nested folders (see BeatmapCarouselFilterGrouping.CollectionFolders.cs).
++                UsesCollectionFolders = shouldUseCollectionFolders(criteria);
++
++                if (UsesCollectionFolders)
++                {
++                    int folderBeatmapsCount = addCollectionFolders((List<CarouselItem>)items, newItems, newItemMap, newSetMap, newGroupMap, criteria, cancellationToken);
++
++                    cancellationToken.ThrowIfCancellationRequested();
++
++                    Interlocked.Exchange(ref itemMap, newItemMap);
++                    Interlocked.Exchange(ref setMap, newSetMap);
++                    Interlocked.Exchange(ref groupMap, newGroupMap);
++                    BeatmapItemsCount = folderBeatmapsCount;
++                    return newItems;
++                }
++
+                 var groups = getGroups((List<CarouselItem>)items, criteria);
+                 int displayedBeatmapsCount = 0;
+ 
+diff --git a/osu.Game/Screens/Select/CollectionDropdown.cs b/osu.Game/Screens/Select/CollectionDropdown.cs
+index 6372c31110..930cb92f29 100644
+--- a/osu.Game/Screens/Select/CollectionDropdown.cs
++++ b/osu.Game/Screens/Select/CollectionDropdown.cs
+@@ -68,7 +68,8 @@ protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+-            realmSubscription = realm.RegisterForNotifications(r => r.All<BeatmapCollection>().OrderBy(c => c.Name), collectionsChanged);
++            // Patchsu patch 10: only top level collections (picking one includes its sub-collections).
++            realmSubscription = realm.RegisterForNotifications(r => r.All<BeatmapCollection>().Filter("NOT Name CONTAINS $0", CollectionFolders.SEPARATOR.ToString()).OrderBy(c => c.Name), collectionsChanged);
+ 
+             Current.BindValueChanged(selectionChanged);
+         }
+diff --git a/osu.Game/Screens/Select/FilterControl.cs b/osu.Game/Screens/Select/FilterControl.cs
+index a8202987de..2bac88060e 100644
+--- a/osu.Game/Screens/Select/FilterControl.cs
++++ b/osu.Game/Screens/Select/FilterControl.cs
+@@ -266,7 +266,8 @@ void debouncedUpdateCriteria()
+             configCollectionFilter.BindValueChanged(_ => updateCriteria());
+             collectionsSubscription = realm.RegisterForNotifications(r => r.All<BeatmapCollection>(), (_, changeSet) =>
+             {
+-                if (changeSet != null && groupDropdown.Current.Value.Value == GroupMode.Collections)
++                // Patchsu patch 10: also refresh while filtering by a collection (its beatmaps or sub-collections changed).
++                if (changeSet != null && (groupDropdown.Current.Value.Value == GroupMode.Collections || Guid.TryParse(configCollectionFilter.Value, out Guid _)))
+                     updateCriteria();
+             });
+ 
+@@ -292,9 +293,11 @@ public FilterCriteria CreateCriteria()
+             bool isValidUser = localUser.Value.Id > 1;
+ 
+             IEnumerable<string>? collectionBeatmapMD5Hashes = null;
++            string[]? collectionFolder = null;
+ 
++            // Patchsu patch 10: a collection's filter includes its sub-collections (see FilterControl.CollectionFolders.cs).
+             if (Guid.TryParse(configCollectionFilter.Value, out var collectionId))
+-                collectionBeatmapMD5Hashes = realm.Run(r => r.Find<BeatmapCollection>(collectionId)?.BeatmapMD5Hashes.ToImmutableHashSet());
++                collectionBeatmapMD5Hashes = getCollectionFilterHashes(collectionId, out collectionFolder);
+ 
+             var criteria = new FilterCriteria
+             {
+@@ -309,6 +312,8 @@ public FilterCriteria CreateCriteria()
+                 LocalUserUsername = isValidUser ? localUser.Value.Username : null,
+             };
+ 
++            criteria.CollectionFolder = collectionFolder;
++
+             if (!difficultyRangeSlider.LowerBound.IsDefault)
+                 criteria.UserStarDifficulty.Min = difficultyRangeSlider.LowerBound.Value;
+ 
+diff --git a/osu.Game/Screens/Select/FilterCriteria.cs b/osu.Game/Screens/Select/FilterCriteria.cs
+index 1c70132850..84430e0c44 100644
+--- a/osu.Game/Screens/Select/FilterCriteria.cs
++++ b/osu.Game/Screens/Select/FilterCriteria.cs
+@@ -116,6 +116,12 @@ public string SearchText
+         /// </summary>
+         public IEnumerable<string>? CollectionBeatmapMD5Hashes { get; set; }
+ 
++        /// <summary>
++        /// Patchsu patch 10: folder path of the collection being filtered to, when it has sub-collections.
++        /// Its sub-collections are then shown as folders (with "Group by: None").
++        /// </summary>
++        public string[]? CollectionFolder { get; set; }
++
+         public IRulesetFilterCriteria? RulesetCriteria { get; set; }
+ 
+         /// <summary>
+diff --git a/osu.Game/Screens/Select/Panel.cs b/osu.Game/Screens/Select/Panel.cs
+index b69fc51e30..115850b472 100644
+--- a/osu.Game/Screens/Select/Panel.cs
++++ b/osu.Game/Screens/Select/Panel.cs
+@@ -35,6 +35,11 @@ public abstract partial class Panel : PoolableDrawable, ICarouselPanel, IHasCont
+ 
+         protected float PanelXOffset { get; init; }
+ 
++        /// <summary>
++        /// Patchsu patch 10: whether the panel moves right while it's neither expanded nor selected.
++        /// </summary>
++        protected virtual bool ShiftWhenCollapsed => true;
++
+         private Container backgroundContainer = null!;
+         private Container iconContainer = null!;
+ 
+@@ -366,7 +371,7 @@ private void updateXOffset(bool animated = true)
+         {
+             float x = PanelXOffset + CORNER_RADIUS;
+ 
+-            if (!Expanded.Value && !Selected.Value)
++            if (!Expanded.Value && !Selected.Value && ShiftWhenCollapsed)
+             {
+                 if (this is PanelBeatmap || this is PanelBeatmapStandalone)
+                     x += active_x_offset * 2;
+diff --git a/osu.Game/Screens/Select/PanelBeatmapSet.cs b/osu.Game/Screens/Select/PanelBeatmapSet.cs
+index 87a85cf85d..57bcd2d74d 100644
+--- a/osu.Game/Screens/Select/PanelBeatmapSet.cs
++++ b/osu.Game/Screens/Select/PanelBeatmapSet.cs
+@@ -264,11 +264,10 @@ public override MenuItem[] ContextMenuItems
+                     items.Add(new OsuMenuItemSpacer());
+                 }
+ 
+-                var collectionItems = realm.Realm.All<BeatmapCollection>()
+-                                           .OrderBy(c => c.Name)
+-                                           .AsEnumerable()
+-                                           .Select(createCollectionMenuItem)
+-                                           .ToList();
++                // Patchsu patch 10: sub-collections are nested submenus.
++                var collectionItems = CollectionFolders.CreateMenuItems(realm.Realm.All<BeatmapCollection>()
++                                                                             .OrderBy(c => c.Name)
++                                                                             .AsEnumerable(), c => (OsuMenuItem)createCollectionMenuItem(c));
+ 
+                 if (manageCollectionsDialog != null)
+                     collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, manageCollectionsDialog.Show));
+diff --git a/osu.Game/Screens/Select/SongSelect.cs b/osu.Game/Screens/Select/SongSelect.cs
+index bc01c31758..96618eb001 100644
+--- a/osu.Game/Screens/Select/SongSelect.cs
++++ b/osu.Game/Screens/Select/SongSelect.cs
+@@ -1252,10 +1252,10 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+ 
+         protected IEnumerable<OsuMenuItem> CreateCollectionMenuActions(BeatmapInfo beatmap)
+         {
+-            var collectionItems = realm.Realm.All<BeatmapCollection>()
+-                                       .OrderBy(c => c.Name)
+-                                       .AsEnumerable()
+-                                       .Select(c => new CollectionToggleMenuItem(c.ToLive(realm), beatmap)).Cast<OsuMenuItem>().ToList();
++            // Patchsu patch 10: sub-collections are nested submenus.
++            var collectionItems = CollectionFolders.CreateMenuItems(realm.Realm.All<BeatmapCollection>()
++                                                                         .OrderBy(c => c.Name)
++                                                                         .AsEnumerable(), c => new CollectionToggleMenuItem(c.ToLive(realm), beatmap));
+ 
+             collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, () => manageCollectionsDialog?.Show()));
+ 

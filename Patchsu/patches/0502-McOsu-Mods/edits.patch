@@ -1,0 +1,618 @@
+Patchsu patch 502 (optional): McOsu mods ported to lazer (osu! ruleset): Mafham and Click Control.
+
+Needs 0001 only. Also applies together with every other patch (in glob order).
+
+Mod select shows a "from McOsu" plaque on both mods (the "M" circle of patch 500's "from Modosu" plaque, green text).
+Both mods have their own mod icons (embedded in osu.Game: Textures/Icons/Mods/mcosu-*.png).
+
+Mafham (MH, Fun): "Maybe infinity IS finite after all?" McOsu's approach rate of negative infinity.
+  Every object except spinners is on screen at once, without approach circles, follow points or the "not hittable yet" dim
+  (McOsu turns that off too: it would show what comes next). Gameplay doesn't change: hit windows, stacking and autoplay stay
+  as they are (only the reading part of star rating and PP is dropped, see below). Like McOsu, the whole map appears together 3 s (real time) before the first object, after
+  another 3 s of lead-in in which it's drawn invisibly. When an object becomes playable, its picture is swapped for its
+  drawable in the same frame; both look the same. Circles, slider ends and repeats don't flash in kiai sections (pictures can't).
+  A retry of the same map (same mods, skin and window) reuses the first play's pictures: the map appears 1 s after the retry
+  instead of 3 s. Song select and the mod select footer show AR as −∞ (green, a reduction); this is display only.
+  Below 100% far objects brightness, the brightness is written as a small exponent after it (−∞^.5 at 50%); it rolls
+  from one value to the next like the value itself.
+  Setting "Far objects brightness" (100% – 10%) darkens the objects that aren't within the normal approach rate yet, so the next
+  ones stand out (each brightens over 200 ms when it gets there). Three separate approach circle settings (all off by default) can
+  restore the normal-AR approach circle on the map's first object, on the first object after each break, and/or on the next object
+  after resuming from a pause. While watching a replay (or autoplay), clicking its icon
+  switches it off: the far objects fade to 10%, and each fades in over 200 ms when it becomes playable. Own toggle, no 0005
+  needed (0005's replay toggles don't include it). Reading doesn't count with Mafham: no reading in its star rating or PP.
+  Incompatible with mods that animate, move or rotate objects or need approach circles (Hidden, Traceable, Approach Different,
+  Freeze Frame, Transform, Wiggle, Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye with 0500),
+  and with Strict Tracking, whose sliders the pictures leave out.
+
+Click Control (CC, Difficulty Increase). McOsu's "Jigsaw 1": a click that doesn't judge anything counts as a miss.
+  Like McOsu: it breaks combo, lowers accuracy and health, counts as a miss (also for Sudden Death / Perfect), and there's
+  no limit, so a play can have more misses than objects. The map's max combo stays the same, the miss isn't on hit error
+  meters, and a red miss shows at the cursor (plus the combo break sound). Clicks don't count before the first object has
+  ended, after the last one, in breaks, in gaps over 5 s, as a spinner's first click, or when resuming from pause. Clicking
+  a locked circle (notelock shake) or outside every hit window counts. Replays recreate the misses; rewinding takes them back.
+  Incompatible with Relax, Alternate and Single Tap.
+
+How it works:
+- Click Control: osu.Game.Rulesets.Osu/Mods/OsuModClickControl.cs. A component first in line for key presses notes each
+  press; one updated right after input checks whether the press produced any judgement and, if not, applies a Miss for a
+  ClickControlMiss object (empty hit windows) to the score and health processors. Its judgement is an ExtraJudgement
+  (osu.Game/Rulesets/Judgements/ExtraJudgement.cs): JudgementProcessor doesn't count those towards JudgedHits (so the map
+  still completes), and ScoreProcessor doesn't make it the "previous object" of the next hit event.
+- Mafham: osu.Game.Rulesets.Osu/Mods/OsuModMafham.cs. The preempt is lengthened on the gameplay copy of the beatmap only,
+  after the lead-in and autoplay were worked out; the playfield's drawables keep their normal lifetimes. Everything further
+  ahead is drawn by MafhamLayer: pages of objects drawn once into cached frame buffers from frozen copies (drawable hit
+  objects on a stopped clock). Pages use unbounded exponential doubling in cost (16, 16, 32, 64, 128, 256... -> O(log N),
+  ~11 pages on a 20-minute map instead of 150-200). No frozen copies are created upfront during load; copies are lazily rented
+  from a small per-layer FrozenPool (reusing loaded DrawableHitCircle/DrawableSlider trees via DrawableHitObject.Apply) inside
+  a FrozenSkinSource wrapper (eliminating O(N^2) multicast delegate churn on ISkinSource.SourceChanged). Large pages are built
+  incrementally in 64-cost ping-pong chunks (latest chunk first) with PremultipliedOver blending so output stays pixel-identical
+  while keeping per-frame draw times low. Proactive background binary splitting splits large pages offscreen before they reach
+  the front (keeping front-page removal at <= 16 cost), and forward seeks/rewinds rebuild lazily without blocking.
+  Copies are drawn into a page with correct coverage (alpha "over", not o!f's summed alpha), so a page holds premultiplied
+  colours; it's drawn as such, with its draw colour premultiplied too. Pages aren't redrawn while scaled (player open/close
+  and fail animations stretch them), and are redrawn once the window size settles (anchored over >= 120 ms real time when
+  drawing). The layer stays invisible until every page is drawn, then fades in at once; cold lead-in scales smoothly above
+  2,500 cost up to 20 s so 20-minute to 1-hour+ marathons finish preparing before appearing.
+- Kept pictures & disk cache: once every page is drawn, each page's picture is captured 1 per frame into a Snapshot
+  (drawn directly on retry via PremultipliedPictureView with no duplicate per-page FBO). In-memory snapshots stay in
+  PictureCache (keyed by beatmap, object positions, mods, skin fingerprint, beatmap skin/colour settings, and SnakingInSliders).
+  During capture (while no objects have passed yet), Snapshot schedules premultiplied RGBA readback onto the next draw frame
+  (via GameHost.DrawThread.Scheduler, using IRenderer.ExtractFrameBufferData with a VeldridDevice.ExtractTexture fallback for
+  osu.Framework's DeferredRenderer) and writes a streaming zlib-compressed .mhc file (zero LOH buffers, atomic rename) into
+  <osu data>/patchsu-osu/mafham-cache/ keyed by play hash, full cache key (including scaling settings, renderer/UV origin,
+  and assembly build MVIDs), and canvas resolution (512 MB global LRU, max 2 resolutions/variant, max 4 variants/map; corrupt
+  or stale-layout files auto-prune). A restart or retry with a matching cache gets a 1 s lead-in and uploads textures directly
+  from disk (~400 ms prep on 20-minute maps). If a cached snapshot mismatches screen rects, all pages drop and invalidate cleanly
+  and re-capture.
+- IApplicableToGameplayStartTime (osu.Game/Rulesets/Mods): lets a mod lengthen the lead-in (DrawableOsuRuleset uses it).
+- −∞ display: OsuRuleset.GetAdjustedDisplayDifficulty (display only, never used for calculations) returns negative infinity for
+  AR with Mafham; the approach time reads "∞ ms". VerticalAttributeDisplay doesn't roll to or from an infinite value (it would
+  show NaN), and the mod select footer, song select / results statistics and the two tooltips write "−∞" (.NET writes "-Infinity").
+  The brightness exponent is RulesetBeatmapAttribute.ValueExponent (set on AR by OsuRuleset.GetBeatmapAttributesForDisplay),
+  drawn by VerticalAttributeDisplay and BeatmapTitleWedge.StatisticDifficulty with AttributeExponentCounter (osu.Game/Overlays/Mods:
+  a RollingCounter, 250 ms like the value; invariant culture, no leading zero; hidden at 1 / none).
+- Replay toggle: OsuModMafham.ReplayToggle (added to the HUD in replays) looks for Mafham's ModIcons twice a second and keeps
+  invisible click areas over them; a click switches the pictures' opacity and refreshes the live drawables' state.
+- Reading: OsuDifficultyCalculator sets the reading difficulty to 0 with Mafham (after its note count, so PP's miss penalty is
+  unchanged); the star rating and PP's reading value both come from it.
+- Slider-heavy maps: page sizes are counted in cost (a slider costs 3 circles), copies get their costly first update a few per
+  frame (3 ms budget) before their page is drawn, and copies are disposed on o!f's background disposal thread (disposing a
+  page of slider copies on the update thread took up to 200 ms).
+- DrawableOsuHitObject.DimUntilHittable (Mafham turns it off).
+- Plaque: mods marked IMcOsuMod (osu.Game/Rulesets/Mods) get McOsuModPlaque (osu.Game/Overlays/Mods), added by ModPanel's
+  constructor (0500 adds theirs in load / LoadComplete). Its own copy of the icon, so it doesn't need 0500.
+- Leak fix: a non-pooled drawable hit object's SyntheticHitObjectEntry stops following its hit object when the drawable is
+  disposed (HitObjectLifetimeEntry.StopFollowingHitObject); before, the hit object kept every such drawable alive.
+diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
+index c0d2124a3b..0712114f86 100644
+--- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
++++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
+@@ -48,6 +48,11 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
+             double speedDifficultStrainCount = speed.CountTopWeightedObjectDifficulties(speedDifficultyValue);
+             double readingDifficultNoteCount = reading.CountTopWeightedObjectDifficulties(readingDifficultyValue);
+ 
++            // Patchsu (patch 502): with Mafham (every object on screen at once) reading doesn't count, neither in the star rating nor in PP
++            // (PP's reading value comes from this difficulty). The note count stays, so PP's miss penalty is worked out as usual.
++            if (mods.Any(m => m is OsuModMafham))
++                readingDifficultyValue = 0;
++
+             double speedNotes = speed.RelevantObjectCount();
+ 
+             double aimNoSlidersTopWeightedSliderCount = aimWithoutSliders.CountTopWeightedSliders(aimNoSlidersDifficultyValue);
+diff --git a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableOsuHitObject.cs b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableOsuHitObject.cs
+index 79dd8709f6..7573876b62 100644
+--- a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableOsuHitObject.cs
++++ b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableOsuHitObject.cs
+@@ -112,8 +112,17 @@ protected override void ClearNestedHitObjects()
+                 piece.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
+         }
+ 
++        /// <summary>
++        /// Patchsu: whether pieces stay dimmed until the object can be hit. Patch 502's Mafham turns this off,
++        /// like McOsu does, because the brightening would show which objects come next.
++        /// </summary>
++        public bool DimUntilHittable { get; set; } = true;
++
+         private void applyDim(Drawable piece)
+         {
++            if (!DimUntilHittable)
++                return;
++
+             piece.FadeColour(new Color4(195, 195, 195, 255));
+             using (piece.BeginDelayedSequence(InitialLifetimeOffset - OsuHitWindows.MISS_WINDOW))
+                 piece.FadeColour(Color4.White, 100);
+diff --git a/osu.Game.Rulesets.Osu/UI/DrawableOsuRuleset.cs b/osu.Game.Rulesets.Osu/UI/DrawableOsuRuleset.cs
+index 12d5363469..6613fd8b75 100644
+--- a/osu.Game.Rulesets.Osu/UI/DrawableOsuRuleset.cs
++++ b/osu.Game.Rulesets.Osu/UI/DrawableOsuRuleset.cs
+@@ -83,10 +83,16 @@ public override double GameplayStartTime
+         {
+             get
+             {
++                double time = 0;
++
+                 if (Objects.FirstOrDefault() is OsuHitObject first)
+-                    return first.StartTime - Math.Max(2000, first.TimePreempt);
++                    time = first.StartTime - Math.Max(2000, first.TimePreempt);
++
++                // Patchsu: mods can lengthen the lead-in (patch 502).
++                foreach (var mod in Mods.OfType<IApplicableToGameplayStartTime>())
++                    time = mod.ApplyToGameplayStartTime(time, Beatmap, Mods);
+ 
+-                return 0;
++                return time;
+             }
+         }
+     }
+diff --git a/osu.Game/Beatmaps/Drawables/DifficultyIconTooltip.cs b/osu.Game/Beatmaps/Drawables/DifficultyIconTooltip.cs
+index 280185ba17..b0f44b30a5 100644
+--- a/osu.Game/Beatmaps/Drawables/DifficultyIconTooltip.cs
++++ b/osu.Game/Beatmaps/Drawables/DifficultyIconTooltip.cs
+@@ -125,7 +125,8 @@ public void SetContent(DifficultyIconTooltipContent content)
+                                            .Select(attr => new OsuSpriteText
+                                            {
+                                                Font = OsuFont.Style.Caption1,
+-                                               Text = $@"{attr.Acronym}: {attr.AdjustedValue:0.##}"
++                                               // Patchsu (patch 502): Mafham's approach rate is negative infinity.
++                                               Text = float.IsNegativeInfinity(attr.AdjustedValue) ? $@"{attr.Acronym}: −∞" : $@"{attr.Acronym}: {attr.AdjustedValue:0.##}"
+                                            });
+ 
+             difficultyFillFlowContainer.Clear();
+diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
+index 1135b21114..d9a1230dd8 100644
+--- a/osu.Game/Graphics/OsuIcon.cs
++++ b/osu.Game/Graphics/OsuIcon.cs
+@@ -153,6 +153,7 @@ public static class OsuIcon
+         public static IconUsage ModBubbles => get(OsuIconMapping.ModBubbles);
+         public static IconUsage ModCinema => get(OsuIconMapping.ModCinema);
+         public static IconUsage ModClassic => get(OsuIconMapping.ModClassic);
++        public static IconUsage ModClickControl => get(OsuIconMapping.ModClickControl); // McOsu mod icon (embedded in osu.Game).
+         public static IconUsage ModConstantSpeed => get(OsuIconMapping.ModConstantSpeed);
+         public static IconUsage ModCover => get(OsuIconMapping.ModCover);
+         public static IconUsage ModDaycore => get(OsuIconMapping.ModDaycore);
+@@ -175,6 +176,7 @@ public static class OsuIcon
+         public static IconUsage ModHidden => get(OsuIconMapping.ModHidden);
+         public static IconUsage ModHoldOff => get(OsuIconMapping.ModHoldOff);
+         public static IconUsage ModInvert => get(OsuIconMapping.ModInvert);
++        public static IconUsage ModMafham => get(OsuIconMapping.ModMafham); // McOsu mod icon (embedded in osu.Game).
+         public static IconUsage ModMagnetised => get(OsuIconMapping.ModMagnetised);
+         public static IconUsage ModMirror => get(OsuIconMapping.ModMirror);
+         public static IconUsage ModMovingFast => get(OsuIconMapping.ModMovingFast);
+@@ -583,6 +585,9 @@ private enum OsuIconMapping
+             [Description(@"Mods/mod-classic")]
+             ModClassic,
+ 
++            [Description(@"Mods/mcosu-click-control")]
++            ModClickControl,
++
+             [Description(@"Mods/mod-constant-speed")]
+             ModConstantSpeed,
+ 
+@@ -649,6 +654,9 @@ private enum OsuIconMapping
+             [Description(@"Mods/mod-invert")]
+             ModInvert,
+ 
++            [Description(@"Mods/mcosu-mafham")]
++            ModMafham,
++
+             [Description(@"Mods/mod-magnetised")]
+             ModMagnetised,
+ 
+diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
+index 948a5cf4de..cc8b3ff5ad 100644
+--- a/osu.Game/OsuGameBase.cs
++++ b/osu.Game/OsuGameBase.cs
+@@ -373,6 +373,10 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+             RegisterImportHandler(ScoreManager);
+             RegisterImportHandler(SkinManager);
+ 
++            // Patchsu (patch 502): expose game dependencies so mods can check disk caches inside patchsu-osu/ before scene load.
++            patchsuCurrentGame = this;
++            PatchsuDependencies = dependencies;
++
+             // drop track volume game-wide to leave some head-room for UI effects / samples.
+             // this means that for the time being, gameplay sample playback is louder relative to the audio track, compared to stable.
+             // we may want to revisit this if users notice or complain about the difference (consider this a bit of a trial).
+@@ -479,8 +483,38 @@ private void addFilesWarning()
+ 
+         private void onTrackChanged(WorkingBeatmap beatmap, TrackChangeDirection direction) => beatmapClock.ChangeSource(beatmap.Track);
+ 
++        private static OsuGameBase patchsuCurrentGame;
++
++        /// <summary>
++        /// Patchsu (patch 502): read-only game dependencies exposed while an <see cref="OsuGameBase"/> is alive,
++        /// so mods can inspect <c>patchsu-osu/</c> disk caches before their drawables enter the scene graph.
++        /// </summary>
++        public static IReadOnlyDependencyContainer PatchsuDependencies { get; private set; }
++
++        /// <summary>
++        /// Patchsu (patch 502): current game canvas pixel size for disk cache resolution matching.
++        /// </summary>
++        public static (int Width, int Height) PatchsuCanvasSize
++        {
++            get
++            {
++                var game = patchsuCurrentGame;
++                if (game == null)
++                    return default;
++
++                if (game.Host?.Window is { } window)
++                    return (window.ClientSize.Width, window.ClientSize.Height);
++
++                var size = game.DrawSize;
++                return ((int)MathF.Round(size.X), (int)MathF.Round(size.Y));
++            }
++        }
++
+         protected virtual void InitialiseFonts()
+         {
++            // McOsu mod icons are embedded in this assembly.
++            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
++
+             AddFont(Resources, @"Fonts/Torus/Torus-Regular");
+             AddFont(Resources, @"Fonts/Torus/Torus-Light");
+             AddFont(Resources, @"Fonts/Torus/Torus-SemiBold");
+@@ -796,6 +830,12 @@ private bool onExceptionThrown(Exception ex)
+ 
+         protected override void Dispose(bool isDisposing)
+         {
++            if (ReferenceEquals(patchsuCurrentGame, this))
++            {
++                patchsuCurrentGame = null;
++                PatchsuDependencies = null;
++            }
++
+             base.Dispose(isDisposing);
+ 
+             RulesetStore?.Dispose();
+diff --git a/osu.Game/Overlays/Mods/BeatmapAttributeTooltip.cs b/osu.Game/Overlays/Mods/BeatmapAttributeTooltip.cs
+index 2667b6885b..efba6bc96e 100644
+--- a/osu.Game/Overlays/Mods/BeatmapAttributeTooltip.cs
++++ b/osu.Game/Overlays/Mods/BeatmapAttributeTooltip.cs
+@@ -127,7 +127,10 @@ private void updateDisplay()
+ 
+                 if (!Precision.AlmostEquals(attribute.OriginalValue, attribute.AdjustedValue))
+                 {
+-                    adjustedByModsText.Text = SongSelectStrings.ThisValueIsBeingAdjustedByMods(attribute.OriginalValue, attribute.AdjustedValue);
++                    // Patchsu (patch 502): Mafham's approach rate is negative infinity (.NET would write "-Infinity").
++                    adjustedByModsText.Text = float.IsNegativeInfinity(attribute.AdjustedValue)
++                        ? $@"This value is being adjusted by mods ({attribute.OriginalValue:0.0#} → −∞)."
++                        : SongSelectStrings.ThisValueIsBeingAdjustedByMods(attribute.OriginalValue, attribute.AdjustedValue);
+                     adjustedByModsText.Alpha = 1;
+                     shouldShow = true;
+                 }
+diff --git a/osu.Game/Overlays/Mods/ModPanel.cs b/osu.Game/Overlays/Mods/ModPanel.cs
+index df72692f48..5c1c1264c5 100644
+--- a/osu.Game/Overlays/Mods/ModPanel.cs
++++ b/osu.Game/Overlays/Mods/ModPanel.cs
+@@ -40,6 +40,9 @@ public ModPanel(ModState modState)
+                 Shear = -OsuGame.SHEAR,
+                 Scale = new Vector2(HEIGHT / ModSwitchSmall.DEFAULT_SIZE)
+             };
++
++            // Patchsu (patch 502): "from McOsu" plaque.
++            McOsuModPlaque.TryAttach(Mod, MainContentContainer, Active);
+         }
+ 
+         public ModPanel(Mod mod)
+diff --git a/osu.Game/Overlays/Mods/VerticalAttributeDisplay.cs b/osu.Game/Overlays/Mods/VerticalAttributeDisplay.cs
+index 977da67e31..a16e44f1b9 100644
+--- a/osu.Game/Overlays/Mods/VerticalAttributeDisplay.cs
++++ b/osu.Game/Overlays/Mods/VerticalAttributeDisplay.cs
+@@ -34,6 +34,7 @@ public LocalisableString Label
+ 
+         private readonly EffectCounter counter;
+         private readonly OsuSpriteText text;
++        private readonly AttributeExponentCounter exponentCounter;
+ 
+         [Resolved]
+         private OsuColour colours { get; set; } = null!;
+@@ -61,11 +62,26 @@ public VerticalAttributeDisplay()
+                         Anchor = Anchor.Centre,
+                         Font = OsuFont.Default.With(size: 20, weight: FontWeight.Bold)
+                     },
+-                    counter = new EffectCounter
++                    new Container
+                     {
+                         Origin = Anchor.Centre,
+                         Anchor = Anchor.Centre,
+-                        Current = { BindTarget = current },
++                        AutoSizeAxes = Axes.Both,
++                        Children = new Drawable[]
++                        {
++                            counter = new EffectCounter
++                            {
++                                Current = { BindTarget = current },
++                            },
++                            // Patchsu (patch 502): a small exponent after the value (Mafham's far objects brightness), outside the centred width.
++                            exponentCounter = new AttributeExponentCounter(OsuFont.Default.With(size: 11, weight: FontWeight.SemiBold))
++                            {
++                                Anchor = Anchor.TopRight,
++                                Origin = Anchor.TopLeft,
++                                BypassAutoSizeAxes = Axes.Both,
++                                Y = -3,
++                            },
++                        }
+                     }
+                 }
+             };
+@@ -77,6 +93,7 @@ public void SetAttribute(RulesetBeatmapAttribute? attribute)
+             {
+                 text.Text = attribute.Acronym;
+                 current.Value = attribute.AdjustedValue;
++                exponentCounter.SetExponent(attribute.ValueExponent);
+                 var effect = calculateEffect(attribute.OriginalValue, attribute.AdjustedValue);
+                 updateTextColor(effect);
+                 Alpha = 1;
+@@ -121,6 +138,7 @@ private void updateTextColor(ModEffect effect)
+ 
+             text.Colour = newColor;
+             counter.Colour = newColor;
++            exponentCounter.Colour = newColor;
+         }
+ 
+         public enum ModEffect
+@@ -134,7 +152,20 @@ private partial class EffectCounter : RollingCounter<double>
+         {
+             protected override double RollingDuration => 250;
+ 
+-            protected override LocalisableString FormatCount(double count) => count.ToLocalisableString("0.0#");
++            // Patchsu (patch 502): Mafham's approach rate (.NET would write "-Infinity").
++            protected override LocalisableString FormatCount(double count) => double.IsNegativeInfinity(count) ? "−∞" : count.ToLocalisableString("0.0#");
++
++            protected override void TransformCount(double currentValue, double newValue)
++            {
++                // Patchsu (patch 502): an infinite value (Mafham's approach rate) can't be rolled to or from.
++                if (!double.IsFinite(currentValue) || !double.IsFinite(newValue))
++                {
++                    StopRolling();
++                    return;
++                }
++
++                base.TransformCount(currentValue, newValue);
++            }
+ 
+             protected override OsuSpriteText CreateSpriteText() => new OsuSpriteText
+             {
+diff --git a/osu.Game/Rulesets/Difficulty/RulesetBeatmapAttribute.cs b/osu.Game/Rulesets/Difficulty/RulesetBeatmapAttribute.cs
+index c04c84f678..73ca67200c 100644
+--- a/osu.Game/Rulesets/Difficulty/RulesetBeatmapAttribute.cs
++++ b/osu.Game/Rulesets/Difficulty/RulesetBeatmapAttribute.cs
+@@ -58,6 +58,12 @@ public class RulesetBeatmapAttribute
+         /// </summary>
+         public string ValueFormat { get; init; } = string.Empty;
+ 
++        /// <summary>
++        /// Patchsu (patch 502): an optional small exponent written after the adjusted value
++        /// (Mafham's approach rate shows its far objects brightness: −∞^.5).
++        /// </summary>
++        public float? ValueExponent { get; init; }
++
+         public RulesetBeatmapAttribute(LocalisableString label, string acronym, float originalValue, float adjustedValue, float maxValue)
+         {
+             Label = label;
+diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+index a012c34e26..bb96803616 100644
+--- a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
++++ b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+@@ -365,6 +365,10 @@ protected sealed override void OnFree(HitObjectLifetimeEntry entry)
+ 
+             entry.RevertResult -= onRevertResult;
+ 
++            // Patchsu (patch 502): detach synthetic entries on reuse so pooled frozen copies don't keep old hit objects referenced.
++            if (entry is SyntheticHitObjectEntry syntheticEntry)
++                syntheticEntry.StopFollowingHitObject();
++
+             OnFree();
+ 
+             ParentHitObject = null;
+@@ -802,6 +806,10 @@ protected override void Dispose(bool isDisposing)
+             if (HitObject != null)
+                 HitObject.DefaultsApplied -= onDefaultsApplied;
+ 
++            // Patchsu: an entry made for a non-pooled drawable belongs to it alone; the hit object mustn't keep it (and so this drawable) alive.
++            if (Entry is SyntheticHitObjectEntry syntheticEntry)
++                syntheticEntry.StopFollowingHitObject();
++
+             if (CurrentSkin != null)
+                 CurrentSkin.SourceChanged -= skinSourceChanged;
+ 
+diff --git a/osu.Game/Rulesets/Objects/HitObjectLifetimeEntry.cs b/osu.Game/Rulesets/Objects/HitObjectLifetimeEntry.cs
+index 4962ac13b5..7657311cfa 100644
+--- a/osu.Game/Rulesets/Objects/HitObjectLifetimeEntry.cs
++++ b/osu.Game/Rulesets/Objects/HitObjectLifetimeEntry.cs
+@@ -74,7 +74,20 @@ public HitObjectLifetimeEntry(HitObject hitObject)
+ 
+             // Subscribe to this event before the DrawableHitObject so that the local callback is invoked before the entry is re-applied as a result of DefaultsApplied.
+             // This way, the DrawableHitObject can use OnApply() to overwrite the LifetimeStart that was set inside setInitialLifetime().
+-            HitObject.DefaultsApplied += _ => SetInitialLifetime();
++            HitObject.DefaultsApplied += onDefaultsApplied;
++        }
++
++        private void onDefaultsApplied(HitObject _) => SetInitialLifetime();
++
++        /// <summary>
++        /// Patchsu: stops following the <see cref="HitObject"/>. Without this, the hit object keeps the entry (and the drawable using it)
++        /// alive for as long as the hit object lives. Used for the entries of non-pooled drawables (see <see cref="SyntheticHitObjectEntry"/>)
++        /// when they're disposed, e.g. patch 502 Mafham's frozen copies, which use the gameplay beatmap's hit objects.
++        /// </summary>
++        internal void StopFollowingHitObject()
++        {
++            HitObject.DefaultsApplied -= onDefaultsApplied;
++            startTimeBindable.UnbindAll();
+         }
+ 
+         // The lifetime, as set by the hitobject.
+diff --git a/osu.Game/Rulesets/Scoring/JudgementProcessor.cs b/osu.Game/Rulesets/Scoring/JudgementProcessor.cs
+index 0e90330651..9f2040acb4 100644
+--- a/osu.Game/Rulesets/Scoring/JudgementProcessor.cs
++++ b/osu.Game/Rulesets/Scoring/JudgementProcessor.cs
+@@ -72,8 +72,13 @@ public void ApplyResult(JudgementResult result)
+                 throw new ArgumentException(@$"A {nameof(HitResult.LegacyComboIncrease)} hit result cannot be applied.");
+ #pragma warning restore CS0618
+ 
+-            JudgedHits++;
+-            lastAppliedResult = result;
++            // Patchsu: extra results (patch 502's Click Control misses) are scored, but they aren't beatmap objects,
++            // so they mustn't count towards the judged object count that decides when the map is complete.
++            if (result.Judgement is not ExtraJudgement)
++            {
++                JudgedHits++;
++                lastAppliedResult = result;
++            }
+ 
+             ApplyResultInternal(result);
+ 
+@@ -86,7 +91,8 @@ public void ApplyResult(JudgementResult result)
+         /// <param name="result">The judgement scoring result.</param>
+         public void RevertResult(JudgementResult result)
+         {
+-            JudgedHits--;
++            if (result.Judgement is not ExtraJudgement)
++                JudgedHits--;
+ 
+             RevertResultInternal(result);
+ 
+diff --git a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
+index 0dbb5b2000..410ab21511 100644
+--- a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
++++ b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
+@@ -277,7 +277,10 @@ protected sealed override void ApplyResultInternal(JudgementResult result)
+                 if (TrackHitEvents)
+                 {
+                     hitEvents.Add(CreateHitEvent(result));
+-                    lastHitObject = result.HitObject;
++
++                    // Patchsu: an extra result has no place in the beatmap, so the next object's hit event keeps the real previous object.
++                    if (result.Judgement is not ExtraJudgement)
++                        lastHitObject = result.HitObject;
+                 }
+ 
+                 updateScore();
+diff --git a/osu.Game/Screens/Select/BeatmapTitleWedge.StatisticDifficulty.cs b/osu.Game/Screens/Select/BeatmapTitleWedge.StatisticDifficulty.cs
+index 3133f8a67b..30901402ca 100644
+--- a/osu.Game/Screens/Select/BeatmapTitleWedge.StatisticDifficulty.cs
++++ b/osu.Game/Screens/Select/BeatmapTitleWedge.StatisticDifficulty.cs
+@@ -45,6 +45,7 @@ public Data Value
+             private readonly Circle adjustedBar;
+             private readonly OsuSpriteText labelText;
+             private readonly OsuSpriteText valueText;
++            private readonly AttributeExponentCounter valueExponentCounter;
+             private readonly SpriteIcon valueIcon;
+             private readonly Container bars;
+ 
+@@ -119,6 +120,13 @@ public StatisticDifficulty()
+                                     Origin = Anchor.CentreLeft,
+                                     Font = OsuFont.Style.Body,
+                                 },
++                                // Patchsu (patch 502): a small exponent after the value (Mafham's far objects brightness).
++                                valueExponentCounter = new AttributeExponentCounter(OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold))
++                                {
++                                    Anchor = Anchor.CentreLeft,
++                                    Origin = Anchor.CentreLeft,
++                                    Margin = new MarginPadding { Top = -7f, Left = 1 },
++                                },
+                                 valueIcon = new SpriteIcon
+                                 {
+                                     Anchor = Anchor.CentreLeft,
+@@ -141,6 +149,7 @@ private void load(OverlayColourProvider colourProvider)
+             {
+                 labelText.Colour = colourProvider.Content2;
+                 valueText.Colour = colourProvider.Content1;
++                valueExponentCounter.Colour = colourProvider.Content1;
+             }
+ 
+             protected override void LoadComplete()
+@@ -155,7 +164,9 @@ private void updateDisplay()
+                 adjustedBar.ResizeWidthTo(value.Maximum == 0 ? 0 : Math.Clamp(value.AdjustedValue / value.Maximum, 0, 1), 300, Easing.OutQuint);
+ 
+                 labelText.Text = value.Label;
+-                valueText.Text = value.Content ?? value.AdjustedValue.ToLocalisableString("0.##");
++                // Patchsu (patch 502): Mafham's approach rate is negative infinity (.NET would write "-Infinity").
++                valueText.Text = value.Content ?? (float.IsNegativeInfinity(value.AdjustedValue) ? "−∞" : value.AdjustedValue.ToLocalisableString("0.##"));
++                valueExponentCounter.SetExponent(value.BeatmapAttribute?.ValueExponent);
+ 
+                 if (value.Value == value.AdjustedValue)
+                 {
+@@ -163,6 +174,7 @@ private void updateDisplay()
+                     bar.FadeIn(300, Easing.OutQuint);
+ 
+                     valueText.FadeColour(Color4.White, 300, Easing.OutQuint);
++                    valueExponentCounter.FadeColour(Color4.White, 300, Easing.OutQuint);
+                     valueIcon.Hide();
+                 }
+                 else
+@@ -176,6 +188,7 @@ private void updateDisplay()
+                         adjustedBar.FadeColour(ColourInfo.GradientHorizontal(Color4.Black, colours.Red1), 300, Easing.OutQuint);
+ 
+                         valueText.FadeColour(colours.Red1, 300, Easing.OutQuint);
++                        valueExponentCounter.FadeColour(colours.Red1, 300, Easing.OutQuint);
+                         valueIcon.Show();
+                         valueIcon.Colour = colours.Red1;
+                         valueIcon.Icon = FontAwesome.Solid.SortUp;
+@@ -187,6 +200,7 @@ private void updateDisplay()
+                         adjustedBar.FadeColour(colours.Lime1, 300, Easing.OutQuint);
+ 
+                         valueText.FadeColour(colours.Lime1, 300, Easing.OutQuint);
++                        valueExponentCounter.FadeColour(colours.Lime1, 300, Easing.OutQuint);
+                         valueIcon.Show();
+                         valueIcon.Colour = colours.Lime1;
+                         valueIcon.Icon = FontAwesome.Solid.SortDown;
+diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+index 79c34abe69..eab7491e17 100644
+--- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
++++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+@@ -201,3 +201,4 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
++                        new OsuModClickControl(),
+                     };
+ 
+                 case ModType.Conversion:
+@@ -242,3 +243,4 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
++                        new OsuModMafham(),
+                     };
+ 
+                 case ModType.System:
+@@ -419,6 +421,10 @@ public override BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo diff
+             preempt /= rate;
+             adjustedDifficulty.ApproachRate = (float)IBeatmapDifficultyInfo.InverseDifficultyRange(preempt, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN);
+ 
++            // Patchsu (patch 502): Mafham's approach rate is negative infinity. Only shown: this is never used for calculations.
++            if (mods.Any(m => m is OsuModMafham))
++                adjustedDifficulty.ApproachRate = float.NegativeInfinity;
++
+             double greatHitWindow = IBeatmapDifficultyInfo.DifficultyRange(adjustedDifficulty.OverallDifficulty, OsuHitWindows.GREAT_WINDOW_RANGE);
+             greatHitWindow /= rate;
+             adjustedDifficulty.OverallDifficulty = (float)IBeatmapDifficultyInfo.InverseDifficultyRange(greatHitWindow, OsuHitWindows.GREAT_WINDOW_RANGE);
+@@ -451,10 +457,16 @@ public override IEnumerable<RulesetBeatmapAttribute> GetBeatmapAttributesForDisp
+             yield return new RulesetBeatmapAttribute(SongSelectStrings.ApproachRate, @"AR", originalDifficulty.ApproachRate, effectiveDifficulty.ApproachRate, 10)
+             {
+                 Description = OsuRulesetStrings.ApproachRateDescription,
++                // Patchsu (patch 502): Mafham's far objects brightness, written as an exponent of −∞ (none at 100%).
++                ValueExponent = mods.OfType<OsuModMafham>().FirstOrDefault() is OsuModMafham mafham && mafham.FarObjectBrightness.Value < 1
++                    ? mafham.FarObjectBrightness.Value
++                    : null,
+                 AdditionalMetrics =
+                 [
+                     new RulesetBeatmapAttribute.AdditionalMetric(OsuRulesetStrings.ApproachTime,
+-                        LocalisableString.Interpolate($@"{IBeatmapDifficultyInfo.DifficultyRangeInt(effectiveDifficulty.ApproachRate, OsuHitObject.PREEMPT_RANGE):#,0.##} ms"))
++                        float.IsNegativeInfinity(effectiveDifficulty.ApproachRate) // Patchsu (patch 502): Mafham
++                            ? @"∞ ms"
++                            : LocalisableString.Interpolate($@"{IBeatmapDifficultyInfo.DifficultyRangeInt(effectiveDifficulty.ApproachRate, OsuHitObject.PREEMPT_RANGE):#,0.##} ms"))
+                 ]
+             };
+ 
+diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
+index 91a13c3859..ee13c4b893 100644
+--- a/osu.Game/osu.Game.csproj
++++ b/osu.Game/osu.Game.csproj
+@@ -17,6 +17,9 @@
+       <PackagePath>icon.png</PackagePath>
+     </None>
+   </ItemGroup>
++  <ItemGroup Label="McOsu mod icons">
++    <EmbeddedResource Include="Textures\Icons\Mods\mcosu-*.png" />
++  </ItemGroup>
+   <ItemGroup Label="Package References">
+     <!-- Held back due to licencing change stupidness. Silenced vulnerability does not affect us. -->
+     <PackageReference Include="AutoMapper" Version="13.0.1">

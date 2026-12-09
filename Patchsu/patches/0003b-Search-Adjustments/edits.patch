@@ -1,0 +1,126 @@
+Patchsu patch 3b (optional): search adjustments. Find beatmaps by the mods and dates of your own plays
+("scorewithmod" and "playdate" search keywords).
+
+Needs only 0001 (applies to plain osu!lazer 8cb6e6e68d + 0001). Also applies together with every other patch.
+
+Shows only beatmaps that have a local score of yours (in the selected ruleset) set with the given mods:
+
+  scorewithmod=HD                  a mod acronym (a one-word mod name works too: scorewithmod=hidden)
+  scorewithmod='Wind Up'           an exact mod name, in quotes ('…' or "…"), ignoring case
+  scorewithmod=HD,DT               one play with all of these mods (also HD+DT, or scorewithmod=HD scorewithmod=DT)
+  scorewithmod=HD scorewithmod!=DT a play with HD but without DT
+  scorewithmod=NM                  a play without mods (Classic doesn't count as a mod)
+
+scoreswithmod= and playwithmod= are the same keyword (and can be mixed).
+Other mods on the play and mod settings (e.g. a custom rate) don't matter.
+
+... or set a given time ago (counted back from now):
+
+  playdate<=180d                   a play set at most 180 days ago
+  playdate>4w                      a play set more than 4 weeks ago
+  playdate=3d                      a play set 3 days ago, in the smallest unit given (3 up to 4 days ago)
+  playdate!=3d                     the opposite of =
+  playdate>1w playdate<4w          both at once (a play set between 1 and 4 weeks ago)
+
+Units: y years, M or mo months, w weeks, d days, h hours, m minutes, s seconds, combinable (1y6M, 2w3d);
+a plain number is days. scoredate= and datescore= are the same keyword. With both keywords, the same play has to
+match both (scorewithmod=HD playdate<30d: an HD play from the last 30 days).
+
+It combines with every other search keyword and text. The scores come from the database osu! already keeps (the same
+ones as "Group by: Rank achieved"), so nothing new is stored. With 0002, an offline local profile only sees its own
+plays. A new or deleted play updates the list on its own.
+
+diff --git a/osu.Game/Screens/Select/BeatmapCarousel.cs b/osu.Game/Screens/Select/BeatmapCarousel.cs
+index 7fb8883dbc..f3ff75a952 100644
+--- a/osu.Game/Screens/Select/BeatmapCarousel.cs
++++ b/osu.Game/Screens/Select/BeatmapCarousel.cs
+@@ -102,7 +102,10 @@ public BeatmapCarousel()
+ 
+             Filters = new ICarouselFilter[]
+             {
+-                new BeatmapCarouselFilterMatching(() => Criteria!),
++                new BeatmapCarouselFilterMatching(() => Criteria!)
++                {
++                    GetBeatmapsWithMatchingScore = GetBeatmapsWithMatchingScore, // Patchsu (patch 3b)
++                },
+                 new BeatmapCarouselFilterSorting(() => Criteria!),
+                 grouping = new BeatmapCarouselFilterGrouping
+                 {
+diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
+index 5011166bb1..463d0fd49a 100644
+--- a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
++++ b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
+@@ -18,6 +18,12 @@ public class BeatmapCarouselFilterMatching : ICarouselFilter
+ 
+         public int BeatmapItemsCount { get; private set; }
+ 
++        /// <summary>
++        /// Patchsu (patch 3b): the beatmaps (<see cref="BeatmapInfo.ID"/>) that have a local score matching
++        /// <see cref="FilterCriteria.ScoreWithMods"/> and <see cref="FilterCriteria.ScoreDate"/>.
++        /// </summary>
++        public Func<FilterCriteria, IReadOnlySet<Guid>>? GetBeatmapsWithMatchingScore { get; init; }
++
+         public BeatmapCarouselFilterMatching(Func<FilterCriteria> getCriteria)
+         {
+             this.getCriteria = getCriteria;
+@@ -34,6 +40,9 @@ private IEnumerable<CarouselItem> matchItems(IEnumerable<CarouselItem> items, Fi
+         {
+             int countMatching = 0;
+ 
++            // Patchsu (patch 3b): "scorewithmod" / "playdate" (a scoped beatmap set shows all its difficulties, like for every other filter).
++            var beatmapsWithScore = criteria.HasLocalScoreFilter && criteria.SelectedBeatmapSet == null ? GetBeatmapsWithMatchingScore?.Invoke(criteria) : null;
++
+             foreach (var item in items)
+             {
+                 var beatmap = (BeatmapInfo)item.Model;
+@@ -41,6 +50,9 @@ private IEnumerable<CarouselItem> matchItems(IEnumerable<CarouselItem> items, Fi
+                 if (beatmap.Hidden)
+                     continue;
+ 
++                if (beatmapsWithScore != null && !beatmapsWithScore.Contains(beatmap.ID))
++                    continue;
++
+                 if (!CheckCriteriaMatch(beatmap, criteria))
+                     continue;
+ 
+diff --git a/osu.Game/Screens/Select/FilterCriteria.cs b/osu.Game/Screens/Select/FilterCriteria.cs
+index 1c70132850..ce88b9c244 100644
+--- a/osu.Game/Screens/Select/FilterCriteria.cs
++++ b/osu.Game/Screens/Select/FilterCriteria.cs
+@@ -130,6 +130,21 @@ public string SearchText
+         /// </summary>
+         public string? LocalUserUsername { get; set; }
+ 
++        /// <summary>
++        /// Patchsu (patch 3b): the "scorewithmod" keyword (only beatmaps with a local score set with these mods), or null.
++        /// </summary>
++        public ScoreWithModFilter? ScoreWithMods { get; set; }
++
++        /// <summary>
++        /// Patchsu (patch 3b): the "playdate" keyword (only beatmaps with a local score set that long ago), or null.
++        /// </summary>
++        public ScoreDateFilter? ScoreDate { get; set; }
++
++        /// <summary>
++        /// Patchsu (patch 3b): whether only beatmaps with a matching local score are shown (<see cref="ScoreWithMods"/>, <see cref="ScoreDate"/>).
++        /// </summary>
++        public bool HasLocalScoreFilter => ScoreWithMods != null || ScoreDate != null;
++
+         public readonly struct OptionalSet<T> : IEquatable<OptionalSet<T>>
+             where T : struct, Enum
+         {
+diff --git a/osu.Game/Screens/Select/FilterQueryParser.cs b/osu.Game/Screens/Select/FilterQueryParser.cs
+index f0d630cdb8..d784a768fc 100644
+--- a/osu.Game/Screens/Select/FilterQueryParser.cs
++++ b/osu.Game/Screens/Select/FilterQueryParser.cs
+@@ -24,6 +24,10 @@ internal static void ApplyQueries(FilterCriteria criteria, string query)
+         {
+             try
+             {
++                // Patchsu (patch 3b): "scorewithmod" has its own syntax (quoted mod names, lists), so it is read first, and so is "playdate".
++                query = ScoreWithModFilter.Extract(criteria, query);
++                query = ScoreDateFilter.Extract(criteria, query);
++
+                 foreach (Match match in query_syntax_regex.Matches(query))
+                 {
+                     string key = match.Groups["key"].Value.ToLowerInvariant();

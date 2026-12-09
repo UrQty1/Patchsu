@@ -1,0 +1,478 @@
+diff --git a/osu.Game/LocalPriority/LocalProfileManager.cs b/osu.Game/LocalPriority/LocalProfileManager.cs
+index 1c96dc93c4..31a46e0203 100644
+--- a/osu.Game/LocalPriority/LocalProfileManager.cs
++++ b/osu.Game/LocalPriority/LocalProfileManager.cs
+@@ -157,6 +157,11 @@ private void checkPerformanceInputs()
+         /// </summary>
+         public Bindable<bool> ShowNonCountingScores { get; } = new Bindable<bool>(true);
+ 
++        /// <summary>
++        /// Settings → Patchsu: every pause during a play reduces its PP by 7% (compounding), on every beatmap.
++        /// </summary>
++        public Bindable<bool> PausePenalty { get; } = new Bindable<bool>();
++
+         /// <summary>
+         /// The game's selected mods (set by <see cref="OsuGameBase"/>), corrected to follow the active profile's mod rules.
+         /// </summary>
+@@ -271,6 +276,18 @@ protected override void LoadComplete()
+                     ShowRankingChange(before, e.OldValue, gameRuleset.Value);
+             });
+             ShowNonCountingScores.BindValueChanged(_ => writeOptions());
++            PausePenalty.BindValueChanged(e =>
++            {
++                if (readingOptions)
++                    return;
++
++                writeOptions();
++                showPausePenaltyChange(e.OldValue, gameRuleset.Value);
++            });
++
++            // Patch 4: pauses before the first hit object, in breaks or after the last hit object don't cost PP.
++            if (beatmapManager is BeatmapManager beatmaps)
++                LocalPausePenalty.GetBeatmap = beatmap => beatmaps.GetWorkingBeatmap(beatmap).Beatmap;
+ 
+             if (api is APIAccess apiAccess)
+                 apiAccess.OnlineAccountRequested += onOnlineAccountRequested;
+@@ -332,6 +349,7 @@ private void readOptions()
+             ShowTotalAccuracy.Value = options.ShowTotalAccuracy;
+             CountEverythingAsRanked.Value = options.CountEverythingAsRanked;
+             ShowNonCountingScores.Value = options.ShowNonCountingScores;
++            PausePenalty.Value = options.PausePenalty;
+ 
+             readingOptions = false;
+         }
+@@ -357,6 +375,7 @@ private void writeOptions()
+                 ShowTotalAccuracy = ShowTotalAccuracy.Value,
+                 CountEverythingAsRanked = CountEverythingAsRanked.Value,
+                 ShowNonCountingScores = ShowNonCountingScores.Value,
++                PausePenalty = PausePenalty.Value,
+             });
+         }
+ 
+@@ -1903,6 +1922,9 @@ private void applyToApi()
+             LocalPriorityPolicy.CountRelaxAutopilot = profile?.IncludeRelaxAutopilot == true;
+             LocalPriorityPolicy.IgnoreUnrankedMods = profile?.IgnoreUnrankedMods == true;
+ 
++            // Settings → Patchsu "Reduce PP for pauses" applies everywhere (local profiles and the online account).
++            LocalPausePenalty.Enabled = Store.Options.PausePenalty;
++
+             if (api is APIAccess apiAccess)
+             {
+                 apiAccess.SetLocalProfilesUseOnlineAccount(Store.LocalProfilesUseOnlineAccount);
+diff --git a/osu.Game/LocalPriority/LocalProfileStatistics.cs b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+index f612766545..368ed7df7c 100644
+--- a/osu.Game/LocalPriority/LocalProfileStatistics.cs
++++ b/osu.Game/LocalPriority/LocalProfileStatistics.cs
+@@ -224,6 +224,11 @@ private class ScoreSummary
+             public int MaxCombo;
+             public DateTimeOffset Date;
+ 
++            /// <summary>
++            /// Pauses during the play that cost PP (Settings → Patchsu "Reduce PP for pauses"; 0 while that is off).
++            /// </summary>
++            public int PenalisedPauses;
++
+             /// <summary>
+             /// Synced plays only (set before Patchsu counted attempts): their hits and estimated play time count as one play.
+             /// </summary>
+@@ -389,6 +394,7 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
+                         Accuracy = score.Accuracy,
+                         MaxCombo = score.MaxCombo,
+                         Date = score.Date,
++                        PenalisedPauses = LocalPausePenalty.AppliesToStatistics(options.PausePenalty) ? LocalPausePenalty.CountPenalisedPauses(score) : 0,
+                     };
+ 
+                     if (full)
+@@ -438,6 +444,13 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
+ 
+             store.SetCachedPerformance(newlyCalculated);
+ 
++            // The cache keeps PP without the pause penalty, so turning the setting on or off needs no recalculation.
++            foreach (var summary in scores)
++            {
++                if (summary.PenalisedPauses > 0 && performance.GetValueOrDefault(summary.ID) is double unpenalised)
++                    performance[summary.ID] = LocalPausePenalty.Apply(unpenalised, summary.PenalisedPauses);
++            }
++
+             bool countsForPerformance(ScoreSummary s) => s.GrantsPerformance && performance.GetValueOrDefault(s.ID) != null;
+ 
+             // Best PP per beatmap.
+diff --git a/osu.Game/LocalPriority/LocalProfileStore.cs b/osu.Game/LocalPriority/LocalProfileStore.cs
+index fc456cd6a6..b62075913d 100644
+--- a/osu.Game/LocalPriority/LocalProfileStore.cs
++++ b/osu.Game/LocalPriority/LocalProfileStore.cs
+@@ -1491,6 +1491,11 @@ public class LocalProfileOptions : IEquatable<LocalProfileOptions>
+         /// </summary>
+         public bool ShowNonCountingScores { get; set; } = true;
+ 
++        /// <summary>
++        /// Every pause during a play reduces its PP by 7% (compounding), on every beatmap.
++        /// </summary>
++        public bool PausePenalty { get; set; }
++
+         public LocalProfileOptions Clone() => (LocalProfileOptions)MemberwiseClone();
+ 
+         public bool Equals(LocalProfileOptions? other) => other != null
+@@ -1506,13 +1511,14 @@ public bool Equals(LocalProfileOptions? other) => other != null
+                                                           && other.SwitchOnBeatmapStart == SwitchOnBeatmapStart
+                                                           && other.ShowTotalAccuracy == ShowTotalAccuracy
+                                                           && other.CountEverythingAsRanked == CountEverythingAsRanked
+-                                                          && other.ShowNonCountingScores == ShowNonCountingScores;
++                                                          && other.ShowNonCountingScores == ShowNonCountingScores
++                                                          && other.PausePenalty == PausePenalty;
+ 
+         public override bool Equals(object? obj) => obj is LocalProfileOptions other && Equals(other);
+ 
+         public override int GetHashCode() => HashCode.Combine(
+             HashCode.Combine(DeleteKeepingScoresWithoutAsking, DeleteWithScoresWithoutAsking, SuggestSyncingSameNamePlays, ProfilesWithModRules, AutoSwitchNotifications),
+-            HashCode.Combine(SwitchOnBeatmapStart, ShowTotalAccuracy, CountEverythingAsRanked, ShowNonCountingScores));
++            HashCode.Combine(SwitchOnBeatmapStart, ShowTotalAccuracy, CountEverythingAsRanked, ShowNonCountingScores, PausePenalty));
+     }
+ 
+     /// <summary>
+diff --git a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
+index c9285dc68e..421a69fe72 100644
+--- a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
++++ b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
+@@ -7,17 +7,27 @@
+ using System.Threading;
+ using System.Threading.Tasks;
+ using osu.Framework.Allocation;
++using osu.Framework.Audio;
+ using osu.Framework.Bindables;
+ using osu.Framework.Graphics;
++using osu.Framework.Graphics.Audio;
++using osu.Framework.Graphics.Containers;
+ using osu.Framework.Graphics.Cursor;
++using osu.Framework.Graphics.Shapes;
+ using osu.Framework.Localisation;
++using osu.Framework.Utils;
+ using osu.Game.LocalPriority;
+ using osu.Game.Beatmaps;
+-using osu.Game.Graphics.UserInterface;
++using osu.Game.Extensions;
++using osu.Game.Graphics;
++using osu.Game.Graphics.Sprites;
+ using osu.Game.Resources.Localisation.Web;
+ using osu.Game.Scoring;
+ using osu.Game.Localisation;
+ using osu.Game.Rulesets.Mods;
++using osu.Game.Screens.Ranking.Expanded.Accuracy;
++using osuTK;
++using osuTK.Graphics;
+ 
+ namespace osu.Game.Screens.Ranking.Expanded.Statistics
+ {
+@@ -31,7 +41,27 @@ public partial class PerformanceStatistic : StatisticDisplay, IHasTooltip
+ 
+         private readonly CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
+ 
+-        private RollingCounter<int> counter = null!;
++        private SlashableStatisticCounter counter = null!;
++
++        // Patchsu: the pause penalty (Settings → Patchsu "Reduce PP for pauses", taken from Ritsu) is shown here:
++        // the counter rolls up to the full PP, a "-7%" label flies into it, and on impact the PP drops to the penalised value.
++        private Container content = null!;
++        private Container counterArea = null!;
++        private OsuSpriteText penaltyFly = null!;
++
++        private DrawableSample? flySample;
++        private DrawableSample? hitSample;
++
++        private int basePerformance;
++        private int finalPerformance;
++        private int pauseCount;
++        private LocalisableString eligibilityTooltip;
++        private bool valueReady;
++        private bool appeared;
++        private bool revealStarted;
++
++        [Resolved]
++        private OsuColour colours { get; set; } = null!;
+ 
+         public PerformanceStatistic(ScoreInfo score)
+             : base(BeatmapsetsStrings.ShowScoreboardHeaderspp)
+@@ -40,8 +70,20 @@ public PerformanceStatistic(ScoreInfo score)
+         }
+ 
+         [BackgroundDependencyLoader]
+-        private void load(BeatmapDifficultyCache difficultyCache, CancellationToken? cancellationToken)
++        private void load(BeatmapDifficultyCache difficultyCache, AudioManager audio, CancellationToken? cancellationToken)
+         {
++            penaltyFly.Colour = colours.Red1;
++
++            // The ranked play results damage samples. If they are ever missing the animation is silent, but never breaks the screen.
++            var fly = audio.Samples.Get(@"Multiplayer/Matchmaking/Ranked/Results/dmg-fly");
++            var hit = audio.Samples.Get(@"Multiplayer/Matchmaking/Ranked/Results/dmg-hit");
++
++            if (fly != null) AddInternal(flySample = new DrawableSample(fly));
++            if (hit != null) AddInternal(hitSample = new DrawableSample(hit));
++
++            // Patchsu: finds the free pauses (in breaks, ...) here, so a beatmap that isn't loaded yet is never read on the update thread.
++            LocalPausePenalty.CountPenalisedPauses(score);
++
+             if (score.PP.HasValue)
+             {
+                 setPerformanceValue(score, score.PP.Value);
+@@ -68,29 +110,38 @@ private void setPerformanceValue(ScoreInfo scoreInfo, double? pp)
+         {
+             if (pp.HasValue)
+             {
+-                performance.Value = (int)Math.Round(pp.Value, MidpointRounding.AwayFromZero);
++                // Patchsu: PP is never penalised for pauses by a server here, so the penalty is always applied on top
++                // (on every beatmap, ranked or not, when Settings → Patchsu "Reduce PP for pauses" is on).
++                pauseCount = LocalPausePenalty.GetPenalisedPauses(scoreInfo);
++                basePerformance = (int)Math.Round(pp.Value, MidpointRounding.AwayFromZero);
++                finalPerformance = (int)Math.Round(LocalPausePenalty.Apply(pp.Value, pauseCount), MidpointRounding.AwayFromZero);
+ 
+                 // Patchsu: a local profile can count every play as ranked (this profile only).
+                 if (!LocalPriorityPolicy.GrantsPerformance(scoreInfo.BeatmapInfo!.Status))
+                 {
+                     Alpha = 0.5f;
+-                    TooltipText = ResultsScreenStrings.NoPPForUnrankedBeatmaps;
++                    eligibilityTooltip = ResultsScreenStrings.NoPPForUnrankedBeatmaps;
+                 }
+                 else if (hasUnrankedMods(scoreInfo))
+                 {
+                     Alpha = 0.5f;
+-                    TooltipText = ResultsScreenStrings.NoPPForUnrankedMods;
++                    eligibilityTooltip = ResultsScreenStrings.NoPPForUnrankedMods;
+                 }
+                 else if (scoreInfo.Rank == ScoreRank.F)
+                 {
+                     Alpha = 0.5f;
+-                    TooltipText = ResultsScreenStrings.NoPPForFailedScores;
++                    eligibilityTooltip = ResultsScreenStrings.NoPPForFailedScores;
+                 }
+                 else
+                 {
+                     Alpha = 1f;
+-                    TooltipText = default;
++                    eligibilityTooltip = default;
+                 }
++
++                TooltipText = eligibilityTooltip;
++
++                valueReady = true;
++                tryBeginReveal();
+             }
+         }
+ 
+@@ -108,6 +159,127 @@ public override void Appear()
+         {
+             base.Appear();
+             counter.Current.BindTo(performance);
++
++            appeared = true;
++            tryBeginReveal();
++        }
++
++        private void tryBeginReveal()
++        {
++            if (!appeared || !valueReady || revealStarted)
++                return;
++
++            revealStarted = true;
++
++            if (pauseCount > 0)
++                setPenaltyTooltip();
++
++            if (pauseCount <= 0 || finalPerformance >= basePerformance)
++            {
++                performance.Value = finalPerformance;
++                return;
++            }
++
++            // The counter rolls up to the full PP first, then the penalty hits once it has finished.
++            performance.Value = basePerformance;
++            Scheduler.AddDelayed(beginPenaltySequence, AccuracyCircle.ACCURACY_TRANSFORM_DURATION + 50);
++        }
++
++        private void setPenaltyTooltip()
++        {
++            LocalisableString penalty = LocalisableString.Interpolate(
++                $"Paused {pauseCount}x during play. PP reduced 7% per pause: {basePerformance}pp → {finalPerformance}pp");
++
++            TooltipText = string.IsNullOrEmpty(eligibilityTooltip.ToString())
++                ? penalty
++                : LocalisableString.Format(@"{0} {1}", eligibilityTooltip, penalty);
++        }
++
++        private LocalisableString penaltyLabel()
++        {
++            double percent = LocalPausePenalty.TotalPercentLost(pauseCount);
++            return pauseCount == 1
++                ? LocalisableString.Interpolate($"-{percent:0.#}% (1 PAUSE)")
++                : LocalisableString.Interpolate($"-{percent:0.#}% ({pauseCount} PAUSES)");
++        }
++
++        private void beginPenaltySequence()
++        {
++            const double hang_duration = 580;
++            const double dive_duration = 260;
++
++            penaltyFly.Text = penaltyLabel();
++
++            // Pops in above the number...
++            penaltyFly.MoveTo(new Vector2(0, -26))
++                      .RotateTo(0)
++                      .FadeInFromZero(160, Easing.OutQuint)
++                      .ScaleTo(1.2f, 160, Easing.OutQuint)
++                      .Then()
++                      .ScaleTo(1f, 120, Easing.OutQuint);
++
++            // ...hangs for a moment, then dives into it (like the ranked play damage text).
++            using (BeginDelayedSequence(hang_duration))
++            {
++                Schedule(() => flySample?.Play());
++
++                penaltyFly.MoveTo(counterCentre(), dive_duration, Easing.InCubic)
++                          .ScaleTo(0.7f, dive_duration, Easing.InCubic)
++                          .RotateTo(-10, dive_duration, Easing.InCubic)
++                          .Then()
++                          .FadeOut();
++            }
++
++            Scheduler.AddDelayed(applyImpact, hang_duration + dive_duration);
++        }
++
++        private Vector2 counterCentre() => content.ToLocalSpace(counter.ScreenSpaceDrawQuad.Centre);
++
++        private void applyImpact()
++        {
++            hitSample?.Play();
++
++            counter.Shake(shakeDuration: 60, shakeMagnitude: 3, maximumLength: 120);
++
++            counter.FadeColour(colours.Red1, 50, Easing.OutQuint)
++                   .Then()
++                   .FadeColour(Color4.White, 700, Easing.OutQuint);
++
++            counter.FastRoll = true;
++            performance.Value = finalPerformance;
++
++            counterArea.ScaleTo(0.9f, 60, Easing.OutQuint)
++                       .Then()
++                       .ScaleTo(1f, 400, Easing.OutElasticHalf);
++
++            var impactPosition = counterCentre();
++
++            for (int i = 0; i < 9; i++)
++            {
++                var particle = new DamageParticle
++                {
++                    Size = new Vector2(RNG.NextSingle(4, 10)),
++                    Origin = Anchor.Centre,
++                    Position = impactPosition,
++                    Rotation = RNG.NextSingle(0, 360),
++                    Blending = BlendingParameters.Additive,
++                    Colour = Color4.White,
++                    BypassAutoSizeAxes = Axes.Both,
++                };
++
++                content.Add(particle);
++
++                particle.FadeOut(600)
++                        .ScaleTo(0, 600)
++                        .RotateTo(particle.Rotation + RNG.NextSingle(-20, 20), 600)
++                        .FadeColour(colours.Red1, 600)
++                        .Expire();
++            }
++
++            // The penalty stays in the column header ("PP" becomes "PP -7% (1 PAUSE)" in red), without moving the layout.
++            HeaderText.Text = LocalisableString.Interpolate($"PP {penaltyLabel()}");
++            HeaderText.FadeColour(colours.Red1, 250, Easing.OutQuint);
++            HeaderText.FadeOut(50).Then().FadeIn(250, Easing.OutQuint);
+         }
+ 
+         protected override void Dispose(bool isDisposing)
+@@ -116,10 +288,63 @@ protected override void Dispose(bool isDisposing)
+             base.Dispose(isDisposing);
+         }
+ 
+-        protected override Drawable CreateContent() => counter = new StatisticCounter
++        protected override Drawable CreateContent() => content = new Container
+         {
+             Anchor = Anchor.TopCentre,
+-            Origin = Anchor.TopCentre
++            Origin = Anchor.TopCentre,
++            AutoSizeAxes = Axes.Both,
++            Children = new Drawable[]
++            {
++                counterArea = new Container
++                {
++                    Anchor = Anchor.TopCentre,
++                    Origin = Anchor.TopCentre,
++                    AutoSizeAxes = Axes.Both,
++                    Child = counter = new SlashableStatisticCounter
++                    {
++                        Anchor = Anchor.TopCentre,
++                        Origin = Anchor.TopCentre
++                    },
++                },
++                penaltyFly = new OsuSpriteText
++                {
++                    Anchor = Anchor.TopCentre,
++                    Origin = Anchor.Centre,
++                    Font = OsuFont.Torus.With(size: 14, weight: FontWeight.Bold),
++                    Alpha = 0,
++                    BypassAutoSizeAxes = Axes.Both,
++                },
++            },
+         };
++
++        /// <summary>
++        /// The usual counter, with a quick roll for the drop when the pause penalty hits.
++        /// </summary>
++        private partial class SlashableStatisticCounter : StatisticCounter
++        {
++            public bool FastRoll;
++
++            protected override double RollingDuration => FastRoll ? 450 : base.RollingDuration;
++
++            protected override Easing RollingEasing => FastRoll ? Easing.OutExpo : base.RollingEasing;
++        }
++
++        /// <summary>
++        /// An impact particle with velocity and gravity (like the ranked play results damage particles).
++        /// </summary>
++        private partial class DamageParticle : Triangle
++        {
++            private Vector2 velocity = new Vector2(RNG.NextSingle(-0.3f, 0.3f), RNG.NextSingle(-0.35f, 0.15f));
++
++            private Vector2 gravity => new Vector2(0, 0.0004f);
++
++            protected override void Update()
++            {
++                base.Update();
++
++                velocity += gravity * (float)Time.Elapsed;
++                Position += velocity * (float)Time.Elapsed;
++            }
++        }
+     }
+ }
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+index cd81e2bb5b..510a4d781b 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
+@@ -284,6 +284,9 @@ public PerformanceStatisticRow(LocalisableString label, ScoreInfo score)
+                 [BackgroundDependencyLoader]
+                 private void load(BeatmapDifficultyCache difficultyCache, CancellationToken? cancellationToken)
+                 {
++                    // Patchsu: finds the free pauses (in breaks, ...) here, so a beatmap that isn't loaded yet is never read on the update thread.
++                    LocalPausePenalty.CountPenalisedPauses(score);
++
+                     if (score.PP.HasValue)
+                     {
+                         setPerformanceValue(score, score.PP.Value);
+@@ -307,7 +310,8 @@ private void load(BeatmapDifficultyCache difficultyCache, CancellationToken? can
+ 
+                 private void setPerformanceValue(ScoreInfo scoreInfo, double pp)
+                 {
+-                    int ppValue = (int)Math.Round(pp, MidpointRounding.AwayFromZero);
++                    // Patchsu: Settings → Patchsu "Reduce PP for pauses".
++                    int ppValue = (int)Math.Round(LocalPausePenalty.Apply(pp, scoreInfo), MidpointRounding.AwayFromZero);
+                     ValueText.Text = LocalisableString.Interpolate(@$"{ppValue:N0}pp");
+ 
+                     // Patchsu: a local profile can count every play as ranked (this profile only).

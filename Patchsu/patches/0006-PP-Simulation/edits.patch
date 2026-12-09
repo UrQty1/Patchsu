@@ -1,0 +1,329 @@
+Patchsu patch 6 (optional, standalone): PP simulation.
+
+Applies on its own to plain osu!lazer (commit 8cb6e6e68d), and also together with every other patch.
+
+A results-screen panel (same layout as the expanded score panel) where every number can be typed into, to see
+what a play would be worth. osu! ruleset only.
+
+  Open it from:  song select → Options (F3 / footer button) → "Simulate PP": the selected difficulty with the
+                 selected mods, starting at SS.
+                 a leaderboard score → right-click → "Simulate PP": starts from that score (its mods, judgements,
+                 combo, slider ticks and ends).
+                 the results screen of a play → calculator button in the bottom row (next to collection /
+                 favourite): starts from the shown score. The panel takes over the one on screen: it starts
+                 exactly where the results panel was, with every number already shown (no entrance animation),
+                 and only slides into place. The results screen hides while the simulation is open.
+
+  Looks:         the numbers are the results screen's own rolling counters (same font, "98.76%" accuracy format,
+                 "/max" suffixes, PERFECT text, staggered entrance, PP dimmed with the tooltip on unranked maps/mods).
+                 Clicking a number (or Tab) swaps in a text box until you leave it; the counter then rolls to the value.
+
+  Editable:      accuracy, max combo, PP, 300 / 100 / 50 / miss, slider ticks, slider ends.
+                 Spinner spin / bonus are shown but not editable. Total score is recalculated (an estimate once
+                 anything changed), rank and the accuracy circle follow.
+
+Rules (everything updates on every keystroke):
+- 300 / 100 / 50 / miss always add up to the object count; changing one moves the difference to or from the 300s
+  (raising 300s takes from 100s, then 50s, then misses). Accuracy follows at once.
+- Judgements never change combo, slider ticks or slider ends. Each miss lowers the highest possible combo by 1,
+  each missed slider tick by 2, each missed slider end by 1. A combo that was at the limit follows it (also back up);
+  a lower combo stays. A typed combo above the limit is clamped right away. Exception: once an edit leaves no misses
+  and no missed slider ticks, the combo jumps to the limit (max combo minus dropped slider ends), so fixing a choke
+  is a single edit (setting misses to 0).
+- Typing accuracy or PP keeps ticks and ends and turns 300s into a mix of 100s and 50s (as few 50s as possible, which
+  fits 4x finer than 100s alone) until the value is as close as it can get. Misses and combo stay, unless the value
+  can't be reached with those misses: then the fewest misses that reach it become 300s (combo follows as when typing
+  the miss count). The typed text stays while you type; the box
+  shows the real value once you leave it (Enter / click away / Tab). Tab and Shift+Tab move between boxes;
+  Tab with nothing selected starts at accuracy (Shift+Tab at the last box).
+
+Footer: the song select footer stays. Back and Mods stay in place, Random / Options slide down (and come back up
+on return). Mods opens the normal mod select, but for the simulation only (song select's mods are untouched); a mod
+change recalculates the simulation in place (the panel stays, the changed numbers like PP / score / stars roll)
+and keeps the typed judgements / ticks / ends / combo. On the right: "Reset to
+score" (only when opened from a score; also restores its mods), "Fix choke" (left click: misses become 100s, right
+click: misses become 300s; every slider tick is hit and the combo goes to its limit; 100s / 50s and slider ends
+stay), "Reset to SS" (keeps the mods), and the hint
+"Tab moves to the next one" in the corner.
+
+How it works (for later patches):
+- osu.Game/Screens/Ranking/Simulation: PerformanceSimulation (the rules and calculations, no UI),
+  PerformanceSimulationScreen (+ its static copy of the expanded ScorePanel), SimulationPanelMiddleContent
+  (copy of ExpandedPanelMiddleContent with EditableStatistic boxes), EditableStatistic / SimulationNumberBox.
+- PP: the ruleset's PerformanceCalculator with BeatmapDifficultyCache attributes (no pause penalty from 0004).
+  A stable score keeps its LegacyTotalScore (used for slider-break guessing) only while nothing was changed.
+- Total score: lazer's standardised formula with the combo part estimated from max combo and combo breaks,
+  calibrated against the real score when starting from one.
+- Footer: new IKeepsSharedFooterButtons marker. ScreenStackFooter forces the vertical transition when entering or
+  leaving such a screen, and ScreenFooter.SetButtons(…, keepMatchingLeftButtons) swaps leading left buttons of the
+  same type in place without animating (ScreenFooter.SuspendButtons blocks the old ones while the screen loads).
+- Entry points are small hunks in FooterButtonOptions.Popover.cs (after the forwarded actions loop),
+  BeatmapLeaderboardScore.cs (after "Copy link", before the replay-only items) and ResultsScreen.cs (after the
+  favourite button; SimulatePerformanceButton), placed away from 0002/0003's hunks.
+
+
+diff --git a/osu.Game/Screens/Footer/ScreenFooter.cs b/osu.Game/Screens/Footer/ScreenFooter.cs
+index 2525db3744..b545c32901 100644
+--- a/osu.Game/Screens/Footer/ScreenFooter.cs
++++ b/osu.Game/Screens/Footer/ScreenFooter.cs
+@@ -213,7 +213,8 @@ protected override void PopOut()
+                 .FadeOut();
+         }
+ 
+-        public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyList<ShearedButton> rightButtons, Direction direction)
++        // Patchsu: with keepMatchingLeftButtons, leading left buttons of the same type in the old and new set swap in place without animating, so they look like they stayed.
++        public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyList<ShearedButton> rightButtons, Direction direction, bool keepMatchingLeftButtons = false)
+         {
+             overlays.Clear();
+ 
+@@ -222,18 +223,32 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
+ 
+             var oldLeftButtons = leftButtonsFlow.ToArray();
+ 
++            int kept = 0;
++
++            if (keepMatchingLeftButtons)
++            {
++                while (kept < oldLeftButtons.Length && kept < leftButtons.Count && oldLeftButtons[kept].GetType() == leftButtons[kept].GetType())
++                    kept++;
++            }
++
+             for (int i = 0; i < oldLeftButtons.Length; i++)
+             {
+                 var oldButton = oldLeftButtons[i];
+                 oldButton.State.Value = Visibility.Hidden;
+ 
++                if (i < kept)
++                {
++                    leftButtonsFlow.Remove(oldButton, true);
++                    continue;
++                }
++
+                 leftButtonsFlow.Remove(oldButton, false);
+                 hiddenLeftButtonsContainer.Add(oldButton);
+ 
+                 if (direction == Direction.Horizontal)
+-                    makeButtonDisappearToRight(oldButton, i, oldLeftButtons.Length, true);
++                    makeButtonDisappearToRight(oldButton, i - kept, oldLeftButtons.Length - kept, true);
+                 else
+-                    makeButtonDisappearToBottom(oldButton, i, oldLeftButtons.Length, true);
++                    makeButtonDisappearToBottom(oldButton, i - kept, oldLeftButtons.Length - kept, true);
+             }
+ 
+             for (int i = 0; i < leftButtons.Count; i++)
+@@ -249,13 +264,16 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
+                 Debug.Assert(!newButton.IsLoaded);
+                 leftButtonsFlow.Add(newButton);
+ 
+-                int index = i;
++                if (i < kept)
++                    continue;
++
++                int index = i - kept;
+ 
+                 // ensure transforms are added after LoadComplete to not be aborted by the FinishTransforms call.
+                 newButton.OnLoadComplete += _ =>
+                 {
+                     if (direction == Direction.Horizontal)
+-                        makeButtonAppearFromLeft(newButton, index, leftButtons.Count, 240);
++                        makeButtonAppearFromLeft(newButton, index, leftButtons.Count - kept, 240);
+                     else
+                         makeButtonAppearFromBottom(newButton, index);
+                 };
+@@ -296,6 +314,18 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
+             }
+         }
+ 
++        /// <summary>
++        /// Patchsu: stops the current buttons from doing anything, without hiding them (used while the next screen loads).
++        /// </summary>
++        public void SuspendButtons()
++        {
++            foreach (var button in leftButtonsFlow)
++                button.State.Value = Visibility.Hidden;
++
++            foreach (var button in rightButtonsFlow)
++                button.Enabled.Value = false;
++        }
++
+         public ShearedOverlayContainer? ActiveOverlay { get; private set; }
+ 
+         private VisibilityContainer? activeOverlayContent;
+diff --git a/osu.Game/Screens/Footer/ScreenStackFooter.cs b/osu.Game/Screens/Footer/ScreenStackFooter.cs
+index 6c43b3398f..88363993f5 100644
+--- a/osu.Game/Screens/Footer/ScreenStackFooter.cs
++++ b/osu.Game/Screens/Footer/ScreenStackFooter.cs
+@@ -41,6 +41,11 @@ public partial class ScreenStackFooter : CompositeDrawable
+ 
+         private readonly ScreenStackTracker screenTracker;
+ 
++        /// <summary>
++        /// Patchsu: set on a screen change to or from an <see cref="IKeepsSharedFooterButtons"/> screen, consumed by the next footer update.
++        /// </summary>
++        private bool keepSharedButtons;
++
+         public ScreenStackFooter(ScreenStack screenStack, ScreenFooter.BackReceptor? backReceptor = null)
+         {
+             RelativeSizeAxes = Axes.Both;
+@@ -68,6 +73,8 @@ public ScreenStackFooter(ScreenStack screenStack, ScreenFooter.BackReceptor? bac
+ 
+         private void onScreenChanged(IScreen lastScreen, IScreen newScreen)
+         {
++            keepSharedButtons = lastScreen is IKeepsSharedFooterButtons || newScreen is IKeepsSharedFooterButtons;
++
+             unbindScreen(lastScreen);
+             bindScreen(newScreen);
+         }
+@@ -96,6 +103,9 @@ private void unbindScreen(IScreen screen)
+ 
+         private void footerContentChanged()
+         {
++            bool keepShared = keepSharedButtons;
++            keepSharedButtons = false;
++
+             switch (footerContent.Value.Mode)
+             {
+                 case ScreenFooterContent.FooterMode.None:
+@@ -126,22 +136,26 @@ private void footerContentChanged()
+                     // therefore settle for the next best thing. consumers who set the actions to return empty arrays have only themselves to blame.
+                     bool anyNewButtons = footerContent.Value.LeftButtons != null || footerContent.Value.RightButtons != null;
+ 
+-                    var direction = anyOldButtons && anyNewButtons ? Direction.Horizontal : Direction.Vertical;
++                    var direction = anyOldButtons && anyNewButtons && !keepShared ? Direction.Horizontal : Direction.Vertical;
+ 
+                     if (osuScreen.IsLoaded)
+-                        updateFooterButtons(osuScreen, direction);
++                        updateFooterButtons(osuScreen, direction, keepShared);
+                     else
+                     {
+                         // ensure the current buttons are immediately disabled on screen change (so they can't be pressed).
+-                        Footer.SetButtons([], [], direction);
++                        // Patchsu: buttons shared with the next screen stay on screen until it has loaded.
++                        if (keepShared)
++                            Footer.SuspendButtons();
++                        else
++                            Footer.SetButtons([], [], direction);
+ 
+-                        osuScreen.OnLoadComplete += _ => updateFooterButtons(osuScreen, direction);
++                        osuScreen.OnLoadComplete += _ => updateFooterButtons(osuScreen, direction, keepShared);
+                     }
+ 
+                     break;
+             }
+ 
+-            void updateFooterButtons(OsuScreen osuScreen, Direction direction)
++            void updateFooterButtons(OsuScreen osuScreen, Direction direction, bool keepSharedButtons)
+             {
+                 var leftButtons = footerContent.Value.LeftButtons?.Invoke().ToArray() ?? [];
+                 var rightButtons = footerContent.Value.RightButtons?.Invoke().ToArray() ?? [];
+@@ -149,7 +163,7 @@ void updateFooterButtons(OsuScreen osuScreen, Direction direction)
+                 osuScreen.LoadComponentsAgainstScreenDependencies(leftButtons);
+                 osuScreen.LoadComponentsAgainstScreenDependencies(rightButtons);
+ 
+-                Footer.SetButtons(leftButtons, rightButtons, direction);
++                Footer.SetButtons(leftButtons, rightButtons, direction, keepSharedButtons);
+                 Footer.Show();
+             }
+         }
+diff --git a/osu.Game/Screens/Ranking/ResultsScreen.cs b/osu.Game/Screens/Ranking/ResultsScreen.cs
+index 1d1bcc44b4..e67551c992 100644
+--- a/osu.Game/Screens/Ranking/ResultsScreen.cs
++++ b/osu.Game/Screens/Ranking/ResultsScreen.cs
+@@ -231,6 +231,39 @@ private void load(AudioManager audio)
+ 
+             if (Score?.BeatmapInfo?.BeatmapSet != null && Score.BeatmapInfo.BeatmapSet.OnlineID > 0)
+                 buttons.Add(new FavouriteButton(Score.BeatmapInfo.BeatmapSet));
++
++            // Patchsu: PP simulation, starting from the score that is shown.
++            if (Score?.BeatmapInfo != null && !Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(Score) && Simulation.PerformanceSimulationScreen.IsSupported(Score.Ruleset))
++                buttons.Add(new Simulation.SimulatePerformanceButton(openPerformanceSimulation));
++        }
++
++        private void openPerformanceSimulation()
++        {
++            var score = SelectedScore.Value ?? Score;
++
++            if (!this.IsCurrentScreen() || Score?.BeatmapInfo == null || score == null || Rulesets.Mods.NoPerformanceMods.IsNoPerformanceScore(score) || !Simulation.PerformanceSimulationScreen.IsSupported(score.Ruleset))
++                return;
++
++            // the simulation's panel takes over from the shown one (same place, values already shown) instead of animating in again.
++            var shownPanel = ScorePanelList.GetScorePanels().FirstOrDefault(p => p.Score.Equals(score) && p.State == PanelState.Expanded);
++            this.Push(new Simulation.PerformanceSimulationScreen(Score.BeatmapInfo, score, shownPanel?.ScreenSpaceDrawQuad));
++
++            // this screen stays drawn underneath while suspended: hide it at once, so the panel doesn't show twice while the new one slides.
++            performanceSimulationOpen = true;
++            this.FadeOut();
++        }
++
++        private bool performanceSimulationOpen;
++
++        public override void OnResuming(ScreenTransitionEvent e)
++        {
++            base.OnResuming(e);
++
++            if (performanceSimulationOpen)
++            {
++                performanceSimulationOpen = false;
++                this.FadeIn(100);
++            }
+         }
+ 
+         protected override void LoadComplete()
+diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
+index ff34c9ef38..cab5f37969 100644
+--- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
++++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
+@@ -16,6 +16,7 @@
+ using osu.Framework.Graphics.UserInterface;
+ using osu.Framework.Input.Events;
+ using osu.Framework.Localisation;
++using osu.Framework.Screens;
+ using osu.Game.Configuration;
+ using osu.Game.Extensions;
+ using osu.Game.Graphics;
+@@ -626,6 +627,16 @@ MenuItem[] IHasContextMenu.ContextMenuItems
+                 if (Score.OnlineID > 0)
+                     items.Add(new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => game?.CopyToClipboard($@"{api.Endpoints.WebsiteUrl}/scores/{Score.OnlineID}")));
+ 
++                // Patchsu: PP simulation starting from this score.
++                if (!NoPerformanceMods.IsNoPerformanceScore(Score) && Score.BeatmapInfo != null && Ranking.Simulation.PerformanceSimulationScreen.IsSupported(Score.Ruleset) && this.FindClosestParent<SongSelect>() is SongSelect songSelectScreen)
++                {
++                    items.Add(new OsuMenuItem("Simulate PP", MenuItemType.Standard, () =>
++                    {
++                        if (songSelectScreen.IsCurrentScreen())
++                            songSelectScreen.Push(new Ranking.Simulation.PerformanceSimulationScreen(Score.BeatmapInfo, Score));
++                    }));
++                }
++
+                 if (Score.Files.Count <= 0) return items.ToArray();
+ 
+                 if (items.Count > 0)
+diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+index c755c14bf4..840b959538 100644
+--- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
++++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+@@ -11,6 +11,7 @@
+ using osu.Framework.Graphics.Sprites;
+ using osu.Framework.Input.Events;
+ using osu.Framework.Localisation;
++using osu.Framework.Screens;
+ using osu.Game.Beatmaps;
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Containers;
+@@ -86,6 +87,16 @@ private void load(OsuColour colours)
+ 
+                     addButton(item.Text.Value, item.Icon, item.Action.Value, item.CustomColour ?? (item.Type == MenuItemType.Destructive ? colours.Red1 : null));
+                 }
++
++                // Patchsu: PP simulation for the selected difficulty with the selected mods.
++                if (SongSelect is OsuScreen songSelectScreen && Ranking.Simulation.PerformanceSimulationScreen.IsSupported(songSelectScreen.Ruleset.Value))
++                {
++                    addButton("Simulate PP", FontAwesome.Solid.Calculator, () =>
++                    {
++                        if (songSelectScreen.IsCurrentScreen())
++                            songSelectScreen.Push(new Ranking.Simulation.PerformanceSimulationScreen(beatmap));
++                    });
++                }
+             }
+ 
+             protected override void LoadComplete()
