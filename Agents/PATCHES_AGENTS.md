@@ -1,8 +1,15 @@
 # Patches
 
 Every patch is made against upstream osu!lazer commit [`8cb6e6e68d`](https://github.com/ppy/osu/commit/8cb6e6e68db6ad3387004c004ed2eb5f9728be37)
-(the `Patchsu/osu-lazer` submodule) and is applied with `git apply` in file-name order. The files are in
-[`Patchsu/patches/`](Patchsu/patches/). Each `.patch` starts with a plain-text description, which is the most detailed and up-to-date explanation of that patch (yet to be checked how readable it is for humans).
+(the `Patchsu/osu-lazer` submodule) and is applied in file-name order. Every patch is a folder in
+[`Patchsu/patches/`](Patchsu/patches/) (since v1.5, 2026-12-09):
+
+- `files/`: new files (C#, assets) as plain files, copied over the osu! source as-is (~83% of Patchsu code).
+- `edits.patch`: `git diff --binary` of existing upstream / earlier-patch files only (~17%), applied with `git apply` after `files/` is copied.
+- `tests/`: that patch's unit / visual tests, never applied to game builds. Cross-patch / performance tests are in `Patchsu/tests/opt-tests/`.
+
+Each `edits.patch` starts with a plain-text description (0003 and 0004 have none), which is the most detailed and up-to-date explanation of that patch (yet to be checked how readable it is for humans).
+`Patchsu/tools/patchdev.py` applies, opens, saves, tests and verifies patches (see [AGENTS.md](../AGENTS.md)).
 
 The machine-readable source of names, dependencies and presets is
 [`Patchsu/patches/patches.meta.json`](Patchsu/patches/patches.meta.json). Patchsu-CLI and the release manifest are generated from it.
@@ -39,7 +46,7 @@ except RandomV2, which sits right under Random.
 | Preset | Patches (0001 is always included) | Builds |
 |---|---|---|
 | Vanilla+ | 0001a, 0003, 0003b, 0005, 0006, 0007, 0010 | Patchsu |
-| Local play | every patch | Patchsu |
+| Patchsu | every patch | Patchsu |
 
 Patches that have settings put them in **Settings → Patchsu → "Patch N. …"**, one subsection per patch (the tab comes with 0001a, so it works without 0002).
 Every setting (UI state like reversed sorts too) is saved in **`<osu data>/patchsu-osu/PatchsuSettings.json`**, owned by 0001a:
@@ -163,7 +170,7 @@ Data: `<osu data>/patchsu-osu/` (profiles, caches, tags; was `osu-local/`). Its 
 
 ## 0002b · P2P multiplayer
 
-File `0002b-P2P-Multiplayer.patch`. Very early test of local P2P multiplayer: only connecting, LAN (or VPN) only, no gameplay yet.
+Folder `0002b-P2P-Multiplayer/`. Very early test of local P2P multiplayer: only connecting, LAN (or VPN) only, no gameplay yet.
 
 - Main menu → Play → "multi" (0001 removed lazer's multiplayer buttons) opens `P2PScreen` ("Multiplayer · P2P").
 - Entering it opens a lobby on this machine: `P2PLobby.Host` listens on TCP **13381**. "Create Code" shows the code and copies it;
@@ -178,7 +185,7 @@ File `0002b-P2P-Multiplayer.patch`. Very early test of local P2P multiplayer: on
   `P2PFloatingAvatar`s around it (motion and appear sounds from ranked play's `QueueVisualisation.MovingAvatar`), help text right.
 - Planned next (agreed in conversation): UPnP + IPv6 for internet play, host-run room logic from `TestMultiplayerClient`,
   spectator relay for the live leaderboard, local scores/results, beatmap download by online ID when logged in.
-- Tests: `work/p2b-tests/P2PLobbyTest.cs` (codes, join/leave over loopback).
+- Tests: `Patchsu/patches/0002b-P2P-Multiplayer/tests/P2PLobbyTest.cs` (codes, join/leave over loopback).
 
 ## 0003 · Interface adjustments
 
@@ -236,7 +243,7 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
 
 ## 0003b · Search adjustments
 
-File `0003b-Search-Adjustments.patch` (was `0003b-Scoreswithmod-Search.patch`). Song select search keywords that show only
+Folder `0003b-Search-Adjustments/` (was `0003b-Scoreswithmod-Search.patch`). Song select search keywords that show only
 beatmaps you have a local play on (in the selected ruleset).
 
 ### Play mods: `scorewithmod=`
@@ -291,8 +298,8 @@ Filters by how long ago the play was set, counted back from now:
   gets it as `GetBeatmapsWithMatchingScore`. The result is cached by user + ruleset + both filters' `Key`; ages are not in
   the key (they move with the clock), so with `playdate` the cache is reused for at most a minute. Score inserts / deletes
   drop the cache and refilter.
-- Tests (not in the patch): `Patchsu/work/p3b-tests/ScoreWithModFilterTest.cs`, `ScoreDateFilterTest.cs`,
-  `TestSceneSongSelectScoreWithMod.cs` (song select with real scores, date and mod cases together). Work clone: `work/p3b`.
+- Tests (not in the game build): `Patchsu/patches/0003b-Search-Adjustments/tests/ScoreWithModFilterTest.cs`, `ScoreDateFilterTest.cs`,
+  `TestSceneSongSelectScoreWithMod.cs` (song select with real scores, date and mod cases together). Work clone: `patchdev.py open 0003b` (`work/p0003b`).
 
 ## 0004 · Pause PP penalty
 

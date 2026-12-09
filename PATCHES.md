@@ -2,6 +2,8 @@ Initially I didn't think that this repo will grow out of hand very quickly, but 
 
 These are all patches for now that are available in this github repo, I tried to explain each change as simple as possible. Again, I'm not a programmer, especially in C#, but I do understand every change that these patches do even without any AI explaining them to me, so everything is tested and *should* work fine, if not, create Issue on github or join Discord and tell me your problem.
 
+If you want to look at the code itself: every patch is a folder in `Patchsu/patches/`. New C# files are in `files/` as plain files, so you can just open them on GitHub, `edits.patch` is the small part that changes existing osu!lazer files (description of the patch is on top of it) and `tests/` are tests for that patch.
+
 # Patch 0001. Offline-online-fix
 This disables any submission activity from this client, you can only retrieve information such as leaderboards, beatmaps, replays. Every patch is dependent on it for obvious reasons, we don't want to submit anything nor make AI change something to allow this client submitting scores on Bancho. I do know that lazer itself is limiting capability of sending stuff to the servers whenever you run dev builds, but still think this is better than not having one.
 
@@ -14,6 +16,11 @@ This patch created to specifically hook other patches onto as its name suggest. 
 ## Features
 - Adds 2 new colors for tooltips and popups. This differs from original osu!lazer, but this is smallest addition possible to make everything look neat
 - Adds a hook that other custom mods can latch onto to be interchangable with unavailable ones. Matches default lazer behaviour
+- Settings > Patchsu tab with one "Patch N." section per patch, every setting is saved in one file `patchsu-osu/PatchsuSettings.json` in your osu! folder
+- Hover tooltips with little pictures for custom mod settings, so you can see what Burst size / Spacing / etc. do before playing. Looks the same as lazer mod tooltips
+- Mods can prepare heavy stuff while the loading screen is up (Mafham uses it), instead of lagging when map starts
+- Mods with random seed show the star rating of the exact map you play
+- Fixed order in which custom mods are applied to the map, so more mods can be combined without breaking each other
 
 # Patch 0002. Local profiles
 This is a massive one. Literally, it has 16k lines of code in it at the time of writing.
@@ -61,6 +68,8 @@ Also automatically re-enable/unmuffle music whenever entering beatmap
 - Adds 'Look for similar' button that uses [Bobert](https://bobert-web.pages.dev/) to both RMB and Options menu
 - Consolidate options menu to allow for more things
 - Support for `0`, `-` and `=` in options menu, increasing number of buttons usable from keyboard only from 9 to 12
+- 'Live Star Rating' skin element (Argon and Legacy style) in skin editor under "Interface Improvements", shows star rating of the map up to the note you are on right now
+- Beatmap carousel doesn't jump around anymore when your mouse goes to left side while RMB menu is open
 
 ## Features 0003b:
 - Adds `scorewithmod=`, `scoreswithmod=`, `playwithmod=`, `playswithmod=` search function. Will show maps with local plays that were played with those mods. Supports acronyms `scorewithmod=DT`, multiple mods `=DT,HR,HD`, and full mod titles `scorewithmod='Double Time','Hidden'`. Also wrorks with `!` to exclude them
@@ -142,19 +151,47 @@ Remember osu!stable collection view? Think this but inside your lazer collection
 - Updated F3 collection menu to allow for subfolder
 - Sub-collections slide out from Parent collection do not make Parent hovered state unclickable^
 - "Manage Collection" menu improvements, allowing you to create sub-collections, slide them around while holding right-click and a popup menu when you click on collection with RMB
+- Beatmaps that are in both Parent and sub-collection show up in both, and folder count shows only maps that are in that folder itself
 
 ^ - Whenever you right click on beatmap/mapset, there is a 'Collection' section in the menu, which on hover show all your collections. Initially those menus are not clickable, however with this patch collections that are parents (so they show all subcollections) are clickable.
+
+# Patch 0011. Practice mode
+osu!std only for now. I always wanted to loop hard parts of the map without making separate difficulties in editor, so here it is. Doesn't need local profiles.
+
+## Features:
+- 'Practice' button in Song Select beatmap options (F3) and RMB menu
+- Strain graph of the whole map where you pick up to 8 parts to practice, each with its own loop count
+- Crossfaded audio between loops with different fade styles, so it doesn't sound cut
+- Live preview of the actual playfield with audio while you set things up
+- "Play intro", "Play gaps between parts" and "Continue after loops" toggles, target length that picks the closest loop count for you
+- Your setup is saved automatically (for the last 20 beatmaps), undo/redo works
+- "Save as beatmap" exports your practice setup as `.osz`, so you can play it anywhere
+- Practice scores have their own score system and mint `P` rank badge. They are saved separately from normal scores, never count towards PP, local profiles, PP simulation or PP sorting, and vanilla lazer never sees them. RMB on Selected Mods filter in leaderboard > "Show practice scores" to see them, "Use this practice" on a score loads that setup again
 
 # Patch 0500. Mods ported from Ritsu client
 Ritsu is a fork of Torii, which is a fork of osu!lazer with custom patches applied on top, so it's a double-hop to update. Rather, I ported everything over to clean lazer, because I trust peppy more.
 
 ## Features:
-- Streamline, most long streams will be converted in single-tap jumps that follow stream pattern with occasional tripples/small streams
+- Streamline, long 1/4, 1/6 and 1/8 streams are cut into small bursts. 'Burst size' (Auto picks the most common burst of the map) and 'Beat skips' set how many notes are kept and removed
 - One eye, halves approach rate
 - Decoy Circles, spawn Decoys near single notes with configurable Minimum Interval between each (in beats), appearance (Gray or use Combo color) and numbers on them (Either a cross, think fruit ninja bombs; Combo number from 0 to 9; Actual combo number). My personal favorite from all of new mods, its surprisingly fun to play with, for me at least :D
 - Reversed sliders, make slider head appears on other end if sliders has no reverse arrows
 - Hit sounder, hit sounds follows your clicks rather than objects with a few settings
 - Pitch adjust, configures pitch of a song without actually speeding/slowing the map, useful if you run into copyright :D
+- Hover tooltips with previews on settings of Streamline, No Sliding, Decoy Circles, Spacing Adjust/Overtime and Circle Generation
+- Random V2 moved out into its own patch 0501
+
+# Patch 0501. Random V2
+Random V2 used to be inside 0500, now its separate so you can build Ritsu mods without it. Score multiplier is 0.7x, same as osu!'s Random.
+
+## Features:
+- Settings split into "Randomize" (spacing, angles) and "Patternize" (patterns) sections
+- Patterns can be picked separately for jumps, streams and bursts (default) or one list for everything
+- Jump patterns actually look like their shape now (triangle is a triangle, square is a square), without leaving the playfield
+- 'Literal shaped streams', streams trace the shape you picked, plus new Spiral pattern
+- Burst spacing and Equalize spacing for jumps / streams / bursts
+- Triples, bursts and streams that end with a slider stay together
+- Hover tooltips with animated previews of every pattern and spacing setting
 
 # Patch 0502. McOsu mods
 Another mod port, but this time from McOsu! I also got official approval from McKay for it :)
@@ -163,7 +200,9 @@ Another mod port, but this time from McOsu! I also got official approval from Mc
 - Mafham mod. Biggest thing to port out of all tbh...
     - Optimised things as much as possible by culling objects in separate chunks that are drawn static as one object, until ~10 objects, then each one wakes up.
     Tested on Ryzen 7 5600 + RTX 3060, easily renders 10 minute maps, so for average Mafham enjoyer this should be enough. I will try to optimise it until it can run Unforgiving, but I can't promise anything
-    - Customised culled object brightness from 100%, which is default Mafham, to 10%, which is just fun reading challange :D
+    - Customised culled object brightness from 100%, which is default Mafham, to 10%, which is just fun reading challange :D (called "Not active brightness" in Customise now)
+    - Map pictures are generated on loading screen ("Generating Mafham layer") and cached on disk in `patchsu-osu/mafham-cache/`, so retries and next plays start in about a second. 20 minute maps work fine now
+    - Optional approach circle on first object, after breaks and after pause (all off by default)
     - Can be toggled off in replay view to see what you actually missed on
     - Is fully compatable with any other mod besides one that change how approach circle works
     - AR shows as −∞ with a 'brightness exponent' :D

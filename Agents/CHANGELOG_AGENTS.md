@@ -1,5 +1,40 @@
 Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
 
+## 2026-12-09 · all patches: overlay + thin patch layout, `patchdev.py`, tests moved (v1.5)
+
+- **BREAKING (layout only, no game code change)**: every `Patchsu/patches/<id>-<Name>.patch` became a folder `Patchsu/patches/<id>-<Name>/`:
+  - `files/`: new files (C#, assets, `LICENCE-Modosu*.txt`) as plain files, copied over the source tree as-is (~83% of Patchsu lines).
+  - `edits.patch`: `git diff --binary` of existing upstream / earlier-patch files only (~17%), with the old plain-text header kept on top
+    (0003 and 0004 still have none). `-U1` context kept for files that already used it to avoid cross-patch collisions.
+  - `tests/`: moved from `Patchsu/work/p*-tests/` (e.g. `work/p11-tests/` -> `patches/0011-Practice-Mode/tests/`). Cross-patch tests moved
+    `work/opt-tests/` -> `Patchsu/tests/opt-tests/`, internal server tests `work/p1000-tests/` -> `Patchsu/tests/p1000-tests/`. Dropped the stale
+    `work/p3b-tests/0003b-Search-Adjustments.patch` / `0003b.diff` copies.
+- `patches.meta.json`: `"file"` -> `"dir"` for all 17 patches, `"minCli": "1.5"`.
+- New `Patchsu/tools/patchdev.py`: `list`, `apply <clone> [--preset|--patches|--up-to] [--strict] [--rebrand] [--commit]`,
+  `open <id> [--dir] [--full] [--force]` (work clone `Patchsu/work/p<id>`, base committed, patch uncommitted), `save <id> [--dir] [-U N]`
+  (untracked/added -> `files/` LF-normalised, tracked changes -> `edits.patch` via a temporary index, header preserved),
+  `test <id|opt|all> [--dir] [--filter]` (copies tests into `osu.Game.Tests` / `osu.Game.Rulesets.Osu.Tests` by namespace, temporary full-stack
+  clone without `--dir`), `verify [--build]` (`0001+0001a+0011`, Vanilla+, `0500+0501+0502` without 0005, `0002+0004+0009`, full stack; plain
+  `git apply`, Release `-p:TreatWarningsAsErrors=true`). Replaces the manual work clone + `Agents/tools/merge_sections.py` flow.
+- `build-patchsu.sh` applies `0*/` folders (C-locale sorted, `files/` copy then `edits.patch`, legacy `0*.patch` fallback);
+  `build-patchsu.cmd` takes the order from `patches.meta.json` (`dir`, else `file`). `.github/workflows/release.yml` applies with
+  `patchdev.py apply work-src --strict`.
+- `.gitattributes`: LF for text in `Patchsu/patches/**/files/`, `**/tests/`, `edits.patch` and `patches.meta.json`; binary for images,
+  fonts and audio. `.gitignore`: `Patchsu/work/*-tests/` no longer tracked, test logs in `patches/*/tests/` and `Patchsu/tests/` ignored,
+  `Patchsu/patches/1NNN-*/` server patch folders ignored.
+- Docs: AGENTS.md, CONTRIBUTING_AGENTS.md, PATCHES_AGENTS.md and the root README / PATCHES / GUIDE / CONTRIBUTING / CHANGELOG updated for the
+  new layout, `patchdev.py`, v1.5 features and release builds. PATCHES_AGENTS preset table: "Local play" -> "Patchsu" (its name in `patches.meta.json`).
+
+## 2026-12-08 · Patchsu-CLI 1.5 and release packaging
+
+- Patchsu-CLI 1.5 (`main.go` `Version`), bundles all 17 patches (Patch 11 included) and reads patch folders (`dir`, `files/` + `edits.patch`).
+- `Patchsu/packaging/`: `make_appimage.sh` (Linux `.AppImage`), `make_win_sfx.py` + `win-launcher/` (Go launcher with an appended zip;
+  extracts once to `%LOCALAPPDATA%\Patchsu-Portable\<fingerprint>\`, prunes older builds, then starts `Patchsu.exe`), `make_dmg.py` +
+  `make_icns.py` (`Patchsu.app` in a UDZO `.dmg`; ad-hoc `codesign` on macOS, `rcodesign` + `pycdlib` on Linux).
+- `.github/workflows/release.yml` (tags `v*`, or `workflow_dispatch` with `tag` / `draft`): `cli` (go test, `build-release.sh`,
+  `make-release --local Patchsu/patches`), `game-linux` (linux-x64 `.AppImage` + `.zip`), `game-windows` (win-x64 portable `.exe` + `.zip`),
+  `game-macos` (`osx-arm64` and `osx-x64` `.dmg`), then `release` attaches everything (tag pushes create a draft).
+
 ## 2026-12-08 · 0001a/0002/0003/0006/0007/0009/0011 Practice mode (Patch 11)
 
 - **0001a** (`INoPerformanceMod.cs`, `IAppliesAfterMods.cs`, `OsuMenuItem.cs`, `DrawableOsuMenuItem.cs`, `FooterButtonOptions.Popover.cs`,

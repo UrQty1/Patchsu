@@ -32,13 +32,13 @@ You have separate files to type in your changelogs, patches and contributing rul
 - Reach 0002 state through game APIs instead: the active local profile is the API's `LocalUser`.
 - 0500. 0501 and 0502, contain the replay toggles for their own mods inside `#if PATCHSU_REPLAY_MOD_TOGGLES`, which 0005 defines in
   `Directory.Build.props`. Build them both with and without 0005.
-- Regenerate a patch by splicing only the files you changed (`tools/merge_sections.py`) against that patch's own base. Keep the
-  disclaimer header **once per patch**.
+- Every patch is a folder `Patchsu/patches/<dir>/` (`dir` in `patches.meta.json`): `files/` (new files, plain), `edits.patch` (diff of
+  existing upstream or earlier-patch files, header on top) and `tests/`. Edit a patch with `Patchsu/tools/patchdev.py open <id>` and write it
+  back with `patchdev.py save <id>` (against that patch's own base). Keep the disclaimer header **once per patch**, at the top of `edits.patch`.
 - Before finishing:
-  - apply the full stack plus the presets;
-  - build with **0 warnings**;
-  - run the tests in `Patchsu/work/*-tests` and `Patchsu/work/opt-tests`;
-  - save patch backups in `Patchsu/work/old-patches/`;
+  - apply the full stack plus the presets and build with **0 warnings**: `python3 Patchsu/tools/patchdev.py verify --build`;
+  - run the tests: `patchdev.py test <id>`, `test opt` and `test all` (`Patchsu/patches/<dir>/tests/` and `Patchsu/tests/opt-tests/`);
+  - save patch backups (copy the whole patch folder) in `Patchsu/work/old-patches/`;
   - check that no other session changed a patch significantly, if possible read that session's latest messages to see what the agent is doing and figure out if you can merge (compare with your backup before copying).
 
 If user system is Linux
@@ -46,19 +46,20 @@ If user system is Linux
 
 ## Repository layout (what's tracked, what's local)
 
-- Tracked: `Patchsu/patches/` (+ `patches.meta.json`), the build scripts in `Patchsu/`, `Patchsu-CLI/`, `Agents/`, the test files in `Patchsu/work/*-tests/` and `Patchsu/work/opt-tests/`, and the root docs (README, PATCHES, GUIDE, CONTRIBUTING, CHANGELOG).
+- Tracked: `Patchsu/patches/` (patch folders with their `tests/`, + `patches.meta.json`), the build scripts in `Patchsu/`, `Patchsu/tools/patchdev.py`, `Patchsu/tests/` (`opt-tests/` for cross-patch / performance tests, `p1000-tests/` for internal server tests), `Patchsu/packaging/` + `.github/workflows/release.yml` (release builds), `.gitattributes`, `Patchsu-CLI/`, `Agents/`, and the root docs (README, PATCHES, GUIDE, CONTRIBUTING, CHANGELOG).
 - `Patchsu/osu-lazer` is a git submodule (ppy/osu at `8cb6e6e68d`). **Never edit or update it**; work in clones.
-- Local only (gitignored): `Patchsu/work/*` clones and builds, `work/old-patches/` backups, `Patchsu/versions/`, `Patchsu/archive/` and **`Ritsu/`**. `Ritsu/` exists on the maintainer's machine only, to port Patchsu features over to Ritsu and vice versa. It is never part of this repository; don't reference it from patches, docs or scripts that are committed.
+- Local only (gitignored): `Patchsu/work/*` clones and builds (`patchdev.py open` puts them in `Patchsu/work/p<id>`), `/Patchsu/patches/1NNN-*/` server patches, `work/old-patches/` backups, `Patchsu/versions/`, `Patchsu/archive/` and **`Ritsu/`**. `Ritsu/` exists on the maintainer's machine only, to port Patchsu features over to Ritsu and vice versa. It is never part of this repository; don't reference it from patches, docs or scripts that are committed.
 - When `patches/` changes, update `patches.meta.json`, `PATCHES_AGENTS.md` and `CHANGELOG.md` in the same change. Follow rules in `CHANGELOG.md` on how to format it
 
 ## Working on a patch
 
-- **Work clones**: `git clone --shared Patchsu/osu-lazer Patchsu/work/pNN`, apply the patch's base (its `needs`, in glob order), commit as the base, then commit your change. Regenerate with `{ cat header; git diff --binary HEAD~1 HEAD; }`. Patches without a header (0003, 0004) are just the diff. Keep each patch's header in a durable file (`work/old-patches/<id>-header.txt`), not only in a scratch directory.
-- **Before overwriting a patch, diff the regenerated file against the current one.** The maintainer sometimes hand-edits patches (UI wording especially). Port any hunk you didn't make into the work clone first, or splice only your files with `merge_sections.py`.
-- New files in a clone need `git add -N` (or `git add -A`) before `git diff`, or they're silently missing from the patch.
-- The clones check `.cs` files out with **CRLF**. Scripted edits must match `\r\n`.
+- **Work clones**: `python3 Patchsu/tools/patchdev.py open <id>` clones `Patchsu/osu-lazer` into `Patchsu/work/p<id>`, applies and commits the patch's base (its `needs`; `--full` for every earlier patch), then applies the patch uncommitted. Edit there, then `patchdev.py save <id>`: untracked/added files go to `files/` (LF), changed tracked files go to `edits.patch` (keeps the existing header and `-U1` context where a patch already used it). Patches without a header (0003, 0004) are just the diff. `patchdev.py list` shows ids, dirs, needs and presets.
+- **Before committing, `git diff` the patch folder.** The maintainer sometimes hand-edits patches (UI wording especially). `save` rewrites the whole `files/` and `edits.patch` of that patch, so port any change you didn't make into the work clone first.
+- `save` skips `bin/`, `obj/`, logs and the test projects, so tests copied into a clone never end up in `files/`.
+- `Agents/tools/merge_sections.py` is only for old single-file `.patch` patches; patch folders don't need it.
+- The clones check `.cs` files out with **CRLF**. Scripted edits must match `\r\n`. `save` writes LF, and `.gitattributes` keeps `Patchsu/patches/` LF on every OS.
 - `global.json` wants **SDK 10**. If the system `dotnet` is newer, run with `DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` (or wherever SDK 10 is). If none found, install it in `/work` folder and build with it, but keep it out of repository push
-- Tests are copied into the clone's test projects (`osu.Game.Tests/Visual/Navigation`, `…/SongSelect`, `…/Gameplay`, `NonVisual`, `osu.Game.Rulesets.Osu.Tests`) and run with `dotnet test --filter`. They never go into the patches.
+- Tests live in `Patchsu/patches/<dir>/tests/` (per patch) and `Patchsu/tests/opt-tests/` (cross-patch / performance). `patchdev.py test <id|opt|all> [--dir CLONE] [--filter EXPR]` copies them into the clone's test projects by namespace (`osu.Game.Tests/...`, `osu.Game.Rulesets.Osu.Tests/...`) and runs `dotnet test` (without `--dir` it builds a temporary full-stack clone). They never go into the game build.
 - Visual changes: check them on screen (a scratch `OsuGameBase`/`OsuGame` subclass + `Host.TakeScreenshotAsync`, with its own data directory that you delete afterwards), compare screenshots by pixels, and check light and coloured backgrounds too, not just black.
 
 ## Things the maintainer decided (don't "fix" them back)
