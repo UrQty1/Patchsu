@@ -520,9 +520,13 @@ namespace osu.Game.Practice
                                                                                         Items = new[]
                                                                                         {
                                                                                             ModPractice.PracticeFadeStyle.Beat,
+                                                                                            ModPractice.PracticeFadeStyle.BeatTail,
                                                                                             ModPractice.PracticeFadeStyle.TwoBeat,
+                                                                                            ModPractice.PracticeFadeStyle.TwoBeatTail,
                                                                                             ModPractice.PracticeFadeStyle.ThreeBeat,
+                                                                                            ModPractice.PracticeFadeStyle.ThreeBeatTail,
                                                                                             ModPractice.PracticeFadeStyle.FourBeat,
+                                                                                            ModPractice.PracticeFadeStyle.FourBeatTail,
                                                                                             ModPractice.PracticeFadeStyle.BassFirst,
                                                                                             ModPractice.PracticeFadeStyle.Tail,
                                                                                             ModPractice.PracticeFadeStyle.Smooth,

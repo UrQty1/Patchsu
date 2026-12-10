@@ -208,6 +208,18 @@ namespace osu.Game.Rulesets.Mods
 
             [Description(@"4 Beat")]
             FourBeat = 15,
+
+            [Description(@"1 Beat Tail")]
+            BeatTail = 16,
+
+            [Description(@"2 Beat Tail")]
+            TwoBeatTail = 17,
+
+            [Description(@"3 Beat Tail")]
+            ThreeBeatTail = 18,
+
+            [Description(@"4 Beat Tail")]
+            FourBeatTail = 19,
         }
 
         /// <summary>
@@ -236,6 +248,7 @@ namespace osu.Game.Rulesets.Mods
                         or PracticeFadeStyle.Stagger or PracticeFadeStyle.Blend or PracticeFadeStyle.Tail
                         or PracticeFadeStyle.BassFirst or PracticeFadeStyle.PunchyTail
                         or PracticeFadeStyle.HighTail or PracticeFadeStyle.VocalTail or PracticeFadeStyle.CrossfadeTail or PracticeFadeStyle.TwoBeat or PracticeFadeStyle.ThreeBeat or PracticeFadeStyle.FourBeat
+                        or PracticeFadeStyle.BeatTail or PracticeFadeStyle.TwoBeatTail or PracticeFadeStyle.ThreeBeatTail or PracticeFadeStyle.FourBeatTail
                 ? style
                 : PracticeFadeStyle.Punchy;
 

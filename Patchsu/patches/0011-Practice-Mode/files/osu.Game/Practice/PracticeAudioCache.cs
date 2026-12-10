@@ -673,14 +673,24 @@ namespace osu.Game.Practice
                 return computeOutInSeamFadeSpec(pcm, sourceEndFrame, sourceStartFrame, outgoingSectionFrames, incomingSectionFrames, minDurationMs, beatMs);
 
             if (fadeStyle is ModPractice.PracticeFadeStyle.Tail or ModPractice.PracticeFadeStyle.BassFirst or ModPractice.PracticeFadeStyle.PunchyTail
-                or ModPractice.PracticeFadeStyle.HighTail or ModPractice.PracticeFadeStyle.VocalTail or ModPractice.PracticeFadeStyle.CrossfadeTail)
+                or ModPractice.PracticeFadeStyle.HighTail or ModPractice.PracticeFadeStyle.VocalTail or ModPractice.PracticeFadeStyle.CrossfadeTail
+                or ModPractice.PracticeFadeStyle.BeatTail or ModPractice.PracticeFadeStyle.TwoBeatTail or ModPractice.PracticeFadeStyle.ThreeBeatTail
+                or ModPractice.PracticeFadeStyle.FourBeatTail)
             {
                 var tail = computeTailSeamFadeSpec(pcm, sourceEndFrame, sourceStartFrame, incomingSectionFrames, minDurationMs, beatMs, crossfadeMs, fadeStyle);
 
                 if (tail.HasValue)
                     return tail.Value;
 
-                fadeStyle = ModPractice.PracticeFadeStyle.Punchy;
+                // N Beat tails fall back to the matching N Beat crossfade, the other tails to Punchy.
+                fadeStyle = fadeStyle switch
+                {
+                    ModPractice.PracticeFadeStyle.BeatTail => ModPractice.PracticeFadeStyle.Beat,
+                    ModPractice.PracticeFadeStyle.TwoBeatTail => ModPractice.PracticeFadeStyle.TwoBeat,
+                    ModPractice.PracticeFadeStyle.ThreeBeatTail => ModPractice.PracticeFadeStyle.ThreeBeat,
+                    ModPractice.PracticeFadeStyle.FourBeatTail => ModPractice.PracticeFadeStyle.FourBeat,
+                    _ => ModPractice.PracticeFadeStyle.Punchy,
+                };
             }
 
             double styleCrossfadeMs = fadeStyle switch
@@ -898,6 +908,7 @@ namespace osu.Game.Practice
         /// Bass first: bass swaps in <see cref="ModPractice.TAIL_BASS_SWAP_MS"/>, the outgoing mids/highs ring on for <see cref="ModPractice.TAIL_BASS_FADE_MS"/>.
         /// High / Vocal tail: like Bass tail, but the outgoing highs (above <see cref="band_high_hz"/>) / mids ring on instead.
         /// Crossfade tail: one band, the Crossfade length with an equal-power curve (no dip in the middle).
+        /// N Beat tail: like Crossfade tail, but 1–4 beats long.
         /// Punchy tail: one band, the Punchy length with a flipped cubic (new part loud almost at once, old part drops off).
         /// Returns null when the two sides aren't about the same volume; the caller then falls back to Punchy.
         /// </summary>
@@ -957,9 +968,19 @@ namespace osu.Game.Practice
                 || outgoingRms < incomingRms * 0.5f || incomingRms < outgoingRms * 0.5f)
                 return null;
 
-            if (fadeStyle == ModPractice.PracticeFadeStyle.CrossfadeTail)
+            double equalPowerTailMs = fadeStyle switch
             {
-                long frames = msToFrames(ModPractice.SMOOTH_CROSSFADE_DURATION_MS);
+                ModPractice.PracticeFadeStyle.CrossfadeTail => ModPractice.SMOOTH_CROSSFADE_DURATION_MS,
+                ModPractice.PracticeFadeStyle.BeatTail => beatMs,
+                ModPractice.PracticeFadeStyle.TwoBeatTail => beatMs * 2,
+                ModPractice.PracticeFadeStyle.ThreeBeatTail => beatMs * 3,
+                ModPractice.PracticeFadeStyle.FourBeatTail => beatMs * 4,
+                _ => 0,
+            };
+
+            if (equalPowerTailMs > 0)
+            {
+                long frames = msToFrames(equalPowerTailMs);
                 float[] gainIn = new float[frames];
                 float[] gainOut = new float[frames];
 

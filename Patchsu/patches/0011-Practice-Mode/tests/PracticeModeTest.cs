@@ -371,6 +371,50 @@ namespace osu.Game.Tests.NonVisual
             }
         }
 
+        [TestCase(ModPractice.PracticeFadeStyle.BeatTail, 1)]
+        [TestCase(ModPractice.PracticeFadeStyle.TwoBeatTail, 2)]
+        [TestCase(ModPractice.PracticeFadeStyle.FourBeatTail, 4)]
+        public void TestBeatTailFadesOnlyAfterSeamForNBeats(ModPractice.PracticeFadeStyle style, int beats)
+        {
+            const int sr = 1000;
+            const int channels = 2;
+            var rng = new Random(42);
+            short[] samples = new short[10_000 * channels];
+
+            for (int i = 0; i < samples.Length; i++)
+                samples[i] = (short)rng.Next(-8000, 8001);
+
+            // No control points: the fade beat falls back to 500 ms.
+            var section = new ModPractice.PracticeSection(1000, 6000, 2, true, true, 1, 1, 1, 0, style);
+            using var stream = new VirtualLoopedWavStream(new DecodedPcmAudio(samples, sr, channels), section);
+
+            Assert.That(stream.PreFadeFrames, Is.EqualTo(0));
+            Assert.That(stream.PostFadeFrames, Is.EqualTo(500 * beats));
+        }
+
+        [Test]
+        public void TestBeatTailFallsBackToBeatCrossfadeOnVolumeMismatch()
+        {
+            const int sr = 1000;
+            const int channels = 2;
+            short[] samples = new short[10_000 * channels];
+
+            // Quiet section start, loud section end: the tail check fails.
+            for (int f = 0; f < 10_000; f++)
+                samples[f * 2] = samples[f * 2 + 1] = f < 3000 ? (short)500 : (short)10000;
+
+            var pcm = new DecodedPcmAudio(samples, sr, channels);
+            using var tail = new VirtualLoopedWavStream(pcm, new ModPractice.PracticeSection(1000, 6000, 2, true, true, 1, 1, 1, 0, ModPractice.PracticeFadeStyle.BeatTail));
+            using var beat = new VirtualLoopedWavStream(pcm, new ModPractice.PracticeSection(1000, 6000, 2, true, true, 1, 1, 1, 0, ModPractice.PracticeFadeStyle.Beat));
+
+            byte[] tailWav = new byte[tail.Length];
+            byte[] beatWav = new byte[beat.Length];
+            tail.ReadExactly(tailWav);
+            beat.ReadExactly(beatWav);
+
+            Assert.That(tailWav, Is.EqualTo(beatWav));
+        }
+
         [Test]
         public void TestVirtualLoopedWavStreamAdaptiveOverlapPreventsSilentGap()
         {
