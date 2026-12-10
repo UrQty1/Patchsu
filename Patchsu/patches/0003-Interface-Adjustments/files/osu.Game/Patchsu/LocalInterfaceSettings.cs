@@ -45,13 +45,13 @@ namespace osu.Game.Patchsu
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Allow skipping breaks longer than 3 seconds",
-                    HintText = @"Shows the skip button in breaks during solo plays and replays. Skipping leaves 3 seconds of the break.",
+                    HintText = @"Shows the skip button in long breaks during solo plays and replays. Skipping leaves 3 seconds of pause anyway.",
                     Current = GetSkipBreaks(),
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Swap middle and right click on the music button",
-                    HintText = @"By default, middle-clicking the toolbar music button mutes the music and right-clicking muffles it.",
+                    HintText = @"Default: middle-click mutes the music, right-click muffles it. This'll invert that",
                     Current = GetSwapMusicButtonClicks(),
                 }),
             };

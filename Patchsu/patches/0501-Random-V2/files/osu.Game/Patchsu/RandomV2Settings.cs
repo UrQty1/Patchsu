@@ -32,7 +32,7 @@ namespace osu.Game.Patchsu
             Child = new SettingsItemV2(new FormCheckBox
             {
                 Caption = @"Keep seed on early retry",
-                HintText = @"Retrying within 10 seconds of the first note keeps the same seed and patterns. Later retries roll new ones, except ""Retry same seed"".",
+                HintText = @"Quick/normal retry within 10 seconds from the first note keeps the same seed and patterns you got.",
                 Current = GetKeepSeedOnEarlyRetry(),
             });
         }

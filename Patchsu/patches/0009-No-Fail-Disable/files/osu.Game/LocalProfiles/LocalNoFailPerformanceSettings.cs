@@ -38,13 +38,13 @@ namespace osu.Game.LocalProfiles
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Remove 'No Fail' from PP calculation",
-                    HintText = @"Plays with No Fail give PP as if it wasn't selected. Applies to results, leaderboards and profiles.",
+                    HintText = @"Plays with No Fail give PP as if it wasn't selected. Applies to results, leaderboards and local profiles, not mid-play.",
                     Current = ignoreNoFail,
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Also remove 'No Fail' score reduction",
-                    HintText = @"Plays with No Fail show and sort by their score as if it wasn't selected (x2). Needs the option above.",
+                    HintText = @"Needs removal of NF PP first.",
                     Current = ignoreNoFailScore,
                 }),
             };

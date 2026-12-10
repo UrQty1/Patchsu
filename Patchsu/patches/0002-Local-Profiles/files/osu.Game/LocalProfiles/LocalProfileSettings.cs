@@ -258,9 +258,8 @@ namespace osu.Game.LocalProfiles
                 },
                 fetchTopPlaysButton = new SettingsButtonV2
                 {
-                    TooltipText = @"Adds the best plays (current mode) of your signed-in osu! account when this profile has the same name, with the replays osu! has. "
-                                  + @"Asks before downloading the beatmaps you don't have. Needs online lookups on (below). Asks before fetching. "
-                                  + $@"Requests are sent at most once a second, and after a fetch finishes the next one waits {LocalProfileManager.BanchoFetchCooldownText}.",
+                    TooltipText = @"Adds your top 200 PP plays for currently selected mode from your signed-in osu! account with the replays if osu!server have them. "
+                                  + $@"Requests are sent at most once a second. After pulling them, this feature will go on 1 hour cooldown.",
                     Keywords = new[] { @"bancho", @"online", @"top", @"best", @"plays", @"scores", @"fetch", @"import", @"download" },
                     Action = fetchTopPlays,
                 },
@@ -284,7 +283,7 @@ namespace osu.Game.LocalProfiles
                 },
                 resetDeathCountsButton = new SettingsButtonV2
                 {
-                    TooltipText = @"New Sudden Death / Perfect Death / Speedrun profiles are numbered by how many were ever created. This starts them back at ""SD Profile 1"", ""PF Profile 1"" and ""SP Profile 1"".",
+                    TooltipText = @"Will make them count from 1 again upon creation",
                     Keywords = new[] { @"sudden", @"death", @"perfect", @"speedrun", @"sd", @"pf", @"sp", @"count", @"number", @"reset" },
                     Action = () =>
                     {
@@ -307,23 +306,25 @@ namespace osu.Game.LocalProfiles
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Delete profiles without asking. Keeps their scores",
+                    HintText = @"Deleting a profile will not prompt you about score deletion/keeping and will always keep them in database.",
                     Current = manager.DeleteKeepingScoresWithoutAsking,
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Delete profiles without asking WITH their scores",
+                    HintText = @"Deleting a profile will not prompt you about score deletion/keeping and will always DELETE THEM FROM DATABASE.",
                     Current = manager.DeleteWithScoresWithoutAsking,
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Extend SD/PF death timer to 1 minute",
-                    HintText = @"How long a failed Sudden Death / Perfect Death profile's page stays open before the profile is deleted. 30 seconds by default.",
+                    HintText = @"Extend waiting duration on final screen before deleting SD/PF profiles. 30 seconds by default.",
                     Current = manager.LongerLastLook,
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Suggest syncing plays saved under the same name",
-                    HintText = @"After creating or renaming a profile to a name that already has scores in local database, offer to count them towards this profile",
+                    HintText = @"After creating or renaming a profile to a name that already has scores in local database you'll get an offer to sync them with the your current Local Profile",
                     Current = manager.SuggestSyncingSameNamePlays,
                 }),
                 new SettingsItemV2(new FormCheckBox
@@ -362,6 +363,7 @@ namespace osu.Game.LocalProfiles
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Gray out scores that don't go towards PP instead of hiding",
+                    HintText = @"Still won't count towards your profile PP, but will show them on their respective place bumping other scores down. Purely visual.",
                     Current = manager.ShowNonCountingScores,
                 }),
                 new LocalProfileColourSettings(),
@@ -418,8 +420,8 @@ namespace osu.Game.LocalProfiles
                 new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Color profile pages",
-                    HintText = @"Tints every local profile page with the color below, like an osu!supporter's profile color. "
-                               + @"Sudden Death and Perfect Death profiles keep their red and gold.",
+                    HintText = @"Almost like a local osu!supporter. "
+                               + @"Sudden Death and Perfect Death profiles keep their red and gold to differentiate them from other profiles",
                     Current = manager.ProfileColouring,
                 }),
                 pickerArea = new Container
