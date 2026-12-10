@@ -214,6 +214,12 @@ namespace osu.Game.LocalProfiles
         public const string LOCAL_MAP_REASON = @"PP is not awarded for LOCAL beatmap on this profile.";
 
         /// <summary>
+        /// Why a play with an <see cref="INoPerformanceMod"/> (Practice) gives no PP. Such plays count like any other play, except for PP,
+        /// grades and max combo (a looped section isn't a play of the whole map).
+        /// </summary>
+        private const string no_performance_mod_reason = @"PP is not awarded for Practice plays.";
+
+        /// <summary>
         /// Weighted PP the same way the website does: best scores weighted by 0.95^n, plus the bonus for the number of scored beatmaps.
         /// </summary>
         public static double WeightedTotal(IReadOnlyList<double> orderedBest)
@@ -244,6 +250,12 @@ namespace osu.Game.LocalProfiles
             /// Why the score gives no PP on this profile (null when it does).
             /// </summary>
             public string? NoPerformanceReason;
+
+            /// <summary>
+            /// Played with an <see cref="INoPerformanceMod"/> (Practice).
+            /// </summary>
+            public bool NoPerformanceMod;
+
             public long TotalScore;
             public long ClassicScore;
             public ScoreRank Rank;
@@ -411,7 +423,9 @@ namespace osu.Game.LocalProfiles
                         continue;
 
                     var facts = modFacts.Get(score, countAll, profile);
-                    if (facts.NoPerformance)
+
+                    // Practice plays never change PP: the PP-only calculations leave them out.
+                    if (facts.NoPerformance && !full)
                         continue;
 
                     if (localMap)
@@ -425,7 +439,9 @@ namespace osu.Game.LocalProfiles
                         continue;
                     }
 
-                    string? noPerformanceReason = exclusions.GetReason(score) ?? getNoPerformanceReason(score, profile, countAll, facts);
+                    string? noPerformanceReason = facts.NoPerformance
+                        ? no_performance_mod_reason
+                        : exclusions.GetReason(score) ?? getNoPerformanceReason(score, profile, countAll, facts);
 
                     var summary = new ScoreSummary
                     {
@@ -433,6 +449,7 @@ namespace osu.Game.LocalProfiles
                         BeatmapHash = score.BeatmapHash,
                         BeatmapMD5 = score.BeatmapInfo?.MD5Hash,
                         GrantsPerformance = noPerformanceReason == null,
+                        NoPerformanceMod = facts.NoPerformance,
                         NoPerformanceReason = noPerformanceReason,
                         TotalScore = score.TotalScore,
                         Rank = score.Rank,
@@ -471,15 +488,22 @@ namespace osu.Game.LocalProfiles
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
+                // Practice plays only show their PP in Recent Plays (greyed): older ones aren't calculated, and none count as uncalculated.
+                if (summary.NoPerformanceMod && summary.Date < recentSince)
+                    continue;
+
                 if (store.TryGetCachedPerformance(summary.ID, out double? cached))
                 {
-                    performance[summary.ID] = cached;
+                    if (cached != null || !summary.NoPerformanceMod)
+                        performance[summary.ID] = cached;
                     continue;
                 }
 
                 var score = realm.Run(r => r.Find<ScoreInfo>(summary.ID)?.Detach());
                 var (pp, failed) = score == null ? (null, false) : await calculatePerformance(score, beatmaps, difficulties, cancellationToken, rulesets).ConfigureAwait(false);
-                performance[summary.ID] = pp;
+
+                if (pp != null || !summary.NoPerformanceMod)
+                    performance[summary.ID] = pp;
 
                 // Scores on missing beatmaps are retried once the beatmap is imported; beatmaps that fail to calculate are remembered
                 // (as null) and never calculated again.
@@ -504,11 +528,12 @@ namespace osu.Game.LocalProfiles
                     totalScore += s.TotalScore;
                     totalScoreClassic += s.ClassicScore;
 
-                    if (s.MaxCombo > maxCombo)
+                    if (s.MaxCombo > maxCombo && !s.NoPerformanceMod)
                         maxCombo = s.MaxCombo;
                 }
 
-                if (string.IsNullOrEmpty(s.BeatmapHash))
+                // Practice plays: total score only, not the beatmap's best score (grades, ranked score, best performance).
+                if (s.NoPerformanceMod || string.IsNullOrEmpty(s.BeatmapHash))
                     continue;
 
                 if (!perBeatmap.TryGetValue(s.BeatmapHash, out var agg))
@@ -849,7 +874,7 @@ namespace osu.Game.LocalProfiles
         private static async Task<(double? PP, bool Failed)> calculatePerformance(ScoreInfo score, BeatmapManager beatmaps, Dictionary<string, DifficultyAttributes?> difficulties,
                                                                                    CancellationToken cancellationToken, Dictionary<string, Ruleset>? rulesets = null)
         {
-            if (score.BeatmapInfo == null || score.BeatmapInfo.Hash != score.BeatmapHash)
+            if (score.BeatmapInfo == null || !playedOnCurrentBeatmap(score, score.BeatmapInfo))
                 return (null, false);
 
             try
@@ -915,6 +940,14 @@ namespace osu.Game.LocalProfiles
                 return (null, true);
             }
         }
+
+        /// <summary>
+        /// Whether the score was set on the beatmap as it is now (not before it was changed in the editor). Practice scores keep a hash of
+        /// their own that contains the original beatmap's hash.
+        /// </summary>
+        private static bool playedOnCurrentBeatmap(ScoreInfo score, BeatmapInfo beatmap) =>
+            score.BeatmapHash == beatmap.Hash
+            || (!string.IsNullOrEmpty(beatmap.Hash) && NoPerformanceMods.IsNoPerformanceScore(score) && score.BeatmapHash.Contains(beatmap.Hash, StringComparison.Ordinal));
 
         private static string buildModsKey(Mod[] mods)
         {

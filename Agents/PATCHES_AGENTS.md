@@ -176,6 +176,9 @@ A fully local profile system with its own profile page, laid out like the websit
 - No-PP scores on the profile page (`ScoreRow.FadeNonCounting`): Best Performance fades the whole row (and lists them only with "Gray out…" on);
   Recent Plays always lists every play at full opacity with only the PP greyed (`Foreground1`), whatever the reason (LOCAL map, unranked map / mods,
   RX/AP, exclusions) and whatever the profile's ranking options. The reason is in the row tooltip in both lists.
+- Practice (`INoPerformanceMod`) scores on the profile: in Recent Plays (greyed PP, "PP is not awarded for Practice plays."; PP only calculated for
+  plays of the last 24 hours, never counted as uncalculated), total score, play count / most played / play history. Not in PP, Best Performance,
+  grades, ranked score or max combo (a looped section isn't a play of the whole map); the PP-only calculations skip them.
 - `PatchSettingsSubsection`: the base class other patches use for their "Patch N." settings subsection.
 - Diagnostics: `OSU_LOCAL_DISABLE=tags,autoswitch,…` (or `patchsu-diagnose.sh`) turns features off at launch.
 

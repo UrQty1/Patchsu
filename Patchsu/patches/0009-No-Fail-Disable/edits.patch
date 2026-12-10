@@ -63,7 +63,7 @@ index 1cdbe44c6d..f96c6d632e 100644
                      list.Add(summary);
                  }
  
-@@ -415,10 +422,20 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
+@@ -415,14 +422,24 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
              var newlyCalculated = new Dictionary<Guid, double?>();
              var difficulties = new Dictionary<string, DifficultyAttributes?>();
  
@@ -74,6 +74,10 @@ index 1cdbe44c6d..f96c6d632e 100644
              {
                  cancellationToken.ThrowIfCancellationRequested();
  
+                 // Practice plays only show their PP in Recent Plays (greyed): older ones aren't calculated, and none count as uncalculated.
+                 if (summary.NoPerformanceMod && summary.Date < recentSince)
+                     continue;
+ 
 +                if (ignoreNoFail && summary.HasNoFail)
 +                {
 +                    performance[summary.ID] = await LocalNoFailPerformance.GetPerformanceAsync(summary.ID, () => realm.Run(r => r.Find<ScoreInfo>(summary.ID)?.Detach()),
@@ -83,7 +87,7 @@ index 1cdbe44c6d..f96c6d632e 100644
 +
                  if (store.TryGetCachedPerformance(summary.ID, out double? cached))
                  {
-                     performance[summary.ID] = cached;
+                     if (cached != null || !summary.NoPerformanceMod)
 diff --git a/osu.Game/LocalProfiles/LocalProfileStore.cs b/osu.Game/LocalProfiles/LocalProfileStore.cs
 index 70e506a38a..51bf13e12f 100644
 --- a/osu.Game/LocalProfiles/LocalProfileStore.cs

@@ -416,6 +416,43 @@ namespace osu.Game.Tests.Visual.Navigation
         }
 
         [Test]
+        public void TestPracticePlaysCountExceptPerformance()
+        {
+            Guid practice = Guid.Empty;
+
+            AddStep("add a Practice play set now", () => Game.Realm.Write(r =>
+            {
+                var beatmap = r.Find<BeatmapInfo>(owned.ID)!;
+                var score = new ScoreInfo(beatmap, r.Find<osu.Game.Rulesets.RulesetInfo>("osu")!, new osu.Game.Models.RealmUser { OnlineID = profile.UserId, Username = profile.Name })
+                {
+                    TotalScore = 123_456,
+                    MaxCombo = 9_999,
+                    Rank = ScoreRank.X,
+                    Accuracy = 1,
+                    Date = DateTimeOffset.Now,
+                    // Practice scores keep a hash of their own around the beatmap's (0011's PracticeScoreHelper.GetVariantBeatmapHash).
+                    BeatmapHash = $@"practice:{beatmap.Hash}:0123abcd",
+                    ModsJson = @"[{""acronym"":""PR""}]",
+                    Statistics = new Dictionary<HitResult, int> { [HitResult.Great] = 10 },
+                };
+                score.StatisticsJson = Newtonsoft.Json.JsonConvert.SerializeObject(score.Statistics);
+                practice = score.ID;
+                r.Add(score);
+            }));
+
+            AddAssert("in recent plays, with the reason", () => fullStatistics().RecentScores.Single(s => s.ID == practice).NoPerformanceReason,
+                () => Is.EqualTo(@"PP is not awarded for Practice plays."));
+            AddAssert("its PP is calculated", () => fullStatistics().RecentScores.Single(s => s.ID == practice).PP, () => Is.Not.Null);
+            AddAssert("not in best performance", () => fullStatistics().BestScores.Any(s => s.ID == practice), () => Is.False);
+            AddAssert("counts towards total score", () => fullStatistics().TotalScore, () => Is.EqualTo(123_456));
+            AddAssert("not towards max combo, grades or ranked score", () =>
+            {
+                var stats = fullStatistics();
+                return (stats.MaxCombo, stats.CountSS, stats.RankedScore);
+            }, () => Is.EqualTo((0, 0, 0L)));
+        }
+
+        [Test]
         public void TestOlderFetchedPlaysCountedOnce()
         {
             Guid fetched = Guid.Empty;
