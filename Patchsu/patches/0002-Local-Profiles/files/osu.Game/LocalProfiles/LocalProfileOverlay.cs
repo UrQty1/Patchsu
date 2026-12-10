@@ -1554,8 +1554,14 @@ namespace osu.Game.LocalProfiles
             private static readonly Color4 speedrun_running_colour = Color4Extensions.FromHex(@"dcffe2");
 
             /// <summary>
+            /// A run ended by hand before its goal: pastel red (the dying profiles' countdown is the full red).
+            /// </summary>
+            private static readonly Color4 speedrun_failed_colour = Color4Extensions.FromHex(@"ffa6a6");
+
+            /// <summary>
             /// A Speedrun profile's timer sits where a dying profile's countdown does: greenish white, counting up the time the profile was active.
-            /// It stands still while another profile is active, and turns blue once the goal is reached.
+            /// It stands still while another profile is active, turns blue once the goal is reached, and pastel red when the run is ended by
+            /// clicking it.
             /// </summary>
             private void updateSpeedrunTimer()
             {
@@ -1572,24 +1578,30 @@ namespace osu.Game.LocalProfiles
                     speedrunTimer.Alpha = 1;
                     speedrunGoal.Alpha = 1;
 
-                    // Greenish white while the run goes on (red is the dying profiles' countdown), blue once it's done.
-                    speedrunTimer.Colour = speedrun.Completed != null ? speedrun_completed_colour : speedrun_running_colour;
+                    // Greenish white while the run goes on (red is the dying profiles' countdown), blue once it's done, pastel red if it was
+                    // ended by hand. Only a running timer can be clicked to end the run.
+                    speedrunTimer.Colour = speedrun.Completed == null ? speedrun_running_colour
+                        : speedrun.Failed ? speedrun_failed_colour : speedrun_completed_colour;
+                    speedrunTimer.StopAction = running ? stopSpeedrun : null;
                 }
 
                 double seconds = running ? speedrunManager.RunningSpeedrunSeconds : speedrun.Seconds;
                 speedrunTimer.SetTime((long)Math.Floor(seconds * 100));
             }
 
-            private void onSpeedrunCompleted(Guid id, double seconds) => Schedule(() =>
+            private void stopSpeedrun() => speedrunManager?.StopSpeedrun(profile.Id);
+
+            private void onSpeedrunCompleted(Guid id, double seconds, bool failed) => Schedule(() =>
             {
                 if (id != profile.Id || speedrun == null)
                     return;
 
                 speedrun = speedrunManager?.Store.GetSpeedrun(profile.Id) ?? speedrun;
                 speedrunWasRunning = false;
+                speedrunTimer.StopAction = null;
                 speedrunTimer.SetTime((long)Math.Floor(seconds * 100));
 
-                speedrunTimer.FadeColour(speedrun_completed_colour, 1000, Easing.OutQuint);
+                speedrunTimer.FadeColour(failed ? speedrun_failed_colour : speedrun_completed_colour, 1000, Easing.OutQuint);
                 speedrunTimer.ScaleTo(1.08f, 80, Easing.OutQuint)
                          .Then()
                          .ScaleTo(1, 600, Easing.OutQuint);

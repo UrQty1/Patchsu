@@ -7,6 +7,7 @@ using osu.Framework.Allocation;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Effects;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
@@ -23,6 +24,7 @@ using osu.Game.Input.Bindings;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Notifications;
 using osu.Game.Rulesets;
+using Newtonsoft.Json;
 using osuTK;
 using osuTK.Graphics;
 
@@ -51,9 +53,15 @@ namespace osu.Game.LocalProfiles
         public double Seconds { get; set; }
 
         /// <summary>
-        /// When the goal was reached, or null while the run goes on.
+        /// When the run ended (goal reached, or <see cref="Failed"/>), or null while the run goes on.
         /// </summary>
         public DateTimeOffset? Completed { get; set; }
+
+        /// <summary>
+        /// The run was ended by hand (its timer clicked) before the goal was reached.
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool Failed { get; set; }
 
         public LocalSpeedrun Clone() => (LocalSpeedrun)MemberwiseClone();
 
@@ -78,6 +86,11 @@ namespace osu.Game.LocalProfiles
         /// "#10,000 • 8,550pp": the goal, with the other half estimated (the rank for a PP goal, the PP for a rank goal).
         /// </summary>
         public string DescribeGoal() => DescribeGoal(Ruleset, TargetPP, TargetRank);
+
+        /// <summary>
+        /// The PP the goal needs: the PP goal, or the PP estimated for a rank goal.
+        /// </summary>
+        public double? GoalPP => TargetPP ?? (TargetRank is int r ? LocalProfilePolicy.EstimatePPForRank(Ruleset, r) : null);
 
         public static string DescribeGoal(string ruleset, double? targetPP, int? targetRank)
         {
@@ -456,10 +469,26 @@ namespace osu.Game.LocalProfiles
 
     /// <summary>
     /// A Speedrun profile's timer on its page ("1:04:07.32"): fixed-width digits like the dying profiles' countdown, with a little room
-    /// around each ":". Only the parts that changed are updated.
+    /// around each ":". Only the parts that changed are updated. Clicking it ends a running run (<see cref="StopAction"/>).
     /// </summary>
-    public partial class LocalSpeedrunTimeDisplay : FillFlowContainer
+    public partial class LocalSpeedrunTimeDisplay : FillFlowContainer, IHasTooltip
     {
+        /// <summary>
+        /// Ends the run when the timer is clicked; null while the run isn't going.
+        /// </summary>
+        public Action? StopAction;
+
+        public LocalisableString TooltipText => StopAction != null ? @"Click to end the run" : string.Empty;
+
+        protected override bool OnClick(ClickEvent e)
+        {
+            if (StopAction == null)
+                return false;
+
+            StopAction();
+            return true;
+        }
+
         /// <summary>
         /// Room on each side of a ":".
         /// </summary>
@@ -532,14 +561,14 @@ namespace osu.Game.LocalProfiles
     }
 
     /// <summary>
-    /// "DONE!": a Speedrun profile reached its goal (big classic icon, the final time below).
+    /// "DONE!": a Speedrun profile reached its goal, or "FAILED... :(": its run was ended by hand (big classic icon, the final time below).
     /// </summary>
     public partial class LocalSpeedrunCompletedNotification : SimpleNotification
     {
         private readonly string message;
 
         /// <summary>
-        /// The line under "DONE!" ("You've completed the run in 4:07.32!").
+        /// The line under the title ("You've completed the run in 4:07.32!").
         /// </summary>
         public override LocalisableString Text
         {
@@ -548,14 +577,27 @@ namespace osu.Game.LocalProfiles
         }
 
         public LocalSpeedrunCompletedNotification(double seconds)
+            : this(@"DONE!", $@"You've completed the run in {LocalSpeedrun.FormatTime(seconds)}!")
         {
-            message = $@"You've completed the run in {LocalSpeedrun.FormatTime(seconds)}!";
+        }
+
+        /// <summary>
+        /// The run was ended by hand. <paramref name="ppShort"/>: how much PP the goal still needed, null if it couldn't be calculated.
+        /// </summary>
+        public static LocalSpeedrunCompletedNotification Failed(double seconds, double? ppShort) => new LocalSpeedrunCompletedNotification(@"FAILED... :(",
+            ppShort is double pp
+                ? $@"You stopped your run after {LocalSpeedrun.FormatTime(seconds)}, being {pp:N0}pp short of your goal"
+                : $@"You stopped your run after {LocalSpeedrun.FormatTime(seconds)}");
+
+        private LocalSpeedrunCompletedNotification(string title, string message)
+        {
+            this.message = message;
 
             Icon = OsuIcon.ModClassic;
             IconDrawable.Size = new Vector2(30);
 
             TextFlow.TextAnchor = Anchor.TopCentre;
-            TextFlow.AddText(@"DONE!", t => t.Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold));
+            TextFlow.AddText(title, t => t.Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold));
             TextFlow.NewLine();
             TextFlow.AddText(message, t => t.Font = OsuFont.GetFont(size: 12, weight: FontWeight.Medium));
         }

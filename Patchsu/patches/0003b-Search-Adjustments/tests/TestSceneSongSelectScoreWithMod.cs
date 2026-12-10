@@ -48,6 +48,14 @@ namespace osu.Game.Tests.Visual.SongSelect
                 // an old EZ play and an old HD play.
                 ScoreManager.Import(score(sets[0], s => s.Date = DateTimeOffset.Now.AddDays(-200), new OsuModEasy()));
                 ScoreManager.Import(score(sets[1], s => s.Date = DateTimeOffset.Now.AddDays(-40), new OsuModHidden()));
+                // a Practice play (patch 11) is saved with a hash of its own that contains the beatmap's hash.
+                ScoreManager.Import(score(sets[2], s =>
+                {
+                    s.ModsJson = @"[{""acronym"":""PR""}]";
+                    s.BeatmapHash = $@"practice:{s.BeatmapInfo!.Hash}:0123abcd";
+                }));
+                // a play on an older version of the beatmap doesn't count.
+                ScoreManager.Import(score(sets[3], s => s.BeatmapHash = @"outdated", new OsuModFlashlight()));
             });
 
             LoadSongSelect();
@@ -62,6 +70,7 @@ namespace osu.Game.Tests.Visual.SongSelect
             search("scorewithmod=HD scorewithmod!=DT", 1);
             search("scorewithmod=NM", 2);
             search("scorewithmod=FL");
+            search("scorewithmod=PR", 2);
 
             search("playdate<=180d", 0, 1, 2);
             search("scoredate>180d", 0);

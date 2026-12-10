@@ -437,6 +437,7 @@ namespace osu.Game.LocalProfiles
             var run = goal.Clone();
             run.Seconds = 0;
             run.Completed = null;
+            run.Failed = false;
 
             return createProfile(name, CountryCode.Unknown, LocalDeathMode.None, n, run);
         }
@@ -451,10 +452,11 @@ namespace osu.Game.LocalProfiles
         }
 
         /// <summary>
-        /// Saves a running Speedrun profile's time (<paramref name="completed"/>: the goal was reached and the time is final).
+        /// Saves a running Speedrun profile's time (<paramref name="completed"/>: the run ended and the time is final; <paramref name="failed"/>:
+        /// it ended without reaching the goal).
         /// Doesn't raise <see cref="Changed"/>: the time is saved every minute while the run goes on, which shouldn't recalculate anything.
         /// </summary>
-        public void SetSpeedrunTime(Guid id, double seconds, bool completed) =>
+        public void SetSpeedrunTime(Guid id, double seconds, bool completed, bool failed = false) =>
             mutateProfile(id, profile =>
             {
                 if (profile.Speedrun == null || profile.Speedrun.Completed != null)
@@ -465,7 +467,10 @@ namespace osu.Game.LocalProfiles
                 run.Seconds = Math.Round(seconds, 2);
 
                 if (completed)
+                {
                     run.Completed = DateTimeOffset.Now;
+                    run.Failed = failed;
+                }
 
                 profile.Speedrun = run;
                 return true;

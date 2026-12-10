@@ -131,6 +131,44 @@ namespace osu.Game.Tests.Visual.Navigation
         }
 
         [Test]
+        public void TestStopByClickingTimer()
+        {
+            LocalProfile run = null!;
+
+            AddStep("create speedrun", () =>
+            {
+                run = manager.CreateSpeedrunProfile(new LocalSpeedrun { TargetPP = 1000 });
+                manager.Switch(run.Id);
+                ((DummyAPIAccess)API).LocalUser.Value = run.ToUser();
+            });
+            AddUntilStep("running", () => manager.IsSpeedrunRunning(run.Id));
+            AddUntilStep("page ready", () => Game.ChildrenOfType<LocalProfileOverlay>().SingleOrDefault()?.IsLoaded == true);
+            AddStep("open page", () => overlay.Show());
+            AddUntilStep("timer on the page", () => timer() != null);
+            AddWaitStep("let the page slide in", 10);
+            AddStep("click the timer", () =>
+            {
+                InputManager.MoveMouseTo(timer()!);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddUntilStep("timer stopped", () => !manager.IsSpeedrunRunning(run.Id));
+            AddAssert("ended as failed", () => manager.Store.GetSpeedrun(run.Id) is { Completed: not null, Failed: true });
+            AddUntilStep("timer turned pastel red", () => timer()!.Colour.TopLeft.SRGB.R > 0.95f && timer()!.Colour.TopLeft.SRGB.G < 0.7f);
+            AddUntilStep("notification posted", () => Game.ChildrenOfType<NotificationOverlay>().Single().ChildrenOfType<LocalSpeedrunCompletedNotification>()
+                                                          .Any(n => Regex.IsMatch(n.Text.ToString(), $@"^You stopped your run after \d+:\d\d\.\d\d, being {1000:N0}pp short of your goal$")));
+            AddStep("switch away and back", () =>
+            {
+                manager.Switch(manager.CreateDefaultProfile().Id);
+                manager.Switch(run.Id);
+            });
+            AddWaitStep("wait", 2);
+            AddAssert("doesn't run again", () => manager.IsSpeedrunRunning(run.Id), () => Is.False);
+            AddStep("goal reached afterwards does nothing", () => manager.CheckSpeedrunGoal(run.Id, new OsuRuleset().RulesetInfo, 2000));
+            AddWaitStep("wait", 2);
+            AddAssert("still failed", () => manager.Store.GetSpeedrun(run.Id)!.Failed);
+        }
+
+        [Test]
         public void TestTimeOnlyCountsWhileActive()
         {
             LocalProfile run = null!;

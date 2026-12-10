@@ -1,6 +1,7 @@
 //Patched for Patchsu
 using System;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using osu.Framework.Threading;
 using osu.Game.Rulesets;
 
@@ -23,9 +24,9 @@ namespace osu.Game.LocalProfiles
         private ScheduledDelegate? speedrunSaveLoop;
 
         /// <summary>
-        /// A Speedrun profile reached its goal: its id and final time in seconds. Raised on the update thread.
+        /// A Speedrun profile's run ended: its id, final time in seconds and whether it failed (ended by hand). Raised on the update thread.
         /// </summary>
-        public event Action<Guid, double>? SpeedrunCompleted;
+        public event Action<Guid, double, bool>? SpeedrunCompleted;
 
         public LocalProfile CreateSpeedrunProfile(LocalSpeedrun goal) => Store.CreateSpeedrunProfile(goal);
 
@@ -110,9 +111,48 @@ namespace osu.Game.LocalProfiles
 
                 resetSpeedrunTimer();
                 Store.SetSpeedrunTime(profileId, seconds, true);
-                SpeedrunCompleted?.Invoke(profileId, seconds);
+                SpeedrunCompleted?.Invoke(profileId, seconds, false);
 
                 PostNotification?.Invoke(new LocalSpeedrunCompletedNotification(seconds));
+            });
+        }
+
+        /// <summary>
+        /// Ends the running Speedrun profile's run before its goal is reached (its timer clicked on the profile page): the time is final
+        /// and a notification says how much PP was still missing. Update thread.
+        /// </summary>
+        public void StopSpeedrun(Guid profileId)
+        {
+            if (speedrunProfileId != profileId)
+                return;
+
+            var run = Store.GetSpeedrun(profileId);
+            var profile = Store.GetProfile(profileId);
+
+            if (run == null || profile == null || run.Completed != null)
+                return;
+
+            double seconds = Math.Round(RunningSpeedrunSeconds, 2);
+
+            resetSpeedrunTimer();
+            Store.SetSpeedrunTime(profileId, seconds, true, failed: true);
+            SpeedrunCompleted?.Invoke(profileId, seconds, true);
+
+            // The PP total needs the profile's scores: calculated off the update thread, the notification follows.
+            var ruleset = rulesetStore.GetRuleset(run.Ruleset);
+
+            if (ruleset == null || run.GoalPP is not double goalPP)
+            {
+                PostNotification?.Invoke(LocalSpeedrunCompletedNotification.Failed(seconds, null));
+                return;
+            }
+
+            Task.Run(async () =>
+            {
+                var statistics = await calculateUserStatistics(profile, ruleset).ConfigureAwait(false);
+                double? ppShort = statistics?.PP is decimal pp ? Math.Max(0, goalPP - Math.Round((double)pp)) : null;
+
+                Schedule(() => PostNotification?.Invoke(LocalSpeedrunCompletedNotification.Failed(seconds, ppShort)));
             });
         }
     }
