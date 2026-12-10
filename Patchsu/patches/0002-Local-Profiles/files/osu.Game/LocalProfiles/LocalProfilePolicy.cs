@@ -14,8 +14,8 @@ namespace osu.Game.LocalProfiles
     /// Local profiles: who is playing, and how much of the network they may use.
     /// </summary>
     /// <remarks>
-    /// A local profile sends nothing to osu! servers, unless Settings → Patchsu → "Use the online account for lookups" is on:
-    /// then the same read-only requests go out with the signed-in online account (the local profile stays the player; nothing is submitted).
+    /// All non-login osu!web requests are blocked until Settings → Patchsu → Patch 2 → "osu!web requests" is turned on.
+    /// Signing into your osu! account is always allowed; scores are never submitted either way.
     /// </remarks>
     public static partial class LocalProfilePolicy
     {
@@ -27,8 +27,8 @@ namespace osu.Game.LocalProfiles
         private static volatile bool localProfileActive;
 
         /// <summary>
-        /// Whether a local profile is currently active. While true, no network traffic to osu! is allowed at all
-        /// (unless <see cref="LocalProfilesUseOnlineAccount"/> is on).
+        /// Whether a local profile is currently active. While true and <see cref="LocalProfilesUseOnlineAccount"/> is off,
+        /// no network traffic to osu! is sent at all.
         /// </summary>
         public static bool OfflineProfileActive
         {
@@ -39,15 +39,15 @@ namespace osu.Game.LocalProfiles
                     return;
 
                 localProfileActive = value;
-                Logger.Log(value ? "Local profile active." : "Online account active: read-only osu! network access.", LoggingTarget.Network);
+                Logger.Log(value ? "Local profile active." : "Online account active.", LoggingTarget.Network);
             }
         }
 
         private static volatile bool localProfilesUseOnlineAccount;
 
         /// <summary>
-        /// Settings → Patchsu: while a local profile is active, the signed-in online account may still be used for the read-only
-        /// requests (beatmap lookup / download, tags, leaderboards). Off by default.
+        /// Settings → Patchsu → Patch 2 → "osu!web requests": whether Patchsu may send allowed read-only requests to osu!web
+        /// (beatmaps, tags, leaderboards, user plays, online resources). Off by default; signing in is always allowed.
         /// </summary>
         public static bool LocalProfilesUseOnlineAccount
         {
@@ -59,18 +59,18 @@ namespace osu.Game.LocalProfiles
 
                 localProfilesUseOnlineAccount = value;
                 Logger.Log(value
-                    ? "Local profiles may use the online account for read-only lookups."
-                    : "Local profiles are fully offline.", LoggingTarget.Network);
+                    ? "osu!web requests enabled."
+                    : "osu!web requests disabled (login only).", LoggingTarget.Network);
             }
         }
 
         /// <summary>
-        /// Whether the active player (online account, or a local profile with online lookups on) may reach osu! servers at all.
+        /// Whether non-login osu!web requests are allowed. Controlled solely by Settings → Patchsu → Patch 2 → "osu!web requests".
         /// </summary>
-        public static bool NetworkAllowed => !OfflineProfileActive || LocalProfilesUseOnlineAccount;
+        public static bool NetworkAllowed => LocalProfilesUseOnlineAccount;
 
         /// <summary>
-        /// Whether online resources (avatars, beatmap covers, audio previews, the beatmap metadata cache) may be fetched.
+        /// Whether online resources (avatars, beatmap covers, audio previews, the beatmap metadata cache, menu content) may be fetched.
         /// </summary>
         public static bool AllowOnlineResources => NetworkAllowed;
 

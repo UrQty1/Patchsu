@@ -2001,7 +2001,7 @@ namespace osu.Game.LocalProfiles
                 }
 
                 infoText.AddText(@"     Local profile, ");
-                infoText.AddText(LocalProfilePolicy.LocalProfilesUseOnlineAccount ? @"lookups via the online account" : @"fully offline",
+                infoText.AddText(LocalProfilePolicy.LocalProfilesUseOnlineAccount ? @"osu!web requests enabled" : @"fully offline",
                     t => t.Font = t.Font.With(weight: FontWeight.Bold));
             }
         }

@@ -27,7 +27,7 @@ using Realms;
 namespace osu.Game.LocalProfiles
 {
     /// <summary>
-    /// "Fetch top plays from osu!": the best plays of the osu! player with the profile's name are added to the profile. Beatmaps they
+    /// "Fetch your top 200 from Bancho": the best plays of the signed-in osu! account are added to the active local profile. Beatmaps they
     /// need are downloaded (after asking); each play is added once its beatmap is imported. Then the replays osu! has are downloaded
     /// and take their plays' places. Everything runs under one notification.
     /// </summary>
@@ -139,41 +139,32 @@ namespace osu.Game.LocalProfiles
         }
 
         /// <summary>
-        /// osu! treats spaces and underscores in usernames the same, and ignores case.
-        /// </summary>
-        private static bool sameOsuUsername(string a, string b) =>
-            string.Equals(a.Trim().Replace(' ', '_'), b.Trim().Replace(' ', '_'), StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>
-        /// Where the profile's plays come from: the signed-in account if it is the player named like the profile,
+        /// Where the plays come from: always the signed-in osu! account (regardless of the local profile's name),
         /// or null with the reason when it can't be used.
         /// </summary>
-        private AccountBanchoPlaySource? pickBanchoSource(LocalProfile profile, out string? reason)
+        private AccountBanchoPlaySource? pickBanchoSource(out APIUser? account, out string? reason)
         {
             reason = null;
-            var account = signedInAccount;
+            account = null;
 
-            if (account != null && sameOsuUsername(account.Username, profile.Name))
-                return new AccountBanchoPlaySource(api);
+            if (!LocalProfilesUseOnlineAccount.Value)
+            {
+                reason = @"Fetching top plays requires osu!web requests to be enabled. Turn on ""Request allowed by Patchsu information from osu!web"" in Settings → Patchsu → Patch 2.";
+                return null;
+            }
+
+            account = signedInAccount;
 
             if (account != null)
-            {
-                reason = $@"""{profile.Name}"" isn't your signed-in osu! account ({account.Username}). "
-                         + @"Fetching top plays only works for your own signed-in account.";
-            }
-            else
-            {
-                reason = IsLocalProfileActive && !LocalProfilesUseOnlineAccount.Value
-                    ? @"Fetching top plays needs your online account. Sign in to it and turn on ""Use your online account for beatmap and leaderboard requests"" in Settings → Patchsu → Patch 2."
-                    : @"Fetching top plays needs your online account. Sign in first.";
-            }
+                return new AccountBanchoPlaySource(api);
 
+            reason = @"Fetching top plays needs your online account. Sign in first.";
             return null;
         }
 
         /// <summary>
-        /// Asks osu! for the best plays (in the current mode) of the signed-in player (when the profile has the same name) and adds them to the profile.
-        /// While a local profile is active, "Use your online account…" must be on.
+        /// Asks osu! for the best plays (in the current mode) of the signed-in account and adds them to the given local profile.
+        /// Requires "Request allowed by Patchsu information from osu!web" to be on.
         /// </summary>
         public void FetchBanchoTopPlays(Guid profileId)
         {
@@ -198,9 +189,9 @@ namespace osu.Game.LocalProfiles
                 return;
             }
 
-            var source = pickBanchoSource(profile, out string? reason);
+            var source = pickBanchoSource(out var account, out string? reason);
 
-            if (source == null)
+            if (source == null || account == null)
             {
                 postBanchoMessage(reason!);
                 return;
@@ -211,7 +202,7 @@ namespace osu.Game.LocalProfiles
 
             var notification = new BanchoFetchNotification
             {
-                Text = $@"Looking for ""{profile.Name}"" on osu! ({ruleset.Name})...",
+                Text = $@"Fetching the top plays of {account.Username} ({ruleset.Name})...",
                 State = ProgressNotificationState.Active,
             };
 
@@ -223,19 +214,17 @@ namespace osu.Game.LocalProfiles
                 return true;
             };
 
-            PostNotification?.Invoke(notification);
-
             Task.Run(async () =>
             {
                 try
                 {
-                    var plays = await fetchBanchoTopPlays(source, profile, ruleset, notification, cancellation.Token).ConfigureAwait(false);
+                    var plays = await fetchBanchoTopPlays(source, account, profile, ruleset, notification, cancellation.Token).ConfigureAwait(false);
 
                     if (plays == null)
                         return;
 
                     var tcs = new TaskCompletionSource<bool>();
-                    Schedule(() => prepareBanchoImport(source, profile, ruleset, plays, notification, cancellation, tcs));
+                    Schedule(() => prepareBanchoImport(source, account.Username, profile, ruleset, plays, notification, cancellation, tcs));
                     await tcs.Task.ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -244,7 +233,7 @@ namespace osu.Game.LocalProfiles
                 }
                 catch (Exception e)
                 {
-                    Logger.Error(e, $@"Patchsu: could not fetch the top plays of ""{profile.Name}"".");
+                    Logger.Error(e, $@"Patchsu: could not fetch the top plays of ""{account.Username}"".");
                     notification.Text = @"Could not fetch the top plays. Check logs for more information.";
                     notification.State = ProgressNotificationState.Cancelled;
                 }
@@ -287,32 +276,16 @@ namespace osu.Game.LocalProfiles
         });
 
         /// <summary>
-        /// The player's best plays in the mode, or null (with the notification closed / telling why) if there are none.
+        /// The signed-in player's best plays in the mode, or null (with the notification closed / telling why) if there are none.
         /// </summary>
-        private async Task<List<SoloScoreInfo>?> fetchBanchoTopPlays(AccountBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, ProgressNotification notification,
+        private async Task<List<SoloScoreInfo>?> fetchBanchoTopPlays(AccountBanchoPlaySource source, APIUser user, LocalProfile profile, RulesetInfo ruleset, ProgressNotification notification,
                                                                      CancellationToken token)
         {
-            string name = profile.Name;
-            var user = await source.GetUser(name, ruleset, token).ConfigureAwait(false);
-
-            if (user == null || user.Id <= 1)
-            {
-                notification.Text = $@"There is no osu! player named ""{name}"".";
-                notification.State = ProgressNotificationState.Cancelled;
-                return null;
-            }
-
-            notification.Text = $@"Found {user.Username} on osu!. Confirm the fetch...";
-
             if (!await confirmBanchoFetch(user, profile, ruleset, token).ConfigureAwait(false))
-            {
-                notification.Text = $@"Top plays of {user.Username} not fetched.";
-                notification.State = ProgressNotificationState.Cancelled;
                 return null;
-            }
 
             banchoFetchConfirmed = true;
-            notification.Text = $@"Fetching the top plays of {user.Username} ({ruleset.Name})...";
+            Schedule(() => PostNotification?.Invoke(notification));
 
             var plays = new List<SoloScoreInfo>();
 
@@ -365,10 +338,10 @@ namespace osu.Game.LocalProfiles
         /// <summary>
         /// Adds the plays whose beatmaps are imported, then asks whether to download the others' beatmaps. Runs on the update thread.
         /// </summary>
-        private void prepareBanchoImport(AccountBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, List<SoloScoreInfo> plays, ProgressNotification notification,
+        private void prepareBanchoImport(AccountBanchoPlaySource source, string accountUsername, LocalProfile profile, RulesetInfo ruleset, List<SoloScoreInfo> plays, ProgressNotification notification,
                                          CancellationTokenSource cancellation, TaskCompletionSource<bool> done)
         {
-            var run = new BanchoImportRun(source, profile, ruleset, plays, cancellation.Token, done);
+            var run = new BanchoImportRun(source, accountUsername, profile, ruleset, plays, cancellation.Token, done);
             var found = findBanchoBeatmaps(plays);
 
             var ready = plays.Where(p => found.ContainsKey(p)).ToList();
@@ -399,7 +372,7 @@ namespace osu.Game.LocalProfiles
                 return;
             }
 
-            notification.Text = $@"{missing.Count:N0} top plays of {profile.Name} are on beatmaps you don't have.";
+            notification.Text = $@"{missing.Count:N0} top plays of {accountUsername} are on beatmaps you don't have.";
 
             void download() => Task.Run(async () =>
             {
@@ -427,7 +400,7 @@ namespace osu.Game.LocalProfiles
                 return;
             }
 
-            dialogs.Push(new BanchoDownloadDialog(profile.Name, ready.Count, missing.Count, sets.Count, download, skip));
+            dialogs.Push(new BanchoDownloadDialog(accountUsername, ready.Count, missing.Count, sets.Count, download, skip));
         }
 
         /// <summary>
@@ -455,7 +428,7 @@ namespace osu.Game.LocalProfiles
                 int bad = Volatile.Read(ref failed);
                 int left = sets.Count - done - bad;
 
-                notification.Text = $@"Downloading beatmaps for the top plays of {run.Profile.Name}: {done:N0} downloaded, {left:N0} left"
+                notification.Text = $@"Downloading beatmaps for the top plays of {run.AccountUsername}: {done:N0} downloaded, {left:N0} left"
                                     + (bad > 0 ? $@" ({bad:N0} failed)" : string.Empty);
                 notification.Progress = progress.Sum() / sets.Count;
             }
@@ -865,7 +838,7 @@ namespace osu.Game.LocalProfiles
                 int done = Volatile.Read(ref downloaded);
                 int bad = Volatile.Read(ref failed);
 
-                notification.Text = $@"Downloading replays for the top plays of {run.Profile.Name}: {done:N0} downloaded, {replays.Count - done - bad:N0} left"
+                notification.Text = $@"Downloading replays for the top plays of {run.AccountUsername}: {done:N0} downloaded, {replays.Count - done - bad:N0} left"
                                     + (bad > 0 ? $@" ({bad:N0} failed)" : string.Empty);
                 notification.Progress = (float)(done + bad) / replays.Count;
             }
@@ -997,7 +970,7 @@ namespace osu.Game.LocalProfiles
 
         private void completeBanchoImport(BanchoImportRun run, ProgressNotification notification)
         {
-            var parts = new List<string> { $@"Added {run.Added:N0} of {run.Total:N0} top plays of {run.Profile.Name} ({run.Ruleset.Name})." };
+            var parts = new List<string> { $@"Added {run.Added:N0} of {run.Total:N0} top plays of {run.AccountUsername} to ""{run.Profile.Name}"" ({run.Ruleset.Name})." };
 
             if (run.ReplaysAdded > 0)
                 parts.Add($@"{run.ReplaysAdded:N0} with their replay.");
@@ -1030,6 +1003,7 @@ namespace osu.Game.LocalProfiles
             /// </summary>
             public readonly AccountBanchoPlaySource Source;
 
+            public readonly string AccountUsername;
             public readonly LocalProfile Profile;
             public readonly RulesetInfo Ruleset;
             public readonly int Total;
@@ -1052,10 +1026,11 @@ namespace osu.Game.LocalProfiles
             public int ReplaysAdded;
             public int ReplaysSkipped;
 
-            public BanchoImportRun(AccountBanchoPlaySource source, LocalProfile profile, RulesetInfo ruleset, IReadOnlyList<SoloScoreInfo> plays, CancellationToken token,
+            public BanchoImportRun(AccountBanchoPlaySource source, string accountUsername, LocalProfile profile, RulesetInfo ruleset, IReadOnlyList<SoloScoreInfo> plays, CancellationToken token,
                                    TaskCompletionSource<bool> done)
             {
                 Source = source;
+                AccountUsername = accountUsername;
                 Profile = profile;
                 Ruleset = ruleset;
                 Total = plays.Count;
@@ -1093,7 +1068,7 @@ namespace osu.Game.LocalProfiles
             {
                 Icon = FontAwesome.Solid.Trophy;
                 HeaderText = $@"Fetch the top plays of {username}?";
-                BodyText = $@"Adds up to {BANCHO_TOP_PLAYS} best plays ({rulesetName}) for ""{profileName}"" from your signed-in account, with the replays Bancho has. "
+                BodyText = $@"Adds up to {BANCHO_TOP_PLAYS} best plays ({rulesetName}) of {username} to ""{profileName}"" from your signed-in account, with the replays Bancho has. "
                            + @"You'll be asked before any beatmap is downloaded. "
                            + $@"Once this finishes, top plays can't be fetched again for {BanchoFetchCooldownText}.";
 

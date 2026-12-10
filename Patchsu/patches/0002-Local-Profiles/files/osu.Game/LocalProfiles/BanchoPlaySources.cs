@@ -24,9 +24,6 @@ namespace osu.Game.LocalProfiles
             this.api = api;
         }
 
-        public Task<APIUser?> GetUser(string name, RulesetInfo ruleset, CancellationToken token)
-            => Perform(api, new GetUserRequest(name, ruleset), token);
-
         public Task<List<SoloScoreInfo>?> GetBestPlays(int userId, RulesetInfo ruleset, int offset, int limit, CancellationToken token)
             => Perform(api, new GetUserScoresRequest(userId, ScoreType.Best, new PaginationParameters(offset, limit), ruleset), token);
 

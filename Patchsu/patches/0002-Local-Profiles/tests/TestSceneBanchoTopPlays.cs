@@ -36,13 +36,12 @@ namespace osu.Game.Tests.Visual.Navigation
         private BeatmapInfo owned = null!;
         private (string Hash, int OnlineID, int SetID) downloaded;
         private int scoreRequests;
+        private long lastScoreRequestUserId;
         private int downloads;
         private int replayDownloads;
         private readonly List<long> requestTimes = new List<long>();
         private bool holdScores;
         private GetUserScoresRequest? heldScores;
-        private bool holdUser;
-        private GetUserRequest? heldUser;
         private readonly HashSet<string> seenNotifications = new HashSet<string>();
 
         /// <summary>
@@ -121,7 +120,7 @@ namespace osu.Game.Tests.Visual.Navigation
                 manager.Switch(profile.Id);
                 ((DummyAPIAccess)API).LocalUser.Value = profile.ToUser();
 
-                // The signed-in account is the player named like the profile (their own plays go through it).
+                manager.LocalProfilesUseOnlineAccount.Value = true;
                 LocalProfilePolicy.OnlineAccountUser = new APIUser { Id = 1234, Username = profile.Name };
                 manager.ResetBanchoFetchCooldown();
             });
@@ -144,10 +143,9 @@ namespace osu.Game.Tests.Visual.Navigation
             AddStep("answer osu! requests", () =>
             {
                 scoreRequests = 0;
-                userLookups = 0;
-                holdScores = holdUser = false;
+                lastScoreRequestUserId = 0;
+                holdScores = false;
                 heldScores = null;
-                heldUser = null;
                 downloads = 0;
                 replayDownloads = 0;
                 var date = new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero);
@@ -157,7 +155,7 @@ namespace osu.Game.Tests.Visual.Navigation
 
                 ((DummyAPIAccess)API).HandleRequest = request =>
                 {
-                    if (request is GetUserRequest or GetUserScoresRequest or DownloadReplayRequest or DownloadBeatmapSetRequest)
+                    if (request is GetUserScoresRequest or DownloadReplayRequest or DownloadBeatmapSetRequest)
                     {
                         lock (requestTimes)
                             requestTimes.Add(Environment.TickCount64);
@@ -165,17 +163,6 @@ namespace osu.Game.Tests.Visual.Navigation
 
                     switch (request)
                     {
-                        case GetUserRequest user:
-                            if (holdUser)
-                            {
-                                heldUser = user;
-                                return true;
-                            }
-
-                            Interlocked.Increment(ref userLookups);
-                            user.TriggerSuccess(new APIUser { Id = 1234, Username = profile.Name });
-                            return true;
-
                         case GetUserScoresRequest scores:
                             if (holdScores)
                             {
@@ -185,6 +172,7 @@ namespace osu.Game.Tests.Visual.Navigation
 
                             // Only the first page has plays (fewer than 100, so no second page is asked for).
                             scoreRequests++;
+                            lastScoreRequestUserId = (long)typeof(GetUserScoresRequest).GetField("userId", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scores)!;
                             scores.TriggerSuccess(new List<SoloScoreInfo>
                             {
                                 play(owned.MD5Hash, owned.OnlineID, owned.BeatmapSet!.OnlineID, 500_000, date),
@@ -290,14 +278,12 @@ namespace osu.Game.Tests.Visual.Navigation
             AddStep("yes, fetch", () => dialog()!.ChildrenOfType<PopupDialogOkButton>().Single().TriggerClick());
         }
 
-        private int userLookups;
-
         [Test]
         public void TestDeclineSendsNothingElse()
         {
             AddStep("fetch", () => manager.FetchBanchoTopPlays(profile.Id));
             AddUntilStep("fetch confirmation asked", () => dialog()?.GetType().Name == "BanchoConfirmDialog");
-            AddAssert("player looked up", () => userLookups, () => Is.EqualTo(1));
+            AddAssert("nothing sent before confirmation", () => scoreRequests, () => Is.EqualTo(0));
             AddStep("no", () => dialog()!.ChildrenOfType<PopupDialogCancelButton>().Single().TriggerClick());
             AddWaitStep("wait", 10);
             AddAssert("no plays asked for", () => scoreRequests, () => Is.EqualTo(0));
@@ -323,13 +309,13 @@ namespace osu.Game.Tests.Visual.Navigation
             AddUntilStep("wait started when it finished", () => manager.BanchoFetchCooldownLeft.TotalMinutes, () => Is.GreaterThan(59.9));
             AddAssert("kept in PatchsuSettings.json", () => PatchsuSettings.Current.GetBindable("LocalProfiles", "TopPlaysFetchEndedAt", string.Empty).Value, () => Is.Not.Empty);
 
-            AddStep("count requests from here", () => userLookups = 0);
+            AddStep("count requests from here", () => scoreRequests = 0);
             AddStep("fetch again", () => manager.FetchBanchoTopPlays(profile.Id));
             AddUntilStep("says when it can fetch again", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.SimpleNotification>()
                                                                    .Any(n => n.Text.ToString().Contains("1 hour cooldown")
                                                                                      && System.Text.RegularExpressions.Regex.IsMatch(n.Text.ToString(), @"Try again in (1 hour|59 minutes( \d+ seconds?)?)\.")));
             AddWaitStep("wait", 5);
-            AddAssert("nothing sent", () => userLookups, () => Is.EqualTo(0));
+            AddAssert("nothing sent", () => scoreRequests, () => Is.EqualTo(0));
             AddAssert("no confirmation", () => dialog(), () => Is.Null);
 
             AddStep("wait is over", () => manager.ResetBanchoFetchCooldown());
@@ -349,14 +335,15 @@ namespace osu.Game.Tests.Visual.Navigation
 
             AddStep("open settings", () => settings.Show());
             AddUntilStep("button shown", () => fetchButton()?.IsPresent == true);
+            AddStep("scroll to button", () => settings.SectionsContainer.ScrollTo(fetchButton()!));
             AddUntilStep("greyed out", () => fetchButton()!.Colour.TopLeft.Linear.R, () => Is.LessThan(0.6f));
             AddAssert("still clickable", () => fetchButton()!.Enabled.Value);
-            AddStep("count requests from here", () => userLookups = 0);
+            AddStep("count requests from here", () => scoreRequests = 0);
             AddStep("click", () => fetchButton()!.TriggerClick());
             AddUntilStep("says the time left", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.SimpleNotification>()
                                                           .Any(n => n.Text.ToString().Contains("Try again in")));
             AddWaitStep("wait", 5);
-            AddAssert("nothing sent", () => userLookups, () => Is.EqualTo(0));
+            AddAssert("nothing sent", () => scoreRequests, () => Is.EqualTo(0));
 
             AddStep("wait is over", () => manager.ResetBanchoFetchCooldown());
             AddUntilStep("not waiting", () => !manager.BanchoFetchCoolingDown.Value);
@@ -373,16 +360,36 @@ namespace osu.Game.Tests.Visual.Navigation
         public void ForgetAccount() => LocalProfilePolicy.OnlineAccountUser = null;
 
         [Test]
-        public void TestOtherPlayerRejected()
+        public void TestFetchesSignedInAccountRegardlessOfProfileName()
         {
-            AddStep("signed in as someone else", () => LocalProfilePolicy.OnlineAccountUser = new APIUser { Id = 999, Username = "someone else" });
+            AddStep("signed in as different username", () => LocalProfilePolicy.OnlineAccountUser = new APIUser { Id = 999, Username = "DifferentBanchoUser" });
             AddStep("fetch", () => manager.FetchBanchoTopPlays(profile.Id));
-            AddUntilStep("says it only works for your own account", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.SimpleNotification>()
-                                                                              .Any(n => n.Text.ToString().Contains("isn't your signed-in osu! account")
-                                                                                                && n.Text.ToString().Contains("only works for your own signed-in account")));
-            AddWaitStep("wait", 5);
-            AddAssert("account asked nothing", () => (userLookups, scoreRequests), () => Is.EqualTo((0, 0)));
-            AddAssert("no plays", profileScores, () => Is.EqualTo(0));
+            confirmFetch();
+            AddUntilStep("download asked", () => dialog()?.GetType().Name == "BanchoDownloadDialog");
+            AddAssert("pulled signed-in account id", () => lastScoreRequestUserId, () => Is.EqualTo(999));
+            AddAssert("owned play added to local profile", profileScores, () => Is.EqualTo(1));
+            AddStep("no, skip", () => dialog()!.ChildrenOfType<PopupDialogCancelButton>().Single().TriggerClick());
+        }
+
+        [Test]
+        public void TestOsuWebRequestsBlockedWhenOff()
+        {
+            AddStep("turn osu!web requests off and switch to online account", () =>
+            {
+                manager.LocalProfilesUseOnlineAccount.Value = false;
+                manager.Switch(null);
+            });
+            AddAssert("network and online resources blocked even on online account", () => !LocalProfilePolicy.NetworkAllowed && !LocalProfilePolicy.AllowOnlineResources);
+            AddAssert("login requests remain allowed", () => new GetMeRequest().IsAllowedOnline && new VerifySessionRequest("123456").IsAllowedOnline);
+            AddAssert("non-login requests blocked", () =>
+                !new GetBeatmapRequest(md5Hash: "abc").IsAllowedOnline
+                && !new GetUserScoresRequest(1234, ScoreType.Best, new PaginationParameters(0, 100), new OsuRuleset().RulesetInfo).IsAllowedOnline);
+            AddAssert("online beatmap metadata source disabled", () => !new APIBeatmapMetadataSource(API).Available);
+
+            AddStep("turn osu!web requests on", () => manager.LocalProfilesUseOnlineAccount.Value = true);
+            AddAssert("network and online resources allowed", () => LocalProfilePolicy.NetworkAllowed && LocalProfilePolicy.AllowOnlineResources);
+            AddAssert("non-login requests allowed", () => new GetBeatmapRequest(md5Hash: "abc").IsAllowedOnline);
+            AddAssert("online beatmap metadata source available", () => new APIBeatmapMetadataSource(API).Available);
         }
 
         [Test]
@@ -399,17 +406,16 @@ namespace osu.Game.Tests.Visual.Navigation
             AddUntilStep("download asked", () => dialog()?.GetType().Name == "BanchoDownloadDialog");
             AddStep("yes, download", () => dialog()!.ChildrenOfType<PopupDialogOkButton>().Single().TriggerClick());
             AddUntilStep("replay downloaded", () => replayDownloads, () => Is.EqualTo(1));
-            // The replay's import then looks its player up once (ScoreImporter, cached per player): that one isn't the fetch's request.
-            AddAssert("lookup, page, beatmap and replay asked for", () =>
+            AddAssert("page, beatmap and replay asked for", () =>
             {
                 lock (requestTimes)
                     return requestTimes.Count;
-            }, () => Is.GreaterThanOrEqualTo(4));
+            }, () => Is.GreaterThanOrEqualTo(3));
             AddAssert("at most one request a second (osu! API terms)", () =>
             {
                 lock (requestTimes)
                 {
-                    var fetch = requestTimes.Take(4).ToList();
+                    var fetch = requestTimes.Take(3).ToList();
                     return fetch.Zip(fetch.Skip(1), (a, b) => b - a).Min();
                 }
             }, () => Is.GreaterThanOrEqualTo(950));
@@ -491,8 +497,9 @@ namespace osu.Game.Tests.Visual.Navigation
             osu.Game.Overlays.Notifications.ProgressNotification fetchNotification() =>
                 Game.ChildrenOfType<osu.Game.Overlays.Notifications.ProgressNotification>().Single(n => n.GetType().Name == "BanchoFetchNotification");
 
-            AddStep("hold osu!'s answer", () => holdUser = true);
+            AddStep("hold osu!'s answer", () => holdScores = true);
             AddStep("fetch", () => manager.FetchBanchoTopPlays(profile.Id));
+            confirmFetch();
             AddUntilStep("notification in the toast tray", () => Game.ChildrenOfType<osu.Game.Overlays.Notifications.ProgressNotification>()
                                                                      .Any(n => n.GetType().Name == "BanchoFetchNotification" && n.IsInToastTray));
             AddStep("swipe the notification away", () => fetchNotification().Close(true));
@@ -500,14 +507,14 @@ namespace osu.Game.Tests.Visual.Navigation
                                                 .Single(n => n.GetType().Name == "BanchoFetchNotification").State,
                 () => Is.EqualTo(osu.Game.Overlays.Notifications.ProgressNotificationState.Active));
             AddUntilStep("moved out of the toast tray", () => !fetchNotification().IsInToastTray);
+            AddUntilStep("scores request held", () => heldScores != null);
             AddStep("let osu! answer", () =>
             {
-                holdUser = false;
-                var held = heldUser!;
-                heldUser = null;
+                holdScores = false;
+                var held = heldScores!;
+                heldScores = null;
                 ((DummyAPIAccess)API).HandleRequest!(held);
             });
-            confirmFetch();
             AddUntilStep("download asked", () => dialog()?.GetType().Name == "BanchoDownloadDialog");
             AddStep("yes, download", () => dialog()!.ChildrenOfType<PopupDialogOkButton>().Single().TriggerClick());
             AddUntilStep("both plays added", profileScores, () => Is.EqualTo(2));
@@ -541,6 +548,7 @@ namespace osu.Game.Tests.Visual.Navigation
             AddStep("online lookups off", () => manager.LocalProfilesUseOnlineAccount.Value = false);
             AddStep("open settings", () => settings.Show());
             AddUntilStep("button shown", () => fetchButton()?.IsPresent == true);
+            AddStep("scroll to button", () => settings.SectionsContainer.ScrollTo(fetchButton()!));
             AddAssert("plain text", () => fetchButton()!.Text.ToString(), () => Is.EqualTo("Fetch your top 200 from Bancho"));
             AddAssert("clickable", () => fetchButton()!.Enabled.Value);
             AddUntilStep("greyed out", () => fetchButton()!.Colour.TopLeft.Linear.R, () => Is.LessThan(0.6f));

@@ -188,8 +188,8 @@ namespace osu.Game.LocalProfiles
                                     RelativeSizeAxes = Axes.X,
                                     AutoSizeAxes = Axes.Y,
                                     Colour = colourProvider.Content2,
-                                    Text = @"Local profiles never connect to osu! servers "
-                                           + @"unless online lookups are turned on in Settings → Patchsu. "
+                                    Text = @"osu!web requests (except signing in) are disabled "
+                                           + @"unless turned on in Settings → Patchsu. "
                                            + @"Scores are never submitted from Patchsu to osu!web regardless of this setting. "
                                            + @"Modifying this client past whatever provided and returning full online functionality will get you banned.",
                                 },

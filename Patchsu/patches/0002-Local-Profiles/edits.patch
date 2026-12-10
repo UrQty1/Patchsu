@@ -94,8 +94,21 @@ Patchsu patch 2 of 2: local profiles (apply after 0001).
   not in profiles.json any more: older profiles.json files have them taken over once and removed. Everything else lives in
   <osu! data>/patchsu-osu/ (LocalProfileStore.DIRECTORY = PatchsuSettings.DIRECTORY; the folder used to be "osu-local").
 
+diff --git a/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs b/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs
+index e15de7ec02..b531a6472b 100644
+--- a/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs
++++ b/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs
+@@ -21,7 +21,7 @@ public APIBeatmapMetadataSource(IAPIProvider api)
+             this.api = api;
+         }
+ 
+-        public bool Available => api.State.Value == APIState.Online;
++        public bool Available => api.State.Value == APIState.Online && osu.Game.LocalProfiles.LocalProfilePolicy.NetworkAllowed;
+ 
+         public bool TryLookup(BeatmapInfo beatmapInfo, out OnlineBeatmapMetadata? onlineMetadata)
+         {
 diff --git a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
-index 18bdc442e1..1b06c1c50e 100644
+index 18bdc442e1..94c46cdd86 100644
 --- a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
 +++ b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
 @@ -12,6 +12,7 @@
@@ -118,7 +131,7 @@ index 18bdc442e1..1b06c1c50e 100644
  
              string cacheFilePath = storage.GetFullPath(cache_database_name);
 diff --git a/osu.Game/Online/API/APIAccess.cs b/osu.Game/Online/API/APIAccess.cs
-index 19f20b1567..eb678da2e2 100644
+index 19f20b1567..bb63a3678a 100644
 --- a/osu.Game/Online/API/APIAccess.cs
 +++ b/osu.Game/Online/API/APIAccess.cs
 @@ -22,6 +22,7 @@
@@ -171,6 +184,15 @@ index 19f20b1567..eb678da2e2 100644
                  if (state.Value == APIState.Failing)
                  {
                      log.Add($@"{nameof(APIAccess)} is in a failing state, waiting a bit before we try again...");
+@@ -222,7 +249,7 @@ private void run()
+                     continue;
+                 }
+ 
+-                if (livenessStopwatch.Elapsed.TotalMinutes >= 1)
++                if (LocalProfilePolicy.NetworkAllowed && livenessStopwatch.Elapsed.TotalMinutes >= 1)
+                 {
+                     bool alive = probeLiveness(out string reason);
+ 
 @@ -436,6 +463,23 @@ private void attemptConnect()
                      {
                          Debug.Assert(ThreadSafety.IsUpdateThread);
@@ -195,7 +217,7 @@ index 19f20b1567..eb678da2e2 100644
                          localUserState.SetLocalUser(me);
                          ScoreProcessingNoticeUrl = me.ScoreProcessingNoticeUrl;
                          SessionVerificationMethod = me.SessionVerificationMethod;
-@@ -482,10 +526,130 @@ public void Login(string username, string password)
+@@ -482,10 +526,134 @@ public void Login(string username, string password)
          {
              Debug.Assert(State.Value == APIState.Offline);
  
@@ -306,7 +328,11 @@ index 19f20b1567..eb678da2e2 100644
 +            offlineWake.Set();
 +
 +            if (offlineUser == null)
++            {
++                if (!value)
++                    flushQueue();
 +                return;
++            }
 +
 +            if (value)
 +            {
@@ -326,7 +352,7 @@ index 19f20b1567..eb678da2e2 100644
          public void AuthenticateSecondFactor(string code)
          {
              Debug.Assert(State.Value == APIState.RequiresSecondFactorAuth);
-@@ -698,8 +862,13 @@ public void Logout()
+@@ -698,8 +866,13 @@ public void Logout()
              password = null;
              SecondFactorCode = null;
              authentication.Clear();
@@ -342,18 +368,31 @@ index 19f20b1567..eb678da2e2 100644
              state.Value = APIState.Offline;
              flushQueue();
 diff --git a/osu.Game/Online/API/APIRequest.cs b/osu.Game/Online/API/APIRequest.cs
-index df2044d2ab..5ce8281cb7 100644
+index df2044d2ab..c6f7890f6d 100644
 --- a/osu.Game/Online/API/APIRequest.cs
 +++ b/osu.Game/Online/API/APIRequest.cs
-@@ -98,9 +98,9 @@ public abstract class APIRequest
+@@ -97,10 +97,23 @@ public abstract class APIRequest
+             typeof(Requests.DownloadReplayRequest),
          };
  
++        /// <summary>
++        /// Patched: login and session verification requests remain allowed regardless of the "osu!web requests" setting.
++        /// </summary>
++        private static readonly System.Collections.Generic.HashSet<Type> login_requests = new System.Collections.Generic.HashSet<Type>
++        {
++            typeof(Requests.GetMeRequest),
++            typeof(Requests.VerifySessionRequest),
++            typeof(Requests.ReissueVerificationCodeRequest),
++            typeof(Requests.VerificationMailFallbackRequest),
++        };
++
          /// <summary>
--        /// Patched: whether this request may be performed.
-+        /// Patched: whether this request may be performed (also refused while a local profile keeps the game offline).
+         /// Patched: whether this request may be performed.
++        /// Signing into an osu! account is always allowed; every other osu!web request requires "osu!web requests" in Settings → Patchsu → Patch 2.
          /// </summary>
 -        public bool IsAllowedOnline => allowed_requests.Contains(GetType());
-+        public bool IsAllowedOnline => allowed_requests.Contains(GetType()) && osu.Game.LocalProfiles.LocalProfilePolicy.NetworkAllowed;
++        public bool IsAllowedOnline => allowed_requests.Contains(GetType())
++                                       && (osu.Game.LocalProfiles.LocalProfilePolicy.NetworkAllowed || login_requests.Contains(GetType()));
  
          protected abstract string Target { get; }
  
@@ -397,7 +436,7 @@ index 3aecf82b01..43c150f2a8 100644
          {
              localUser.Value = me;
 diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
-index 39cfde3bf2..6a3d73481a 100644
+index 39cfde3bf2..98591d262c 100644
 --- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 +++ b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 @@ -13,6 +13,7 @@
@@ -439,7 +478,7 @@ index 39cfde3bf2..6a3d73481a 100644
                          scores.Value = LeaderboardScores.Failure(LeaderboardFailState.NoTeam);
                          return;
 diff --git a/osu.Game/Online/TrustedDomainOnlineStore.cs b/osu.Game/Online/TrustedDomainOnlineStore.cs
-index 2b47f159e6..ab8059f8e9 100644
+index 2b47f159e6..d194184922 100644
 --- a/osu.Game/Online/TrustedDomainOnlineStore.cs
 +++ b/osu.Game/Online/TrustedDomainOnlineStore.cs
 @@ -4,6 +4,7 @@
@@ -462,7 +501,7 @@ index 2b47f159e6..ab8059f8e9 100644
              {
                  Logger.Log($@"Blocking resource lookup from external website: {url}", LoggingTarget.Network, LogLevel.Important);
 diff --git a/osu.Game/OsuGame.cs b/osu.Game/OsuGame.cs
-index 08b4b8a100..10b87975ff 100644
+index 08b4b8a100..3d9055608c 100644
 --- a/osu.Game/OsuGame.cs
 +++ b/osu.Game/OsuGame.cs
 @@ -47,6 +47,7 @@
@@ -578,7 +617,7 @@ index 08b4b8a100..10b87975ff 100644
              foreach (var overlay in singleDisplaySideOverlays)
              {
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 1718ea8c3a..24787bc58c 100644
+index 2efaf367a5..3555835215 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -47,6 +47,7 @@
@@ -624,7 +663,7 @@ index 1718ea8c3a..24787bc58c 100644
              base.Content.Add(MultiplayerClient);
              base.Content.Add(metadataClient);
 diff --git a/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs b/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs
-index 84336319b7..eff970e7db 100644
+index 84336319b7..6cec7cbcc4 100644
 --- a/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs
 +++ b/osu.Game/Overlays/Mods/IncompatibilityDisplayingModPanel.cs
 @@ -42,9 +42,47 @@ protected override void LoadComplete()
@@ -679,7 +718,7 @@ index 84336319b7..eff970e7db 100644
  
          protected override Colour4 BackgroundColour => incompatible.Value ? ColourProvider.Background6 : base.BackgroundColour;
 diff --git a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
-index b3c6d7338e..8202fae9a1 100644
+index b3c6d7338e..d94bb6a337 100644
 --- a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
 +++ b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
 @@ -178,6 +178,29 @@ private void updateDisplay()
@@ -753,7 +792,7 @@ index b3c6d7338e..8202fae9a1 100644
                  return new ModCustomisationSection(mod, settings);
  
 diff --git a/osu.Game/Overlays/Mods/ModSelectFooterContent.cs b/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
-index 10f8976c49..4b8120cc59 100644
+index 10f8976c49..cc9488a5b5 100644
 --- a/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
 +++ b/osu.Game/Overlays/Mods/ModSelectFooterContent.cs
 @@ -7,6 +7,7 @@
@@ -890,7 +929,7 @@ index 0259231001..f216e41477 100644
      }
  }
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs b/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs
-index d8350ce451..1c74bc2434 100644
+index d8350ce451..f90bbb493d 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs
 +++ b/osu.Game/Overlays/Toolbar/ToolbarUserButton.cs
 @@ -12,12 +12,15 @@
@@ -1030,7 +1069,7 @@ index d8350ce451..1c74bc2434 100644
          private void onlineStateChanged(ValueChangedEvent<APIState> state) => Schedule(() =>
          {
 diff --git a/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs b/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs
-index e5df7a65dc..82b16c7fd2 100644
+index e5df7a65dc..f3bcf315d8 100644
 --- a/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs
 +++ b/osu.Game/Overlays/Toolbar/TransientUserStatisticsUpdateDisplay.cs
 @@ -13,6 +13,7 @@
@@ -1098,8 +1137,21 @@ index e5df7a65dc..82b16c7fd2 100644
          }
  
          private partial class Statistic<T> : CompositeDrawable
+diff --git a/osu.Game/Screens/Menu/OnlineMenuBanner.cs b/osu.Game/Screens/Menu/OnlineMenuBanner.cs
+index c94a438512..815563565f 100644
+--- a/osu.Game/Screens/Menu/OnlineMenuBanner.cs
++++ b/osu.Game/Screens/Menu/OnlineMenuBanner.cs
+@@ -66,7 +66,7 @@ protected override void LoadComplete()
+ 
+         private void checkForUpdates()
+         {
+-            if (!FetchOnlineContent)
++            if (!FetchOnlineContent || !osu.Game.LocalProfiles.LocalProfilePolicy.AllowOnlineResources)
+                 return;
+ 
+             var request = new GetMenuContentRequest();
 diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
-index 1330620555..d7b2b9e6e9 100644
+index 1330620555..c8b6068595 100644
 --- a/osu.Game/Screens/Play/SubmittingPlayer.cs
 +++ b/osu.Game/Screens/Play/SubmittingPlayer.cs
 @@ -10,12 +10,14 @@
@@ -1281,7 +1333,7 @@ index 1330620555..d7b2b9e6e9 100644
          /// Construct a request to be used for retrieval of the score token.
          /// Can return null, at which point <see cref="ShouldExitOnTokenRetrievalFailure"/> will be fired.
 diff --git a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
-index 1c0ad8c88e..c9285dc68e 100644
+index 1c0ad8c88e..bcf5aa317f 100644
 --- a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
 +++ b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
 @@ -11,6 +11,7 @@
@@ -1312,7 +1364,7 @@ index 1c0ad8c88e..c9285dc68e 100644
  
          public override void Appear()
 diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
-index 5011166bb1..c0ff63b8d7 100644
+index 5011166bb1..c898613f92 100644
 --- a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
 +++ b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
 @@ -8,6 +8,7 @@
@@ -1368,7 +1420,7 @@ index 5011166bb1..c0ff63b8d7 100644
  
                          match &= anyTagMatched;
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
-index e1fe77f386..cd81e2bb5b 100644
+index e1fe77f386..84570ea0d6 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 @@ -18,6 +18,7 @@
@@ -1399,7 +1451,7 @@ index e1fe77f386..cd81e2bb5b 100644
              }
  
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-index ff34c9ef38..711efd2d6f 100644
+index ff34c9ef38..22399a7e23 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 @@ -81,6 +81,12 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
@@ -1465,7 +1517,7 @@ index ff34c9ef38..711efd2d6f 100644
  
                  return items.ToArray();
 diff --git a/osu.Game/Screens/Select/BeatmapMetadataWedge.cs b/osu.Game/Screens/Select/BeatmapMetadataWedge.cs
-index 4fa8deb941..97fec80dbf 100644
+index 4fa8deb941..18ae4bdbee 100644
 --- a/osu.Game/Screens/Select/BeatmapMetadataWedge.cs
 +++ b/osu.Game/Screens/Select/BeatmapMetadataWedge.cs
 @@ -175,6 +175,8 @@ private void load(AudioManager audio)
@@ -1478,7 +1530,7 @@ index 4fa8deb941..97fec80dbf 100644
                                      },
                                  },
 diff --git a/osu.Game/Screens/Select/FooterButtonMods.cs b/osu.Game/Screens/Select/FooterButtonMods.cs
-index 95328ee848..5ee1edc2ac 100644
+index 95328ee848..77857aa3a0 100644
 --- a/osu.Game/Screens/Select/FooterButtonMods.cs
 +++ b/osu.Game/Screens/Select/FooterButtonMods.cs
 @@ -15,6 +15,7 @@
@@ -1500,7 +1552,7 @@ index 95328ee848..5ee1edc2ac 100644
                      unrankedBadge.MoveToX(0, duration, easing);
                      unrankedBadge.FadeIn(duration, easing);
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index c755c14bf4..dd1d28692d 100644
+index c755c14bf4..4bd94b8054 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -39,6 +39,9 @@ public partial class Popover : OsuPopover
@@ -1597,7 +1649,7 @@ index c755c14bf4..dd1d28692d 100644
                          Colour = TextColour ?? Color4.White,
                      });
 diff --git a/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs b/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs
-index 99b6bc45e1..022ea5dbf8 100644
+index 99b6bc45e1..c506076252 100644
 --- a/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs
 +++ b/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs
 @@ -4,6 +4,7 @@
@@ -1627,7 +1679,7 @@ index 99b6bc45e1..022ea5dbf8 100644
      }
  }
 diff --git a/osu.Game/Screens/Select/PanelBeatmapSet.cs b/osu.Game/Screens/Select/PanelBeatmapSet.cs
-index 87a85cf85d..5ce1f210d4 100644
+index 87a85cf85d..ddb7a0b9cd 100644
 --- a/osu.Game/Screens/Select/PanelBeatmapSet.cs
 +++ b/osu.Game/Screens/Select/PanelBeatmapSet.cs
 @@ -66,6 +66,9 @@ public partial class PanelBeatmapSet : Panel
@@ -1652,7 +1704,7 @@ index 87a85cf85d..5ce1f210d4 100644
                  return items.ToArray();
              }
 diff --git a/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs b/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
-index 023e9f73c3..7f17596c44 100644
+index 023e9f73c3..57ad1772eb 100644
 --- a/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
 +++ b/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
 @@ -40,6 +40,11 @@ public partial class RealmPopulatingOnlineLookupSource : Component
@@ -1668,7 +1720,7 @@ index 023e9f73c3..7f17596c44 100644
              var tcs = new TaskCompletionSource<APIBeatmapSet?>();
  
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
-index 623b78b8bf..d640f32751 100644
+index 623b78b8bf..e0c1dc231d 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs
 +++ b/osu.Game/Screens/Select/SoloSongSelect.cs
 @@ -46,6 +46,9 @@ public partial class SoloSongSelect : SongSelect
@@ -1704,7 +1756,7 @@ index 623b78b8bf..d640f32751 100644
  
              // Ctrl+Enter should start map with autoplay enabled.
 diff --git a/osu.Game/Users/Drawables/DrawableAvatar.cs b/osu.Game/Users/Drawables/DrawableAvatar.cs
-index 137bff6af2..1c9e5e5766 100644
+index 137bff6af2..ac09b9bffd 100644
 --- a/osu.Game/Users/Drawables/DrawableAvatar.cs
 +++ b/osu.Game/Users/Drawables/DrawableAvatar.cs
 @@ -31,9 +31,21 @@ public DrawableAvatar(IUser user = null)

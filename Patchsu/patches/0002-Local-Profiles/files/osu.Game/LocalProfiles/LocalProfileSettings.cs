@@ -538,13 +538,13 @@ namespace osu.Game.LocalProfiles
     public partial class LocalOnlineLookupSettings : LocalSettingsGroup
     {
         public LocalOnlineLookupSettings()
-            : base(@"Online lookups on local profiles")
+            : base(@"osu!web requests")
         {
         }
 
         protected override IEnumerable<LocalisableString> Keywords => new LocalisableString[]
         {
-            @"leaderboard", @"beatmap", @"tags", @"download", @"online", @"account", @"connectivity", @"ban",
+            @"osu!web", @"requests", @"leaderboard", @"beatmap", @"tags", @"download", @"online", @"account", @"connectivity", @"ban",
         };
 
         [Resolved]
@@ -640,7 +640,7 @@ namespace osu.Game.LocalProfiles
                 },
                 toggleItem = new SettingsItemV2(new FormCheckBox
                 {
-                    Caption = @"Use your online account for beatmap and leaderboard requests while using local profile",
+                    Caption = @"Request allowed by Patchsu information from osu!web",
                     Current = manager.LocalProfilesUseOnlineAccount,
                 }),
                 new Container
@@ -738,7 +738,9 @@ namespace osu.Game.LocalProfiles
             switch (apiState.Value)
             {
                 case APIState.Online when signedIn:
-                    accountStatusText.Text = $@"Signed in as {account!.Username}";
+                    accountStatusText.Text = enabled
+                        ? $@"Signed in as {account!.Username}"
+                        : $@"Signed in as {account!.Username} (requests disabled)";
                     break;
 
                 case APIState.Connecting:
