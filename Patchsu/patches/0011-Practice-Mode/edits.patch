@@ -697,6 +697,29 @@ index accf69e1ef..d3dc3af741 100644
          /// <summary>
          /// Creates the player's <see cref="Scoring.Score"/>.
          /// </summary>
+diff --git a/osu.Game/Screens/Play/PlayerSettings/BeatmapOffsetControl.cs b/osu.Game/Screens/Play/PlayerSettings/BeatmapOffsetControl.cs
+index 634f1f85d2..c40fd473ab 100644
+--- a/osu.Game/Screens/Play/PlayerSettings/BeatmapOffsetControl.cs
++++ b/osu.Game/Screens/Play/PlayerSettings/BeatmapOffsetControl.cs
+@@ -26,6 +26,7 @@
+ using osu.Game.Overlays;
+ using osu.Game.Overlays.Settings;
+ using osu.Game.Overlays.Settings.Sections.Audio;
++using osu.Game.Practice;
+ using osu.Game.Rulesets.Mods;
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
+@@ -233,6 +234,10 @@ private void writeOffsetToBeatmap()
+                     if (userSettings.Offset != val && b.AudioEquals(beatmap.Value.BeatmapInfo))
+                         userSettings.Offset = val;
+                 }
++
++                // Patchsu: keep [Practice] difficulties and their original difficulty on the same offset.
++                if (r.Find<BeatmapInfo>(beatmap.Value.BeatmapInfo.ID) is BeatmapInfo current)
++                    PracticeBeatmapSaver.SyncOffset(r, current, Current.Value);
+             });
+         }
+ 
 diff --git a/osu.Game/Screens/Play/ReplayFailIndicator.cs b/osu.Game/Screens/Play/ReplayFailIndicator.cs
 index 769a84dce4..7925f3f8c7 100644
 --- a/osu.Game/Screens/Play/ReplayFailIndicator.cs

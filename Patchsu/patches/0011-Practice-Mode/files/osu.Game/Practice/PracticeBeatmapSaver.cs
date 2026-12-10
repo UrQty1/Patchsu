@@ -32,6 +32,7 @@ namespace osu.Game.Practice
     {
         public const string SET_TAG_PREFIX = @"patchsu-practice:";
         public const string SETUP_TAG_PREFIX = @"patchsu-practice-setup:";
+        public const string SOURCE_TAG_PREFIX = @"patchsu-practice-source:";
         public const string TITLE_SUFFIX = @" [Practice]";
 
         private const int copy_buffer_size = 256 * 1024;
@@ -201,7 +202,10 @@ namespace osu.Game.Practice
                     LastLocalUpdate = DateTimeOffset.Now,
                 };
 
-                applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, wavName,
+                // Saving from a practice difficulty keeps pointing at its original.
+                string sourceTag = findTagWithPrefix(original.Metadata.Tags, SOURCE_TAG_PREFIX) ?? string.Concat(SOURCE_TAG_PREFIX, originalInfo.ID.ToString(@"N"));
+
+                applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, sourceTag, wavName,
                     (int)Math.Round(ModPractice.MapOriginalTimeToPractice(section.Parts[0].StartTime, section)));
 
                 playable.Difficulty.CopyTo(info.Difficulty);
@@ -257,6 +261,8 @@ namespace osu.Game.Practice
                     beatmaps.AddFile(set, osuStream, osuName, r);
 
                     info.Ruleset = r.Find<RulesetInfo>(rulesetInfo.ShortName)!;
+                    // Read from realm: the offset control writes there and the working beatmap's copy can be stale.
+                    info.UserSettings.Offset = r.Find<BeatmapInfo>(originalInfo.ID)?.UserSettings.Offset ?? originalInfo.UserSettings.Offset;
                     info.BeatmapSet = set;
                     set.Beatmaps.Add(info);
 
@@ -315,7 +321,52 @@ namespace osu.Game.Practice
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())));
         }
 
-        private static void applyMetadata(BeatmapMetadata target, IBeatmapMetadataInfo source, string setTag, string setupTag, string audioFile, int previewTime)
+        /// <summary>
+        /// Copies an audio offset change between practice difficulties and their original difficulty (and the original's same-audio difficulties).
+        /// Called from <c>BeatmapOffsetControl</c> inside its realm write. Difficulties saved before the source tag existed are skipped.
+        /// </summary>
+        public static void SyncOffset(Realm r, BeatmapInfo changed, double offset)
+        {
+            string? changedSource = findTagWithPrefix(changed.Metadata.Tags, SOURCE_TAG_PREFIX);
+            var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            BeatmapInfo? root = changed;
+
+            if (changedSource != null)
+            {
+                sources.Add(changedSource);
+                root = Guid.TryParseExact(changedSource.AsSpan(SOURCE_TAG_PREFIX.Length), @"N", out var rootId) ? r.Find<BeatmapInfo>(rootId) : null;
+            }
+
+            if (root != null)
+            {
+                if (root.BeatmapSet == null)
+                    sources.Add(string.Concat(SOURCE_TAG_PREFIX, root.ID.ToString(@"N")));
+                else
+                {
+                    // Same rule as lazer's own sync within a set.
+                    foreach (var b in root.BeatmapSet.Beatmaps)
+                    {
+                        if (!b.AudioEquals(root))
+                            continue;
+
+                        if (b.UserSettings.Offset != offset)
+                            b.UserSettings.Offset = offset;
+                        sources.Add(string.Concat(SOURCE_TAG_PREFIX, b.ID.ToString(@"N")));
+                    }
+                }
+            }
+
+            foreach (var b in r.All<BeatmapInfo>().Filter($@"{nameof(BeatmapInfo.Metadata)}.{nameof(BeatmapMetadata.Tags)} CONTAINS[c] $0", SOURCE_TAG_PREFIX))
+            {
+                string? source = findTagWithPrefix(b.Metadata.Tags, SOURCE_TAG_PREFIX);
+
+                if (source != null && sources.Contains(source) && b.UserSettings.Offset != offset)
+                    b.UserSettings.Offset = offset;
+            }
+        }
+
+        private static void applyMetadata(BeatmapMetadata target, IBeatmapMetadataInfo source, string setTag, string setupTag, string sourceTag, string audioFile, int previewTime)
         {
             bool alreadyPractice = findTagWithPrefix(source.Tags, SET_TAG_PREFIX) != null;
 
@@ -337,13 +388,14 @@ namespace osu.Game.Practice
 
             foreach (string t in source.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
-                if (t.StartsWith(SET_TAG_PREFIX, StringComparison.OrdinalIgnoreCase) || t.StartsWith(SETUP_TAG_PREFIX, StringComparison.OrdinalIgnoreCase))
+                if (t.StartsWith(SET_TAG_PREFIX, StringComparison.OrdinalIgnoreCase) || t.StartsWith(SETUP_TAG_PREFIX, StringComparison.OrdinalIgnoreCase)
+                    || t.StartsWith(SOURCE_TAG_PREFIX, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 tags.Append(t).Append(' ');
             }
 
-            tags.Append(setTag).Append(' ').Append(setupTag);
+            tags.Append(setTag).Append(' ').Append(setupTag).Append(' ').Append(sourceTag);
             target.Tags = tags.ToString();
         }
 
