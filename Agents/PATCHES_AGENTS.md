@@ -320,6 +320,11 @@ Filters by how long ago the play was set, counted back from now:
   gets it as `GetBeatmapsWithMatchingScore`. The result is cached by user + ruleset + both filters' `Key`; ages are not in
   the key (they move with the clock), so with `playdate` the cache is reused for at most a minute. Score inserts / deletes
   drop the cache and refilter.
+- The realm query has no `BeatmapInfo.Hash == BeatmapHash` check (so no `GetAllLocalScoresForUser`): Practice (0011) scores
+  are saved with `practice:<hash>:<digest>`. `playedOnCurrentBeatmap` checks it per score after the date/mod matchers: same
+  hash, or an `INoPerformanceMod` score (`NoPerformanceMods.IsNoPerformanceModsJson`) whose hash contains the beatmap's (same
+  rule as 0002's `LocalProfileStatistics`). So `scorewithmod=PR` / `=Practice` and `playdate` count Practice plays; plays on
+  an older version of the beatmap still don't.
 - Tests (not in the game build): `Patchsu/patches/0003b-Search-Adjustments/tests/ScoreWithModFilterTest.cs`, `ScoreDateFilterTest.cs`,
   `TestSceneSongSelectScoreWithMod.cs` (song select with real scores, date and mod cases together). Work clone: `patchdev.py open 0003b` (`work/p0003b`).
 

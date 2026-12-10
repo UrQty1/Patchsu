@@ -13,6 +13,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Database;
 using osu.Game.Models;
 using osu.Game.Rulesets;
+using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
 using osu.Game.Screens.Select.Filter;
 using Realms;
@@ -63,13 +64,13 @@ namespace osu.Game.Screens.Select
                 var result = new HashSet<Guid>();
 
                 // Same scores as "Group by: Rank achieved" (the user's plays and offline plays), but only the profile's own with a local profile.
+                // The beatmap hash is checked below instead (Practice plays are saved with a hash of their own).
                 var scores = userId < 0
-                    ? r.All<ScoreInfo>().Filter($@"{nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} == $0"
-                                                + $@" && {nameof(ScoreInfo.BeatmapInfo)}.{nameof(BeatmapInfo.Hash)} == {nameof(ScoreInfo.BeatmapHash)}"
-                                                + $@" && {nameof(ScoreInfo.DeletePending)} == false", userId)
-                    : r.GetAllLocalScoresForUser(userId > 1 ? userId : null);
+                    ? r.All<ScoreInfo>().Filter($@"{nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} == $0", userId)
+                    : r.All<ScoreInfo>().Filter($@"({nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} == $0 || {nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} <= 1)",
+                        userId > 1 ? userId : (int?)null);
 
-                scores = scores.Filter($@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0", criteria.Ruleset?.ShortName);
+                scores = scores.Filter($@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0 && {nameof(ScoreInfo.DeletePending)} == false", criteria.Ruleset?.ShortName);
 
                 foreach (var score in scores)
                 {
@@ -80,7 +81,12 @@ namespace osu.Game.Screens.Select
                     if (modMatcher?.Invoke(score.ModsJson) == false)
                         continue;
 
-                    result.Add(score.BeatmapInfo!.ID);
+                    var beatmap = score.BeatmapInfo!;
+
+                    if (!playedOnCurrentBeatmap(score, beatmap))
+                        continue;
+
+                    result.Add(beatmap.ID);
                 }
 
                 return result;
@@ -88,6 +94,19 @@ namespace osu.Game.Screens.Select
 
             localScoreFilterResult = new LocalScoreFilterResult(key, version, now, beatmaps);
             return beatmaps;
+        }
+
+        /// <summary>
+        /// Whether the score was set on the beatmap as it is now (not before it was changed in the editor).
+        /// Plays with an <see cref="INoPerformanceMod"/> (Practice) keep a hash of their own that contains the beatmap's hash.
+        /// </summary>
+        private static bool playedOnCurrentBeatmap(ScoreInfo score, BeatmapInfo beatmap)
+        {
+            string scoreHash = score.BeatmapHash;
+            string beatmapHash = beatmap.Hash;
+
+            return scoreHash == beatmapHash
+                   || (!string.IsNullOrEmpty(beatmapHash) && scoreHash.Contains(beatmapHash, StringComparison.Ordinal) && NoPerformanceMods.IsNoPerformanceModsJson(score.ModsJson));
         }
 
         private void watchScoreChanges()
