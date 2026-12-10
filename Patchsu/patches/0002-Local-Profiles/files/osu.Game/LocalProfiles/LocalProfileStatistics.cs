@@ -209,7 +209,7 @@ namespace osu.Game.LocalProfiles
         public const int RECENT_SCORE_LIMIT = 200;
 
         /// <summary>
-        /// Why a recent play on a LOCAL beatmap gives no PP (Settings → Patchsu "Count LOCAL maps towards PP" off). Shown at full opacity, PP greyed.
+        /// Why a recent play on a LOCAL beatmap gives no PP (Settings → Patchsu "Count LOCAL maps towards PP" off).
         /// </summary>
         public const string LOCAL_MAP_REASON = @"PP is not awarded for LOCAL beatmap on this profile.";
 

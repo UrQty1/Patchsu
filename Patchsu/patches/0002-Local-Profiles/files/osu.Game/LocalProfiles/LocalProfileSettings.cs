@@ -361,7 +361,7 @@ namespace osu.Game.LocalProfiles
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
-                    Caption = @"Gray out scores that do not go towards PP rather instead of hiding",
+                    Caption = @"Gray out scores that don't go towards PP instead of hiding",
                     Current = manager.ShowNonCountingScores,
                 }),
                 new LocalProfileColourSettings(),

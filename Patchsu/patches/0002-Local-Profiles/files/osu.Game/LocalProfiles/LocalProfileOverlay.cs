@@ -3306,8 +3306,8 @@ namespace osu.Game.LocalProfiles
 
                 int firstStep = ShowAll ? expansion_steps.Length - 1 : 0;
 
-                fill(bestFlow, stats.BestScores.ToArray(), @"No PP scores yet.", firstStep, bestRows);
-                fill(recentFlow, stats.RecentScores.ToArray(), @"No plays in the last 24 hours.", firstStep);
+                fill(bestFlow, stats.BestScores.ToArray(), @"No PP scores yet.", firstStep, true, bestRows);
+                fill(recentFlow, stats.RecentScores.ToArray(), @"No plays in the last 24 hours.", firstStep, false);
             }
 
             protected override void LoadComplete()
@@ -3479,7 +3479,7 @@ namespace osu.Game.LocalProfiles
             [Resolved]
             private RealmAccess realm { get; set; } = null!;
 
-            private void fill(FillFlowContainer flow, LocalScoreEntry[] scores, string emptyText, int step, List<ScoreRow>? rows = null)
+            private void fill(FillFlowContainer flow, LocalScoreEntry[] scores, string emptyText, int step, bool fadeNonCounting, List<ScoreRow>? rows = null)
             {
                 flow.Clear();
 
@@ -3515,6 +3515,7 @@ namespace osu.Game.LocalProfiles
                             // Built when the menu opens (it looks up every profile), not for every row shown.
                             CreateContextMenuItems = () => menu(score),
                             NoPerformanceReason = s.NoPerformanceReason,
+                            FadeNonCounting = fadeNonCounting,
                         };
 
                         flow.Add(row);
@@ -3709,9 +3710,14 @@ namespace osu.Game.LocalProfiles
             public MenuItem[]? ContextMenuItems => CreateContextMenuItems?.Invoke();
 
             /// <summary>
-            /// Set for scores that give no PP on the profile: the row is faded (its PP like an unranked play's PP on the results screen).
+            /// Set for scores that give no PP on the profile (the reason is shown on hover).
             /// </summary>
             public string? NoPerformanceReason { get; init; }
+
+            /// <summary>
+            /// Best Performance fades the whole row of a score without PP; Recent Plays keeps it at full opacity and only greys its PP.
+            /// </summary>
+            public bool FadeNonCounting { get; init; } = true;
 
             /// <summary>
             /// The faded look of scores that don't count for PP.
@@ -3745,8 +3751,8 @@ namespace osu.Game.LocalProfiles
 
                 bool counts = NoPerformanceReason == null;
 
-                // Recent plays on LOCAL beatmaps aren't faded, only their PP is greyed.
-                bool localMap = NoPerformanceReason == LocalProfileStatistics.LOCAL_MAP_REASON;
+                bool faded = !counts && FadeNonCounting;
+                bool greyPerformance = !counts && !FadeNonCounting;
 
                 // Drawn into a cached framebuffer: the row's many pieces (background, rank, texts, mod icons, PP box) are drawn once and then
                 // shown as one picture every frame, until something in the row changes (hover, a refreshed date). Pixel snapping keeps the
@@ -3770,7 +3776,7 @@ namespace osu.Game.LocalProfiles
                             rowContent = new Container
                             {
                                 RelativeSizeAxes = Axes.Both,
-                                Alpha = counts || localMap ? 1 : non_counting_content_alpha,
+                                Alpha = faded ? non_counting_content_alpha : 1,
                                 Padding = new MarginPadding { Left = content_left_padding, Right = performance_width },
                                 Children = new Drawable[]
                                 {
@@ -3921,11 +3927,11 @@ namespace osu.Game.LocalProfiles
                                     {
                                         RelativeSizeAxes = Axes.Both,
                                         Padding = new MarginPadding { Vertical = 5, Left = 30, Right = 20 },
-                                        Child = createPerformance(colours, localMap).With(d =>
+                                        Child = createPerformance(colours, greyPerformance).With(d =>
                                         {
                                             d.Anchor = Anchor.Centre;
                                             d.Origin = Anchor.Centre;
-                                            d.Alpha = counts || localMap ? 1 : non_counting_performance_alpha;
+                                            d.Alpha = faded ? non_counting_performance_alpha : 1;
                                         }),
                                     },
                                 },
