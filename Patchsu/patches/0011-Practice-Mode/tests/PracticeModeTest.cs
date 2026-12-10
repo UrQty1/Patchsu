@@ -1448,6 +1448,47 @@ namespace osu.Game.Tests.NonVisual
         }
 
         [Test]
+        public void TestEndSkipKeepsLastPassWhenRunContinues()
+        {
+            var ruleset = new OsuRuleset();
+
+            double[] play(bool playGaps, bool outro, params ModPractice.PracticePart[] parts)
+            {
+                var beatmap = buildMultiPartTestBeatmap(ruleset);
+                var mod = new OsuModPractice
+                {
+                    PlayIntro = { Value = true },
+                    PlayGaps = { Value = playGaps },
+                    ContinueAfterLoop = { Value = outro },
+                    TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+                };
+                mod.SetParts(parts);
+                return new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Select(o => o.StartTime).ToArray();
+            }
+
+            var single = new ModPractice.PracticePart(10_000, 20_000, 2, EndSkip: 1);
+
+            // Outro on: only loop 0 drops 16k; the last pass keeps 26k and the outro follows.
+            Assert.That(play(true, true, single), Is.EqualTo(new double[] { 2_000, 6_000, 12_000, 22_000, 26_000, 32_000, 36_000, 42_000, 46_000, 52_000, 56_000, 62_000, 66_000 }));
+
+            // Outro off: the run ends there, so every pass drops its last object.
+            Assert.That(play(true, false, single), Is.EqualTo(new double[] { 2_000, 6_000, 12_000, 22_000 }));
+
+            var first = new ModPractice.PracticePart(10_000, 20_000, 2, EndSkip: 1);
+            var second = new ModPractice.PracticePart(30_000, 40_000, 2, EndSkip: 1);
+
+            // Gaps on: part 1 keeps its last pass before the gap, part 2 drops it because the run ends.
+            Assert.That(play(true, false, first, second), Is.EqualTo(new double[] { 2_000, 6_000, 12_000, 22_000, 26_000, 32_000, 36_000, 42_000, 52_000 }));
+
+            // Gaps off: part 1 jumps to part 2, so it drops on its last pass; part 2 continues into the outro.
+            Assert.That(play(false, true, first, second), Is.EqualTo(new double[] { 2_000, 6_000, 12_000, 22_000, 32_000, 42_000, 46_000, 52_000, 56_000, 62_000, 66_000 }));
+
+            // Gaps off but the parts touch: nothing is jumped over, so part 1 keeps its last pass.
+            var touching = new ModPractice.PracticePart(20_000, 30_000, 1);
+            Assert.That(play(false, false, first, touching), Is.EqualTo(new double[] { 2_000, 6_000, 12_000, 22_000, 26_000, 32_000, 36_000 }));
+        }
+
+        [Test]
         public void TestThreePartsWithGapsOnAndOff()
         {
             var ruleset = new OsuRuleset();

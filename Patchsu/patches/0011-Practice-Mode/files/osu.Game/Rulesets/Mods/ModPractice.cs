@@ -1546,20 +1546,22 @@ namespace osu.Game.Rulesets.Mods
             if (section.LoopObjectCount <= 0)
                 return;
 
-            // End skip: drop the last N objects of each part (its own N, up to the whole part), so every exit of it gets a breather.
+            // End skip: each pass of a part drops its last N objects (up to the whole part), so every loop restart gets a breather.
+            // The last pass keeps them when the run carries on without a cut (outro, played gap or a touching next part).
             bool anyEndSkip = false;
+            var keptCounts = new int[partCount];
+            var keepsLastPass = new bool[partCount];
 
             for (int p = 0; p < partCount; p++)
             {
-                var objs = partObjects[p];
-                int keep = Math.Max(0, objs.Count - ClampEndSkip(parts[p].EndSkip));
-
-                if (keep < objs.Count)
-                {
-                    objs.RemoveRange(keep, objs.Count - keep);
-                    anyEndSkip = true;
-                }
+                keptCounts[p] = Math.Max(0, partObjects[p].Count - ClampEndSkip(parts[p].EndSkip));
+                keepsLastPass[p] = p + 1 == partCount
+                    ? section.ContinueAfterLoop
+                    : section.PlayGaps || parts[p + 1].StartTime <= parts[p].EndTime + BOUNDARY_EPSILON_MS;
             }
+
+            int passObjectCount(int partIndex, int loopCount, int pass)
+                => pass + 1 == loopCount && keepsLastPass[partIndex] ? partObjects[partIndex].Count : keptCounts[partIndex];
 
             var unrolled = new List<HitObject>(section.TotalObjectCount);
             var timeMap = section.TimeMap;
@@ -1609,23 +1611,27 @@ namespace osu.Game.Rulesets.Mods
                         bool jumpsToNext = seg.PartIndex + 1 < partCount
                                            && !section.PlayGaps
                                            && parts[seg.PartIndex + 1].StartTime > parts[seg.PartIndex].EndTime + BOUNDARY_EPSILON_MS
-                                           && partObjects[seg.PartIndex + 1].Count > 0;
+                                           && passObjectCount(seg.PartIndex + 1, parts[seg.PartIndex + 1].LoopCount, 0) > 0;
                         bool nextPartBlends = jumpsToNext && parts[seg.PartIndex + 1].BlendSeam;
 
                         for (int i = 0; i < seg.LoopCount; i++)
                         {
                             double offset = (seg.PracticeStart + i * len) - seg.SourceStart;
+                            int passCount = passObjectCount(seg.PartIndex, seg.LoopCount, i);
+                            if (passCount < objs.Count)
+                                anyEndSkip = true;
+
                             bool forceStartCombo = i >= 1 || jumpedFromPrev;
-                            bool hasLoopSeam = i >= 1 && partBlends && prevLoopCount > 0 && objs.Count > 0;
-                            bool hasJumpSeam = i == 0 && jumpedFromPrev && (prevLoopPartBlends || partBlends) && prevLoopCount > 0 && objs.Count > 0;
+                            bool hasLoopSeam = i >= 1 && partBlends && prevLoopCount > 0 && passCount > 0;
+                            bool hasJumpSeam = i == 0 && jumpedFromPrev && (prevLoopPartBlends || partBlends) && prevLoopCount > 0 && passCount > 0;
                             bool hasStartSeam = hasLoopSeam || hasJumpSeam;
-                            bool hasEndSeam = (i + 1 < seg.LoopCount && partBlends && objs.Count > 0)
-                                              || (i + 1 == seg.LoopCount && jumpsToNext && (partBlends || nextPartBlends) && objs.Count > 0);
+                            bool hasEndSeam = (i + 1 < seg.LoopCount && partBlends && passCount > 0)
+                                              || (i + 1 == seg.LoopCount && jumpsToNext && (partBlends || nextPartBlends) && passCount > 0);
 
                             if (seams != null && hasStartSeam)
                             {
                                 int maxBefore = prevLoopHadStartSeam ? prevLoopCount / 2 : prevLoopCount;
-                                int maxAfter = hasEndSeam ? objs.Count / 2 : objs.Count;
+                                int maxAfter = hasEndSeam ? passCount / 2 : passCount;
 
                                 if (maxBefore > 0 && maxAfter > 0)
                                     seams.Add(new SeamBoundary(unrolled.Count, maxBefore, maxAfter));
@@ -1633,7 +1639,7 @@ namespace osu.Game.Rulesets.Mods
 
                             int emitted = 0;
 
-                            for (int j = 0; j < objs.Count; j++)
+                            for (int j = 0; j < passCount; j++)
                             {
                                 var cloned = CloneForOffset(objs[j], offset, forceNewCombo: forceStartCombo && j == 0);
                                 if (cloned != null)
