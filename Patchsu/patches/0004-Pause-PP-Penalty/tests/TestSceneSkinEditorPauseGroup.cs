@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
@@ -72,7 +73,8 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddAssert("section is visible", () => toolboxes.Single(isPauseGroup).IsPresent);
             AddAssert("not listed in other sections", () => toolboxes.Where(t => !isPauseGroup(t)).Sum(t => t.ChildrenOfType<PauseCountCounter>().Count()), () => Is.EqualTo(0));
             AddAssert("other components still listed", () => toolboxes.Where(t => !isPauseGroup(t)).Sum(t => t.ChildrenOfType<SkinComponentToolbox.ToolboxComponentButton>().Count()), () => Is.GreaterThan(5));
-            AddAssert("group section is last", () => isPauseGroup(toolboxes.Last()));
+            // Group sections sort by name below the regular ones, so other patches' groups (0011 "Practice") may follow it.
+            AddAssert("group section is below the regular ones", () => Array.FindIndex(toolboxes, isPauseGroup), () => Is.GreaterThan(0));
         }
     }
 }

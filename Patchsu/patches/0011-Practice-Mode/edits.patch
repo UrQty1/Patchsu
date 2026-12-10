@@ -1324,6 +1324,59 @@ index 623b78b8bf..805e9ab574 100644
              revertMods();
              return false;
          }
+diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+index 3c610d8b72..f5a11fbbe6 100644
+--- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
++++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+@@ -175,6 +175,18 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.StarRating:
+                     return BeatmapsetsStrings.ShowStatsStars;
+ 
++                case BeatmapAttribute.LoopsSectionDone:
++                    return @"Section loop";
++
++                case BeatmapAttribute.LoopsSectionAmount:
++                    return @"Section loops";
++
++                case BeatmapAttribute.LoopsDone:
++                    return @"Loop";
++
++                case BeatmapAttribute.LoopsTotal:
++                    return @"Total loops";
++
+                 case BeatmapAttribute.Title:
+                     return EditorSetupStrings.Title;
+ 
+@@ -238,6 +250,12 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.BPM:
+                     return FormatUtils.RoundBPM(beatmap.Value.BeatmapInfo.BPM, ModUtils.CalculateRateWithMods(activeMods)).ToLocalisableString(@"0.##");
+ 
++                case BeatmapAttribute.LoopsSectionDone:
++                case BeatmapAttribute.LoopsSectionAmount:
++                case BeatmapAttribute.LoopsDone:
++                case BeatmapAttribute.LoopsTotal:
++                    return getPracticeLoopValue(attribute).ToLocalisableString();
++
+                 case BeatmapAttribute.CircleSize:
+                     return computeDifficulty().CircleSize.ToLocalisableString(@"0.##");
+ 
+@@ -293,7 +311,15 @@ public enum BeatmapAttribute
+         Accuracy,
+         ApproachRate,
+         StarRating,
+-        Title,
++
++        // Patchsu: fixed values, so a value upstream adds later can't change what saved skins point at.
++        LoopsSectionDone = 1002,
++        LoopsSectionAmount = 1003,
++        LoopsDone = 1004,
++        LoopsTotal = 1005,
++
++        // Upstream values must keep their numbers.
++        Title = 5,
+         Artist,
+         DifficultyName,
+         Creator,
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
 index 91a13c3859..b8b1d81f70 100644
 --- a/osu.Game/osu.Game.csproj

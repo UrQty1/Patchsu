@@ -443,6 +443,19 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   never lists them. Shown after normal scores in the local leaderboard with mint-teal `P` + sub-rank badges (`PracticeRankBadge`),
   toggleable via right-click on the Selected Mods filter ("Show practice scores"), with "Use this practice" context menu action, and
   excluded from PP totals, local profiles (`0002`), PP simulation (`0006`), and PP carousel sorting (`0007`).
+- Skin `BeatmapAttributeText` loop counters (`BeatmapAttributeText.PracticeLoops.cs`, enum values fixed at 1002–1005, inserted after `StarRating`
+  with `Title = 5` so the hunk stays clear of 0003/0004): `{LoopsSectionDone}/{LoopsSectionAmount}` (current loop of the current part, 1-based;
+  intro/gaps show 0 of the next part, outro keeps the last part's N/N) and `{LoopsDone}/{LoopsTotal}` (whole run). Read from
+  `ModPractice.LastAppliedSection.TimeMap` + `IGameplayClock` via a lazily added `OnUpdate` (0004 already overrides `Update()` in this partial
+  class); the text only rebuilds when a number changes. All 0 without Practice. Saved practice difficulties don't have it.
+  The math lives in `osu.Game/Practice/PracticeLoopTracker.cs` (`Create(mods)`, `Update(time)` returns whether a count changed, no allocations).
+- HUD loop counters `ArgonPracticeLoopCounter` (`Screens/Play/HUD`) and `LegacyPracticeLoopCounter` (`Skinning`), base `PracticeLoopCounter`
+  (`ISerialisableDrawable`, `[SkinComponentGroup("Practice")]`, so not in default layouts). "Display mode" Section / Total / Both shows
+  `done x total` with the skin's `x` glyph at 0.58 scale, centred (Legacy: `score-*` at 0.96 like `LegacyPerformancePointsCounter`, `x` lifted
+  with a 4 px bottom margin; Argon: `ArgonCounterTextComponent` digits, wireframe slots = digits of the total on both sides, `x` at 0.85 alpha,
+  "SECTION"/"TOTAL" labels, Wireframe opacity + Show label settings). In gameplay without Practice the content is hidden (alpha 0) and
+  `Update()` does nothing; shown with zeros outside gameplay, in the skin editor's list (resolves `SkinEditor`) and while `SkinEditorOverlay`
+  is open. Groups sort by name, so "Practice" comes after 0004's "Pause reduction patch" (0004's test no longer requires being last).
 
 ## 0500 · Ritsu mods
 
