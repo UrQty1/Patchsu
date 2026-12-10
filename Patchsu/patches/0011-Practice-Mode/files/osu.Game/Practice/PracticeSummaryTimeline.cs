@@ -1137,17 +1137,6 @@ namespace osu.Game.Practice
             return -1;
         }
 
-        private bool overlapsAnyPart(double s, double e)
-        {
-            for (int i = 0; i < parts.Count; i++)
-            {
-                if (s < parts[i].EndTime && parts[i].StartTime < e)
-                    return true;
-            }
-
-            return false;
-        }
-
         private void computeEmptyGapBoundsIgnoringActive(double anchorMs, out double gapMin, out double gapMax)
         {
             gapMin = 0;
@@ -1165,19 +1154,37 @@ namespace osu.Game.Practice
             }
         }
 
+        /// <summary>
+        /// Snapped range of a new part, clamped to the empty gap around the anchor so it stops at neighbouring parts instead of overlapping them.
+        /// </summary>
+        private void getCreatePartRange(double anchorMs, double currentMs, bool snapToBar, out double s, out double en)
+        {
+            double gapMin = 0;
+            double gapMax = totalLengthMs;
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (parts[i].EndTime <= anchorMs)
+                    gapMin = Math.Max(gapMin, parts[i].EndTime);
+                if (parts[i].StartTime >= anchorMs)
+                    gapMax = Math.Min(gapMax, parts[i].StartTime);
+            }
+
+            double a = Math.Clamp(applySnap(anchorMs, snapToBar), gapMin, gapMax);
+            double b = Math.Clamp(applySnap(currentMs, snapToBar), gapMin, gapMax);
+            s = Math.Min(a, b);
+            en = Math.Max(a, b);
+        }
+
         private void updateCreatePartPreview(double anchorMs, double currentMs, bool snapToBar)
         {
-            double a = applySnap(anchorMs, snapToBar);
-            double b = applySnap(currentMs, snapToBar);
-            double s = Math.Min(a, b);
-            double en = Math.Max(a, b);
+            getCreatePartRange(anchorMs, currentMs, snapToBar, out double s, out double en);
 
             createPartPreviewActive = true;
             createPartPreviewStartMs = s;
             createPartPreviewEndMs = en;
             createPartPreviewValid = en - s >= min_section_ms
-                                     && parts.Count < ModPractice.MAX_PARTS
-                                     && !overlapsAnyPart(s, en);
+                                     && parts.Count < ModPractice.MAX_PARTS;
 
             float w = DrawWidth;
             if (w > 0)
@@ -1392,13 +1399,9 @@ namespace osu.Game.Practice
             }
             else if (activeDragMode == DragMode.CreatePart)
             {
-                double a = applySnap(newSelectionAnchorMs, e.ShiftPressed);
-                double b = applySnap(localToMs(e.MousePosition.X), e.ShiftPressed);
-                double s = Math.Min(a, b);
-                double en = Math.Max(a, b);
+                getCreatePartRange(newSelectionAnchorMs, localToMs(e.MousePosition.X), e.ShiftPressed, out double s, out double en);
                 bool valid = en - s >= min_section_ms
-                             && parts.Count < ModPractice.MAX_PARTS
-                             && !overlapsAnyPart(s, en);
+                             && parts.Count < ModPractice.MAX_PARTS;
 
                 clearCreatePartPreview();
                 activeDragMode = DragMode.None;
