@@ -583,7 +583,7 @@ index 2efaf367a5..df841fc178 100644
              AddFont(Resources, @"Fonts/Venera/Venera-Bold");
              AddFont(Resources, @"Fonts/Venera/Venera-Black");
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
-index e6ffc1ad5e..aae9cd3f2c 100644
+index e6ffc1ad5e..e09847f2a4 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 +++ b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 @@ -3,6 +3,7 @@
@@ -1768,6 +1768,49 @@ index bc01c31758..f837bf7a21 100644
          protected IEnumerable<OsuMenuItem> CreateCollectionMenuActions(BeatmapInfo beatmap)
          {
              var collectionItems = realm.Realm.All<BeatmapCollection>()
+diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+index 3c610d8b72..da21517239 100644
+--- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
++++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+@@ -202,6 +202,9 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.MaxPP:
+                     return BeatmapAttributeTextStrings.MaxPP;
+ 
++                case BeatmapAttribute.LiveStarRating:
++                    return @"Live Star Rating";
++
+                 default:
+                     return string.Empty;
+             }
+@@ -256,6 +259,9 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.MaxPP:
+                     return Math.Round(starDifficulty?.PerformanceAttributes?.Total ?? 0, MidpointRounding.AwayFromZero).ToLocalisableString();
+ 
++                case BeatmapAttribute.LiveStarRating:
++                    return getLiveStarRating().FormatStarRating();
++
+                 default:
+                     return string.Empty;
+             }
+@@ -281,6 +287,7 @@ protected override void Dispose(bool isDisposing)
+             difficultyCancellationSource = null;
+ 
+             modSettingTracker?.Dispose();
++            stopLiveStarRating();
+         }
+     }
+ 
+@@ -301,6 +308,9 @@ public enum BeatmapAttribute
+         RankedStatus,
+         BPM,
+         Source,
+-        MaxPP
++        MaxPP,
++
++        // Patchsu: fixed value, so a value upstream adds later can't change what saved skins point at.
++        LiveStarRating = 1000,
+     }
+ }
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
 index 91a13c3859..4b24851632 100644
 --- a/osu.Game/osu.Game.csproj

@@ -18,10 +18,10 @@ namespace osu.Game.Skinning.Components
     /// <summary>
     /// Patchsu: pause counter for the skin layout editor (taken from the Ritsu client).
     ///
+    /// Shows how many times the current play was paused (every pause), and by default turns red as soon as there is one.
     /// With Settings → Patchsu "Reduce PP for pauses" on, every pause costs 7% of the play's PP (compounding,
-    /// see <see cref="LocalPausePenalty"/>). This shows how many pauses of the current play cost PP (pauses before the first
-    /// hit object, in breaks or after the last hit object are free), and by default
-    /// turns red as soon as there is one, so the penalty is visible during gameplay and not only on the results screen.
+    /// see <see cref="LocalPausePenalty"/>), except pauses before the first hit object, in breaks or after the last hit object.
+    /// "Show PP penalty" shows what the pauses that cost PP take off, so it is visible during gameplay and not only on the results screen.
     ///
     /// Pauses are recorded on <c>ScoreInfo.Pauses</c> by <c>SubmittingPlayer.Pause()</c>; this only reads them.
     /// Without gameplay (the skin editor itself) there is no <see cref="GameplayState"/> and the count shows 0.
@@ -55,6 +55,7 @@ namespace osu.Game.Skinning.Components
 
         private int lastRecorded = -1;
         private int lastCount = -1;
+        private int penalisedCount;
         private bool lastPenaltyEnabled;
 
         public PauseCountCounter()
@@ -131,8 +132,10 @@ namespace osu.Game.Skinning.Components
             if (recorded == lastRecorded && LocalPausePenalty.Enabled == lastPenaltyEnabled)
                 return;
 
-            int count = recorded == 0 ? 0 : LocalPausePenalty.CountPenalisedPauses(pauses!, gameplayState!.Beatmap);
+            int count = recorded;
             bool newPause = count > lastCount && lastCount >= 0;
+
+            penalisedCount = recorded == 0 || !LocalPausePenalty.Enabled ? 0 : LocalPausePenalty.CountPenalisedPauses(pauses!, gameplayState!.Beatmap);
 
             lastRecorded = recorded;
             lastCount = count;
@@ -155,13 +158,13 @@ namespace osu.Game.Skinning.Components
 
         private void updatePenalty()
         {
-            bool show = ShowPenalty.Value && LocalPausePenalty.Enabled && lastCount > 0;
+            bool show = ShowPenalty.Value && LocalPausePenalty.Enabled && penalisedCount > 0;
 
             penalty.Alpha = show ? 1 : 0;
             penalty.Colour = colours.Red1;
 
             if (show)
-                penalty.Text = $@"-{LocalPausePenalty.TotalPercentLost(lastCount):0.#}%";
+                penalty.Text = $@"-{LocalPausePenalty.TotalPercentLost(penalisedCount):0.#}%";
         }
 
         private partial class InnerCounter : RollingCounter<int>

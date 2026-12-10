@@ -41,7 +41,7 @@ context size (default keeps 3, or 1 for files that already used `-U1` to avoid c
 3. **Add it to `Patchsu/patches/patches.meta.json`**: `id`, `dir`, `name`, `needs`, `description` (one or two sentences for the CLI description).
    For a new patch, add the entry and an empty `Patchsu/patches/<id>-<Name>/` folder first, then `open`, edit, `save`.
    Add it to presets if it fits one. See [PATCHES.md](PATCHES.md#dependencies-and-presets).
-4. **Check if its still stackable.** Your patch has to apply on its own base *and* on the full stack, in file-name order. Prefer new files (they go to
+4. **Check if its still stackable.** Your patch has to apply on its own base *and* on the full stack if its a new one, in file-name order. Prefer new files (they go to
    `files/` and can't conflict) and `partial` classes, and don't rename things other patches touch. File names must sort correctly under any locale (use letter
    suffixes like `0014a`, `0014b`, never `0014` next to `0014-b`).
    To add something for another *optional* patch without depending on it, use a compile flag: 0005 defines
@@ -55,7 +55,7 @@ context size (default keeps 3, or 1 for files that already used `-U1` to avoid c
 
 When updating an existing patch, use the same `open` / `save`. `save` rewrites that patch's whole `files/` and `edits.patch`, so
 `git diff Patchsu/patches/<id>-<Name>/` afterwards and make sure only your changes are there (the maintainer hand-edits wording
-sometimes). `Agents/tools/merge_sections.py` is only for old single-file `.patch` patches.
+sometimes). `Agents/tools/merge_sections.py` is only for old single-file `.patch` patches. If you are updating existing patch then you can test it ON PATCHSU full patch stack and on MINIMAL NEEDED ONLY, and if there is no errors then skip other checks. If there are errors user will inform you, don't waste too much time on compiling
 
 `.gitattributes` keeps everything in `Patchsu/patches/` LF. Work clones still check `.cs` out with CRLF; `save` converts back to LF.
 

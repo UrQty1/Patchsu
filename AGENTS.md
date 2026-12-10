@@ -3,7 +3,7 @@
 Before making changes for a feature request, say in one sentence how it differs from vanilla osu!lazer; if it adds new UI behaviour or settings, ask before implementing.
 Do not overengineer things and stay true to how actual osu!lazer code is structured, try to implement solutions as simple and minimal as possible if possible; If not, then make sure that performance difference is comparable to actual osu!lazer features in same degree of complexity (Local Profiles should try to not do more drawcalls than actual profile view osu!lazer has for example). Your utmost priority is to keep the game stable and in-line with actual lazer interface as close as possible, because we are patching on top and reusing it assets.
 
-ALWAYS describe your implementation plan before you actually implement things, and ask any questions you have. Do not implement things immediately
+ALWAYS describe your implementation plan before you actually implement things, and ask any questions you have. Do not implement things immediately unless user specifically ask to
 
 If user ask for ambigous features, question them how they can see it and if they can explain it more detailed, as well as if they have a rough draft they can show you visually. Do not try to implement things with one-liners that sound too big, refuse until user elaborates.
 Do not overexplain things, keep language straight and simple while you can. User ask you to implement features, not to sugarcoat and talk a lot.
@@ -28,7 +28,7 @@ You have separate files to type in your changelogs, patches and contributing rul
 
 ## Patch rules that affect this
 
-- `Patchsu/patches/patches.meta.json` lists each patch's `needs`. The "Vanilla+" preset should only be patches that minimally affect gameplay/user interface and do not overcomplicate lazer, rather complimenting it with a small set features.
+- `Patchsu/patches/patches.meta.json` lists each patch's `needs`. The "Vanilla+" preset should only be patches that improve/minimally affect gameplay/user interface and do not overcomplicate lazer, rather complimenting it with a small set features.
 - Reach 0002 state through game APIs instead: the active local profile is the API's `LocalUser`.
 - 0500. 0501 and 0502, contain the replay toggles for their own mods inside `#if PATCHSU_REPLAY_MOD_TOGGLES`, which 0005 defines in
   `Directory.Build.props`. Build them both with and without 0005.

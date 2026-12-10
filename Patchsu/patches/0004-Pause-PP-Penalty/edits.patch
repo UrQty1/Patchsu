@@ -1,8 +1,8 @@
 diff --git a/osu.Game/LocalProfiles/LocalProfileManager.cs b/osu.Game/LocalProfiles/LocalProfileManager.cs
-index 1c96dc93c4..31a46e0203 100644
+index 66374c69ee..6d1c4dbe1d 100644
 --- a/osu.Game/LocalProfiles/LocalProfileManager.cs
 +++ b/osu.Game/LocalProfiles/LocalProfileManager.cs
-@@ -157,6 +157,11 @@ private void checkPerformanceInputs()
+@@ -158,6 +158,11 @@ private void checkPerformanceInputs()
          /// </summary>
          public Bindable<bool> ShowNonCountingScores { get; } = new Bindable<bool>(true);
  
@@ -14,7 +14,7 @@ index 1c96dc93c4..31a46e0203 100644
          /// <summary>
          /// The game's selected mods (set by <see cref="OsuGameBase"/>), corrected to follow the active profile's mod rules.
          /// </summary>
-@@ -271,6 +276,18 @@ protected override void LoadComplete()
+@@ -273,6 +278,18 @@ protected override void LoadComplete()
                      ShowRankingChange(before, e.OldValue, gameRuleset.Value);
              });
              ShowNonCountingScores.BindValueChanged(_ => writeOptions());
@@ -33,7 +33,7 @@ index 1c96dc93c4..31a46e0203 100644
  
              if (api is APIAccess apiAccess)
                  apiAccess.OnlineAccountRequested += onOnlineAccountRequested;
-@@ -332,6 +349,7 @@ private void readOptions()
+@@ -334,6 +351,7 @@ private void readOptions()
              ShowTotalAccuracy.Value = options.ShowTotalAccuracy;
              CountEverythingAsRanked.Value = options.CountEverythingAsRanked;
              ShowNonCountingScores.Value = options.ShowNonCountingScores;
@@ -41,7 +41,7 @@ index 1c96dc93c4..31a46e0203 100644
  
              readingOptions = false;
          }
-@@ -357,6 +375,7 @@ private void writeOptions()
+@@ -359,6 +377,7 @@ private void writeOptions()
                  ShowTotalAccuracy = ShowTotalAccuracy.Value,
                  CountEverythingAsRanked = CountEverythingAsRanked.Value,
                  ShowNonCountingScores = ShowNonCountingScores.Value,
@@ -49,7 +49,7 @@ index 1c96dc93c4..31a46e0203 100644
              });
          }
  
-@@ -1903,6 +1922,9 @@ private void applyToApi()
+@@ -1878,6 +1897,9 @@ private void applyToApi()
              LocalProfilePolicy.CountRelaxAutopilot = profile?.IncludeRelaxAutopilot == true;
              LocalProfilePolicy.IgnoreUnrankedMods = profile?.IgnoreUnrankedMods == true;
  
@@ -60,10 +60,10 @@ index 1c96dc93c4..31a46e0203 100644
              {
                  apiAccess.SetLocalProfilesUseOnlineAccount(Store.LocalProfilesUseOnlineAccount);
 diff --git a/osu.Game/LocalProfiles/LocalProfileStatistics.cs b/osu.Game/LocalProfiles/LocalProfileStatistics.cs
-index f612766545..368ed7df7c 100644
+index a8459994c7..bf8300470e 100644
 --- a/osu.Game/LocalProfiles/LocalProfileStatistics.cs
 +++ b/osu.Game/LocalProfiles/LocalProfileStatistics.cs
-@@ -224,6 +224,11 @@ private class ScoreSummary
+@@ -251,6 +251,11 @@ private class ScoreSummary
              public int MaxCombo;
              public DateTimeOffset Date;
  
@@ -75,7 +75,7 @@ index f612766545..368ed7df7c 100644
              /// <summary>
              /// Synced plays only (set before Patchsu counted attempts): their hits and estimated play time count as one play.
              /// </summary>
-@@ -389,6 +394,7 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
+@@ -439,6 +444,7 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
                          Accuracy = score.Accuracy,
                          MaxCombo = score.MaxCombo,
                          Date = score.Date,
@@ -83,7 +83,7 @@ index f612766545..368ed7df7c 100644
                      };
  
                      if (full)
-@@ -438,6 +444,13 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
+@@ -489,6 +495,13 @@ private static async Task<LocalProfileStatistics> calculateAsync(LocalProfile pr
  
              store.SetCachedPerformance(newlyCalculated);
  
@@ -98,10 +98,10 @@ index f612766545..368ed7df7c 100644
  
              // Best PP per beatmap.
 diff --git a/osu.Game/LocalProfiles/LocalProfileStore.cs b/osu.Game/LocalProfiles/LocalProfileStore.cs
-index fc456cd6a6..b62075913d 100644
+index bda2ee120e..9d5a92821d 100644
 --- a/osu.Game/LocalProfiles/LocalProfileStore.cs
 +++ b/osu.Game/LocalProfiles/LocalProfileStore.cs
-@@ -1491,6 +1491,11 @@ public class LocalProfileOptions : IEquatable<LocalProfileOptions>
+@@ -1486,6 +1486,11 @@ public class LocalProfileOptions : IEquatable<LocalProfileOptions>
          /// </summary>
          public bool ShowNonCountingScores { get; set; } = true;
  
@@ -113,7 +113,7 @@ index fc456cd6a6..b62075913d 100644
          public LocalProfileOptions Clone() => (LocalProfileOptions)MemberwiseClone();
  
          public bool Equals(LocalProfileOptions? other) => other != null
-@@ -1506,13 +1511,14 @@ public bool Equals(LocalProfileOptions? other) => other != null
+@@ -1501,13 +1506,14 @@ public bool Equals(LocalProfileOptions? other) => other != null
                                                            && other.SwitchOnBeatmapStart == SwitchOnBeatmapStart
                                                            && other.ShowTotalAccuracy == ShowTotalAccuracy
                                                            && other.CountEverythingAsRanked == CountEverythingAsRanked
@@ -131,7 +131,7 @@ index fc456cd6a6..b62075913d 100644
  
      /// <summary>
 diff --git a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
-index c9285dc68e..421a69fe72 100644
+index bcf5aa317f..d7a86e3569 100644
 --- a/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
 +++ b/osu.Game/Screens/Ranking/Expanded/Statistics/PerformanceStatistic.cs
 @@ -7,17 +7,27 @@
@@ -453,7 +453,7 @@ index c9285dc68e..421a69fe72 100644
      }
  }
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
-index cd81e2bb5b..510a4d781b 100644
+index 84570ea0d6..fd55428701 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 @@ -284,6 +284,9 @@ public PerformanceStatisticRow(LocalisableString label, ScoreInfo score)
@@ -476,3 +476,40 @@ index cd81e2bb5b..510a4d781b 100644
                      ValueText.Text = LocalisableString.Interpolate(@$"{ppValue:N0}pp");
  
                      // Patchsu: a local profile can count every play as ranked (this profile only).
+diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+index 3c610d8b72..3372047693 100644
+--- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
++++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+@@ -160,6 +160,9 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+         {
+             switch (attribute)
+             {
++                case BeatmapAttribute.PauseCount:
++                    return @"Pauses";
++
+                 case BeatmapAttribute.CircleSize:
+                     return BeatmapsetsStrings.ShowStatsCs;
+ 
+@@ -214,6 +217,9 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+ 
+             switch (attribute)
+             {
++                case BeatmapAttribute.PauseCount:
++                    return getPauseCount().ToLocalisableString();
++
+                 case BeatmapAttribute.Title:
+                     return new RomanisableString(beatmap.Value.BeatmapInfo.Metadata.TitleUnicode, beatmap.Value.BeatmapInfo.Metadata.Title);
+ 
+@@ -288,7 +294,11 @@ protected override void Dispose(bool isDisposing)
+     // Doing so will break existing user skins.
+     public enum BeatmapAttribute
+     {
+-        CircleSize,
++        // Patchsu: fixed value, so a value upstream adds later can't change what saved skins point at.
++        // Upstream values must keep their numbers, so CircleSize restarts the count at 0.
++        PauseCount = 1001,
++
++        CircleSize = 0,
+         HPDrain,
+         Accuracy,
+         ApproachRate,

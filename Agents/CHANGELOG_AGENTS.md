@@ -1,4 +1,11 @@
-Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change.
+Changelog go in patch numerical order, so 0001 will be first and 1000 will be last unless its a breaking change. Try to compact your changes to not be too verbose and auto compact old ones to as minimum text as possible
+
+## 2026-12-10 · 0003 / 0004: `{LiveStarRating}` and `{PauseCount}` beatmap attribute text
+
+- **0003** (`BeatmapAttributeText.cs`, new `BeatmapAttributeText.LiveStarRating.cs`): new `BeatmapAttribute.LiveStarRating = 1000` (label "Live Star Rating"), usable as the Attribute or `{LiveStarRating}` in templates. Live star rating during gameplay (same timed attributes as `LiveStarRating` HUD components, which stay), full star rating outside gameplay. Only starts when displayed; text rebuilt only when the 2-decimal value changes.
+- **0004** (`BeatmapAttributeText.cs`, new `BeatmapAttributeText.PauseCount.cs`, `PauseCountCounter.cs`): new `BeatmapAttribute.PauseCount = 1001` (label "Pauses", `{PauseCount}`), every pause of the play, 0 outside gameplay. `PauseCountCounter` now also counts every pause (before: only pauses that cost PP); its "Show PP penalty" text still uses only the pauses that cost PP.
+- Fixed enum values so upstream adding attributes later doesn't change saved skins; vanilla lazer loads them as empty text. `PauseCount = 1001` sits at the top of the enum, so 0004 also sets `CircleSize = 0` (without it every upstream value after it shifted to 1002+, which broke saved skins and listed both new attributes first). Test: `BeatmapAttributeValuesTest` (upstream values unchanged, Patchsu values last). The two patches edit different parts of the file, so each applies with or without the other.
+- Checked: `patchdev.py verify --build` passed with 0 warnings across all 5 configs (`0001+0001a+0011`, `Vanilla+`, `mods-no-0005`, `0002+0004+0009`, `full-stack`); `test 0003` 49/49, `test 0004` 13/13 (on their own-base clones), `BeatmapAttributeValuesTest` also on full stack. Not checked on screen.
 
 ## 2026-12-10 · 0003: music button mute/duck released when opening the editor
 

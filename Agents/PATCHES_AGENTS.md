@@ -252,6 +252,11 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
   lazily started `GetTimedDifficultyAttributesAsync` task (shared with `PerformancePointsCounter`, not tied to any consumer's cancellation
   token but cancelled in `Player.Dispose`, cloning mods and reusing `GameplayState.Beatmap` via `GameplayWorkingBeatmap`) and a zero-allocation binary search
   `FindTimedDifficultyAttributes` used by both counters. Handles empty lists, failed tasks (`OnlyOnRanToCompletion`), and non-finite values.
+- `BeatmapAttributeText` `LiveStarRating` attribute (`{LiveStarRating}` in templates, label "Live Star Rating", fixed enum value `1000` so a
+  value upstream adds later can't change what saved skins point at; vanilla shows empty text for it). Same data as the components above, formatted
+  like `StarRating` (`FormatStarRating`). Logic in `files/osu.Game/Skinning/Components/BeatmapAttributeText.LiveStarRating.cs`: started lazily the
+  first time the value is displayed during gameplay (timed attributes task + `NewJudgement` / `JudgementReverted`, unsubscribed in `Dispose`),
+  and `updateText()` only runs when the 2-decimal value changes. Outside gameplay it shows the full star rating.
 
 ## 0003b · Search adjustments
 
@@ -322,7 +327,14 @@ Toggling it animates the toolbar PP / rank. Also yoinkes a **pause counter** ski
 Pauses before the first hit object, inside a break (`BreakPeriod.HasEffect` + `Contains`, same as `BreakTracker`) or after the last hit object are free:
 `LocalPausePenalty.CountPenalisedPauses` checks `ScoreInfo.Pauses` timestamps against the beatmap (`GetBeatmap`, set by `LocalProfileManager`;
 cached per score ID + beatmap hash + pause count). Vanilla `ScoreInfo.Pauses` is never changed (it is submitted/spectated). The pause
-counter shows only pauses that cost PP. Without the beatmap every pause counts.
+counter shows every pause of the play (`ScoreInfo.Pauses.Count`), whether the penalty is on or not; only its "Show PP penalty" text ("-7%")
+uses the pauses that cost PP. Without the beatmap every pause counts.
+
+`BeatmapAttributeText` gets a `PauseCount` attribute (`{PauseCount}` in templates, label "Pauses", fixed enum value `1001` placed at the
+top of the enum so the hunk doesn't touch 0003's `LiveStarRating = 1000` at the end; `CircleSize = 0` right after it keeps every upstream
+value's number, and `Enum.GetValues` sorts by value so both Patchsu attributes are listed last in the dropdown): every pause of the play, 0 outside gameplay.
+`files/osu.Game/Skinning/Components/BeatmapAttributeText.PauseCount.cs` polls `Pauses.Count` in `Update` once the attribute has been
+displayed and calls `updateText()` only when it changes.
 
 ## 0005 · Replay toggles
 
