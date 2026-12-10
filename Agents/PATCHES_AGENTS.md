@@ -17,8 +17,7 @@ The machine-readable source of names, dependencies and presets is
 ## Dependencies and presets
 
 Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods from other clients (Ritsu, McOsu),
-**1000+** connect to custom servers (hidden from the patch list, only with the "Custom server" preset). The old numbers
-(before 2026-11-26) are listed in [CHANGELOG_AGENTS.md](CHANGELOG_AGENTS.md).
+**1000+** connect to custom servers (hidden from the patch list, only with the "Custom server" preset).
 
 | Patch | Name | Needs | Notes |
 |---|---|---|---|

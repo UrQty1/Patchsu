@@ -49,7 +49,7 @@ If user system is Linux
 - Tracked: `Patchsu/patches/` (patch folders with their `tests/`, + `patches.meta.json`), the build scripts in `Patchsu/`, `Patchsu/tools/patchdev.py`, `Patchsu/tests/` (`opt-tests/` for cross-patch / performance tests, `p1000-tests/` for internal server tests), `Patchsu/packaging/` + `.github/workflows/release.yml` (release builds), `.gitattributes`, `Patchsu-CLI/`, `Agents/`, and the root docs (README, PATCHES, GUIDE, CONTRIBUTING, CHANGELOG).
 - `Patchsu/osu-lazer` is a git submodule (ppy/osu at `8cb6e6e68d`). **Never edit or update it**; work in clones.
 - Local only (gitignored): `Patchsu/work/*` clones and builds (`patchdev.py open` puts them in `Patchsu/work/p<id>`), `/Patchsu/patches/1NNN-*/` server patches, `work/old-patches/` backups, `Patchsu/versions/`, `Patchsu/archive/` and **`Ritsu/`**. `Ritsu/` exists on the maintainer's machine only, to port Patchsu features over to Ritsu and vice versa. It is never part of this repository; don't reference it from patches, docs or scripts that are committed.
-- When `patches/` changes, update `patches.meta.json`, `PATCHES_AGENTS.md` and `CHANGELOG.md` in the same change. Follow rules in `CHANGELOG.md` on how to format it
+- When `patches/` changes, update `patches.meta.json`, `PATCHES_AGENTS.md` for new changes.
 
 ## Working on a patch
 
