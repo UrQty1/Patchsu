@@ -684,8 +684,8 @@ namespace osu.Game.LocalProfiles
             bool enabled = manager.LocalProfilesUseOnlineAccount.Value;
 
             toggleItem.Note.Value = new SettingsNote.Data(
-                @"Warning: Patchsu is a modified, unofficial client. This will send requests to osu! servers with your Bancho account. This"
-                + @"might get your account restricted or banned, because peppy is against AI clients. Use responsibly.",
+                @"Warning: Patchsu is a modified, unofficial client. This will send requests to osu! servers with your Bancho account. "
+                + @"This might get your account restricted or banned, because peppy is against AI clients. You are warned.",
                 enabled ? SettingsNote.Type.Critical : SettingsNote.Type.Warning);
 
             // While a local profile is shown as the player, the signed-in online account is kept separately.

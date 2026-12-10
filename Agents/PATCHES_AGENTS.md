@@ -409,9 +409,16 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   (`patchsu-practice-menu.png`, the mod icon cropped to its glyph so it fills the 17px popover icon like FontAwesome ones). 0011 registers the
   `osu.Game` assembly resource store itself (`OsuGameBase.InitialiseFonts`), so its icons also show without 0003/0500/0501/0502.
 - `PracticeSetupOverlay` (`osu.Game/Practice/PracticeSetupOverlay*.cs`) + `PracticeSummaryTimeline` + `PracticePreviewPlayfield`:
-  interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount` + fade style),
+  interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount`, fade style, `EndSkip`, and `BlendSeam`),
+  per-part RMB menu on the timeline ("Try to blend the seam" toggle, plus "Remove part" when 2+ parts exist),
   "Play intro" / "Play gaps between parts" / "Continue after loops" toggles, target length spread, live playfield preview with audio,
   live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz`).
+- Per-part stream seam blending (`PracticePart.BlendSeam`, default off, serialized as optional 6th `:1` field in `ExtraParts` and `|b1` in
+  `PracticeScoreHelper.GetSettingsDigest` only when enabled so existing digests stay unchanged): in `OsuModPractice.BlendSeams`, artificial seams
+  (loop-to-loop, or direct part-to-part when `PlayGaps` is off) with a 1/4-beat or faster gap and raw distance `<= 100 px` (skipping spinners
+  and already-smooth seams) close excess spacing along the blended flow direction across up to 5 consecutive 1/4 notes per side and locally relax
+  the closest 2 notes per side to iron out S-kinks (guarded against hairpin collapse, translating sliders rigidly by `Position`, and clamping all
+  objects inside 512x384).
 - Keys while no text field is focused (`PracticeSetupOverlay.OnKeyDown`): Space play/pause, Left/Right move the playhead one beat,
   Ctrl+Left/Right to the previous/next hit object start (`tryFindAdjacentTime` over `hitObjectStartTimes`), Shift+Left/Right to the
   previous/next visible difficulty bar edge (same grid as Shift-dragging, finer when zoomed), Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo/redo.

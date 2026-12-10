@@ -102,6 +102,9 @@ namespace osu.Game.Rulesets.Mods
             MinValue = 0,
         };
 
+        [SettingSource(@"Blend seam", @"Slightly nudge fast stream notes at loop seams for smoother flow.", HideInSettings = true)]
+        public BindableBool BlendSeam { get; } = new BindableBool();
+
         [SettingSource(@"Beatmap MD5", @"Guards against applying one beatmap's section to another.", HideInSettings = true)]
         public Bindable<string> BeatmapMD5 { get; } = new Bindable<string>(string.Empty);
 
@@ -149,7 +152,10 @@ namespace osu.Game.Rulesets.Mods
                 }
 
                 static string formatLoops(PracticePart p)
-                    => p.EndSkip > 0 ? $@"{p.LoopCount}×, −{p.EndSkip} per loop" : $@"{p.LoopCount}×";
+                {
+                    string baseText = p.EndSkip > 0 ? $@"{p.LoopCount}×, −{p.EndSkip} per loop" : $@"{p.LoopCount}×";
+                    return p.BlendSeam ? $@"{baseText}, blend seam" : baseText;
+                }
             }
         }
 
@@ -233,10 +239,12 @@ namespace osu.Game.Rulesets.Mods
                 ? style
                 : PracticeFadeStyle.Punchy;
 
-        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy, int EndSkip = 0)
+        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy, int EndSkip = 0, bool BlendSeam = false)
         {
             public double Length => EndTime - StartTime;
         }
+
+        public readonly record struct SeamBoundary(int AfterIndex, int MaxBeforeCount, int MaxAfterCount);
 
         public enum PracticeSegmentKind
         {
@@ -439,7 +447,7 @@ namespace osu.Game.Rulesets.Mods
             if (!IsValidPart(start, end, loops))
                 return Array.Empty<PracticePart>();
 
-            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value), ClampEndSkip(EndSkip.Value));
+            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value), ClampEndSkip(EndSkip.Value), BlendSeam.Value);
             string? rawExtra = ExtraParts.Value;
 
             if (string.IsNullOrWhiteSpace(rawExtra))
@@ -487,6 +495,7 @@ namespace osu.Game.Rulesets.Mods
                 LoopCount.Value = 1;
                 FadeIn.Value = PracticeFadeStyle.Punchy;
                 EndSkip.Value = 0;
+                BlendSeam.Value = false;
                 ExtraParts.Value = string.Empty;
                 return;
             }
@@ -496,6 +505,7 @@ namespace osu.Game.Rulesets.Mods
             LoopCount.Value = valid[0].LoopCount;
             FadeIn.Value = NormalizeFadeStyle(valid[0].FadeIn);
             EndSkip.Value = ClampEndSkip(valid[0].EndSkip);
+            BlendSeam.Value = valid[0].BlendSeam;
             ExtraParts.Value = valid.Count > 1 ? SerializeExtraParts(valid, startIndex: 1) : string.Empty;
         }
 
@@ -545,7 +555,7 @@ namespace osu.Game.Rulesets.Mods
                     continue;
 
                 string[] fields = entry.Split(':');
-                if (fields.Length < 3 || fields.Length > 5)
+                if (fields.Length < 3 || fields.Length > 6)
                     continue;
 
                 if (!double.TryParse(fields[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double s)
@@ -569,10 +579,14 @@ namespace osu.Game.Rulesets.Mods
                 }
 
                 int endSkip = 0;
-                if (fields.Length == 5 && int.TryParse(fields[4].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSkip))
+                if (fields.Length >= 5 && int.TryParse(fields[4].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSkip))
                     endSkip = ClampEndSkip(parsedSkip);
 
-                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn, endSkip));
+                bool blendSeam = false;
+                if (fields.Length == 6 && int.TryParse(fields[5].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedBlend))
+                    blendSeam = parsedBlend != 0;
+
+                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn, endSkip, blendSeam));
             }
 
             return result;
@@ -599,11 +613,16 @@ namespace osu.Game.Rulesets.Mods
                 sb.Append(':');
                 sb.Append(((int)NormalizeFadeStyle(p.FadeIn)).ToString(CultureInfo.InvariantCulture));
 
-                // Only written when set, so parts without a skip keep the old 4-field format.
-                if (ClampEndSkip(p.EndSkip) > 0)
+                // Only written when set, so parts without a skip or seam blend keep the old format.
+                int skip = ClampEndSkip(p.EndSkip);
+
+                if (skip > 0 || p.BlendSeam)
                 {
                     sb.Append(':');
-                    sb.Append(ClampEndSkip(p.EndSkip).ToString(CultureInfo.InvariantCulture));
+                    sb.Append(skip.ToString(CultureInfo.InvariantCulture));
+
+                    if (p.BlendSeam)
+                        sb.Append(@":1");
                 }
             }
 
@@ -1545,6 +1564,21 @@ namespace osu.Game.Rulesets.Mods
             var unrolled = new List<HitObject>(section.TotalObjectCount);
             var timeMap = section.TimeMap;
 
+            bool anyBlendSeam = false;
+            for (int p = 0; p < partCount; p++)
+            {
+                if (parts[p].BlendSeam)
+                {
+                    anyBlendSeam = true;
+                    break;
+                }
+            }
+
+            List<SeamBoundary>? seams = anyBlendSeam ? new List<SeamBoundary>() : null;
+            int prevLoopCount = 0;
+            bool prevLoopHadStartSeam = false;
+            bool prevLoopPartBlends = false;
+
             if (section.PlayIntro)
             {
                 for (int j = 0; j < introObjects.Count; j++)
@@ -1568,27 +1602,60 @@ namespace osu.Game.Rulesets.Mods
                     {
                         var objs = partObjects[seg.PartIndex];
                         double len = seg.SourceLength;
+                        bool partBlends = parts[seg.PartIndex].BlendSeam;
                         bool jumpedFromPrev = seg.PartIndex > 0
                                               && !section.PlayGaps
                                               && parts[seg.PartIndex].StartTime > parts[seg.PartIndex - 1].EndTime + BOUNDARY_EPSILON_MS;
+                        bool jumpsToNext = seg.PartIndex + 1 < partCount
+                                           && !section.PlayGaps
+                                           && parts[seg.PartIndex + 1].StartTime > parts[seg.PartIndex].EndTime + BOUNDARY_EPSILON_MS
+                                           && partObjects[seg.PartIndex + 1].Count > 0;
+                        bool nextPartBlends = jumpsToNext && parts[seg.PartIndex + 1].BlendSeam;
 
                         for (int i = 0; i < seg.LoopCount; i++)
                         {
                             double offset = (seg.PracticeStart + i * len) - seg.SourceStart;
                             bool forceStartCombo = i >= 1 || jumpedFromPrev;
+                            bool hasLoopSeam = i >= 1 && partBlends && prevLoopCount > 0 && objs.Count > 0;
+                            bool hasJumpSeam = i == 0 && jumpedFromPrev && (prevLoopPartBlends || partBlends) && prevLoopCount > 0 && objs.Count > 0;
+                            bool hasStartSeam = hasLoopSeam || hasJumpSeam;
+                            bool hasEndSeam = (i + 1 < seg.LoopCount && partBlends && objs.Count > 0)
+                                              || (i + 1 == seg.LoopCount && jumpsToNext && (partBlends || nextPartBlends) && objs.Count > 0);
+
+                            if (seams != null && hasStartSeam)
+                            {
+                                int maxBefore = prevLoopHadStartSeam ? prevLoopCount / 2 : prevLoopCount;
+                                int maxAfter = hasEndSeam ? objs.Count / 2 : objs.Count;
+
+                                if (maxBefore > 0 && maxAfter > 0)
+                                    seams.Add(new SeamBoundary(unrolled.Count, maxBefore, maxAfter));
+                            }
+
+                            int emitted = 0;
 
                             for (int j = 0; j < objs.Count; j++)
                             {
                                 var cloned = CloneForOffset(objs[j], offset, forceNewCombo: forceStartCombo && j == 0);
                                 if (cloned != null)
+                                {
                                     unrolled.Add(cloned);
+                                    emitted++;
+                                }
                             }
+
+                            prevLoopCount = emitted;
+                            prevLoopHadStartSeam = hasStartSeam;
+                            prevLoopPartBlends = partBlends;
                         }
 
                         break;
                     }
 
                     case PracticeSegmentKind.Gap:
+                        prevLoopCount = 0;
+                        prevLoopHadStartSeam = false;
+                        prevLoopPartBlends = false;
+
                         if (section.PlayGaps)
                         {
                             var objs = gapObjects[seg.PartIndex];
@@ -1605,6 +1672,10 @@ namespace osu.Game.Rulesets.Mods
                         break;
 
                     case PracticeSegmentKind.Outro:
+                        prevLoopCount = 0;
+                        prevLoopHadStartSeam = false;
+                        prevLoopPartBlends = false;
+
                         if (section.ContinueAfterLoop)
                         {
                             double offset = seg.TimeOffset;
@@ -1628,10 +1699,17 @@ namespace osu.Game.Rulesets.Mods
             beatmap.ControlPointInfo = rebuildControlPoints(beatmap.ControlPointInfo, section);
             beatmap.Breaks = rebuildBreaks(beatmap.Breaks, section);
 
+            if (seams != null && seams.Count > 0)
+                BlendSeams(beatmap, seams);
+
             if (anyEndSkip)
                 addEndSkipBreaks(beatmap);
 
             LastAppliedSection = section;
+        }
+
+        protected virtual void BlendSeams(IBeatmap beatmap, IReadOnlyList<SeamBoundary> seams)
+        {
         }
 
         protected abstract HitObject? CloneForOffset(HitObject source, double timeOffset, bool forceNewCombo);

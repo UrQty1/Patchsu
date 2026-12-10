@@ -378,7 +378,7 @@ namespace osu.Game.Practice
             {
                 previewLoopCount = ComputePreviewLoopCount(startTimeMs, endTimeMs, mapLengthMs);
                 var activeFade = parts[activePartIndex].FadeIn;
-                previewPartsBuffer.Add(new ModPractice.PracticePart(startTimeMs, endTimeMs, previewLoopCount, activeFade, parts[activePartIndex].EndSkip));
+                previewPartsBuffer.Add(new ModPractice.PracticePart(startTimeMs, endTimeMs, previewLoopCount, activeFade, parts[activePartIndex].EndSkip, parts[activePartIndex].BlendSeam));
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
                     playIntro: true,
@@ -400,7 +400,7 @@ namespace osu.Game.Practice
                 // play identically to gameplay and end-skipped objects are gone. Disabled gaps use the lazy original-map slot.
                 // With gaps played and no end skip the run equals the original map, so that slot is used instead (below).
                 for (int i = 0; i < parts.Count; i++)
-                    previewPartsBuffer.Add(new ModPractice.PracticePart(parts[i].StartTime, parts[i].EndTime, 1, parts[i].FadeIn, parts[i].EndSkip));
+                    previewPartsBuffer.Add(new ModPractice.PracticePart(parts[i].StartTime, parts[i].EndTime, 1, parts[i].FadeIn, parts[i].EndSkip, parts[i].BlendSeam));
 
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
@@ -499,7 +499,8 @@ namespace osu.Game.Practice
                     || Math.Abs(pa.EndTime - pb.EndTime) > 0.5
                     || pa.LoopCount != pb.LoopCount
                     || pa.FadeIn != pb.FadeIn
-                    || pa.EndSkip != pb.EndSkip)
+                    || pa.EndSkip != pb.EndSkip
+                    || pa.BlendSeam != pb.BlendSeam)
                     return false;
             }
 
@@ -1566,6 +1567,7 @@ namespace osu.Game.Practice
                     (int)Math.Round(previewSection.Parts[0].EndTime),
                     previewSection.Parts[0].LoopCount,
                     previewSection.Parts[0].EndSkip,
+                    previewSection.Parts[0].BlendSeam,
                     cacheModRevision)
                 : default;
 

@@ -20,6 +20,7 @@ using osu.Game.Online.Leaderboards;
 using osu.Game.Practice;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
@@ -2202,6 +2203,368 @@ namespace osu.Game.Tests.NonVisual
 
             var section = ModPractice.AnalyzeSection(beatmap, parts, playIntro: true, playGaps: true, continueAfterLoop: true);
             Assert.That(result.Count, Is.EqualTo(section.ClippedObjectCount));
+        }
+
+        [Test]
+        public void TestBlendSeamSerializationAndDigestCompatibility()
+        {
+            var baseMod = new OsuModPractice
+            {
+                PlayIntro = { Value = true },
+                PlayGaps = { Value = true },
+                ContinueAfterLoop = { Value = true },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+            baseMod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(1_000, 3_000, 3, ModPractice.PracticeFadeStyle.Punchy, EndSkip: 0, BlendSeam: false),
+                new ModPractice.PracticePart(5_000, 7_000, 2, ModPractice.PracticeFadeStyle.Smooth, EndSkip: 2, BlendSeam: false),
+            });
+
+            // When BlendSeam is false, ExtraParts and digest stay in the old format.
+            Assert.That(baseMod.BlendSeam.Value, Is.False);
+            Assert.That(baseMod.ExtraParts.Value, Is.EqualTo("5000:7000:2:1:2"));
+            string baseDigest = PracticeScoreHelper.GetSettingsDigest(baseMod);
+
+            var blendedMod = new OsuModPractice
+            {
+                PlayIntro = { Value = true },
+                PlayGaps = { Value = true },
+                ContinueAfterLoop = { Value = true },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+            blendedMod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(1_000, 3_000, 3, ModPractice.PracticeFadeStyle.Punchy, EndSkip: 0, BlendSeam: true),
+                new ModPractice.PracticePart(5_000, 7_000, 2, ModPractice.PracticeFadeStyle.Smooth, EndSkip: 0, BlendSeam: true),
+                new ModPractice.PracticePart(9_000, 11_000, 2, ModPractice.PracticeFadeStyle.Cut, EndSkip: 1, BlendSeam: true),
+            });
+
+            Assert.That(blendedMod.BlendSeam.Value, Is.True);
+            Assert.That(blendedMod.ExtraParts.Value, Is.EqualTo("5000:7000:2:1:0:1;9000:11000:2:2:1:1"));
+
+            var parsed = blendedMod.GetParts();
+            Assert.That(parsed.Count, Is.EqualTo(3));
+            Assert.That(parsed[0].BlendSeam, Is.True);
+            Assert.That(parsed[1].BlendSeam, Is.True);
+            Assert.That(parsed[1].EndSkip, Is.EqualTo(0));
+            Assert.That(parsed[2].BlendSeam, Is.True);
+            Assert.That(parsed[2].EndSkip, Is.EqualTo(1));
+
+            Assert.That(PracticeScoreHelper.GetSettingsDigest(blendedMod), Is.Not.EqualTo(baseDigest));
+            Assert.That(blendedMod.SettingDescription.Any(d => d.value.ToString().Contains("blend seam", StringComparison.Ordinal)), Is.True);
+        }
+
+        [Test]
+        public void TestBlendSeamNudgesFastStreamAndPreservesAnchors()
+        {
+            // 120 BPM (BeatLength = 500ms) => 1/4 beat = 125ms.
+            // 10-note horizontal stream with 30px spacing on the top row (y=120), then looping back from x=270 to x=180?
+            // Build a 10-note U-shape / offset stream where the seam gap is 85px (<= 100px) and forward-flowing.
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+                Difficulty = new BeatmapDifficulty { CircleSize = 4 },
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            // 10 notes at 1000..2125ms (125ms apart), section [1000, 2250] so loop 1 starts at 2250 (125ms after 2125).
+            // First 5 notes move right from (140, 150) to (260, 150) by +30px; last 5 notes sit at y=230 moving right from (20, 230) to (140, 230)?
+            // Better: clean horizontal stream from (100, 140) to (190, 140) (4 notes), then drops down smoothly, ending at (110, 220) -> seam to (100, 140) is (-10, -80) = 80.6px!
+            Vector2[] positions =
+            {
+                new Vector2(100, 140),
+                new Vector2(130, 140),
+                new Vector2(160, 140),
+                new Vector2(190, 140),
+                new Vector2(220, 140),
+                new Vector2(220, 170),
+                new Vector2(220, 200),
+                new Vector2(190, 220),
+                new Vector2(160, 220),
+                new Vector2(130, 220),
+            };
+
+            for (int i = 0; i < positions.Length; i++)
+            {
+                beatmap.HitObjects.Add(new HitCircle
+                {
+                    StartTime = 1_000 + i * 125,
+                    Position = positions[i],
+                });
+            }
+
+            var working = new TestWorkingBeatmap(beatmap);
+            var ruleset = new OsuRuleset();
+
+            var unblendedMod = new OsuModPractice
+            {
+                PlayIntro = { Value = false },
+                ContinueAfterLoop = { Value = false },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+            unblendedMod.SetParts(new[] { new ModPractice.PracticePart(1_000, 2_250, 2, BlendSeam: false) });
+
+            var blendedMod = new OsuModPractice
+            {
+                PlayIntro = { Value = false },
+                ContinueAfterLoop = { Value = false },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+            blendedMod.SetParts(new[] { new ModPractice.PracticePart(1_000, 2_250, 2, BlendSeam: true) });
+
+            var unblended = working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { unblendedMod }).HitObjects.Cast<OsuHitObject>().ToList();
+            var blended = working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { blendedMod }).HitObjects.Cast<OsuHitObject>().ToList();
+
+            Assert.That(blended.Count, Is.EqualTo(20));
+
+            float rawSeamDist = (unblended[10].Position - unblended[9].Position).Length;
+            float blendedSeamDist = (blended[10].Position - blended[9].Position).Length;
+
+            Assert.That(rawSeamDist, Is.EqualTo(Vector2.Distance(new Vector2(130, 220), new Vector2(100, 140))).Within(0.01f));
+            Assert.That(rawSeamDist, Is.GreaterThan(80f).And.LessThan(OsuModPractice.MAX_SEAM_BLEND_DISTANCE));
+            Assert.That(blendedSeamDist, Is.LessThan(rawSeamDist - 35f));
+
+            // Timestamps stay identical and outer anchors far from the seam stay untouched.
+            for (int i = 0; i < 20; i++)
+                Assert.That(blended[i].StartTime, Is.EqualTo(unblended[i].StartTime).Within(0.01));
+
+            Assert.That(blended[0].Position, Is.EqualTo(unblended[0].Position));
+            Assert.That(blended[19].Position, Is.EqualTo(unblended[19].Position));
+        }
+
+        [Test]
+        public void TestBlendSeamIgnoresSlowOrFarOrSpinnerSeams()
+        {
+            var ruleset = new OsuRuleset();
+
+            // 1) 1/3 beat (166.7ms at 120 BPM) with 80px seam gap -> must NOT blend.
+            {
+                var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+                beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+                double step = 500.0 / 3.0;
+
+                for (int i = 0; i < 6; i++)
+                    beatmap.HitObjects.Add(new HitCircle { StartTime = 1_000 + i * step, Position = new Vector2(100 + i * 16, 150) });
+
+                var mod = new OsuModPractice { PlayIntro = { Value = false }, ContinueAfterLoop = { Value = false }, TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION } };
+                mod.SetParts(new[] { new ModPractice.PracticePart(1_000, 1_000 + 6 * step, 2, BlendSeam: true) });
+
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+                Assert.That(playable[5].Position, Is.EqualTo(new Vector2(180, 150)));
+                Assert.That(playable[6].Position, Is.EqualTo(new Vector2(100, 150)));
+            }
+
+            // 2) 1/4 beat (125ms at 120 BPM) with 120px seam gap (> 100px cap) -> must NOT blend.
+            {
+                var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+                beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+                for (int i = 0; i < 5; i++)
+                    beatmap.HitObjects.Add(new HitCircle { StartTime = 1_000 + i * 125, Position = new Vector2(100 + i * 30, 150) });
+
+                var mod = new OsuModPractice { PlayIntro = { Value = false }, ContinueAfterLoop = { Value = false }, TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION } };
+                mod.SetParts(new[] { new ModPractice.PracticePart(1_000, 1_625, 2, BlendSeam: true) });
+
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+                Assert.That(playable[4].Position, Is.EqualTo(new Vector2(220, 150)));
+                Assert.That(playable[5].Position, Is.EqualTo(new Vector2(100, 150)));
+            }
+
+            // 3) 1/4 beat with 30px seam gap (already matches 30px stream spacing) -> must NOT move notes.
+            {
+                var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+                beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+                Vector2[] ring =
+                {
+                    new Vector2(200, 200),
+                    new Vector2(230, 200),
+                    new Vector2(230, 230),
+                    new Vector2(200, 230),
+                };
+
+                for (int i = 0; i < ring.Length; i++)
+                    beatmap.HitObjects.Add(new HitCircle { StartTime = 1_000 + i * 125, Position = ring[i] });
+
+                var mod = new OsuModPractice { PlayIntro = { Value = false }, ContinueAfterLoop = { Value = false }, TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION } };
+                mod.SetParts(new[] { new ModPractice.PracticePart(1_000, 1_500, 2, BlendSeam: true) });
+
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+                Assert.That(playable[3].Position, Is.EqualTo(ring[3]));
+                Assert.That(playable[4].Position, Is.EqualTo(ring[0]));
+            }
+
+            // 4) Spinner at seam -> must NOT blend.
+            {
+                var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+                beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 1_000, Position = new Vector2(200, 150) });
+                beatmap.HitObjects.Add(new Spinner { StartTime = 1_125, EndTime = 1_500, Position = new Vector2(256, 192) });
+
+                var mod = new OsuModPractice { PlayIntro = { Value = false }, ContinueAfterLoop = { Value = false }, TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION } };
+                mod.SetParts(new[] { new ModPractice.PracticePart(1_000, 1_625, 2, BlendSeam: true) });
+
+                var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+                Assert.That(playable[2].Position, Is.EqualTo(new Vector2(200, 150)));
+            }
+        }
+
+        [Test]
+        public void TestBlendSeamClampsToPlayfieldAndShiftsSlidersRigidly()
+        {
+            var ruleset = new OsuRuleset();
+            var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            // Fast 1/4 notes near bottom-right corner including a slider whose tail reaches x=510, y=380.
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1_000, Position = new Vector2(490, 300) });
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1_125, Position = new Vector2(495, 325) });
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1_250, Position = new Vector2(498, 350) });
+            beatmap.HitObjects.Add(new Slider
+            {
+                StartTime = 1_375,
+                Position = new Vector2(480, 380),
+                Path = new SliderPath(new[]
+                {
+                    new PathControlPoint(Vector2.Zero, PathType.LINEAR),
+                    new PathControlPoint(new Vector2(30, 0)),
+                }),
+                RepeatCount = 0,
+            });
+
+            var mod = new OsuModPractice { PlayIntro = { Value = false }, ContinueAfterLoop = { Value = false }, TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION } };
+            // Slider duration at SV 1, SM 1.4, BeatLength 500: velocity = 140/500 = 0.28 px/ms -> 30 / 0.28 = 107.14ms -> ends at ~1482ms.
+            // Section end at 1580 => seam gap ~98ms <= 1/4 beat (125ms), seam distance from (510, 380) to (490, 300) = 82.5px <= 100px.
+            mod.SetParts(new[] { new ModPractice.PracticePart(1_000, 1_580, 2, BlendSeam: true) });
+
+            var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+
+            Assert.That(playable.Count, Is.EqualTo(8));
+
+            foreach (var obj in playable)
+            {
+                Assert.That(obj.Position.X, Is.InRange(0f, 512f));
+                Assert.That(obj.Position.Y, Is.InRange(0f, 384f));
+
+                if (obj is Slider s)
+                {
+                    Assert.That(s.Path.Distance, Is.EqualTo(30.0).Within(0.01));
+                    for (int i = 0; i <= 8; i++)
+                    {
+                        var p = s.Position + s.Path.PositionAt(i / 8.0);
+                        Assert.That(p.X, Is.InRange(0f, 512.01f));
+                        Assert.That(p.Y, Is.InRange(0f, 384.01f));
+                    }
+                }
+            }
+
+            // Seam distance was shortened while keeping the slider rigid and in bounds.
+            float blendedSeam = (playable[4].Position - playable[3].EndPosition).Length;
+            Assert.That(blendedSeam, Is.LessThan(70f));
+        }
+
+        [Test]
+        public void TestBlendSeamWorksAcrossDirectPartJumpWhenPlayGapsOff()
+        {
+            var ruleset = new OsuRuleset();
+            var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            // Part 1: [1000, 1500] (4 notes at 1000, 1125, 1250, 1375), ends at (190, 150).
+            for (int i = 0; i < 4; i++)
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 1_000 + i * 125, Position = new Vector2(100 + i * 30, 150) });
+
+            // Gap: [1500, 3000]
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 2_000, Position = new Vector2(400, 300) });
+
+            // Part 2: [3000, 3500] (4 notes at 3000, 3125, 3250, 3375), starts at (220, 230) -> seam from (190, 150) is (+30, +80) = 85.4px, dt = 125ms (1/4).
+            for (int i = 0; i < 4; i++)
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 3_000 + i * 125, Position = new Vector2(220 + i * 30, 230) });
+
+            var mod = new OsuModPractice
+            {
+                PlayIntro = { Value = false },
+                PlayGaps = { Value = false },
+                ContinueAfterLoop = { Value = false },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+            mod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(1_000, 1_500, 1, BlendSeam: true),
+                new ModPractice.PracticePart(3_000, 3_500, 1, BlendSeam: false),
+            });
+
+            var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+            Assert.That(playable.Count, Is.EqualTo(8));
+
+            float blendedSeam = (playable[4].Position - playable[3].Position).Length;
+            Assert.That(blendedSeam, Is.LessThan(50f));
+        }
+
+        [Test]
+        public void TestBlendSeamSmoothsLateralSKinkAcrossSeam()
+        {
+            var ruleset = new OsuRuleset();
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                Difficulty = new BeatmapDifficulty { CircleSize = 4 },
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            // Part 1 ends heading down-right (13 -> 14 -> 15), Part 2 starts down-left of 15 and heads down-right (1 -> 2 -> 3).
+            Vector2[] part1 =
+            {
+                new Vector2(180, 120),
+                new Vector2(200, 96),
+                new Vector2(225, 78),
+                new Vector2(245, 110),
+                new Vector2(267, 138),
+            };
+            Vector2[] part2 =
+            {
+                new Vector2(249, 193),
+                new Vector2(261, 228),
+                new Vector2(273, 263),
+                new Vector2(287, 296),
+                new Vector2(301, 328),
+            };
+
+            for (int i = 0; i < part1.Length; i++)
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 1_000 + i * 125, Position = part1[i] });
+
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 2_500, Position = new Vector2(400, 100) });
+
+            for (int i = 0; i < part2.Length; i++)
+                beatmap.HitObjects.Add(new HitCircle { StartTime = 4_000 + i * 125, Position = part2[i] });
+
+            var mod = new OsuModPractice
+            {
+                PlayIntro = { Value = false },
+                PlayGaps = { Value = false },
+                ContinueAfterLoop = { Value = false },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+            mod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(1_000, 1_625, 1, BlendSeam: true),
+                new ModPractice.PracticePart(4_000, 4_625, 1, BlendSeam: false),
+            });
+
+            var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+            Assert.That(playable.Count, Is.EqualTo(10));
+
+            // Raw seam jumped leftward (dx = -18, len = 57.9); blended seam should flow smoothly down-right with ~37px spacing.
+            Vector2 seamStep = playable[5].Position - playable[4].Position;
+            Assert.That(seamStep.X, Is.GreaterThan(0f));
+            Assert.That(seamStep.Length, Is.InRange(30f, 43f));
+
+            // Incoming and outgoing seam turn angles should both be smooth (dot > 0.95).
+            Vector2 prevStep = playable[4].Position - playable[3].Position;
+            Vector2 nextStep = playable[6].Position - playable[5].Position;
+            Assert.That(Vector2.Dot(Vector2.Normalize(prevStep), Vector2.Normalize(seamStep)), Is.GreaterThan(0.95f));
+            Assert.That(Vector2.Dot(Vector2.Normalize(seamStep), Vector2.Normalize(nextStep)), Is.GreaterThan(0.95f));
         }
     }
 }

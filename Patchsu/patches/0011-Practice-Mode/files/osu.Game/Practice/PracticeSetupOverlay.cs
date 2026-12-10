@@ -214,7 +214,7 @@ namespace osu.Game.Practice
         private Score? builtOriginalAutoplayScore;
         private Mod[]? builtOriginalMods;
 
-        private readonly record struct PreviewBuildCacheKey(int StartMs, int EndMs, int Loops, int EndSkip, int ModRevision);
+        private readonly record struct PreviewBuildCacheKey(int StartMs, int EndMs, int Loops, int EndSkip, bool BlendSeam, int ModRevision);
         private readonly BoundedLruCache<PreviewBuildCacheKey, (IBeatmap Beatmap, Score? Score)> previewBuildCache = new BoundedLruCache<PreviewBuildCacheKey, (IBeatmap, Score?)>(ModPractice.MAX_PARTS);
         private int previewModRevision;
 
@@ -753,6 +753,7 @@ namespace osu.Game.Practice
                                                                         OnPartCreated = onTimelinePartCreated,
                                                                         OnPartActivated = onTimelinePartActivated,
                                                                         OnPartRemoved = onTimelinePartRemoved,
+                                                                        OnPartBlendSeamChanged = onTimelinePartBlendSeamChanged,
                                                                         OnSeekRequested = onTimelineSeekRequested,
                                                                         OnScrubStarted = onTimelineScrubStarted,
                                                                         OnScrubbed = onTimelineScrubbed,
@@ -1936,6 +1937,25 @@ namespace osu.Game.Practice
             refreshSummary(rebuildPreview: needsRebuild);
         }
 
+        private void onTimelinePartBlendSeamChanged(int partIndex, bool enabled)
+        {
+            if (sourceBeatmap == null || partIndex < 0 || partIndex >= parts.Count)
+                return;
+
+            if (parts[partIndex].BlendSeam == enabled)
+                return;
+
+            var undoSnapshot = capturePartsSnapshot();
+            parts[partIndex] = parts[partIndex] with { BlendSeam = enabled };
+            recordPartsUndo(undoSnapshot);
+
+            updatePreviewState();
+            bool needsRebuild = previewRepeat.Value
+                ? partIndex == activePartIndex
+                : !playGaps.Value && parts.Count >= 2;
+            refreshSummary(rebuildPreview: needsRebuild);
+        }
+
         private void onTimelineKiaiSelected(double kStart, double kEnd)
         {
             if (sourceBeatmap == null || parts.Count == 0 || !double.IsFinite(kStart) || !double.IsFinite(kEnd))
@@ -2224,7 +2244,8 @@ namespace osu.Game.Practice
                     || Math.Abs(a.Parts[i].EndTime - bParts[i].EndTime) > 0.5
                     || a.Parts[i].LoopCount != bParts[i].LoopCount
                     || a.Parts[i].FadeIn != bParts[i].FadeIn
-                    || a.Parts[i].EndSkip != bParts[i].EndSkip)
+                    || a.Parts[i].EndSkip != bParts[i].EndSkip
+                    || a.Parts[i].BlendSeam != bParts[i].BlendSeam)
                     return false;
             }
 
@@ -2302,7 +2323,7 @@ namespace osu.Game.Practice
                         break;
                     }
 
-                    if (parts[i].FadeIn != target.Parts[i].FadeIn || parts[i].EndSkip != target.Parts[i].EndSkip)
+                    if (parts[i].FadeIn != target.Parts[i].FadeIn || parts[i].EndSkip != target.Parts[i].EndSkip || parts[i].BlendSeam != target.Parts[i].BlendSeam)
                         anyPartFadeChanged = true;
                 }
             }
@@ -2911,6 +2932,7 @@ namespace osu.Game.Practice
             public int Loops { get; set; } = 1;
             public ModPractice.PracticeFadeStyle FadeIn { get; set; } = ModPractice.PracticeFadeStyle.Punchy;
             public int EndSkip { get; set; }
+            public bool BlendSeam { get; set; }
         }
 
         internal sealed class SavedPracticeSetup
@@ -2964,6 +2986,7 @@ namespace osu.Game.Practice
                     Loops = Math.Clamp(p.LoopCount, 1, ModPractice.MAX_LOOP_COUNT),
                     FadeIn = ModPractice.NormalizeFadeStyle(p.FadeIn),
                     EndSkip = ModPractice.ClampEndSkip(p.EndSkip),
+                    BlendSeam = p.BlendSeam,
                 };
             }
 
@@ -3039,7 +3062,7 @@ namespace osu.Game.Practice
                 if (i > 0 && s < prevEnd)
                     s = prevEnd;
 
-                restoredParts.Add(new ModPractice.PracticePart(s, e, sp.Loops, sp.FadeIn, ModPractice.ClampEndSkip(sp.EndSkip)));
+                restoredParts.Add(new ModPractice.PracticePart(s, e, sp.Loops, sp.FadeIn, ModPractice.ClampEndSkip(sp.EndSkip), sp.BlendSeam));
                 prevEnd = e;
             }
 

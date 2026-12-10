@@ -76,6 +76,7 @@ namespace osu.Game.Practice
         public Action<double, double>? OnPartCreated;
         public Action<int, double>? OnPartActivated;
         public Action<int>? OnPartRemoved;
+        public Action<int, bool>? OnPartBlendSeamChanged;
         public Action<double>? OnSeekRequested;
         public Action? OnScrubStarted;
         public Action<double>? OnScrubbed;
@@ -647,7 +648,7 @@ namespace osu.Game.Practice
                     var p = newParts[i];
                     double s = double.IsFinite(p.StartTime) ? Math.Clamp(p.StartTime, 0, totalLengthMs) : 0;
                     double e = double.IsFinite(p.EndTime) ? Math.Clamp(p.EndTime, s, totalLengthMs) : totalLengthMs;
-                    parts.Add(new ModPractice.PracticePart(s, e, Math.Max(1, p.LoopCount)));
+                    parts.Add(p with { StartTime = s, EndTime = e, LoopCount = Math.Max(1, p.LoopCount) });
                 }
             }
 
@@ -1058,7 +1059,7 @@ namespace osu.Game.Practice
         {
             get
             {
-                if (parts.Count <= 1)
+                if (parts.Count == 0)
                     return null;
 
                 var input = GetContainingInputManager();
@@ -1076,9 +1077,23 @@ namespace osu.Game.Practice
                     return null;
 
                 int targetIndex = idx;
+                var blendItem = new ToggleMenuItem(@"Try to blend the seam", MenuItemType.Standard, enabled => OnPartBlendSeamChanged?.Invoke(targetIndex, enabled))
+                {
+                    State = { Value = parts[targetIndex].BlendSeam },
+                };
+
+                if (parts.Count > 1)
+                {
+                    return new MenuItem[]
+                    {
+                        blendItem,
+                        new OsuMenuItem(@"Remove part", MenuItemType.Destructive, () => OnPartRemoved?.Invoke(targetIndex)),
+                    };
+                }
+
                 return new MenuItem[]
                 {
-                    new OsuMenuItem(@"Remove part", MenuItemType.Destructive, () => OnPartRemoved?.Invoke(targetIndex)),
+                    blendItem,
                 };
             }
         }

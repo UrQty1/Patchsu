@@ -3396,15 +3396,22 @@ namespace osu.Game.Tests.Visual.SongSelect
             commitFormField("Section start", "00:05:000");
             commitFormField("Section end", "00:10:000");
 
-            // Single remaining part: right-click does not open a Remove part menu.
+            // Single remaining part: right-click shows "Try to blend the seam" without "Remove part".
             AddStep("right-click sole remaining part", () =>
             {
                 InputManager.MoveMouseTo(timelineScreenPos(7_500));
                 InputManager.Click(MouseButton.Right);
             });
-            AddWaitStep("wait a few frames", 3);
-            AddAssert("cannot remove last remaining part (no menu opened)", () =>
-                !overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open) && overlay.Parts.Count == 1);
+            AddUntilStep("context menu opens with blend toggle only", () =>
+                overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open));
+            AddAssert("cannot remove last remaining part (no Remove part item)", () =>
+            {
+                var texts = overlay.ChildrenOfType<DrawableOsuMenuItem>().Select(i => i.Item.Text.Value.ToString()).ToArray();
+                return texts.Contains("Try to blend the seam") && !texts.Contains("Remove part") && overlay.Parts.Count == 1;
+            });
+            AddStep("close context menu", () => InputManager.Key(Key.Escape));
+            AddUntilStep("context menu closed", () =>
+                !overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open));
 
             // Add part 2 [13s..18s] (gap 3s from part 0) and part 3 [40s..45s] (gap 22s from part 1).
             ctrlDragTimeline(13_000, 18_000);
@@ -3440,9 +3447,14 @@ namespace osu.Game.Tests.Visual.SongSelect
                 InputManager.MoveMouseTo(timelineScreenPos(7_500));
                 InputManager.Click(MouseButton.Right);
             });
-            AddWaitStep("wait a few frames", 3);
-            AddAssert("still no menu for last remaining part", () =>
-                !overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open) && overlay.Parts.Count == 1);
+            AddUntilStep("context menu opens without Remove part", () =>
+                overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open));
+            AddAssert("still no Remove part for last remaining part", () =>
+            {
+                var texts = overlay.ChildrenOfType<DrawableOsuMenuItem>().Select(i => i.Item.Text.Value.ToString()).ToArray();
+                return texts.Contains("Try to blend the seam") && !texts.Contains("Remove part") && overlay.Parts.Count == 1;
+            });
+            AddStep("close context menu", () => InputManager.Key(Key.Escape));
         }
 
         [Test]
@@ -4859,6 +4871,66 @@ namespace osu.Game.Tests.Visual.SongSelect
                 InputManager.MoveMouseTo(overlay.RepeatButton);
                 InputManager.Click(MouseButton.Left);
             });
+        }
+
+        [Test]
+        public void TestRightClickToggleBlendSeamUpdatesPartUndoAndMod()
+        {
+            setupOverlay(withKiai: true);
+            commitFormField("Section start", "00:05:000");
+            commitFormField("Section end", "00:10:000");
+
+            AddAssert("BlendSeam starts false", () => !overlay.Parts[0].BlendSeam);
+
+            int rebuildsBefore = 0;
+
+            AddStep("right-click section on timeline", () =>
+            {
+                rebuildsBefore = overlay.PreviewRebuildCount;
+                InputManager.MoveMouseTo(timelineScreenPos(7_500));
+                InputManager.Click(MouseButton.Right);
+            });
+            AddUntilStep("context menu open", () => overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open));
+            AddStep("click 'Try to blend the seam'", () =>
+            {
+                var item = overlay.ChildrenOfType<DrawableOsuMenuItem>().Single(i => i.Item.Text.Value.ToString() == "Try to blend the seam");
+                Assert.That(((ToggleMenuItem)item.Item).State.Value, Is.False);
+                InputManager.MoveMouseTo(item);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddUntilStep("BlendSeam enabled and preview rebuilt", () =>
+                overlay.Parts[0].BlendSeam && overlay.PreviewRebuildCount > rebuildsBefore && overlay.IsPreviewCaughtUp);
+
+            AddStep("right-click section again to verify checked state and toggle off", () =>
+            {
+                InputManager.MoveMouseTo(timelineScreenPos(7_500));
+                InputManager.Click(MouseButton.Right);
+            });
+            AddUntilStep("context menu open again", () => overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open));
+            AddStep("click 'Try to blend the seam' to disable", () =>
+            {
+                var item = overlay.ChildrenOfType<DrawableOsuMenuItem>().Single(i => i.Item.Text.Value.ToString() == "Try to blend the seam");
+                Assert.That(((ToggleMenuItem)item.Item).State.Value, Is.True);
+                InputManager.MoveMouseTo(item);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddUntilStep("BlendSeam disabled", () => !overlay.Parts[0].BlendSeam);
+
+            AddStep("undo restores BlendSeam = true", () => Assert.That(overlay.UndoSelection(), Is.True));
+            AddAssert("BlendSeam restored true by undo", () => overlay.Parts[0].BlendSeam);
+
+            AddStep("redo restores BlendSeam = false", () => Assert.That(overlay.RedoSelection(), Is.True));
+            AddAssert("BlendSeam restored false by redo", () => !overlay.Parts[0].BlendSeam);
+
+            AddStep("undo back to true and launch practice", () =>
+            {
+                Assert.That(overlay.UndoSelection(), Is.True);
+                launched = null;
+                var startButton = overlay.ChildrenOfType<OsuButton>().Single(b => b.Text.ToString() == "Start practice");
+                InputManager.MoveMouseTo(startButton);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddUntilStep("launched mod carries BlendSeam = true", () => launched != null && launched.BlendSeam.Value);
         }
     }
 }
