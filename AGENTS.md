@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Before making changes for a feature request, say in one sentence how it differs from vanilla osu!lazer; if it adds new UI behaviour or settings, ask before implementing.
+Before making changes for a feature request, if that feature is something that differs from vanilla osu!lazer,  say in one sentence how it differs, however tell if its something new/not how lazer usually works. If its something that patches already implement, skip that explaining. If it adds new UI behaviour or settings, ask before implementing.
 Do not overengineer things and stay true to how actual osu!lazer code is structured, try to implement solutions as simple and minimal as possible if possible; If not, then make sure that performance difference is comparable to actual osu!lazer features in same degree of complexity (Local Profiles should try to not do more drawcalls than actual profile view osu!lazer has for example). Your utmost priority is to keep the game stable and in-line with actual lazer interface as close as possible, because we are patching on top and reusing it assets.
 
 ALWAYS describe your implementation plan before you actually implement things, and ask any questions you have. Do not implement things immediately unless user specifically ask to

@@ -10,8 +10,8 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Localisation;
-using osu.Framework.Testing;
 using osu.Game.Graphics;
+using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests.Responses;
@@ -103,68 +103,10 @@ namespace osu.Game.LocalProfiles
         private readonly IBindable<LocalProfile?> activeProfile = new Bindable<LocalProfile?>();
 
         private SettingsButtonV2 importReplaysButton = null!;
-        private SettingsButtonV2 fetchTopPlaysButton = null!;
         private SettingsButtonV2 exportTopReplaysButton = null!;
         private SettingsButtonV2 exportAllReplaysButton = null!;
         private SettingsButtonV2 resetDeathCountsButton = null!;
         private readonly IBindable<int> revision = new Bindable<int>();
-        private readonly IBindable<bool> useOnlineAccount = new Bindable<bool>();
-        private readonly IBindable<bool> coolingDown = new Bindable<bool>();
-
-        [Resolved(canBeNull: true)]
-        private SettingsOverlay? settingsOverlay { get; set; }
-
-        /// <summary>
-        /// Patchsu: fetching top plays needs "Online lookups on local profiles"; while that's off the button leads there instead.
-        /// </summary>
-        private void updateFetchTopPlaysButton()
-        {
-            var profile = activeProfile.Value;
-
-            fetchTopPlaysButton.Enabled.Value = profile != null;
-
-            fetchTopPlaysButton.Text = profile != null
-                ? $@"Fetch top {LocalProfileManager.BANCHO_TOP_PLAYS} plays of ""{profile.Name}"" from osu!…"
-                : $@"Fetch top {LocalProfileManager.BANCHO_TOP_PLAYS} plays from osu!. Needs local profile.";
-
-            updateFetchTopPlaysDim();
-        }
-
-        /// <summary>
-        /// Greyed out like a disabled button while online lookups are off or while waiting after the last fetch,
-        /// but still clickable: it leads to that setting, or says how long the wait still is.
-        /// Runs after the button's own colour updates (on load and when it is enabled or disabled), which would undo it.
-        /// </summary>
-        private void updateFetchTopPlaysDim()
-        {
-            if (!fetchTopPlaysButton.IsLoaded)
-                return;
-
-            bool dim = !fetchTopPlaysButton.Enabled.Value || !canFetchTopPlays || coolingDown.Value;
-            fetchTopPlaysButton.FadeColour(dim ? Color4.Gray : Color4.White, 200, Easing.OutQuint);
-        }
-
-        /// <summary>
-        /// Online lookups are on (the signed-in account is used for your own plays).
-        /// </summary>
-        private bool canFetchTopPlays => useOnlineAccount.Value;
-
-        private void fetchTopPlays()
-        {
-            if (activeProfile.Value == null)
-                return;
-
-            // While waiting after the last fetch, the manager only says how long is left.
-            if (canFetchTopPlays || coolingDown.Value)
-            {
-                manager.FetchBanchoTopPlays(activeProfile.Value.Id);
-                return;
-            }
-
-            // Online lookups are off: show that group (below, in this subsection) and point at its toggle.
-            settingsOverlay?.ShowAtControl<LocalOnlineLookupSettings>();
-            settingsOverlay?.ChildrenOfType<LocalOnlineLookupSettings>().SingleOrDefault()?.HighlightToggle();
-        }
 
         /// <summary>
         /// Patchsu: shows how far Sudden Death / Perfect Death / Speedrun profile numbering got (refreshed whenever the profiles change).
@@ -191,14 +133,7 @@ namespace osu.Game.LocalProfiles
                 importReplaysButton.Text = p.NewValue != null
                     ? $@"Import replays from a folder as ""{p.NewValue.Name}""…"
                     : @"Import replays from a folder. Needs local profile.";
-                updateFetchTopPlaysButton();
             }, true);
-
-            useOnlineAccount.BindTo(manager.LocalProfilesUseOnlineAccount);
-            useOnlineAccount.BindValueChanged(_ => updateFetchTopPlaysButton(), true);
-
-            coolingDown.BindTo(manager.BanchoFetchCoolingDown);
-            coolingDown.BindValueChanged(_ => Scheduler.AddOnce(updateFetchTopPlaysDim));
 
             revision.BindTo(manager.Revision);
             revision.BindValueChanged(_ => Scheduler.AddOnce(updateDeathCountsButton), true);
@@ -256,13 +191,6 @@ namespace osu.Game.LocalProfiles
                             manager.BeginReplayImport(activeProfile.Value.Id);
                     },
                 },
-                fetchTopPlaysButton = new SettingsButtonV2
-                {
-                    TooltipText = @"Adds your top 200 PP plays for currently selected mode from your signed-in osu! account with the replays if osu!server have them. "
-                                  + $@"Requests are sent at most once a second. After pulling them, this feature will go on 1 hour cooldown.",
-                    Keywords = new[] { @"bancho", @"online", @"top", @"best", @"plays", @"scores", @"fetch", @"import", @"download" },
-                    Action = fetchTopPlays,
-                },
                 exportTopReplaysButton = new SettingsButtonV2
                 {
                     Keywords = new[] { @"osr", @"replay", @"export", @"folder", @"top", @"best" },
@@ -290,18 +218,6 @@ namespace osu.Game.LocalProfiles
                         manager.ResetDeathProfileCounts();
                         updateDeathCountsButton();
                     },
-                },
-                new DangerousSettingsButtonV2
-                {
-                    Text = @"Remove scores for beatmaps that can't be calculated",
-                    Keywords = new[] { @"difficulty", @"broken", @"error", @"calculate", @"pp" },
-                    Action = manager.RequestRemoveUncalculableScores,
-                },
-                new DangerousSettingsButtonV2
-                {
-                    Text = @"Remove every play dated before the year 2000",
-                    Keywords = new[] { @"date", @"0001", @"history", @"broken", @"emergency" },
-                    Action = requestRemoveOldPlays,
                 },
                 new SettingsItemV2(new FormCheckBox
                 {
@@ -368,13 +284,19 @@ namespace osu.Game.LocalProfiles
                 }),
                 new LocalProfileColourSettings(),
                 new LocalOnlineLookupSettings(),
-            };
-
-            // After the button's own LoadComplete / Enabled handling, which set its colour.
-            fetchTopPlaysButton.OnLoadComplete += _ =>
-            {
-                fetchTopPlaysButton.Enabled.BindValueChanged(_ => updateFetchTopPlaysDim());
-                updateFetchTopPlaysDim();
+                new DangerousSettingsButtonV2
+                {
+                    Margin = new MarginPadding { Top = 40 },
+                    Text = @"Remove scores for beatmaps that can't be calculated",
+                    Keywords = new[] { @"difficulty", @"broken", @"error", @"calculate", @"pp" },
+                    Action = manager.RequestRemoveUncalculableScores,
+                },
+                new DangerousSettingsButtonV2
+                {
+                    Text = @"Remove every play dated before the year 2000",
+                    Keywords = new[] { @"date", @"0001", @"history", @"broken", @"emergency" },
+                    Action = requestRemoveOldPlays,
+                },
             };
         }
     }
@@ -622,7 +544,7 @@ namespace osu.Game.LocalProfiles
 
         protected override IEnumerable<LocalisableString> Keywords => new LocalisableString[]
         {
-            @"leaderboard", @"beatmap", @"tags", @"download", @"online", @"account", @"ban",
+            @"leaderboard", @"beatmap", @"tags", @"download", @"online", @"account", @"connectivity", @"ban",
         };
 
         [Resolved]
@@ -634,36 +556,144 @@ namespace osu.Game.LocalProfiles
         private readonly IBindable<APIState> apiState = new Bindable<APIState>();
         private readonly IBindable<APIUser> localUser = new Bindable<APIUser>();
         private readonly IBindable<LocalProfile?> activeProfile = new Bindable<LocalProfile?>();
+        private readonly IBindable<bool> useOnlineAccount = new Bindable<bool>();
+        private readonly IBindable<bool> coolingDown = new Bindable<bool>();
 
+        private SettingsButtonV2 fetchTopPlaysButton = null!;
         private SettingsItemV2 toggleItem = null!;
-        private FormTextBox accountTextBox = null!;
+        private OsuTextFlowContainer accountStatusText = null!;
 
         [Resolved]
         private OsuColour colours { get; set; } = null!;
 
+        [Resolved(canBeNull: true)]
+        private SettingsOverlay? settingsOverlay { get; set; }
+
         /// <summary>
-        /// Flashes the "Use your online account…" toggle (the fetch top plays button leads here while it's off).
+        /// Patchsu: fetching top plays needs "Online lookups on local profiles"; while that's off the button highlights the toggle instead.
+        /// </summary>
+        private void updateFetchTopPlaysButton()
+        {
+            var profile = activeProfile.Value;
+
+            fetchTopPlaysButton.Enabled.Value = profile != null;
+
+            fetchTopPlaysButton.Text = profile != null
+                ? @"Fetch your top 200 from Bancho"
+                : @"Fetch your top 200 from Bancho. Needs local profile.";
+
+            updateFetchTopPlaysDim();
+        }
+
+        /// <summary>
+        /// Greyed out like a disabled button while online lookups are off or while waiting after the last fetch,
+        /// but still clickable: it points at that setting, or says how long the wait still is.
+        /// Runs after the button's own colour updates (on load and when it is enabled or disabled), which would undo it.
+        /// </summary>
+        private void updateFetchTopPlaysDim()
+        {
+            if (!fetchTopPlaysButton.IsLoaded)
+                return;
+
+            bool dim = !fetchTopPlaysButton.Enabled.Value || !canFetchTopPlays || coolingDown.Value;
+            fetchTopPlaysButton.FadeColour(dim ? Color4.Gray : Color4.White, 200, Easing.OutQuint);
+        }
+
+        /// <summary>
+        /// Online lookups are on (the signed-in account is used for your own plays).
+        /// </summary>
+        private bool canFetchTopPlays => useOnlineAccount.Value;
+
+        private void fetchTopPlays()
+        {
+            if (activeProfile.Value == null)
+                return;
+
+            // While waiting after the last fetch, the manager only says how long is left.
+            if (canFetchTopPlays || coolingDown.Value)
+            {
+                manager.FetchBanchoTopPlays(activeProfile.Value.Id);
+                return;
+            }
+
+            // Online lookups are off: show this group and point at its toggle.
+            settingsOverlay?.ShowAtControl<LocalOnlineLookupSettings>();
+            HighlightToggle();
+        }
+
+        /// <summary>
+        /// Flashes the "Use your online account…" toggle (the fetch top plays button points here while it's off).
         /// </summary>
         public void HighlightToggle() => Scheduler.AddDelayed(() => toggleItem.FlashColour(colours.Yellow, 1500, Easing.OutQuint), 300);
 
         [BackgroundDependencyLoader]
-        private void load()
+        private void load(OverlayColourProvider colourProvider)
         {
             Children = new Drawable[]
             {
+                fetchTopPlaysButton = new SettingsButtonV2
+                {
+                    TooltipText = @"Adds your top 200 PP plays for currently selected mode from your signed-in osu! account with the replays if osu!server have them. "
+                                  + $@"Requests are sent at most once a second. After pulling them, this feature will go on 1 hour cooldown.",
+                    Keywords = new[] { @"bancho", @"online", @"top", @"best", @"plays", @"scores", @"fetch", @"import", @"download" },
+                    Action = fetchTopPlays,
+                },
                 toggleItem = new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Use your online account for beatmap and leaderboard requests while using local profile",
                     Current = manager.LocalProfilesUseOnlineAccount,
                 }),
-                new SettingsItemV2(accountTextBox = new FormTextBox
+                new Container
                 {
-                    Caption = @"Account used for connectivity",
-                    ReadOnly = true,
-                })
-                {
-                    ShowRevertToDefaultButton = false,
+                    RelativeSizeAxes = Axes.X,
+                    AutoSizeAxes = Axes.Y,
+                    Padding = SettingsPanel.CONTENT_PADDING,
+                    Child = new Container
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Masking = true,
+                        CornerRadius = 5,
+                        CornerExponent = FormControlBackground.CORNER_EXPONENT,
+                        Children = new Drawable[]
+                        {
+                            new Box
+                            {
+                                RelativeSizeAxes = Axes.Both,
+                                Colour = colourProvider.Background5,
+                            },
+                            new FillFlowContainer
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                AutoSizeAxes = Axes.Y,
+                                Direction = FillDirection.Vertical,
+                                Padding = new MarginPadding(9),
+                                Spacing = new Vector2(0, 4),
+                                Children = new Drawable[]
+                                {
+                                    new FormFieldCaption
+                                    {
+                                        Caption = @"Account used for connectivity",
+                                        Colour = colourProvider.Content2,
+                                    },
+                                    accountStatusText = new OsuTextFlowContainer(t => t.Font = OsuFont.Style.Body)
+                                    {
+                                        RelativeSizeAxes = Axes.X,
+                                        AutoSizeAxes = Axes.Y,
+                                        Colour = colourProvider.Content1,
+                                    },
+                                },
+                            },
+                        },
+                    },
                 },
+            };
+
+            // After the button's own LoadComplete / Enabled handling, which set its colour.
+            fetchTopPlaysButton.OnLoadComplete += _ =>
+            {
+                fetchTopPlaysButton.Enabled.BindValueChanged(_ => updateFetchTopPlaysDim());
+                updateFetchTopPlaysDim();
             };
         }
 
@@ -674,11 +704,22 @@ namespace osu.Game.LocalProfiles
             apiState.BindTo(api.State);
             localUser.BindTo(api.LocalUser);
             activeProfile.BindTo(manager.ActiveProfile);
+            useOnlineAccount.BindTo(manager.LocalProfilesUseOnlineAccount);
+            coolingDown.BindTo(manager.BanchoFetchCoolingDown);
 
             apiState.BindValueChanged(_ => Scheduler.AddOnce(updateStatus));
             localUser.BindValueChanged(_ => Scheduler.AddOnce(updateStatus));
-            activeProfile.BindValueChanged(_ => Scheduler.AddOnce(updateStatus));
-            manager.LocalProfilesUseOnlineAccount.BindValueChanged(_ => Scheduler.AddOnce(updateStatus), true);
+            activeProfile.BindValueChanged(_ =>
+            {
+                updateFetchTopPlaysButton();
+                Scheduler.AddOnce(updateStatus);
+            }, true);
+            useOnlineAccount.BindValueChanged(_ =>
+            {
+                updateFetchTopPlaysButton();
+                Scheduler.AddOnce(updateStatus);
+            }, true);
+            coolingDown.BindValueChanged(_ => Scheduler.AddOnce(updateFetchTopPlaysDim));
         }
 
         private void updateStatus()
@@ -697,20 +738,20 @@ namespace osu.Game.LocalProfiles
             switch (apiState.Value)
             {
                 case APIState.Online when signedIn:
-                    accountTextBox.Current.Value = $@"Signed in as {account!.Username}";
+                    accountStatusText.Text = $@"Signed in as {account!.Username}";
                     break;
 
                 case APIState.Connecting:
                 case APIState.Failing:
-                    accountTextBox.Current.Value = @"Connecting…";
+                    accountStatusText.Text = @"Connecting…";
                     break;
 
                 case APIState.RequiresSecondFactorAuth:
-                    accountTextBox.Current.Value = @"Verification required: switch to the online account to finish signing in";
+                    accountStatusText.Text = @"Verification required: switch to the online account to finish signing in";
                     break;
 
                 default:
-                    accountTextBox.Current.Value = manager.IsLocalProfileActive && !enabled
+                    accountStatusText.Text = manager.IsLocalProfileActive && !enabled
                         ? @"None. Client does not send any data."
                         : @"Not signed in. Sign in first to use it";
                     break;

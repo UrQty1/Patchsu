@@ -533,7 +533,7 @@ namespace osu.Game.Tests.Visual.Navigation
 
         private SettingsOverlay settings => Game.Settings;
 
-        private SettingsButtonV2? fetchButton() => settings.ChildrenOfType<SettingsButtonV2>().FirstOrDefault(b => b.Text.ToString().StartsWith("Fetch top", StringComparison.Ordinal));
+        private SettingsButtonV2? fetchButton() => settings.ChildrenOfType<SettingsButtonV2>().FirstOrDefault(b => b.Text.ToString().StartsWith("Fetch your top 200", StringComparison.Ordinal));
 
         [Test]
         public void TestButtonLeadsToOnlineLookupsWhileOff()
@@ -541,7 +541,7 @@ namespace osu.Game.Tests.Visual.Navigation
             AddStep("online lookups off", () => manager.LocalProfilesUseOnlineAccount.Value = false);
             AddStep("open settings", () => settings.Show());
             AddUntilStep("button shown", () => fetchButton()?.IsPresent == true);
-            AddAssert("plain text", () => fetchButton()!.Text.ToString(), () => Does.EndWith("from osu!…"));
+            AddAssert("plain text", () => fetchButton()!.Text.ToString(), () => Is.EqualTo("Fetch your top 200 from Bancho"));
             AddAssert("clickable", () => fetchButton()!.Enabled.Value);
             AddUntilStep("greyed out", () => fetchButton()!.Colour.TopLeft.Linear.R, () => Is.LessThan(0.6f));
             AddStep("click", () => fetchButton()!.TriggerClick());
