@@ -944,7 +944,7 @@ namespace osu.Game.LocalProfiles
         /// Everything the top part shows, so it is only rebuilt when something in it changed.
         /// </summary>
         private static string topSignature(LocalProfile shown, IReadOnlyList<LocalProfile> all) =>
-            $@"{shown.Id}#" + string.Join(@"|", all.Select(p => $@"{p.Id}:{p.Name}:{p.Country}:{p.AvatarFile}:{p.ModRules?.Describe()}:{p.AutoSwitch?.Describe()}:{p.SyncedScores.Count}:{p.LinkedOwners.Count}"));
+            $@"{shown.Id}#" + string.Join(@"|", all.Select(p => $@"{p.Id}:{p.Name}:{p.Country}:{p.AvatarFile}:{p.CoverFile}:{p.ModRules?.Describe()}:{p.AutoSwitch?.Describe()}:{p.SyncedScores.Count}:{p.LinkedOwners.Count}"));
 
         private (LocalProfileStatistics statistics, Dictionary<Guid, double> ppByProfile)? cachedStatistics;
         private string? cachedStatisticsKey;
@@ -1784,13 +1784,27 @@ namespace osu.Game.LocalProfiles
                                     Direction = FillDirection.Vertical,
                                     Children = new Drawable[]
                                     {
-                                        // Local profiles have no online cover; a soft gradient in the overlay's colours instead (shown / hidden like the profile cover).
-                                        cover = new Box
+                                        // The profile's own cover (or the profile's usual gradient), with the website's pen button in its corner.
+                                        cover = new Container
                                         {
                                             RelativeSizeAxes = Axes.X,
                                             Height = 0,
                                             Alpha = 0,
-                                            Colour = ColourInfo.GradientVertical(colours.Dark1, colours.Background3),
+                                            Masking = true,
+                                            Children = new Drawable[]
+                                            {
+                                                new LocalCoverBackground
+                                                {
+                                                    RelativeSizeAxes = Axes.Both,
+                                                    Model = profile.ToUser(),
+                                                },
+                                                new EditCoverButton(profile, manager)
+                                                {
+                                                    Anchor = Anchor.BottomRight,
+                                                    Origin = Anchor.BottomRight,
+                                                    Margin = new MarginPadding { Right = 10, Bottom = 10 },
+                                                },
+                                            },
                                         },
                                         new Container
                                         {
@@ -1943,7 +1957,7 @@ namespace osu.Game.LocalProfiles
             /// </summary>
             private const float speedrun_block_raise = 11;
 
-            private Box cover = null!;
+            private Container cover = null!;
             private FillFlowContainer headerFlow = null!;
             private AvatarButton avatar = null!;
             private ToggleCoverButton coverToggle = null!;
@@ -2010,6 +2024,314 @@ namespace osu.Game.LocalProfiles
                 infoText.AddText(@"     Local profile, ");
                 infoText.AddText(LocalProfilePolicy.LocalProfilesUseOnlineAccount ? @"osu!web requests enabled" : @"fully offline",
                     t => t.Font = t.Font.With(weight: FontWeight.Bold));
+            }
+        }
+
+        /// <summary>
+        /// Like the regular profile's cover: loads right away.
+        /// </summary>
+        private partial class LocalCoverBackground : CoverBackground
+        {
+            protected override double LoadDelay => 0;
+        }
+
+        /// <summary>
+        /// The pen in the cover's corner (like on the website): opens <see cref="CoverPopover"/>.
+        /// </summary>
+        private partial class EditCoverButton : ProfileHeaderButton, IHasPopover
+        {
+            private static readonly string[] image_extensions = { @".png", @".jpg", @".jpeg" };
+
+            private readonly LocalProfile profile;
+            private readonly LocalProfileManager manager;
+            private readonly Bindable<FileInfo?> image = new Bindable<FileInfo?>();
+
+            /// <summary>
+            /// "Upload image" swaps the cover popover for the file chooser.
+            /// </summary>
+            private bool chooseFileNext;
+
+            public override LocalisableString TooltipText => @"Change profile cover";
+
+            protected override HoverSounds CreateHoverSounds(HoverSampleSet sampleSet) => new HoverClickSounds();
+
+            public EditCoverButton(LocalProfile profile, LocalProfileManager manager)
+            {
+                this.profile = profile;
+                this.manager = manager;
+
+                Action = this.ShowPopover;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load(OverlayColourProvider colourProvider)
+            {
+                IdleColour = colourProvider.Background2;
+                HoverColour = colourProvider.Background1;
+
+                AutoSizeAxes = Axes.None;
+                Size = new Vector2(30);
+                Child = new SpriteIcon
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Size = new Vector2(12),
+                    Icon = FontAwesome.Solid.Pen,
+                };
+
+                image.BindValueChanged(i =>
+                {
+                    if (i.NewValue == null)
+                        return;
+
+                    this.HidePopover();
+
+                    try
+                    {
+                        manager.UploadCover(profile.Id, i.NewValue);
+                    }
+                    catch (Exception e)
+                    {
+                        Logger.Error(e, @"Patchsu: could not use that image as a profile cover.");
+                    }
+
+                    image.Value = null;
+                });
+            }
+
+            public Popover GetPopover()
+            {
+                if (!chooseFileNext)
+                {
+                    return new CoverPopover(profile, manager, () =>
+                    {
+                        chooseFileNext = true;
+                        this.ShowPopover();
+                    });
+                }
+
+                chooseFileNext = false;
+                return new FormFileSelector.FileChooserPopover(image_extensions, image, null, false);
+            }
+        }
+
+        /// <summary>
+        /// The cover picker: the last uploaded covers (shared by every profile), uploading a new one and removing the cover.
+        /// </summary>
+        private partial class CoverPopover : OsuPopover
+        {
+            private const float width = 400;
+            private const float spacing = 8;
+
+            private readonly LocalProfile profile;
+            private readonly LocalProfileManager manager;
+            private readonly Action chooseFile;
+
+            public CoverPopover(LocalProfile profile, LocalProfileManager manager, Action chooseFile)
+            {
+                this.profile = profile;
+                this.manager = manager;
+                this.chooseFile = chooseFile;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load(OverlayColourProvider colourProvider)
+            {
+                var flow = new FillFlowContainer
+                {
+                    Width = width,
+                    AutoSizeAxes = Axes.Y,
+                    Direction = FillDirection.Vertical,
+                    Spacing = new Vector2(0, 10),
+                    Child = new OsuSpriteText
+                    {
+                        Text = @"Cover",
+                        Font = OsuFont.GetFont(size: 18, weight: FontWeight.SemiBold),
+                    },
+                };
+
+                var recent = manager.Store.GetRecentCovers();
+
+                if (recent.Count > 0)
+                {
+                    var grid = new FillFlowContainer
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        Direction = FillDirection.Full,
+                        Spacing = new Vector2(spacing),
+                    };
+
+                    foreach (string file in recent)
+                    {
+                        grid.Add(new RecentCover(file, file == profile.CoverFile, () =>
+                        {
+                            Hide();
+                            manager.SetCover(profile.Id, file);
+                        })
+                        {
+                            Width = (width - spacing) / 2,
+                        });
+                    }
+
+                    flow.Add(grid);
+                }
+
+                var upload = new RoundedButton
+                {
+                    RelativeSizeAxes = Axes.X,
+                    Text = @"Upload image",
+                    Action = chooseFile,
+                };
+
+                if (profile.CoverFile == null)
+                    flow.Add(upload);
+                else
+                {
+                    // Side by side, like the website's Reset / Save row.
+                    flow.Add(new GridContainer
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        AutoSizeAxes = Axes.Y,
+                        ColumnDimensions = new[]
+                        {
+                            new Dimension(),
+                            new Dimension(GridSizeMode.Absolute, spacing),
+                            new Dimension(),
+                        },
+                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
+                        Content = new[]
+                        {
+                            new Drawable[]
+                            {
+                                upload,
+                                Empty(),
+                                new DangerousRoundedButton
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    Text = @"Remove cover",
+                                    Action = () =>
+                                    {
+                                        Hide();
+                                        manager.SetCover(profile.Id, null);
+                                    },
+                                },
+                            },
+                        },
+                    });
+                }
+
+                flow.Add(new OsuSpriteText
+                {
+                    Anchor = Anchor.TopCentre,
+                    Origin = Anchor.TopCentre,
+                    Text = $@"Cover size should be {LocalProfileStore.COVER_WIDTH}x{LocalProfileStore.COVER_HEIGHT}",
+                    Font = OsuFont.GetFont(size: 12),
+                    Colour = colourProvider.Content2,
+                });
+
+                Child = flow;
+            }
+        }
+
+        /// <summary>
+        /// One of the last uploaded covers; the profile's current one has a tick.
+        /// </summary>
+        private partial class RecentCover : OsuClickableContainer
+        {
+            private readonly string file;
+            private readonly bool current;
+
+            private Container spriteLayer = null!;
+            private Box hoverLayer = null!;
+
+            public RecentCover(string file, bool current, Action action)
+            {
+                this.file = file;
+                this.current = current;
+
+                Action = action;
+                Masking = true;
+                CornerRadius = 5;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load(OverlayColourProvider colourProvider)
+            {
+                Height = Width * LocalProfileStore.COVER_HEIGHT / LocalProfileStore.COVER_WIDTH;
+
+                Children = new Drawable[]
+                {
+                    new Box
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Colour = colourProvider.Background4,
+                    },
+                    spriteLayer = new Container { RelativeSizeAxes = Axes.Both },
+                    hoverLayer = new Box
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Colour = Color4.White,
+                        Alpha = 0,
+                    },
+                    new SpriteIcon
+                    {
+                        Anchor = Anchor.CentreLeft,
+                        Origin = Anchor.CentreLeft,
+                        Margin = new MarginPadding { Left = 10 },
+                        Size = new Vector2(20),
+                        Icon = FontAwesome.Regular.CheckCircle,
+                        Shadow = true,
+                        Alpha = current ? 1 : 0,
+                    },
+                };
+            }
+
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+
+                // Covers are big: decoded off the update thread (already decoded when shown elsewhere).
+                LoadComponentAsync(new CoverSprite(file)
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    FillMode = FillMode.Fill,
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                }, sprite =>
+                {
+                    spriteLayer.Add(sprite);
+                    sprite.FadeInFromZero(200, Easing.OutQuint);
+                });
+            }
+
+            protected override bool OnHover(HoverEvent e)
+            {
+                hoverLayer.FadeTo(0.1f, 150, Easing.OutQuint);
+                return base.OnHover(e);
+            }
+
+            protected override void OnHoverLost(HoverLostEvent e)
+            {
+                hoverLayer.FadeOut(300, Easing.OutQuint);
+                base.OnHoverLost(e);
+            }
+
+            [LongRunningLoad]
+            private partial class CoverSprite : Sprite
+            {
+                private readonly string file;
+
+                public CoverSprite(string file)
+                {
+                    this.file = file;
+                }
+
+                [BackgroundDependencyLoader]
+                private void load(LocalProfileManager manager)
+                {
+                    Texture = manager.GetCoverTexture(file);
+                }
             }
         }
 

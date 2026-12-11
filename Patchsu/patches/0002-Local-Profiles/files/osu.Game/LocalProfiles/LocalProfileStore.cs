@@ -26,6 +26,7 @@ namespace osu.Game.LocalProfiles
     {
         public const string DIRECTORY = PatchsuSettings.DIRECTORY;
         public const string AVATAR_DIRECTORY = @"avatars";
+        public const string COVER_DIRECTORY = @"covers";
 
         private const string profiles_file = DIRECTORY + @"/profiles.json";
         private const string performance_file = DIRECTORY + @"/performance-cache.json";
@@ -46,6 +47,8 @@ namespace osu.Game.LocalProfiles
 
         public Storage AvatarStorage { get; }
 
+        public Storage CoverStorage { get; }
+
         /// <summary>
         /// Tags given to beatmaps locally (song select's beatmap details, search, profile auto-switching).
         /// </summary>
@@ -65,9 +68,11 @@ namespace osu.Game.LocalProfiles
         {
             this.storage = storage;
             AvatarStorage = storage.GetStorageForDirectory($@"{DIRECTORY}/{AVATAR_DIRECTORY}");
+            CoverStorage = storage.GetStorageForDirectory($@"{DIRECTORY}/{COVER_DIRECTORY}");
 
             data = read<StoreData>(profiles_file) ?? new StoreData();
             data.Profiles ??= new List<LocalProfile>();
+            data.RecentCovers ??= new List<string>();
             data.PerformanceExclusions = (data.PerformanceExclusions ?? new LocalPerformanceExclusions()).Clone();
 
             foreach (var p in data.Profiles)
@@ -150,6 +155,33 @@ namespace osu.Game.LocalProfiles
         {
             lock (sync)
                 return data.Profiles.FirstOrDefault(p => p.UserId == userId)?.AvatarFile;
+        }
+
+        /// <summary>
+        /// A local profile's cover file (for covers on the profile and results screens), without copying the profile.
+        /// </summary>
+        public string? GetCoverFile(int userId)
+        {
+            lock (sync)
+                return data.Profiles.FirstOrDefault(p => p.UserId == userId)?.CoverFile;
+        }
+
+        /// <summary>
+        /// The last uploaded covers (newest first), shared by every profile.
+        /// </summary>
+        public IReadOnlyList<string> GetRecentCovers()
+        {
+            lock (sync)
+                return data.RecentCovers.ToArray();
+        }
+
+        /// <summary>
+        /// Cover files still used by a profile or kept as recent covers.
+        /// </summary>
+        public IReadOnlyCollection<string> GetCoverFilesInUse()
+        {
+            lock (sync)
+                return coverFilesInUse();
         }
 
         public LocalProfile? GetProfileByUserId(int userId)
@@ -764,11 +796,136 @@ namespace osu.Game.LocalProfiles
         }
 
         /// <summary>
+        /// Covers are stored at most this size, cropped to this shape (the size osu!web asks for).
+        /// </summary>
+        public const int COVER_WIDTH = 2000;
+
+        public const int COVER_HEIGHT = 500;
+
+        /// <summary>
+        /// How many uploaded covers are kept to pick from again (every profile shares them).
+        /// </summary>
+        public const int MAX_RECENT_COVERS = 2;
+
+        /// <summary>
+        /// Copies an image into the cover folder (centre-cropped to the cover shape, scaled down to <see cref="COVER_WIDTH"/>),
+        /// uses it as the profile's cover and puts it first in the recent covers.
+        /// </summary>
+        public void UploadCover(Guid id, FileInfo image)
+        {
+            string file = $@"{Guid.NewGuid():N}.jpg";
+
+            using (var source = image.OpenRead())
+            using (var picture = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgb24>(source))
+            {
+                const float aspect = (float)COVER_WIDTH / COVER_HEIGHT;
+
+                int width = Math.Min(picture.Width, (int)(picture.Height * aspect));
+                int height = Math.Min(picture.Height, (int)(width / aspect));
+
+                if (width < 1 || height < 1)
+                    throw new InvalidOperationException(@"The image is too small for a cover.");
+
+                var crop = new Rectangle((picture.Width - width) / 2, (picture.Height - height) / 2, width, height);
+
+                picture.Mutate(x =>
+                {
+                    x.Crop(crop);
+
+                    if (width > COVER_WIDTH)
+                        x.Resize(COVER_WIDTH, COVER_HEIGHT);
+                });
+
+                using (var destination = CoverStorage.CreateFileSafely(file))
+                    picture.SaveAsJpeg(destination, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 90 });
+            }
+
+            setCover(id, file, true);
+        }
+
+        /// <summary>
+        /// Uses one of the recent covers (or none, with null) as the profile's cover.
+        /// </summary>
+        public void SetCover(Guid id, string? file) => setCover(id, file, false);
+
+        private void setCover(Guid id, string? file, bool uploaded)
+        {
+            List<string> unused;
+
+            lock (sync)
+            {
+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
+
+                if (profile == null || (!uploaded && file != null && !data.RecentCovers.Contains(file)))
+                {
+                    if (uploaded && file != null)
+                        deleteCovers(new[] { file });
+                    return;
+                }
+
+                var candidates = new List<string>();
+
+                if (profile.CoverFile != null)
+                    candidates.Add(profile.CoverFile);
+
+                profile.CoverFile = file;
+
+                if (uploaded && file != null)
+                {
+                    data.RecentCovers.Insert(0, file);
+
+                    while (data.RecentCovers.Count > MAX_RECENT_COVERS)
+                    {
+                        candidates.Add(data.RecentCovers[^1]);
+                        data.RecentCovers.RemoveAt(data.RecentCovers.Count - 1);
+                    }
+                }
+
+                save();
+
+                var inUse = coverFilesInUse();
+                unused = candidates.Where(c => !inUse.Contains(c)).Distinct().ToList();
+            }
+
+            deleteCovers(unused);
+            Changed?.Invoke();
+        }
+
+        private HashSet<string> coverFilesInUse()
+        {
+            var files = new HashSet<string>(data.RecentCovers);
+
+            foreach (var p in data.Profiles)
+            {
+                if (p.CoverFile != null)
+                    files.Add(p.CoverFile);
+            }
+
+            return files;
+        }
+
+        private void deleteCovers(IEnumerable<string> files)
+        {
+            foreach (string file in files)
+            {
+                try
+                {
+                    CoverStorage.Delete(file);
+                }
+                catch (Exception e)
+                {
+                    Logger.Log($@"Could not delete old local profile cover {file}: {e.Message}");
+                }
+            }
+        }
+
+        /// <summary>
         /// Removes a profile from the list. Its scores stay in the database (they are simply no longer linked to a profile).
         /// </summary>
         public void DeleteProfile(Guid id)
         {
             string? avatar;
+            string? unusedCover;
 
             lock (sync)
             {
@@ -782,8 +939,13 @@ namespace osu.Game.LocalProfiles
                     data.ActiveProfileId = null;
                 save();
 
+                unusedCover = profile.CoverFile != null && !coverFilesInUse().Contains(profile.CoverFile) ? profile.CoverFile : null;
+
                 UnfinishedPlays.Remove(profile.UserId);
             }
+
+            if (unusedCover != null)
+                deleteCovers(new[] { unusedCover });
 
             if (avatar != null)
             {
@@ -1236,6 +1398,11 @@ namespace osu.Game.LocalProfiles
             public List<LocalProfile> Profiles { get; set; } = new List<LocalProfile>();
 
             /// <summary>
+            /// File names inside "patchsu-osu/covers" of the last uploaded covers (newest first), shared by every profile.
+            /// </summary>
+            public List<string> RecentCovers { get; set; } = new List<string>();
+
+            /// <summary>
             /// How many Sudden Death / Perfect Death profiles were ever created (deleted ones included), numbering the next ones.
             /// </summary>
             public int SuddenDeathProfilesCreated { get; set; }
@@ -1284,6 +1451,12 @@ namespace osu.Game.LocalProfiles
         /// File name inside "patchsu-osu/avatars", or null for the default picture.
         /// </summary>
         public string? AvatarFile { get; set; }
+
+        /// <summary>
+        /// File name inside "patchsu-osu/covers", or null for no cover.
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string? CoverFile { get; set; }
 
         public DateTimeOffset Created { get; set; }
 
@@ -1376,6 +1549,7 @@ namespace osu.Game.LocalProfiles
             Name = Name,
             Country = Country,
             AvatarFile = AvatarFile,
+            CoverFile = CoverFile,
             Created = Created,
             IncludeRelaxAutopilot = IncludeRelaxAutopilot,
             CountAllAsRanked = CountAllAsRanked,

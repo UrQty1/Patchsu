@@ -159,6 +159,15 @@ A fully local profile system with its own profile page, laid out like the websit
 - Best Performance "show more": every best score row (the first 5 and the newly added ones, in the same frame) fades in its place in
   the list (1, 2, 3 …) on the left, sliding 10 px right to left into place, while the rank badge and beatmap info slide 24 px right (`ScoreRow.ShowPlacement`, 400 ms OutQuint padding transform inside the row's cached buffer). Compact
   view (first 5) has no numbers; pages that open fully expanded (dying profile's last look) show them from the start. Recent Plays never.
+- Profile covers: the pen button in the cover's bottom-right corner (above the cover toggle, like osu!web's; tooltip "Change profile cover")
+  opens `CoverPopover`: the last 2 uploaded covers (`LocalProfileStore.MAX_RECENT_COVERS`, shared by every profile, 2-column grid, tick on the
+  current one, decoded off the update thread), "Upload image" (swaps the popover for lazer's `FileChooserPopover`) and "Remove cover" in one row (Remove only clears
+  the profile's cover; the file stays a recent cover). Uploads are centre-cropped to 4:1 and scaled down to at most 2000x500 (never up),
+  saved as JPEG (q90) in `patchsu-osu/covers/` (`LocalProfile.CoverFile`, `StoreData.RecentCovers` in `profiles.json`). Files used by no
+  profile and no longer recent are deleted (upload, pick, profile deletion). The cover is drawn by lazer's `CoverBackground`, patched to use
+  a local profile's cover (negative user ID, `LocalProfileManager.GetCoverTexture`, one shared texture per file, released once unused), so it
+  also shows on results score panels and 0006's simulation screen. No cover: vanilla's gradient. The `avatars` diagnostics switch turns covers off too.
+  The cover's collapsed / expanded state is still vanilla's `ProfileCoverExpanded`.
 - Failed / quit plays in Recent Plays open their beatmap in song select on click (there are no results or replay to open).
 - Speedrun profiles ("⋮" → New 'Speedrun' profile, "SP Profile N", numbered and reset like SD/PF ones): set one goal in the
   window that opens, a PP value (`1000`) or an estimated global rank (`#10000`). The other half is estimated as you type and

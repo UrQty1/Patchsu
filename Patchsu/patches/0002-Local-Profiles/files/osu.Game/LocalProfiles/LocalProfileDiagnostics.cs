@@ -22,7 +22,7 @@ namespace osu.Game.LocalProfiles
         {
             [@"tags"] = @"local beatmap tags (song select details row and search)",
             [@"autoswitch"] = @"profile auto-switching on beatmap changes",
-            [@"avatars"] = @"local profile pictures on leaderboards / results",
+            [@"avatars"] = @"local profile pictures and covers on leaderboards / results",
             [@"modrules"] = @"profile mod rules (enforcing, greying out mods, settings reset at play start)",
             [@"leaderboard"] = @"forcing the Local leaderboard while the network is off",
             [@"switcher-menu"] = @"the full-screen right-click menu layer around the profile switcher",

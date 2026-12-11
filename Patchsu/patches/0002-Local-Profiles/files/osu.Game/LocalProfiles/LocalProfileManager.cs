@@ -210,10 +210,33 @@ namespace osu.Game.LocalProfiles
             }
         }
 
+        /// <summary>
+        /// Textures for local profile covers (files in "patchsu-osu/covers").
+        /// </summary>
+        public LargeTextureStore CoverTextures { get; private set; } = null!;
+
+        private readonly Dictionary<string, Texture?> coverTextureCache = new Dictionary<string, Texture?>();
+
+        /// <summary>
+        /// A cover's texture, decoded once and shared like <see cref="GetAvatarTexture"/> (results screens show one per score panel).
+        /// Safe to call from background loading threads.
+        /// </summary>
+        public Texture? GetCoverTexture(string file)
+        {
+            lock (coverTextureCache)
+            {
+                if (!coverTextureCache.ContainsKey(file))
+                    coverTextureCache[file] = CoverTextures.Get(file);
+
+                return coverTextureCache[file] == null ? null : CoverTextures.Get(file);
+            }
+        }
+
         [BackgroundDependencyLoader]
         private void load(GameHost host, IRenderer renderer)
         {
             AvatarTextures = new LargeTextureStore(renderer, host.CreateTextureLoaderStore(new StorageBackedResourceStore(Store.AvatarStorage)));
+            CoverTextures = new LargeTextureStore(renderer, host.CreateTextureLoaderStore(new StorageBackedResourceStore(Store.CoverStorage)));
         }
 
         public LocalProfileManager(LocalProfileStore store)
@@ -1178,6 +1201,35 @@ namespace osu.Game.LocalProfiles
         {
             Store.SetAvatar(id, image);
             refreshScoreDisplays();
+        }
+
+        public void UploadCover(Guid id, FileInfo image)
+        {
+            Store.UploadCover(id, image);
+            releaseUnusedCoverTextures();
+        }
+
+        public void SetCover(Guid id, string? file)
+        {
+            Store.SetCover(id, file);
+            releaseUnusedCoverTextures();
+        }
+
+        /// <summary>
+        /// Covers are big: the cache lets go of deleted ones (drawables still showing them keep their own reference).
+        /// </summary>
+        private void releaseUnusedCoverTextures()
+        {
+            var inUse = Store.GetCoverFilesInUse();
+
+            lock (coverTextureCache)
+            {
+                foreach (string file in coverTextureCache.Keys.Where(f => !inUse.Contains(f)).ToArray())
+                {
+                    coverTextureCache[file]?.Dispose();
+                    coverTextureCache.Remove(file);
+                }
+            }
         }
 
         /// <summary>

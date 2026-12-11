@@ -1755,6 +1755,48 @@ index 623b78b8bf..e0c1dc231d 100644
              modsAtGameplayStart = Mods.Value.Select(m => m.DeepClone()).ToArray();
  
              // Ctrl+Enter should start map with autoplay enabled.
+diff --git a/osu.Game/Users/CoverBackground.cs b/osu.Game/Users/CoverBackground.cs
+index a3fdaee936..d38baf9871 100644
+--- a/osu.Game/Users/CoverBackground.cs
++++ b/osu.Game/Users/CoverBackground.cs
+@@ -9,6 +9,7 @@
+ using osu.Framework.Graphics.Containers;
+ using osu.Framework.Graphics.Shapes;
+ using osu.Framework.Graphics.Sprites;
++using osu.Framework.Graphics.Textures;
+ using osu.Game.Graphics;
+ using osuTK.Graphics;
+ 
+@@ -49,10 +50,28 @@ public Cover(IHasCover? cover)
+                 RelativeSizeAxes = Axes.Both;
+             }
+ 
++            [Resolved(canBeNull: true)]
++            private osu.Game.LocalProfiles.LocalProfileManager? localProfiles { get; set; }
++
+             [BackgroundDependencyLoader]
+             private void load(OnlineAssetCachingStore textures)
+             {
+-                if (cover?.CoverUrl == null)
++                // Patchsu: local profiles (negative IDs) show their own cover, wherever a cover is drawn (profile, results...).
++                if (cover is IUser user && localProfiles != null && !osu.Game.LocalProfiles.LocalProfileDiagnostics.IsDisabled(@"avatars")
++                    && user.OnlineID <= osu.Game.LocalProfiles.LocalProfilePolicy.LOCAL_PROFILE_ID_CEILING
++                    && localProfiles.Store.GetCoverFile(user.OnlineID) is string file
++                    && localProfiles.GetCoverTexture(file) is Texture localCover)
++                {
++                    InternalChild = new Sprite
++                    {
++                        RelativeSizeAxes = Axes.Both,
++                        Texture = localCover,
++                        FillMode = FillMode.Fill,
++                        Anchor = Anchor.Centre,
++                        Origin = Anchor.Centre
++                    };
++                }
++                else if (cover?.CoverUrl == null)
+                 {
+                     InternalChild = new Box
+                     {
 diff --git a/osu.Game/Users/Drawables/DrawableAvatar.cs b/osu.Game/Users/Drawables/DrawableAvatar.cs
 index 137bff6af2..ac09b9bffd 100644
 --- a/osu.Game/Users/Drawables/DrawableAvatar.cs
