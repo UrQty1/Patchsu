@@ -50,11 +50,12 @@ jobs:
     needs: meta
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.24'
+          cache-dependency-path: Patchsu-CLI/go.sum
 
       - name: Run Patchsu-CLI tests
         working-directory: Patchsu-CLI
@@ -70,7 +71,7 @@ jobs:
             --tag "${{ needs.meta.outputs.tag }}" \
             --out release-assets
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: cli-and-patches
           path: release-assets/*
@@ -79,11 +80,11 @@ jobs:
     needs: meta
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: true
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -133,7 +134,7 @@ jobs:
           bash Patchsu/packaging/make_appimage.sh out/linux-x64 release-assets/Patchsu-linux-x64.AppImage assets/logo.png x86_64 "$PWD/tools/appimagetool"
           (cd out/linux-x64 && zip -qr -9 "$GITHUB_WORKSPACE/release-assets/Patchsu-linux-x64.zip" .)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: game-linux-x64
           path: release-assets/*
@@ -142,19 +143,20 @@ jobs:
     needs: meta
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: true
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version: '1.24'
+          cache-dependency-path: Patchsu-CLI/go.sum
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 
@@ -209,7 +211,7 @@ jobs:
           PY
           python Patchsu/packaging/make_win_sfx.py release-assets/Patchsu-win-x64.zip release-assets/Patchsu-win-x64.exe --arch amd64
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: game-win-x64
           path: release-assets/*
@@ -222,11 +224,11 @@ jobs:
       matrix:
         rid: [osx-arm64, osx-x64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: true
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -277,7 +279,7 @@ jobs:
             --logo assets/logo.png \
             --version "${{ needs.meta.outputs.version }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: game-${{ matrix.rid }}
           path: release-assets/*
@@ -286,13 +288,13 @@ jobs:
     needs: [meta, cli, game-linux, game-windows, game-macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: all-assets
           merge-multiple: true
 
       - name: Create GitHub Release and attach all binaries
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.meta.outputs.tag }}
           name: Patchsu ${{ needs.meta.outputs.tag }}
