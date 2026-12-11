@@ -269,45 +269,6 @@ index f48d04dc9e..79c3dc7b96 100644
                      applySliderState(slider);
                      break;
              }
-diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs b/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
-index 7b43886057..e89504144c 100644
---- a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
-+++ b/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
-@@ -25,9 +25,13 @@ public abstract partial class PlaySliderBody : SnakingSliderBody
- 
-         private readonly Bindable<bool> configSnakingOut = new Bindable<bool>();
- 
-+        private ISkinSource skin = null!;
-+
-         [BackgroundDependencyLoader]
-         private void load(ISkinSource skin, DrawableHitObject drawableObject)
-         {
-+            this.skin = skin;
-+
-             var drawableSlider = (DrawableSlider)drawableObject;
- 
-             ScaleBindable = drawableSlider.ScaleBindable.GetBoundCopy();
-@@ -47,6 +51,20 @@ private void load(ISkinSource skin, DrawableHitObject drawableObject)
-             BorderColour = GetBorderColour(skin);
-         }
- 
-+        /// <summary>
-+        /// Patchsu: puts back the skin's body and border colours, after a mod changed them directly (Traceable switched off in a replay).
-+        /// </summary>
-+        public void RestoreDefaultColours()
-+        {
-+            BorderColour = GetBorderColour(skin);
-+
-+            // re-run every accent colour handler (some skins also derive the border colour from it).
-+            if (AccentColourBindable is Bindable<Color4> accentColour)
-+                accentColour.TriggerChange();
-+            else
-+                AccentColour = GetBodyAccentColour(skin, AccentColourBindable.Value);
-+        }
-+
-         protected virtual Color4 GetBorderColour(ISkinSource skin) => Color4.White;
- 
-         protected virtual Color4 GetBodyAccentColour(ISkinSource skin, Color4 hitObjectAccentColour) => hitObjectAccentColour;
 diff --git a/osu.Game/Rulesets/Mods/ModFlashlight.cs b/osu.Game/Rulesets/Mods/ModFlashlight.cs
 index bebeedbd55..9e5865fe60 100644
 --- a/osu.Game/Rulesets/Mods/ModFlashlight.cs

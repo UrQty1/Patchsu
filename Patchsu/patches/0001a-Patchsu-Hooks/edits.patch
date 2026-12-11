@@ -41,6 +41,45 @@ index 5b37417499..60e4d3f27c 100644
                      };
  
                  case ModType.System:
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs b/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
+index 7b43886057..785b671257 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
+@@ -25,9 +25,13 @@ public abstract partial class PlaySliderBody : SnakingSliderBody
+ 
+         private readonly Bindable<bool> configSnakingOut = new Bindable<bool>();
+ 
++        private ISkinSource skin = null!;
++
+         [BackgroundDependencyLoader]
+         private void load(ISkinSource skin, DrawableHitObject drawableObject)
+         {
++            this.skin = skin;
++
+             var drawableSlider = (DrawableSlider)drawableObject;
+ 
+             ScaleBindable = drawableSlider.ScaleBindable.GetBoundCopy();
+@@ -47,6 +51,20 @@ private void load(ISkinSource skin, DrawableHitObject drawableObject)
+             BorderColour = GetBorderColour(skin);
+         }
+ 
++        /// <summary>
++        /// Patchsu: puts back the skin's body and border colours after a mod changed them directly (Traceable switched off in a replay or outside a map gimmick section).
++        /// </summary>
++        public void RestoreDefaultColours()
++        {
++            BorderColour = GetBorderColour(skin);
++
++            // re-run every accent colour handler (some skins also derive the border colour from it).
++            if (AccentColourBindable is Bindable<Color4> accentColour)
++                accentColour.TriggerChange();
++            else
++                AccentColour = GetBodyAccentColour(skin, AccentColourBindable.Value);
++        }
++
+         protected virtual Color4 GetBorderColour(ISkinSource skin) => Color4.White;
+ 
+         protected virtual Color4 GetBodyAccentColour(ISkinSource skin, Color4 hitObjectAccentColour) => hitObjectAccentColour;
 diff --git a/osu.Game/Beatmaps/BeatmapConverter.cs b/osu.Game/Beatmaps/BeatmapConverter.cs
 index a0907e22cf..2857e731ba 100644
 --- a/osu.Game/Beatmaps/BeatmapConverter.cs

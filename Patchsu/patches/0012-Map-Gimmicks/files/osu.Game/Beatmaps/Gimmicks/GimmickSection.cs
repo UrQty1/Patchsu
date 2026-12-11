@@ -1,0 +1,328 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using osu.Game.Beatmaps.Formats;
+using osu.Game.Rulesets.Scoring;
+
+namespace osu.Game.Beatmaps.Gimmicks
+{
+    /// <summary>
+    /// Patchsu (0012): a time range of a beatmap that forces mods, difficulty or HP / fail rules on the player.
+    /// Stored in the .osu file's <c>[Gimmicks]</c> section as <c>Id,StartTime,EndTime,Key=Value|Flag|...</c>.
+    /// Percents are of full HP / accuracy (0-100), unset numbers are NaN.
+    /// </summary>
+    public class GimmickSection
+    {
+        public int Id { get; set; }
+        public double StartTime { get; set; }
+
+        /// <summary>
+        /// The end time, or -1 for the end of the beatmap.
+        /// </summary>
+        public double EndTime { get; set; } = -1;
+
+        public string Name { get; set; } = string.Empty;
+
+        public bool ForceHidden { get; set; }
+
+        /// <summary>
+        /// Hidden with "Only fade approach circles".
+        /// </summary>
+        public bool HideApproachCircles { get; set; }
+
+        public bool ForceTraceable { get; set; }
+        public bool ForceHardRock { get; set; }
+        public bool ForceFlashlight { get; set; }
+        public bool ForceSingleTap { get; set; }
+        public bool ForceAlternate { get; set; }
+
+        /// <summary>
+        /// Players who already selected a mod this section forces get it removed here instead.
+        /// </summary>
+        public bool RemoveSelectedMods { get; set; }
+
+        /// <summary>
+        /// The forced flashlight's size multiplier.
+        /// </summary>
+        public float FlashlightSize { get; set; } = float.NaN;
+
+        /// <summary>
+        /// The forced flashlight fades in over the whole section.
+        /// </summary>
+        public bool FlashlightFadeIn { get; set; }
+
+        public float CircleSize { get; set; } = float.NaN;
+        public float ApproachRate { get; set; } = float.NaN;
+        public float OverallDifficulty { get; set; } = float.NaN;
+        public float SliderTickRate { get; set; } = float.NaN;
+
+        /// <summary>
+        /// Difficulty and flashlight size go from the values before the section to the section's over its duration.
+        /// </summary>
+        public bool Gradual { get; set; }
+
+        public bool EnableHP { get; set; }
+
+        // changes in percent of full HP, positive gives HP.
+        public float HP300 { get; set; } = float.NaN;
+        public float HP100 { get; set; } = float.NaN;
+        public float HP50 { get; set; } = float.NaN;
+        public float HPMiss { get; set; } = float.NaN;
+
+        /// <summary>
+        /// The HP change on hits off by more than <see cref="OffBeatWindow"/> milliseconds, on top of the hit's own.
+        /// </summary>
+        public float OffBeatHP { get; set; } = float.NaN;
+
+        public float OffBeatWindow { get; set; } = float.NaN;
+
+        public float HPStart { get; set; } = float.NaN;
+        public float HPCap { get; set; } = float.NaN;
+        public bool NoDrain { get; set; }
+        public SliderRouting HPSliders;
+
+        public bool NoMiss { get; set; }
+
+        /// <summary>
+        /// Fails on a missed slider tick, repeat or end.
+        /// </summary>
+        public bool NoSliderBreak { get; set; }
+
+        public bool EnableAccuracy { get; set; }
+
+        /// <summary>
+        /// The accuracy the section's notes have to be played with.
+        /// </summary>
+        public float SectionAccuracy { get; set; } = float.NaN;
+
+        /// <summary>
+        /// The accuracy the whole play so far has to have when the section ends.
+        /// </summary>
+        public float PlayAccuracy { get; set; } = float.NaN;
+
+        public bool EnableCountLimits { get; set; }
+        public CountLimit Max300s;
+        public CountLimit Max100s;
+        public CountLimit Max50s;
+        public CountLimit MaxMisses;
+        public SliderRouting CountSliders;
+
+        public bool Contains(double time) => time >= StartTime && (EndTime < 0 || time <= EndTime);
+
+        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate;
+
+        public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(SliderTickRate);
+
+        public bool HasHealthRules => EnableHP || NoMiss || NoSliderBreak || EnableAccuracy || EnableCountLimits;
+
+        #region .osu format
+
+        /// <summary>
+        /// Whether <paramref name="time"/> is in the range lazer parses .osu times in.
+        /// </summary>
+        public static bool IsValidTime(double time) => Math.Abs(time) <= Parsing.MAX_PARSE_VALUE;
+
+        public static GimmickSection? Parse(string line)
+        {
+            string[] split = line.Split(',', 4);
+
+            if (split.Length < 3
+                || !int.TryParse(split[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)
+                || !double.TryParse(split[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double startTime)
+                || !double.TryParse(split[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double endTime)
+                || !IsValidTime(startTime) || !IsValidTime(endTime))
+                return null;
+
+            var section = new GimmickSection { Id = id, StartTime = startTime, EndTime = endTime < 0 ? -1 : endTime };
+
+            if (split.Length < 4)
+                return section;
+
+            foreach (string pair in split[3].Split('|', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int separator = pair.IndexOf('=');
+                string key = separator < 0 ? pair : pair[..separator];
+
+                // unknown keys (newer versions) are dropped.
+                foreach (var field in fields)
+                {
+                    if (field.Key == key)
+                        field.Set(section, separator < 0 ? null : pair[(separator + 1)..]);
+                }
+            }
+
+            return section;
+        }
+
+        public string ToLegacyString()
+        {
+            var line = new StringBuilder(FormattableString.Invariant($"{Id},{StartTime},{EndTime},"));
+            bool first = true;
+
+            foreach (var field in fields)
+            {
+                if (field.Get(this) is string value)
+                    append(field.Key, value);
+            }
+
+            return line.ToString();
+
+            void append(string key, string value)
+            {
+                if (!first)
+                    line.Append('|');
+
+                line.Append(key);
+                if (value.Length > 0)
+                    line.Append('=').Append(value);
+
+                first = false;
+            }
+        }
+
+        /// <summary>
+        /// Removes characters a name can't have in the .osu format.
+        /// </summary>
+        public static string SanitiseName(string name) => new string(name.Where(c => c is not ('|' or '\r' or '\n')).ToArray()).Replace("//", "/").Trim();
+
+        // Get returns null to skip a key, "" to write it without a value (flags). Set gets null for keys without a value.
+        private static readonly (string Key, Func<GimmickSection, string?> Get, Action<GimmickSection, string?> Set)[] fields =
+        {
+            ("Name", s => s.Name.Length > 0 ? SanitiseName(s.Name) : null, (s, v) => s.Name = v ?? string.Empty),
+            flag("HD", s => s.ForceHidden, (s, v) => s.ForceHidden = v),
+            flag("NoApproach", s => s.HideApproachCircles, (s, v) => s.HideApproachCircles = v),
+            flag("TC", s => s.ForceTraceable, (s, v) => s.ForceTraceable = v),
+            flag("HR", s => s.ForceHardRock, (s, v) => s.ForceHardRock = v),
+            flag("FL", s => s.ForceFlashlight, (s, v) => s.ForceFlashlight = v),
+            flag("SG", s => s.ForceSingleTap, (s, v) => s.ForceSingleTap = v),
+            flag("AL", s => s.ForceAlternate, (s, v) => s.ForceAlternate = v),
+            flag("Invert", s => s.RemoveSelectedMods, (s, v) => s.RemoveSelectedMods = v),
+            number("FLSize", s => s.FlashlightSize, (s, v) => s.FlashlightSize = v),
+            flag("FLFadeIn", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v),
+            number("CS", s => s.CircleSize, (s, v) => s.CircleSize = v),
+            number("AR", s => s.ApproachRate, (s, v) => s.ApproachRate = v),
+            number("OD", s => s.OverallDifficulty, (s, v) => s.OverallDifficulty = v),
+            number("TickRate", s => s.SliderTickRate, (s, v) => s.SliderTickRate = v),
+            flag("Gradual", s => s.Gradual, (s, v) => s.Gradual = v),
+            flag("HP", s => s.EnableHP, (s, v) => s.EnableHP = v),
+            number("HP300", s => s.HP300, (s, v) => s.HP300 = v),
+            number("HP100", s => s.HP100, (s, v) => s.HP100 = v),
+            number("HP50", s => s.HP50, (s, v) => s.HP50 = v),
+            number("HPMiss", s => s.HPMiss, (s, v) => s.HPMiss = v),
+            number("HPOffBeat", s => s.OffBeatHP, (s, v) => s.OffBeatHP = v),
+            number("OffBeatWindow", s => s.OffBeatWindow, (s, v) => s.OffBeatWindow = v),
+            number("HPStart", s => s.HPStart, (s, v) => s.HPStart = v),
+            number("HPCap", s => s.HPCap, (s, v) => s.HPCap = v),
+            flag("NoDrain", s => s.NoDrain, (s, v) => s.NoDrain = v),
+            ("HPSliders", s => s.HPSliders.ToString(), (s, v) => s.HPSliders = SliderRouting.Parse(v)),
+            flag("NoMiss", s => s.NoMiss, (s, v) => s.NoMiss = v),
+            flag("NoSliderBreak", s => s.NoSliderBreak, (s, v) => s.NoSliderBreak = v),
+            flag("Acc", s => s.EnableAccuracy, (s, v) => s.EnableAccuracy = v),
+            number("SectionAcc", s => s.SectionAccuracy, (s, v) => s.SectionAccuracy = v),
+            number("PlayAcc", s => s.PlayAccuracy, (s, v) => s.PlayAccuracy = v),
+            flag("Limits", s => s.EnableCountLimits, (s, v) => s.EnableCountLimits = v),
+            limit("Max300", s => s.Max300s, (s, v) => s.Max300s = v),
+            limit("Max100", s => s.Max100s, (s, v) => s.Max100s = v),
+            limit("Max50", s => s.Max50s, (s, v) => s.Max50s = v),
+            limit("MaxMiss", s => s.MaxMisses, (s, v) => s.MaxMisses = v),
+            ("LimitSliders", s => s.CountSliders.ToString(), (s, v) => s.CountSliders = SliderRouting.Parse(v)),
+        };
+
+        private static (string, Func<GimmickSection, string?>, Action<GimmickSection, string?>) flag(string key, Func<GimmickSection, bool> get, Action<GimmickSection, bool> set)
+            => (key, s => get(s) ? string.Empty : null, (s, v) => set(s, v == null || v == "1"));
+
+        private static (string, Func<GimmickSection, string?>, Action<GimmickSection, string?>) number(string key, Func<GimmickSection, float> get, Action<GimmickSection, float> set)
+            => (key, s => float.IsNaN(get(s)) ? null : get(s).ToString(CultureInfo.InvariantCulture), (s, v) => set(s, ParseNumber(v)));
+
+        private static (string, Func<GimmickSection, string?>, Action<GimmickSection, string?>) limit(string key, Func<GimmickSection, CountLimit> get, Action<GimmickSection, CountLimit> set)
+            => (key, s => get(s).ToString(), (s, v) => set(s, CountLimit.Parse(v)));
+
+        /// <summary>
+        /// Parses a finite number with "." as the decimal separator, or returns NaN.
+        /// </summary>
+        public static float ParseNumber(string? text)
+            => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value) ? value : float.NaN;
+
+        #endregion
+    }
+
+    /// <summary>
+    /// A section's limit of a judgement: a count, or a percent of the section's notes. Unset by default.
+    /// </summary>
+    public struct CountLimit
+    {
+        public float? Value;
+        public bool IsPercent;
+
+        public CountLimit(float value, bool isPercent)
+        {
+            // NaN and negative (hand-edited files) are no limit.
+            Value = value >= 0 ? value : null;
+            IsPercent = isPercent;
+        }
+
+        public bool IsExceededBy(int count, int notes) => Value is float value && count > (IsPercent ? value / 100 * notes : value);
+
+        public static CountLimit Parse(string? text)
+        {
+            text = text?.Trim() ?? string.Empty;
+            bool percent = text.EndsWith('%');
+            float value = GimmickSection.ParseNumber(percent ? text[..^1] : text);
+            return new CountLimit(percent ? value : MathF.Floor(value), percent);
+        }
+
+        public override string? ToString()
+        {
+            if (Value is not float value)
+                return null;
+
+            return value.ToString(CultureInfo.InvariantCulture) + (IsPercent ? "%" : string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// What slider ticks, repeats and ends count as for a section's HP values or count limits.
+    /// </summary>
+    public struct SliderRouting
+    {
+        /// <summary>
+        /// <see cref="HitResult.Great"/>, <see cref="HitResult.Ok"/>, <see cref="HitResult.Meh"/>, or <see cref="HitResult.None"/> for nothing.
+        /// </summary>
+        public HitResult Hits;
+
+        /// <summary>
+        /// Missed ones count as misses.
+        /// </summary>
+        public bool Misses;
+
+        public static SliderRouting Parse(string? text) => new SliderRouting
+        {
+            Hits = text?.TrimEnd('m') switch
+            {
+                "300" => HitResult.Great,
+                "100" => HitResult.Ok,
+                "50" => HitResult.Meh,
+                _ => HitResult.None
+            },
+            Misses = text?.EndsWith('m') == true,
+        };
+
+        // e.g. "100m": hits count as 100s, misses as misses.
+        public override string? ToString()
+        {
+            string hits = Hits switch
+            {
+                HitResult.Great => "300",
+                HitResult.Ok => "100",
+                HitResult.Meh => "50",
+                _ => string.Empty
+            };
+
+            return hits.Length == 0 && !Misses ? null : hits + (Misses ? "m" : string.Empty);
+        }
+    }
+}

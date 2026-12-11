@@ -35,6 +35,7 @@ Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods 
 | 0009 | No Fail disable | 0002 | |
 | 0010 | Collection folders | 0001a | |
 | 0011 | Practice mode | 0001a | osu!std section looping, live preview, map creation on based setting with .osz, isolated Practice scores with custom score system |
+| 0012 | Map gimmicks | 0001a | osu!std editor sections forcing HD/HR/FL and custom HP / fail rules, DeltaLazer `.osu` format |
 | 0500 | Ritsu mods | 0001a | mods ported from Ritsu custom client |
 | 0501 | Random V2 | 0001a | standalone RandomV2 mod (`0.7x` multiplier), Modosu-derived parts are GPL-3.0 |
 | 0502 | McOsu mods | 0001a | osu! ruleset only |
@@ -475,6 +476,40 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   "SECTION"/"TOTAL" labels, Wireframe opacity + Show label settings). In gameplay without Practice the content is hidden (alpha 0) and
   `Update()` does nothing; shown with zeros outside gameplay, in the skin editor's list (resolves `SkinEditor`) and while `SkinEditorOverlay`
   is open. Groups sort by name, so "Practice" comes after 0004's "Pause reduction patch" (0004's test no longer requires being last).
+
+## 0012 · Map gimmicks
+
+Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! ruleset only, applies alone and with the full stack):
+
+- **Data** (`osu.Game/Beatmaps/Gimmicks/`): `BeatmapGimmicks` (`IBeatmap.Gimmicks`, null when the map has none; sections sorted by start,
+  `IndexAt`/`SectionAt` binary search that also handles overlaps, `GetPeriods(predicate)` merged time ranges) and `GimmickSection`
+  (`EndTime = -1` = map end, force HD/HR/FL, `RemoveSelectedMods`, HP rules, No miss, accuracy requirement, max 300/100/50/miss counts,
+  slider routing structs). Stored in DeltaLazer's `[BeatmapSectionGimmicks]` (`id,start,end,Key=Value|…`); unknown keys are kept in
+  `OtherValues` and `[BeatmapHitObjectGimmicks]` lines are written back unchanged (`HitObjectLines`, not used yet). `RemoveSelectedMods`
+  is our own key. `BeatmapConverter` copies `Gimmicks`, `EditorBeatmap` passes it through to the playable beatmap.
+- **Mods**: `Ruleset.ApplyGimmickMods(beatmap, mods)` (osu!: `OsuGimmickMods.Apply`) is used only by `Player` for `GetPlayableBeatmap`,
+  `CreateDrawableRulesetWith` and the `IApplicableToHealthProcessor` loop, and by `DifficultyCalculator.preProcess` for the beatmap build.
+  Scores, HUD, `GameplayState.Mods` keep the selected mods. A section forces a mod on players without it, or removes it from players who
+  have it when `RemoveSelectedMods` is on. Selected HD/FL instances are changed in place (`OsuModHidden.ActiveAt`,
+  `ModFlashlight.ActivePeriods`) so Classic / 0005 replay toggles keep working; forced ones are new instances (forced FL has fixed size).
+  Hard Rock is `OsuModSectionHardRock` (System mod `SHR`): flips affected objects and re-applies defaults with HR CS/AR/OD (or without HR
+  for removal) before post-processing, and gives HR miss HP via `OsuHealthProcessor.DrainRateAt`.
+- **Flashlight** fades in/out with absolute-time transforms (200 ms) on the flashlight drawable, no per-frame work, seek safe.
+- **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`); forced FL gives no FL difficulty (stays the selected mods').
+- **HP / fail rules**: `OsuRuleset.CreateHealthProcessor` is always `OsuGimmickHealthProcessor` (does nothing extra without HP rules).
+  Delta semantics: positive HP values drain unless Reverse HP; HP start / cap folded into the increase so rewinding restores health; skipped
+  while simulating; No drain through `DrainingHealthProcessor.GetNoDrainPeriods`. Fail rules use `FailConditions` (No miss, count limits,
+  accuracy checked when the section's last judgement is in), so No Fail skips them like any fail. Gameplay shows nothing about sections.
+- **Editor** (`GimmickSectionToolboxGroup`, last group of the osu! right toolbox): section dropdown, Add here / Remove, name, start/end
+  (+ "at current time"), force toggles, "Remove them if selected", HP rules / accuracy / count limit groups. Every edit is one undo step
+  (`BeginChange`/`EndChange` + `EditorBeatmap.NotifyGimmicksChanged()`); undo/redo re-reads the section text in
+  `LegacyEditorBeatmapPatcher` only when it changed. `EditorBeatmap.SelectedGimmickSection` is shared by the toolbox and the timelines.
+- **Timelines**: `TimelineGimmickSectionDisplay` / `TimelineGimmickSection` in the compose timeline (like `TimelineBreakDisplay`: only
+  visible sections, low-alpha pink box, drag handles for start/end snapped, click selects and still lets hit object clicks through, no
+  context menu so right-clicking objects inside a section keeps working), `GimmickSectionPart` in the summary timeline (thin pink bar above kiai).
+- Tests: `tests/MapGimmicksTest.cs` (format round trip, lookup/periods, forced/removed mods, HR flip + CS/AR, HD fade, star rating, No miss,
+  count limit + rewind, accuracy, HP values, undo patcher). Test beatmaps built from `HitCircle`s share objects between
+  `GetPlayableBeatmap` calls, so each build uses a new beatmap.
 
 ## 0500 · Ritsu mods
 

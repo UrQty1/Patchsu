@@ -1,0 +1,293 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Gimmicks;
+using osu.Game.Rulesets.Mods;
+
+namespace osu.Game.Rulesets.Osu.Mods
+{
+    /// <summary>
+    /// Patchsu (0012): turns a beatmap's gimmick sections into the mods gameplay and the star rating build the beatmap with.
+    /// A section forces mods on players who didn't select them, or removes them from players who did (<see cref="GimmickSection.RemoveSelectedMods"/>).
+    /// Every section containing an object applies. A forced mod wins over a selected one it can't be combined with (Hidden / Traceable, Single tap / Alternate),
+    /// but isn't forced at all when another selected mod can't be combined with it (Hard Rock with Easy, input mods with Autoplay...).
+    /// Selected mods stay what scores are saved with.
+    /// </summary>
+    public static class OsuGimmickMods
+    {
+        public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
+        {
+            var gimmicks = beatmap.Gimmicks;
+
+            if (gimmicks == null || !gimmicks.Sections.Any(s => s.ForcesMods || s.ChangesDifficulty))
+                return mods;
+
+            var added = new List<Mod>();
+            double mapEnd = beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0;
+
+            applyVisibility(gimmicks, mods, added);
+            applyFlashlight(gimmicks, mods, added, mapEnd);
+            applyInput(gimmicks, mods, added);
+
+            bool hardRock = mods.Any(m => m is OsuModHardRock);
+            Func<double, bool>? hardRockChangedAt = null;
+
+            if (gimmicks.Sections.Any(s => s.ForceHardRock && (!hardRock || s.RemoveSelectedMods)) && (hardRock || canForce(new OsuModHardRock(), mods)))
+                hardRockChangedAt = t => (levelWith(forcedAt(gimmicks, t, s => s.ForceHardRock ? 1 : 0, hardRock), hardRock ? 1 : 0) > 0) != hardRock;
+
+            if (hardRockChangedAt != null || gimmicks.Sections.Any(s => s.ChangesDifficulty))
+                added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd));
+
+            return added.Count == 0 ? mods : mods.Concat(added).ToArray();
+        }
+
+        /// <summary>
+        /// Whether each object counts as played with Hidden for the reading difficulty, or null to use the selected mods.
+        /// </summary>
+        public static Func<double, bool>? HiddenAt(IBeatmap beatmap, Mod[] mods)
+        {
+            if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks || !gimmicks.Sections.Any(changesVisibility))
+                return null;
+
+            var hiddenAt = visibilityAt(gimmicks, mods).hidden;
+            return t => hiddenAt(t) == hidden_full;
+        }
+
+        private const int hidden_approach_circles = 1;
+        private const int hidden_full = 2;
+
+        private static bool changesVisibility(GimmickSection s) => s.ForceHidden || s.HideApproachCircles || s.ForceTraceable;
+
+        private static void applyVisibility(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added)
+        {
+            if (!gimmicks.Sections.Any(changesVisibility))
+                return;
+
+            var (hiddenAt, traceableAt) = visibilityAt(gimmicks, mods);
+
+            // one Hidden per level, the selected one keeps its own.
+            var selectedHidden = mods.OfType<OsuModHidden>().FirstOrDefault();
+
+            foreach (int level in new[] { hidden_approach_circles, hidden_full })
+            {
+                var hidden = selectedHidden?.OnlyFadeApproachCircles.Value == (level == hidden_approach_circles) ? selectedHidden : null;
+                Func<double, bool> activeAt = t => hiddenAt(t) == level;
+
+                if (hidden != null)
+                    hidden.ActiveAt = activeAt;
+                else if (occurs(gimmicks, activeAt))
+                {
+                    hidden = new OsuModHidden { ActiveAt = activeAt };
+                    hidden.OnlyFadeApproachCircles.Value = level == hidden_approach_circles;
+                    added.Add(hidden);
+                }
+            }
+
+            var traceable = mods.OfType<OsuModTraceable>().FirstOrDefault();
+
+            if (traceable != null)
+                traceable.ActiveAt = traceableAt;
+            else if (occurs(gimmicks, traceableAt))
+                added.Add(new OsuModTraceable { ActiveAt = traceableAt });
+        }
+
+        /// <summary>
+        /// The Hidden level (0, <see cref="hidden_approach_circles"/>, <see cref="hidden_full"/>) and whether Traceable applies at each time.
+        /// The two can't both apply: a forced one wins over a selected one, forced Hidden over forced Traceable.
+        /// </summary>
+        private static (Func<double, int> hidden, Func<double, bool> traceable) visibilityAt(BeatmapGimmicks gimmicks, Mod[] mods)
+        {
+            var selectedHidden = mods.OfType<OsuModHidden>().FirstOrDefault();
+            int hiddenSelected = selectedHidden == null ? 0 : selectedHidden.OnlyFadeApproachCircles.Value ? hidden_approach_circles : hidden_full;
+            bool traceableSelected = mods.Any(m => m is OsuModTraceable);
+
+            bool forcesHidden = selectedHidden != null || canForce(new OsuModHidden(), mods);
+            bool forcesTraceable = traceableSelected || canForce(new OsuModTraceable(), mods);
+
+            Func<GimmickSection, int> hiddenLevel = s => !forcesHidden ? 0 : s.ForceHidden ? hidden_full : s.HideApproachCircles ? hidden_approach_circles : 0;
+            Func<GimmickSection, int> traceableLevel = s => forcesTraceable && s.ForceTraceable ? 1 : 0;
+
+            return (hidden, traceable);
+
+            int hidden(double t)
+            {
+                int forced = forcedAt(gimmicks, t, hiddenLevel, selectedHidden != null);
+                int level = levelWith(forced, hiddenSelected);
+
+                // forced Traceable over selected Hidden.
+                return level > 0 && forced <= 0 && forcedAt(gimmicks, t, traceableLevel, traceableSelected) > 0 ? 0 : level;
+            }
+
+            bool traceable(double t)
+            {
+                if (levelWith(forcedAt(gimmicks, t, traceableLevel, traceableSelected), traceableSelected ? 1 : 0) == 0)
+                    return false;
+
+                // forced Hidden over Traceable.
+                return forcedAt(gimmicks, t, hiddenLevel, selectedHidden != null) <= 0;
+            }
+        }
+
+        private static void applyFlashlight(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added, double mapEnd)
+        {
+            var selected = mods.OfType<OsuModFlashlight>().FirstOrDefault();
+
+            if (!gimmicks.Sections.Any(s => s.ForceFlashlight && (selected == null ? canForce(new OsuModFlashlight(), mods) : s.RemoveSelectedMods)))
+                return;
+
+            var periods = gimmicks.GetPeriods(t => levelWith(forcedAt(gimmicks, t, s => s.ForceFlashlight ? 1 : 0, selected != null), selected != null ? 1 : 0) > 0);
+
+            // the selected flashlight keeps its size and fades.
+            if (selected != null)
+            {
+                selected.ActivePeriods = periods.Select(p => (p, 0.0)).ToList();
+                return;
+            }
+
+            var forced = new OsuModFlashlight
+            {
+                // fading in over the section starting the period.
+                ActivePeriods = periods.Select(p => (p, gimmicks.Sections.FirstOrDefault(s => s.ForceFlashlight && s.FlashlightFadeIn && s.StartTime == p.Start) is GimmickSection fading
+                                                     ? Math.Max((fading.EndTime < 0 ? mapEnd : fading.EndTime) - fading.StartTime, 0)
+                                                     : 0)).ToList(),
+                SizeChanges = sizeChanges(gimmicks, mapEnd),
+            };
+
+            // combo isn't passed to mods that aren't selected.
+            forced.ComboBasedSize.Value = false;
+            added.Add(forced);
+        }
+
+        /// <summary>
+        /// The forced flashlight's size multiplier over time (<see cref="ModFlashlight.SizeChanges"/>), or null if no section sets it.
+        /// </summary>
+        private static List<(double, float, double)>? sizeChanges(BeatmapGimmicks gimmicks, double mapEnd)
+        {
+            if (!gimmicks.Sections.Any(s => s.ForceFlashlight && !float.IsNaN(s.FlashlightSize)))
+                return null;
+
+            var changes = new List<(double, float, double)>();
+            float current = 1;
+
+            foreach (var (start, end) in gimmicks.GetIntervals())
+            {
+                if (start == double.MinValue)
+                    continue;
+
+                double probe = BeatmapGimmicks.Probe(start, end);
+                double rampEnd = end == double.MaxValue ? Math.Max(start, mapEnd) : end;
+                float from = sizeAt(start);
+                float to = sizeAt(rampEnd);
+
+                // gradual sections go over the whole interval (from where the last one left off), steps take as long as the flashlight's fade.
+                if (to != from)
+                {
+                    if (from != current)
+                        changes.Add((start, from, 0));
+                    changes.Add((start, to, rampEnd - start));
+                }
+                else if (from != current)
+                    changes.Add((start, from, 200));
+
+                current = to;
+
+                float sizeAt(double t) => Math.Clamp(gimmicks.ValueAt(s => s.ForceFlashlight ? s.FlashlightSize : float.NaN, t, 1, mapEnd, probe), 0.1f, 4);
+            }
+
+            return changes;
+        }
+
+        private static void applyInput(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added)
+        {
+            var selected = mods.OfType<InputBlockingMod>().FirstOrDefault();
+            int selectedLevel = level(selected);
+
+            if (selected == null && !canForce(new OsuModAlternate(), mods))
+                return;
+
+            if (!gimmicks.Sections.Any(s => inputLevel(s) > 0 && (selected == null || s.RemoveSelectedMods || inputLevel(s) != selectedLevel)))
+                return;
+
+            // forced Single tap / Alternate replace each other and a selected one.
+            Func<double, int> levelAt = t =>
+            {
+                int forced = forcedAt(gimmicks, t, inputLevel, selected != null, selectedLevel);
+                return forced < 0 ? 0 : forced > 0 ? forced : selectedLevel;
+            };
+
+            if (selected != null)
+                selected.ActivePeriods = gimmicks.GetPeriods(t => levelAt(t) == selectedLevel);
+
+            foreach (InputBlockingMod mod in new InputBlockingMod[] { new OsuModSingleTap(), new OsuModAlternate() })
+            {
+                int modLevel = level(mod);
+                if (modLevel == selectedLevel)
+                    continue;
+
+                var periods = gimmicks.GetPeriods(t => levelAt(t) == modLevel);
+
+                if (periods.Count > 0)
+                {
+                    mod.ActivePeriods = periods;
+                    added.Add(mod);
+                }
+            }
+
+            static int inputLevel(GimmickSection s) => s.ForceAlternate ? 2 : s.ForceSingleTap ? 1 : 0;
+
+            static int level(InputBlockingMod? mod) => mod switch
+            {
+                OsuModAlternate => 2,
+                OsuModSingleTap => 1,
+                _ => 0
+            };
+        }
+
+        /// <summary>
+        /// Whether a mod (a family of mods) can be forced next to the selected mods.
+        /// </summary>
+        private static bool canForce(Mod mod, Mod[] selected)
+            => !selected.Any(m => (mod.IncompatibleMods.Any(t => t.IsInstanceOfType(m)) || m.IncompatibleMods.Any(t => t.IsInstanceOfType(mod))) && !isSameFamily(mod, m));
+
+        private static bool isSameFamily(Mod a, Mod b)
+            => (a is OsuModHidden or OsuModTraceable && b is OsuModHidden or OsuModTraceable)
+               || (a is InputBlockingMod && b is InputBlockingMod);
+
+        /// <summary>
+        /// What the sections containing a time force of a mod: the highest level forced, 0 for nothing, or -1 if they remove the selected mod.
+        /// With <paramref name="selectedLevel"/>, only sections forcing the selected level remove it (Single tap and Alternate are separate mods).
+        /// </summary>
+        private static int forcedAt(BeatmapGimmicks gimmicks, double time, Func<GimmickSection, int> level, bool selected, int selectedLevel = 0)
+        {
+            int forced = 0;
+
+            foreach (var section in gimmicks.Sections)
+            {
+                if (section.StartTime > time)
+                    break;
+
+                int sectionLevel = level(section);
+
+                if (sectionLevel == 0 || !section.Contains(time))
+                    continue;
+
+                if (selected && section.RemoveSelectedMods && (selectedLevel == 0 || sectionLevel == selectedLevel))
+                    return -1;
+
+                forced = Math.Max(forced, sectionLevel);
+            }
+
+            return forced;
+        }
+
+        // the level a mod applies with: the forced and selected one's highest, unless removed.
+        private static int levelWith(int forced, int selectedLevel) => forced < 0 ? 0 : Math.Max(forced, selectedLevel);
+
+        private static bool occurs(BeatmapGimmicks gimmicks, Func<double, bool> activeAt)
+            => gimmicks.GetIntervals().Any(i => activeAt(BeatmapGimmicks.Probe(i.Start, i.End)));
+    }
+}

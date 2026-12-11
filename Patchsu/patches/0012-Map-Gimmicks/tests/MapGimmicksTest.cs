@@ -1,0 +1,705 @@
+// Patchsu 0012 local test (not part of the patch).
+
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using NUnit.Framework;
+using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.Beatmaps.Formats;
+using osu.Game.Beatmaps.Gimmicks;
+using osu.Game.IO;
+using osu.Game.Rulesets.Judgements;
+using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
+using osu.Game.Rulesets.Osu.Difficulty;
+using osu.Game.Rulesets.Osu.Mods;
+using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Osu.Scoring;
+using osu.Game.Rulesets.Scoring;
+using osu.Game.Screens.Edit;
+using osu.Game.Tests.Beatmaps;
+using osuTK;
+
+namespace osu.Game.Rulesets.Osu.Tests
+{
+    [TestFixture]
+    public class MapGimmicksTest
+    {
+        #region Format
+
+        [Test]
+        public void TestDecode()
+        {
+            var sections = decode("[Gimmicks]\n"
+                                  + "0,1000,2000,Name=First|HD|NoMiss|Unknown=5|CS=6.5\n"
+                                  + "1,2000,-1,HP|HP300=-5|HPStart=50|HR|Max100=40%|MaxMiss=3|HPSliders=100m|Gradual\n").Gimmicks!.Sections;
+
+            Assert.That(sections, Has.Count.EqualTo(2));
+
+            var first = sections[0];
+            Assert.That(first.Name, Is.EqualTo("First"));
+            Assert.That(first.ForceHidden && first.NoMiss, Is.True);
+            Assert.That(first.CircleSize, Is.EqualTo(6.5f));
+            Assert.That(first.ForceHardRock, Is.False);
+
+            var second = sections[1];
+            Assert.That(second.EndTime, Is.EqualTo(-1));
+            Assert.That(second.EnableHP && second.ForceHardRock && second.Gradual, Is.True);
+            Assert.That(second.HP300, Is.EqualTo(-5f));
+            Assert.That(second.HPStart, Is.EqualTo(50f));
+            Assert.That(second.Max100s.Value, Is.EqualTo(40f));
+            Assert.That(second.Max100s.IsPercent, Is.True);
+            Assert.That(second.MaxMisses.Value, Is.EqualTo(3f));
+            Assert.That(second.MaxMisses.IsPercent, Is.False);
+            Assert.That(second.Max300s.Value, Is.Null);
+            Assert.That(second.HPSliders.Hits, Is.EqualTo(HitResult.Ok));
+            Assert.That(second.HPSliders.Misses, Is.True);
+        }
+
+        [Test]
+        public void TestDeltaLazerSectionsAreIgnored()
+        {
+            Assert.That(decode("[BeatmapSectionGimmicks]\n0,1000,2000,ForceHidden=True\n").Gimmicks, Is.Null);
+        }
+
+        [Test]
+        public void TestInvalidTimesSkipLine()
+        {
+            var sections = decode("[Gimmicks]\n0,40640.10526315795,41824.3,HD\n1,4064010526315795,-1,FL\n2,x,-1,FL\n").Gimmicks!.Sections;
+
+            Assert.That(sections, Has.Count.EqualTo(1));
+            Assert.That(sections[0].StartTime, Is.EqualTo(40640.10526315795));
+            Assert.That(sections[0].EndTime, Is.EqualTo(41824.3));
+        }
+
+        [Test]
+        public void TestEncodeRoundTrip()
+        {
+            var section = new GimmickSection
+            {
+                Id = 3, StartTime = 1000, EndTime = 2500.5, Name = GimmickSection.SanitiseName("a|b // c"),
+                ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true,
+                RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true,
+                CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, SliderTickRate = 2, Gradual = true,
+                EnableHP = true, HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
+                HPSliders = new SliderRouting { Hits = HitResult.Great },
+                NoMiss = true, NoSliderBreak = true, EnableAccuracy = true, SectionAccuracy = 95, PlayAccuracy = 90.5f,
+                EnableCountLimits = true, Max300s = new CountLimit(10, true), Max100s = new CountLimit(2, false), Max50s = new CountLimit(0, false), MaxMisses = new CountLimit(5.5f, true),
+                CountSliders = new SliderRouting { Misses = true },
+            };
+
+            var beatmap = decode(string.Empty);
+            beatmap.Gimmicks = gimmicks(section);
+
+            string encoded = encode(beatmap);
+            var decoded = decode(encoded[encoded.IndexOf("[Gimmicks]", StringComparison.Ordinal)..]).Gimmicks!.Sections.Single();
+
+            Assert.That(decoded.ToLegacyString(), Is.EqualTo(section.ToLegacyString()));
+            Assert.That(decoded.Name, Is.EqualTo("ab / c"));
+            Assert.That(decoded.Max50s.Value, Is.EqualTo(0f), "a limit of 0 is kept");
+
+            // a default section writes no keys, this one all of them.
+            Assert.That(new GimmickSection().ToLegacyString(), Is.EqualTo("0,0,-1,"));
+            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(38));
+        }
+
+        [Test]
+        public void TestNoGimmicksWritesNothing()
+        {
+            var beatmap = decode(string.Empty);
+
+            Assert.That(beatmap.Gimmicks, Is.Null);
+            Assert.That(encode(beatmap), Does.Not.Contain("Gimmicks]"));
+        }
+
+        [Test]
+        public void TestPeriods()
+        {
+            var g = gimmicks(
+                new GimmickSection { Id = 1, StartTime = 3000, EndTime = 4000 },
+                new GimmickSection { Id = 0, StartTime = 0, EndTime = 10000, ForceFlashlight = true },
+                new GimmickSection { Id = 2, StartTime = 12000, EndTime = -1, ForceFlashlight = true });
+
+            Assert.That(g.Sections.Select(s => s.Id), Is.EqualTo(new[] { 0, 1, 2 }));
+
+            // overlapping sections stack: the outer one still applies inside the inner one.
+            var periods = g.GetPeriods(t => g.Sections.Any(s => s.Contains(t) && s.ForceFlashlight));
+            Assert.That(periods.Select(p => (p.Start, p.End)), Is.EqualTo(new[] { (0d, 10000d), (12000d, double.MaxValue) }));
+        }
+
+        [Test]
+        public void TestValueAt()
+        {
+            var g = gimmicks(
+                new GimmickSection { StartTime = 1000, EndTime = 2000, CircleSize = 6 },
+                new GimmickSection { StartTime = 2000, EndTime = 4000, CircleSize = 8, Gradual = true },
+                new GimmickSection { StartTime = 2500, EndTime = 2600, ApproachRate = 9 });
+
+            Assert.That(g.ValueAt(s => s.CircleSize, 500, 4, 10000), Is.EqualTo(4));
+            Assert.That(g.ValueAt(s => s.CircleSize, 1500, 4, 10000), Is.EqualTo(6));
+            // from the value before the section (the previous one ends where it starts) to its own.
+            Assert.That(g.ValueAt(s => s.CircleSize, 3000, 4, 10000), Is.EqualTo(7));
+            Assert.That(g.ValueAt(s => s.CircleSize, 2550, 4, 10000), Is.EqualTo(6.55f).Within(0.001), "a section without the value doesn't interrupt");
+            Assert.That(g.ValueAt(s => s.CircleSize, 4500, 4, 10000), Is.EqualTo(4));
+        }
+
+        #endregion
+
+        #region Mods
+
+        [Test]
+        public void TestModsWithoutGimmicksUnchanged()
+        {
+            var mods = new Mod[] { new OsuModHidden() };
+            Assert.That(OsuGimmickMods.Apply(createWorking(null).Beatmap, mods), Is.SameAs(mods));
+            Assert.That(OsuGimmickMods.Apply(beatmapWith(new GimmickSection { EnableHP = true }), mods), Is.SameAs(mods));
+        }
+
+        [Test]
+        public void TestForcedAndRemovedMods()
+        {
+            var forcing = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHidden = true, ForceFlashlight = true, ForceHardRock = true });
+
+            var added = OsuGimmickMods.Apply(forcing, new Mod[] { new OsuModDoubleTime() });
+            Assert.That(added.OfType<OsuModHidden>().Single().ActiveAt!(1500), Is.True);
+            Assert.That(added.OfType<OsuModHidden>().Single().ActiveAt!(500), Is.False);
+            Assert.That(periodsOf(added.OfType<OsuModFlashlight>().Single()), Is.EqualTo(new[] { (1000d, 2000d) }));
+            Assert.That(added.OfType<OsuModFlashlight>().Single().ComboBasedSize.Value, Is.False);
+            Assert.That(added.OfType<OsuModSectionDifficulty>().Count(), Is.EqualTo(1));
+
+            // already selected and not removed: nothing new.
+            var selected = new Mod[] { new OsuModHidden(), new OsuModFlashlight(), new OsuModHardRock() };
+            Assert.That(OsuGimmickMods.Apply(forcing, selected), Is.EqualTo(selected));
+            Assert.That(((OsuModHidden)selected[0]).ActiveAt!(1500), Is.True);
+            Assert.That(((OsuModHidden)selected[0]).ActiveAt!(500), Is.True);
+
+            forcing.Gimmicks!.Sections[0].RemoveSelectedMods = true;
+            var removed = OsuGimmickMods.Apply(forcing, selected);
+            Assert.That(removed.OfType<OsuModHidden>().Single(), Is.SameAs(selected[0]));
+            Assert.That(((OsuModHidden)selected[0]).ActiveAt!(1500), Is.False);
+            Assert.That(((OsuModHidden)selected[0]).ActiveAt!(2500), Is.True);
+            Assert.That(periodsOf((OsuModFlashlight)selected[1]), Is.EqualTo(new[] { (double.MinValue, 1000d), (2000d, double.MaxValue) }));
+            Assert.That(removed.OfType<OsuModSectionDifficulty>().Count(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestHiddenLevelsAndTraceable()
+        {
+            var beatmap = beatmapWith(
+                new GimmickSection { StartTime = 1000, EndTime = 2000, HideApproachCircles = true },
+                new GimmickSection { StartTime = 3000, EndTime = 4000, ForceTraceable = true },
+                new GimmickSection { StartTime = 5000, EndTime = 6000, ForceHidden = true });
+
+            // nothing selected: one Hidden per level and Traceable.
+            var mods = OsuGimmickMods.Apply(beatmap, Array.Empty<Mod>());
+            var approachOnly = mods.OfType<OsuModHidden>().Single(h => h.OnlyFadeApproachCircles.Value);
+            var full = mods.OfType<OsuModHidden>().Single(h => !h.OnlyFadeApproachCircles.Value);
+            var traceable = mods.OfType<OsuModTraceable>().Single();
+
+            Assert.That(new[] { 1500, 3500, 5500 }.Select(t => (approachOnly.ActiveAt!(t), full.ActiveAt!(t), traceable.ActiveAt!(t))),
+                Is.EqualTo(new[] { (true, false, false), (false, false, true), (false, true, false) }));
+
+            // full Hidden selected: it stays over the approach circle section, forced Traceable replaces it.
+            var hidden = new OsuModHidden();
+            mods = OsuGimmickMods.Apply(beatmap, new Mod[] { hidden });
+            Assert.That(mods.OfType<OsuModHidden>().Single(), Is.SameAs(hidden));
+            Assert.That(new[] { 500, 1500, 3500, 5500 }.Select(t => hidden.ActiveAt!(t)), Is.EqualTo(new[] { true, true, false, true }));
+            Assert.That(mods.OfType<OsuModTraceable>().Single().ActiveAt!(3500), Is.True);
+
+            // Traceable selected: forced Hidden replaces it.
+            var selectedTraceable = new OsuModTraceable();
+            OsuGimmickMods.Apply(beatmap, new Mod[] { selectedTraceable });
+            Assert.That(new[] { 500, 1500, 3500, 5500 }.Select(t => selectedTraceable.ActiveAt!(t)), Is.EqualTo(new[] { true, false, true, false }));
+
+            // and Reading counts full Hidden only.
+            var hiddenAt = OsuGimmickMods.HiddenAt(beatmap, Array.Empty<Mod>())!;
+            Assert.That(new[] { 1500, 3500, 5500 }.Select(t => hiddenAt(t)), Is.EqualTo(new[] { false, false, true }));
+        }
+
+        [Test]
+        public void TestIncompatibleSelectedModsBlockForcing()
+        {
+            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHardRock = true, ForceSingleTap = true });
+
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new OsuModEasy() }).OfType<OsuModSectionDifficulty>(), Is.Empty);
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new OsuModAutoplay() }).OfType<InputBlockingMod>(), Is.Empty);
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new OsuModRelax() }).OfType<InputBlockingMod>(), Is.Empty);
+            Assert.That(OsuGimmickMods.Apply(beatmap, Array.Empty<Mod>()).OfType<OsuModSingleTap>().Count(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestForcedInputModReplacesSelected()
+        {
+            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceSingleTap = true });
+
+            var alternate = new OsuModAlternate();
+            var mods = OsuGimmickMods.Apply(beatmap, new Mod[] { alternate });
+
+            Assert.That(alternate.ActivePeriods!.Select(p => (p.Start, p.End)), Is.EqualTo(new[] { (double.MinValue, 1000d), (2000d, double.MaxValue) }));
+            Assert.That(mods.OfType<OsuModSingleTap>().Single().ActivePeriods!.Select(p => (p.Start, p.End)), Is.EqualTo(new[] { (1000d, 2000d) }));
+
+            // the same mod selected: nothing changes.
+            var singleTap = new OsuModSingleTap();
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { singleTap }), Has.Length.EqualTo(1));
+            Assert.That(singleTap.ActivePeriods, Is.Null);
+        }
+
+        [Test]
+        public void TestFlashlightSizeAndFadeIn()
+        {
+            var beatmap = beatmapWith(
+                new GimmickSection { StartTime = 1000, EndTime = 2000, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true, FlashlightFadeIn = true },
+                new GimmickSection { StartTime = 2000, EndTime = 3000, ForceFlashlight = true, FlashlightSize = 2 });
+
+            var flashlight = OsuGimmickMods.Apply(beatmap, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single();
+
+            Assert.That(flashlight.ActivePeriods!.Select(p => (p.Period.Start, p.Period.End, p.FadeIn)), Is.EqualTo(new[] { (1000d, 3000d, 1000d) }));
+            Assert.That(flashlight.SizeChanges, Is.EqualTo(new[] { (1000d, 0.5f, 1000d), (2000d, 2f, 200d), (3000d, 1f, 200d) }));
+
+            // the selected flashlight keeps its size.
+            var selected = new OsuModFlashlight();
+            OsuGimmickMods.Apply(beatmap, new Mod[] { selected });
+            Assert.That(selected.SizeChanges, Is.Null);
+        }
+
+        [Test]
+        public void TestFlashlightSizeRamps()
+        {
+            // an open gradual section ramps until the last object (3500).
+            var open = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = -1, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true });
+            Assert.That(OsuGimmickMods.Apply(open, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single().SizeChanges, Is.EqualTo(new[] { (1000d, 0.5f, 2500d) }));
+
+            // a ramp continuing after a step inside it starts from the ramp's own value again.
+            var stepInRamp = beatmapWith(
+                new GimmickSection { StartTime = 1000, EndTime = 3000, ForceFlashlight = true, FlashlightSize = 2, Gradual = true },
+                new GimmickSection { StartTime = 1500, EndTime = 2000, ForceFlashlight = true, FlashlightSize = 0.3f });
+
+            Assert.That(OsuGimmickMods.Apply(stepInRamp, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single().SizeChanges, Is.EqualTo(new[]
+            {
+                (1000d, 1.25f, 500d), (1500d, 0.3f, 200d), (2000d, 1.5f, 0d), (2000d, 2f, 1000d), (3000d, 1f, 200d)
+            }));
+        }
+
+        [Test]
+        public void TestRemovingOtherInputModForcesIt()
+        {
+            // the player has Single tap, the section removes Alternate: Alternate is forced, as the player doesn't have it.
+            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceAlternate = true, RemoveSelectedMods = true });
+
+            var singleTap = new OsuModSingleTap();
+            var mods = OsuGimmickMods.Apply(beatmap, new Mod[] { singleTap });
+
+            Assert.That(singleTap.ActivePeriods!.Select(p => (p.Start, p.End)), Is.EqualTo(new[] { (double.MinValue, 1000d), (2000d, double.MaxValue) }));
+            Assert.That(mods.OfType<OsuModAlternate>().Single().ActivePeriods!.Select(p => (p.Start, p.End)), Is.EqualTo(new[] { (1000d, 2000d) }));
+        }
+
+        [Test]
+        public void TestIncompatibilityOfSelectedModCounts()
+        {
+            // Approach Different lists Hidden as incompatible, Hidden doesn't list it.
+            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHidden = true });
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new OsuModApproachDifferent() }).OfType<OsuModHidden>(), Is.Empty);
+        }
+
+        #endregion
+
+        #region Playable beatmap and star rating
+
+        [Test]
+        public void TestForcedHardRockAndHidden()
+        {
+            var forcing = gimmicks(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHardRock = true, ForceHidden = true });
+
+            var plain = build(null);
+            var gimmick = buildWithGimmicks(forcing);
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                bool inSection = plain[i].StartTime >= 1000 && plain[i].StartTime <= 2000;
+
+                Assert.That(gimmick[i].Y, Is.EqualTo(inSection ? 384 - plain[i].Y : plain[i].Y), $"object {i} position");
+                Assert.That(gimmick[i].Scale, inSection ? Is.LessThan(plain[i].Scale) : Is.EqualTo(plain[i].Scale), $"object {i} scale");
+                Assert.That(gimmick[i].TimePreempt, inSection ? Is.LessThan(plain[i].TimePreempt) : Is.EqualTo(plain[i].TimePreempt), $"object {i} preempt");
+                Assert.That(gimmick[i].TimeFadeIn, inSection ? Is.EqualTo(gimmick[i].TimePreempt * OsuModHidden.FADE_IN_DURATION_MULTIPLIER) : Is.EqualTo(plain[i].TimeFadeIn),
+                    $"object {i} fade in");
+            }
+        }
+
+        [Test]
+        public void TestRemovedHardRock()
+        {
+            var removing = gimmicks(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHardRock = true, RemoveSelectedMods = true });
+
+            var plain = build(null);
+            var hardRock = build(null, new OsuModHardRock());
+            var gimmick = buildWithGimmicks(removing, new OsuModHardRock());
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                var expected = plain[i].StartTime >= 1000 && plain[i].StartTime <= 2000 ? plain[i] : hardRock[i];
+                Assert.That(gimmick[i].Position, Is.EqualTo(expected.Position), $"object {i} position");
+                Assert.That(gimmick[i].Scale, Is.EqualTo(expected.Scale), $"object {i} scale");
+            }
+        }
+
+        [Test]
+        public void TestSectionDifficulty()
+        {
+            // the beatmap is CS / AR / OD 5.
+            var section = gimmicks(new GimmickSection { StartTime = 1000, EndTime = 2000, CircleSize = 7, ApproachRate = 9, OverallDifficulty = 8 });
+
+            var plain = build(null);
+            var gimmick = buildWithGimmicks(section);
+            var adjusted = build(null, new OsuModDifficultyAdjust { CircleSize = { Value = 7 }, ApproachRate = { Value = 9 }, OverallDifficulty = { Value = 8 } });
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                var expected = plain[i].StartTime >= 1000 && plain[i].StartTime <= 2000 ? adjusted[i] : plain[i];
+                Assert.That((gimmick[i].Scale, gimmick[i].TimePreempt, gimmick[i].Great), Is.EqualTo((expected.Scale, expected.TimePreempt, expected.Great)), $"object {i}");
+            }
+
+            // selected difficulty mods apply on top: Easy halves the section's circle size.
+            var easy = buildWithGimmicks(section, new OsuModEasy());
+            var halved = build(null, new OsuModDifficultyAdjust { CircleSize = { Value = 3.5f } });
+            Assert.That(easy[2].Scale, Is.EqualTo(halved[2].Scale));
+
+            // gradual: the circles get smaller one by one.
+            var gradual = buildWithGimmicks(gimmicks(new GimmickSection { StartTime = 0, EndTime = 3500, CircleSize = 10, Gradual = true }));
+            for (int i = 1; i < gradual.Length; i++)
+                Assert.That(gradual[i].Scale, Is.LessThan(gradual[i - 1].Scale), $"object {i}");
+        }
+
+        [Test]
+        public void TestSectionTickRate()
+        {
+            var plain = createSliderWorking(null).GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            var faster = createSliderWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, SliderTickRate = 4 }));
+            var gimmick = faster.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, OsuGimmickMods.Apply(faster.Beatmap, Array.Empty<Mod>()));
+
+            Assert.That(ticks(gimmick), Is.GreaterThan(ticks(plain)));
+
+            static int ticks(IBeatmap b) => b.HitObjects.SelectMany(h => h.NestedHitObjects).OfType<SliderTick>().Count();
+        }
+
+        [Test]
+        public void TestForcedHiddenRaisesStarRating()
+        {
+            var ruleset = new OsuRuleset();
+            var plain = createWorking(null);
+            var forced = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, ForceHidden = true }));
+
+            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate().StarRating;
+            double forcedStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, forced).Calculate().StarRating;
+            double hiddenStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate(new Mod[] { new OsuModHidden() }).StarRating;
+
+            Assert.That(forcedStars, Is.GreaterThan(plainStars));
+            Assert.That(forcedStars, Is.EqualTo(hiddenStars).Within(0.0001));
+        }
+
+        [Test]
+        public void TestSectionDifficultyRaisesStarRating()
+        {
+            var ruleset = new OsuRuleset();
+            var section = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = 9, ApproachRate = 10 }));
+
+            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, createWorking(null)).Calculate().StarRating;
+            double sectionStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, section).Calculate().StarRating;
+
+            Assert.That(sectionStars, Is.GreaterThan(plainStars));
+        }
+
+        #endregion
+
+        #region Health and fail rules
+
+        [Test]
+        public void TestNoMissFails()
+        {
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 1000, EndTime = 2000, NoMiss = true });
+
+            apply(processor, objects[0], HitResult.Miss);
+            Assert.That(processor.HasFailed, Is.False, "miss outside the section");
+
+            apply(processor, objects.First(h => h.StartTime >= 1000), HitResult.Miss);
+            Assert.That(processor.HasFailed, Is.True);
+        }
+
+        [Test]
+        public void TestNoSliderBreak()
+        {
+            var playable = createSliderWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, NoSliderBreak = true })).GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            var processor = new OsuGimmickHealthProcessor(0);
+            processor.ApplyBeatmap(playable);
+
+            var slider = (Slider)playable.HitObjects[0];
+
+            apply(processor, slider.HeadCircle, HitResult.Great);
+            apply(processor, slider.NestedHitObjects.OfType<SliderTick>().First(), HitResult.LargeTickHit);
+            Assert.That(processor.HasFailed, Is.False);
+
+            apply(processor, slider.TailCircle, HitResult.IgnoreMiss);
+            Assert.That(processor.HasFailed, Is.True, "a missed slider end fails");
+        }
+
+        [Test]
+        public void TestCountLimitAndRevert()
+        {
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 0, EndTime = -1, EnableCountLimits = true, Max100s = new CountLimit(1, false) });
+
+            apply(processor, objects[0], HitResult.Ok);
+            var second = apply(processor, objects[1], HitResult.Ok);
+            Assert.That(processor.HasFailed, Is.True);
+
+            processor.RevertResult(second);
+            Assert.That(processor.HasFailed, Is.False);
+
+            apply(processor, objects[1], HitResult.Great);
+            Assert.That(processor.HasFailed, Is.False, "reverted 100 isn't counted any more");
+        }
+
+        [Test]
+        public void TestPercentCountLimit()
+        {
+            // 8 notes, at most 25% misses: the third one fails.
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 0, EndTime = -1, EnableCountLimits = true, MaxMisses = CountLimit.Parse("25%") });
+
+            apply(processor, objects[0], HitResult.Miss);
+            apply(processor, objects[1], HitResult.Miss);
+            Assert.That(processor.HasFailed, Is.False);
+
+            apply(processor, objects[2], HitResult.Miss);
+            Assert.That(processor.HasFailed, Is.True);
+        }
+
+        [Test]
+        public void TestAccuracyRequirementAtSectionEnd()
+        {
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 0, EndTime = 1999, EnableAccuracy = true, SectionAccuracy = 90 });
+            var inSection = objects.Where(h => h.StartTime <= 1999).ToArray();
+
+            apply(processor, inSection[0], HitResult.Meh);
+            Assert.That(processor.HasFailed, Is.False, "not checked before the section ends");
+
+            for (int i = 1; i < inSection.Length; i++)
+                apply(processor, inSection[i], HitResult.Great);
+
+            // 1 × 50 + 3 × 300 = 950 / 1200 < 90%.
+            Assert.That(processor.HasFailed, Is.True);
+        }
+
+        [TestCase(90f, float.NaN, false)]
+        [TestCase(float.NaN, 90f, true)]
+        [TestCase(90f, 50f, false)]
+        public void TestSectionAndPlayAccuracy(float sectionAccuracy, float playAccuracy, bool fails)
+        {
+            var (processor, objects) = createHealthProcessor(new GimmickSection
+                { StartTime = 1000, EndTime = 1999, EnableAccuracy = true, SectionAccuracy = sectionAccuracy, PlayAccuracy = playAccuracy });
+
+            // two 50s before the section, two 300s in it: the section has 100%, the play (100 + 600) / 1200.
+            apply(processor, objects[0], HitResult.Meh);
+            apply(processor, objects[1], HitResult.Meh);
+            apply(processor, objects[2], HitResult.Great);
+            apply(processor, objects[3], HitResult.Great);
+
+            Assert.That(processor.HasFailed, Is.EqualTo(fails));
+        }
+
+        [Test]
+        public void TestPlayAccuracyCheckpointWithoutNotes()
+        {
+            // objects are 500 ms apart: the section holds none, so it is checked on the first note after it.
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 1100, EndTime = 1200, EnableAccuracy = true, PlayAccuracy = 90 });
+
+            apply(processor, objects[0], HitResult.Meh);
+            apply(processor, objects[1], HitResult.Meh);
+            apply(processor, objects[2], HitResult.Great);
+            Assert.That(processor.HasFailed, Is.False, "not checked before the section");
+
+            apply(processor, objects[3], HitResult.Great);
+            Assert.That(processor.HasFailed, Is.True);
+        }
+
+        [Test]
+        public void TestEmptySectionOnlyChecksAccuracyAfterIt()
+        {
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 1100, EndTime = 1200, NoMiss = true, EnableAccuracy = true, SectionAccuracy = 90 });
+
+            apply(processor, objects[0], HitResult.Great);
+            apply(processor, objects[1], HitResult.Great);
+            apply(processor, objects[2], HitResult.Great);
+            apply(processor, objects[3], HitResult.Miss);
+            Assert.That(processor.HasFailed, Is.False, "the note after the section isn't part of it");
+        }
+
+        [Test]
+        public void TestOverlappingSectionsStack()
+        {
+            // the outer section's no miss applies inside a section with only HP rules.
+            var (processor, objects) = createHealthProcessor(
+                new GimmickSection { StartTime = 0, EndTime = -1, NoMiss = true },
+                new GimmickSection { StartTime = 1000, EndTime = 2000, EnableHP = true, HP300 = 10 });
+
+            apply(processor, objects.First(h => h.StartTime >= 1000), HitResult.Miss);
+            Assert.That(processor.HasFailed, Is.True);
+        }
+
+        [Test]
+        public void TestHealthValues()
+        {
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 1000, EndTime = -1, EnableHP = true, HP300 = -10, HPStart = 50 });
+
+            var result = apply(processor, objects.First(h => h.StartTime >= 1000), HitResult.Great);
+            // starts at 50%, a 300 takes 10% away.
+            Assert.That(processor.Health.Value, Is.EqualTo(0.4).Within(0.0001));
+
+            processor.RevertResult(result);
+            Assert.That(processor.Health.Value, Is.EqualTo(1).Within(0.0001), "rewinding restores the health before the section");
+        }
+
+        [Test]
+        public void TestOffBeatHP()
+        {
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 0, EndTime = -1, EnableHP = true, HPStart = 50, HP300 = 0, OffBeatWindow = 20, OffBeatHP = -10 });
+
+            apply(processor, objects[0], HitResult.Great, 10);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.5).Within(0.0001), "on beat");
+
+            apply(processor, objects[1], HitResult.Great, -30);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.4).Within(0.0001), "off beat");
+        }
+
+        #endregion
+
+        [Test]
+        public void TestUndoRestoresSections()
+        {
+            var editorBeatmap = new EditorBeatmap(new OsuBeatmap { BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo } });
+            var patcher = new LegacyEditorBeatmapPatcher(editorBeatmap);
+            int notified = 0;
+            editorBeatmap.GimmicksChanged += () => notified++;
+
+            byte[] withoutSections = Encoding.UTF8.GetBytes(encode(editorBeatmap));
+            ((IBeatmap)editorBeatmap).Gimmicks = gimmicks(new GimmickSection { Name = "a", StartTime = 1000, ForceHidden = true });
+            byte[] withSections = Encoding.UTF8.GetBytes(encode(editorBeatmap));
+
+            // undo.
+            patcher.Patch(withSections, withoutSections);
+            Assert.That(((IBeatmap)editorBeatmap).Gimmicks, Is.Null);
+            Assert.That(notified, Is.EqualTo(1));
+
+            // redo.
+            patcher.Patch(withoutSections, withSections);
+            Assert.That(((IBeatmap)editorBeatmap).Gimmicks?.Sections.Single().Name, Is.EqualTo("a"));
+            Assert.That(notified, Is.EqualTo(2));
+
+            // other changes don't touch the sections.
+            var sections = ((IBeatmap)editorBeatmap).Gimmicks;
+            editorBeatmap.Add(new HitCircle { StartTime = 500 });
+            patcher.Patch(withSections, Encoding.UTF8.GetBytes(encode(editorBeatmap)));
+            Assert.That(((IBeatmap)editorBeatmap).Gimmicks, Is.SameAs(sections));
+            Assert.That(notified, Is.EqualTo(2));
+        }
+
+        private record struct ObjectState(double StartTime, float Y, Vector2 Position, float Scale, double TimePreempt, double TimeFadeIn, double Great);
+
+        // test beatmaps share their objects between builds, so each build gets a new beatmap.
+        private static ObjectState[] build(BeatmapGimmicks? beatmapGimmicks, params Mod[] mods)
+            => createWorking(beatmapGimmicks).GetPlayableBeatmap(new OsuRuleset().RulesetInfo, mods).HitObjects.Cast<OsuHitObject>()
+                                             .Select(h => new ObjectState(h.StartTime, h.Y, h.Position, h.Scale, h.TimePreempt, h.TimeFadeIn, h.HitWindows.WindowFor(HitResult.Great)))
+                                             .ToArray();
+
+        // like gameplay: the mods the sections force are added.
+        private static ObjectState[] buildWithGimmicks(BeatmapGimmicks beatmapGimmicks, params Mod[] mods)
+            => build(beatmapGimmicks, OsuGimmickMods.Apply(createWorking(beatmapGimmicks).Beatmap, mods));
+
+        private static (double, double)[] periodsOf(OsuModFlashlight flashlight) => flashlight.ActivePeriods!.Select(p => (p.Period.Start, p.Period.End)).ToArray();
+
+        private static BeatmapGimmicks gimmicks(params GimmickSection[] sections)
+        {
+            var g = new BeatmapGimmicks();
+            foreach (var s in sections)
+                g.Add(s);
+            return g;
+        }
+
+        private static IBeatmap beatmapWith(params GimmickSection[] sections) => createWorking(gimmicks(sections)).Beatmap;
+
+        // 8 circles, 500 ms apart, alternating between two spots. CS / AR / OD 5.
+        private static TestWorkingBeatmap createWorking(BeatmapGimmicks? beatmapGimmicks)
+        {
+            var beatmap = new Beatmap<OsuHitObject>
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+                Difficulty = { CircleSize = 5, ApproachRate = 5, OverallDifficulty = 5 },
+                Gimmicks = beatmapGimmicks,
+            };
+
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            for (int i = 0; i < 8; i++)
+                beatmap.HitObjects.Add(new HitCircle { StartTime = i * 500, Position = new Vector2(100 + i % 2 * 300, 100 + i % 2 * 150) });
+
+            return new TestWorkingBeatmap(beatmap);
+        }
+
+        // one 200 px slider: one tick at tick rate 1.
+        private static TestWorkingBeatmap createSliderWorking(BeatmapGimmicks? beatmapGimmicks)
+        {
+            var beatmap = new Beatmap<OsuHitObject>
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+                Gimmicks = beatmapGimmicks,
+            };
+
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+            beatmap.HitObjects.Add(new Slider
+            {
+                StartTime = 1000,
+                Position = new Vector2(100),
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(200, 0) }),
+            });
+
+            return new TestWorkingBeatmap(beatmap);
+        }
+
+        private static (OsuGimmickHealthProcessor, HitObject[]) createHealthProcessor(params GimmickSection[] sections)
+        {
+            var playable = createWorking(gimmicks(sections)).GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            var processor = new OsuGimmickHealthProcessor(0);
+            processor.ApplyBeatmap(playable);
+            return (processor, playable.HitObjects.ToArray());
+        }
+
+        private static JudgementResult apply(HealthProcessor processor, HitObject hitObject, HitResult type, double? timeOffset = null)
+        {
+            var result = new JudgementResult(hitObject, hitObject.Judgement) { Type = type };
+
+            // the setter is internal to osu.Game.
+            if (timeOffset != null)
+                typeof(JudgementResult).GetProperty(nameof(JudgementResult.TimeOffset))!.SetValue(result, timeOffset.Value);
+
+            processor.ApplyResult(result);
+            return result;
+        }
+
+        private static Beatmap decode(string gimmickSections)
+        {
+            string text = "osu file format v14\n\n[General]\nMode: 0\n\n[TimingPoints]\n0,500,4,2,0,100,1,0\n\n[HitObjects]\n256,192,1000,1,0,0:0:0:0:\n\n" + gimmickSections;
+
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(text));
+            using var reader = new LineBufferedReader(stream);
+            return new LegacyBeatmapDecoder().Decode(reader);
+        }
+
+        private static string encode(IBeatmap beatmap)
+        {
+            using var writer = new StringWriter();
+            new LegacyBeatmapEncoder(beatmap, null, null).Encode(writer);
+            return writer.ToString();
+        }
+    }
+}
