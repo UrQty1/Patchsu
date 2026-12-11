@@ -1565,7 +1565,7 @@ index 1c70132850..a45d785e75 100644
  
                  // Some sorts use aggregate max comparisons, which will change based on filtered items.
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index c755c14bf4..ec685c4634 100644
+index 09ac9e8e1c..8d0e44af5f 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -54,7 +54,8 @@ private void load(OsuColour colours)
@@ -1578,7 +1578,7 @@ index c755c14bf4..ec685c4634 100644
                  };
  
                  addHeader(CommonStrings.General);
-@@ -74,12 +75,28 @@ private void load(OsuColour colours)
+@@ -74,12 +75,29 @@ private void load(OsuColour colours)
                      if (item.Items.Any())
                          continue;
  
@@ -1592,9 +1592,10 @@ index c755c14bf4..ec685c4634 100644
 +                        continue;
 +
 +                    // Patchsu: light blue like in the right-click menu.
++                    // The thin "Look for similar" wand is drawn a bit bigger so it doesn't look smaller than the FontAwesome icons.
 +                    if (item.Type == MenuItemType.External)
 +                    {
-+                        addButton(item.Text.Value, item.Icon, item.Action.Value, colours.BlueLight);
++                        addButton(item.Text.Value, item.Icon, item.Action.Value, colours.BlueLight, item.Icon.Equals(OsuIcon.LookForSimilar) ? 1.15f : 1);
 +                        continue;
 +                    }
 +
@@ -1608,7 +1609,7 @@ index c755c14bf4..ec685c4634 100644
                          });
                          continue;
                      }
-@@ -107,7 +124,7 @@ private void addHeader(LocalisableString text, string? context = null)
+@@ -107,7 +125,7 @@ private void addHeader(LocalisableString text, string? context = null)
                  {
                      AutoSizeAxes = Axes.Y,
                      RelativeSizeAxes = Axes.X,
@@ -1617,7 +1618,7 @@ index c755c14bf4..ec685c4634 100644
                  };
  
                  textFlow.AddText(text, t => t.Font = OsuFont.Default.With(weight: FontWeight.SemiBold));
-@@ -148,10 +165,18 @@ protected override bool OnKeyDown(KeyDownEvent e)
+@@ -150,10 +168,18 @@ protected override bool OnKeyDown(KeyDownEvent e)
                  // don't absorb control as ToolbarRulesetSelector uses control + number to navigate
                  if (e.ControlPressed) return false;
  
@@ -1638,7 +1639,7 @@ index c755c14bf4..ec685c4634 100644
                      OptionButton? found = buttonFlow.Children.OfType<OptionButton>().ElementAtOrDefault(requested);
  
                      if (found != null)
-@@ -171,14 +196,14 @@ private partial class OptionButton : OsuButton
+@@ -174,14 +200,14 @@ private partial class OptionButton : OsuButton
  
                  public OptionButton()
                  {

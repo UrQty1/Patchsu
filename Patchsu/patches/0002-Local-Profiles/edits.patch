@@ -1554,7 +1554,7 @@ index 95328ee848..77857aa3a0 100644
                      unrankedBadge.MoveToX(0, duration, easing);
                      unrankedBadge.FadeIn(duration, easing);
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index c755c14bf4..4bd94b8054 100644
+index 09ac9e8e1c..7ba9b2875e 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -39,6 +39,9 @@ public partial class Popover : OsuPopover
@@ -1610,46 +1610,20 @@ index c755c14bf4..4bd94b8054 100644
                      // We can't display menus with child items here, so just ignore them.
                      if (item.Items.Any())
                          continue;
-@@ -125,12 +155,19 @@ private void addHeader(LocalisableString text, string? context = null)
+@@ -125,6 +155,13 @@ private void addHeader(LocalisableString text, string? context = null)
                  buttonFlow.Add(textFlow);
              }
  
--            private void addButton(LocalisableString text, IconUsage? icon, Action? action, Color4? colour = null)
 +            // Patchsu: mod icons have more empty space around them than FontAwesome ones.
-+            private const float MOD_ICON_SCALE = 1.9f;
++            // At this scale the NoScope ring is as big as the "Remove from played" circle.
++            private const float MOD_ICON_SCALE = 2.5f;
 +
 +            // Patchsu: red while it excludes, green once it includes the difficulties again.
 +            private static Color4 exclusionColour(OsuMenuItem item, OsuColour colours) => item.Type == MenuItemType.Destructive ? colours.Red1 : colours.Green1;
 +
-+            private void addButton(LocalisableString text, IconUsage? icon, Action? action, Color4? colour = null, float iconScale = 1)
+             // Patchsu: iconScale lets patches size their own (texture) icons to match the FontAwesome ones.
+             private void addButton(LocalisableString text, IconUsage? icon, Action? action, Color4? colour = null, float iconScale = 1)
              {
-                 var button = new OptionButton
-                 {
-                     Text = text,
-                     Icon = icon ?? new IconUsage(),
-+                    IconScale = iconScale,
-                     BackgroundColour = ColourProvider.Background3,
-                     TextColour = colour,
-                     Action = () =>
-@@ -168,6 +205,7 @@ private partial class OptionButton : OsuButton
-             {
-                 public IconUsage Icon { get; init; }
-                 public Color4? TextColour { get; init; }
-+                public float IconScale { get; init; } = 1;
- 
-                 public OptionButton()
-                 {
-@@ -184,8 +222,8 @@ private void load()
-                     {
-                         Anchor = Anchor.CentreLeft,
-                         Origin = Anchor.CentreLeft,
--                        Size = new Vector2(17),
--                        X = 15,
-+                        Size = new Vector2(17 * IconScale),
-+                        X = 15 - 17 * (IconScale - 1) / 2,
-                         Icon = Icon,
-                         Colour = TextColour ?? Color4.White,
-                     });
 diff --git a/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs b/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs
 index 99b6bc45e1..c506076252 100644
 --- a/osu.Game/Screens/Select/LocalScoreDeleteDialog.cs

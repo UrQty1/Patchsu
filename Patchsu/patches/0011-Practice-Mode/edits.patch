@@ -1173,6 +1173,17 @@ index d247d9417e..af54ba3d3d 100644
 -                    Rank = i + 1,
 +                    Rank = scoreRank,
                      Highlight = highlightType,
+diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+index 09ac9e8e1c..a8b5ca1377 100644
+--- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
++++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
+@@ -86,3 +86,5 @@ private void load(OsuColour colours)
+ 
+-                    addButton(item.Text.Value, item.Icon, item.Action.Value, item.CustomColour ?? (item.Type == MenuItemType.Destructive ? colours.Red1 : null));
++                    // Patchsu: the Practice icon is wider than it is tall, so scale it up to the same height as the FontAwesome icons.
++                    addButton(item.Text.Value, item.Icon, item.Action.Value, item.CustomColour ?? (item.Type == MenuItemType.Destructive ? colours.Red1 : null),
++                        item.Icon.Equals(OsuIcon.PracticeMenu) ? 1.3f : 1);
+                 }
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
 index 623b78b8bf..805e9ab574 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs

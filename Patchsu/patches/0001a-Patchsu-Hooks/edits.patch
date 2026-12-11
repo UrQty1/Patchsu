@@ -685,7 +685,7 @@ index d4a258a307..39cfde3bf2 100644
 +    public partial record LeaderboardCriteria(
          BeatmapInfo? Beatmap,
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index a5e1f93176..1718ea8c3a 100644
+index a5e1f93176..2efaf367a5 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -551,6 +551,9 @@ public override void SetHost(GameHost host)
@@ -1125,7 +1125,7 @@ index c4addd698f..9ff173c45e 100644
          {
              bool hasLabel = labelText != null && !string.IsNullOrEmpty(labelText.Text.ToString());
 diff --git a/osu.Game/Overlays/SettingsOverlay.cs b/osu.Game/Overlays/SettingsOverlay.cs
-index a82db88021..c9b7d17d78 100644
+index a82db88021..d7a6320eaa 100644
 --- a/osu.Game/Overlays/SettingsOverlay.cs
 +++ b/osu.Game/Overlays/SettingsOverlay.cs
 @@ -17,6 +17,7 @@
@@ -2202,7 +2202,7 @@ index a8202987de..4d45dbcf2d 100644
  
                  var rulesetCriteria = currentCriteria.RulesetCriteria;
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index 8ed7ab585e..c755c14bf4 100644
+index 8ed7ab585e..09ac9e8e1c 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -84,7 +84,7 @@ private void load(OsuColour colours)
@@ -2214,6 +2214,41 @@ index 8ed7ab585e..c755c14bf4 100644
                  }
              }
  
+@@ -125,12 +125,14 @@ private void addHeader(LocalisableString text, string? context = null)
+                 buttonFlow.Add(textFlow);
+             }
+ 
+-            private void addButton(LocalisableString text, IconUsage? icon, Action? action, Color4? colour = null)
++            // Patchsu: iconScale lets patches size their own (texture) icons to match the FontAwesome ones.
++            private void addButton(LocalisableString text, IconUsage? icon, Action? action, Color4? colour = null, float iconScale = 1)
+             {
+                 var button = new OptionButton
+                 {
+                     Text = text,
+                     Icon = icon ?? new IconUsage(),
++                    IconScale = iconScale,
+                     BackgroundColour = ColourProvider.Background3,
+                     TextColour = colour,
+                     Action = () =>
+@@ -168,6 +170,7 @@ private partial class OptionButton : OsuButton
+             {
+                 public IconUsage Icon { get; init; }
+                 public Color4? TextColour { get; init; }
++                public float IconScale { get; init; } = 1;
+ 
+                 public OptionButton()
+                 {
+@@ -184,8 +187,8 @@ private void load()
+                     {
+                         Anchor = Anchor.CentreLeft,
+                         Origin = Anchor.CentreLeft,
+-                        Size = new Vector2(17),
+-                        X = 15,
++                        Size = new Vector2(17 * IconScale),
++                        X = 15 - 17 * (IconScale - 1) / 2,
+                         Icon = Icon,
+                         Colour = TextColour ?? Color4.White,
+                     });
 diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 index e20938f910..3c610d8b72 100644
 --- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
