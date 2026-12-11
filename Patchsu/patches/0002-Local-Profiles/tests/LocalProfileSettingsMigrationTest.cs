@@ -22,14 +22,14 @@ namespace osu.Game.Tests.NonVisual
             using (var writer = new StreamWriter(stream))
             {
                 writer.Write(@"{ ""Version"": 1, ""Profiles"": [], ""LocalProfilesUseOnlineAccount"": true,
-                                 ""Options"": { ""LongerLastLook"": true, ""ProfileColour"": ""#123456"" } }");
+                                 ""Options"": { ""LongerLastLook"": true, ""SwitchOnBeatmapStart"": false } }");
             }
 
             var settings = PatchsuSettings.Load(storage);
             var store = new LocalProfileStore(storage);
 
             Assert.That(store.Options.LongerLastLook, Is.True);
-            Assert.That(store.Options.ProfileColour, Is.EqualTo("#123456"));
+            Assert.That(store.Options.SwitchOnBeatmapStart, Is.False);
             Assert.That(store.LocalProfilesUseOnlineAccount, Is.True);
 
             store.Flush();
@@ -51,7 +51,7 @@ namespace osu.Game.Tests.NonVisual
             PatchsuSettings.Load(storage);
             var reloaded = new LocalProfileStore(storage);
             Assert.That(reloaded.Options.LongerLastLook, Is.False);
-            Assert.That(reloaded.Options.ProfileColour, Is.EqualTo("#123456"));
+            Assert.That(reloaded.Options.SwitchOnBeatmapStart, Is.False);
             Assert.That(reloaded.LocalProfilesUseOnlineAccount, Is.False);
         }
 

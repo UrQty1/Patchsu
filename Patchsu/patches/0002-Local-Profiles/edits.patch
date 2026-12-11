@@ -87,9 +87,11 @@ Patchsu patch 2 of 2: local profiles (apply after 0001).
 - Profile section tabs are slimmer, and the area behind the sections' rounded panels has the tabs' colour, like the website.
 - Settings -> Patchsu (the tab and PatchSettingsSubsection come from 0001) has one "Patch N. ..." subsection per patch
   with settings, each in that patch's own file; the section finds them by reflection and sorts them by number, so
-  patches never edit its list. 0002's own is "Patch 2. Local profiles"; its "Profile Colors" and "Online lookups"
-  parts are LocalSettingsGroups headed by a plaque (the suggested-offset note style). The profile colour picker is
-  LocalCompactColourPicker: hue/saturation square on the left, presets + hex code + page shades on the right.
+  patches never edit its list. 0002's own is "Patch 2. Local profiles"; its "Online lookups" part is a
+  LocalSettingsGroup headed by a plaque (the suggested-offset note style).
+- Profile cover and colour (pen button on the cover, like osu!web): the last 4 uploaded covers (shared by every profile),
+  upload / remove, and each profile's own page colour (a hue slider like the website's, "Reset colour"), applied while
+  sliding. Covers also show on results screens.
 - Settings (Patch 2's options and "Online lookups") are in the "LocalProfiles" section of PatchsuSettings.json (from 0001),
   not in profiles.json any more: older profiles.json files have them taken over once and removed. Everything else lives in
   <osu! data>/patchsu-osu/ (LocalProfileStore.DIRECTORY = PatchsuSettings.DIRECTORY; the folder used to be "osu-local").
@@ -840,7 +842,7 @@ index 633c13bf54..7a0d990b0c 100644
                  customisationPanel.Enabled.Value = true;
  
 diff --git a/osu.Game/Overlays/OverlayColourProvider.cs b/osu.Game/Overlays/OverlayColourProvider.cs
-index 9f5583cf73..0ecd9e819d 100644
+index 9f5583cf73..e42dee6438 100644
 --- a/osu.Game/Overlays/OverlayColourProvider.cs
 +++ b/osu.Game/Overlays/OverlayColourProvider.cs
 @@ -1,6 +1,7 @@
@@ -860,7 +862,7 @@ index 9f5583cf73..0ecd9e819d 100644
  
 -        private Color4 getColour(float saturation, float lightness) => Framework.Graphics.Colour4.FromHSL(Hue / 360f, saturation, lightness);
 +        /// <summary>
-+        /// How strongly every shade is coloured, from 0 (grey) to 1 (normal). Patchsu: local profile page colours (Settings → Profile Colors).
++        /// How strongly every shade is coloured, from 0 (grey) to 1 (normal). Patchsu: local profile page colours (each profile's own colour).
 +        /// </summary>
 +        public float Saturation { get; private set; } = 1;
 +

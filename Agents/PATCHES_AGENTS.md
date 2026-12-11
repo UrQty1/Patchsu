@@ -160,7 +160,7 @@ A fully local profile system with its own profile page, laid out like the websit
   the list (1, 2, 3 …) on the left, sliding 10 px right to left into place, while the rank badge and beatmap info slide 24 px right (`ScoreRow.ShowPlacement`, 400 ms OutQuint padding transform inside the row's cached buffer). Compact
   view (first 5) has no numbers; pages that open fully expanded (dying profile's last look) show them from the start. Recent Plays never.
 - Profile covers: the pen button in the cover's bottom-right corner (above the cover toggle, like osu!web's; tooltip "Change profile cover")
-  opens `CoverPopover`: the last 2 uploaded covers (`LocalProfileStore.MAX_RECENT_COVERS`, shared by every profile, 2-column grid, tick on the
+  opens `CoverPopover`: the last 4 uploaded covers (`LocalProfileStore.MAX_RECENT_COVERS`, shared by every profile, 2-column grid (2 rows), tick on the
   current one, decoded off the update thread), "Upload image" (swaps the popover for lazer's `FileChooserPopover`) and "Remove cover" in one row (Remove only clears
   the profile's cover; the file stays a recent cover). Uploads are centre-cropped to 4:1 and scaled down to at most 2000x500 (never up),
   saved as JPEG (q90) in `patchsu-osu/covers/` (`LocalProfile.CoverFile`, `StoreData.RecentCovers` in `profiles.json`). Files used by no
@@ -168,6 +168,17 @@ A fully local profile system with its own profile page, laid out like the websit
   a local profile's cover (negative user ID, `LocalProfileManager.GetCoverTexture`, one shared texture per file, released once unused), so it
   also shows on results score panels and 0006's simulation screen. No cover: vanilla's gradient. The `avatars` diagnostics switch turns covers off too.
   The cover's collapsed / expanded state is still vanilla's `ProfileCoverExpanded`.
+- Profile colours are per profile (`LocalProfile.Colour`, "#RRGGBB" or null for the usual pink), picked in the same popover under
+  "Colour": a hue-only slider like osu!web's (`ProfileHueSlider`, framework `HSVColourPicker.HueSelector` with lazer's picker nub; full
+  saturation; the old `LocalCompactColourPicker` is gone) and "Reset colour" (always the usual pink, the colour it resets to; "Upload
+  image" / "Remove cover" are normal buttons in the page colour). Not shown for
+  Sudden Death / Perfect Death profiles (they stay red / amber). The page recolours live while sliding (each change saved; rebuilds
+  throttled to one per 100 ms, `recolourIfVisible`). Recolouring rebuilds the top part, so while the pen's popover is open the cover
+  area (cover, pen, open popover) is moved into the new top part (`TopSection.TakeCoverIfEditing`), and the pen and popover take the
+  new colours (`RefreshColours`). `SetProfileColour` doesn't
+  raise the store's `Changed` (`LocalProfileManager.ProfileColourChanged` instead), so the page reads the shown profile from the fresh
+  `GetProfiles()` list. The old global Settings → Patch 2 "Profile Colors" group and its `ProfileColouring` / `ProfileColour` options
+  are gone (no migration).
 - Failed / quit plays in Recent Plays open their beatmap in song select on click (there are no results or replay to open).
 - Speedrun profiles ("⋮" → New 'Speedrun' profile, "SP Profile N", numbered and reset like SD/PF ones): set one goal in the
   window that opens, a PP value (`1000`) or an estimated global rank (`#10000`). The other half is estimated as you type and

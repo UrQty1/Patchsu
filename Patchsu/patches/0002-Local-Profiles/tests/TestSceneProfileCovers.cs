@@ -80,9 +80,13 @@ namespace osu.Game.Tests.Visual.Navigation
             AddStep("first profile uses the second's cover", () => manager.SetCover(first.Id, secondCover));
             AddAssert("shared", () => manager.Store.GetProfile(first.Id)!.CoverFile == secondCover);
 
-            AddStep("second profile uploads one more", () => manager.UploadCover(second.Id, createImage(2000, 500)));
-            AddAssert("only two recent", () => manager.Store.GetRecentCovers().Count == 2);
-            AddAssert("unused third cover deleted", () => !coverExists(firstCover));
+            AddStep("second profile uploads three more", () =>
+            {
+                for (int i = 0; i < 3; i++)
+                    manager.UploadCover(second.Id, createImage(2000, 500));
+            });
+            AddAssert("only four recent", () => manager.Store.GetRecentCovers().Count == LocalProfileStore.MAX_RECENT_COVERS);
+            AddAssert("unused fifth cover deleted", () => !coverExists(firstCover));
             AddAssert("cover still used by a profile kept", () => coverExists(secondCover));
 
             AddStep("first profile uploads one more", () => manager.UploadCover(first.Id, createImage(2000, 500)));
@@ -108,7 +112,7 @@ namespace osu.Game.Tests.Visual.Navigation
                 InputManager.MoveMouseTo(pen()!);
                 InputManager.Click(MouseButton.Left);
             });
-            AddUntilStep("popover lists both recent covers", () => Game.ChildrenOfType<SpriteIcon>().Count(i => i.Icon.Equals(FontAwesome.Regular.CheckCircle)) == 2);
+            AddUntilStep("popover lists every recent cover", () => Game.ChildrenOfType<SpriteIcon>().Count(i => i.Icon.Equals(FontAwesome.Regular.CheckCircle)) == LocalProfileStore.MAX_RECENT_COVERS);
             AddAssert("current one ticked", () => Game.ChildrenOfType<SpriteIcon>().Count(i => i.Icon.Equals(FontAwesome.Regular.CheckCircle) && i.Alpha == 1) == 1);
             AddAssert("remove button shown", () => Game.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"Remove cover"));
 

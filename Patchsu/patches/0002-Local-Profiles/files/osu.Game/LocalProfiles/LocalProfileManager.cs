@@ -122,16 +122,14 @@ namespace osu.Game.LocalProfiles
         public Bindable<bool> ProfilesWithModRules { get; } = new Bindable<bool>(true);
 
         /// <summary>
-        /// Settings → Profile Colors: tint profile pages with <see cref="ProfileColour"/> (not Sudden Death / Perfect Death ones, they keep red / amber).
+        /// osu!'s usual pink, the colour of profile pages without a colour of their own.
         /// </summary>
-        public Bindable<bool> ProfileColouring { get; } = new Bindable<bool>();
+        public static readonly Colour4 DEFAULT_PROFILE_COLOUR = Colour4.FromHSV(OverlayColourScheme.Pink.GetHue() / 360f, 1, 1);
 
         /// <summary>
-        /// Settings → Profile Colors: the colour profile pages are tinted with while <see cref="ProfileColouring"/> is on.
+        /// A profile's page colour changed (it doesn't raise the store's Changed).
         /// </summary>
-        public Bindable<Colour4> ProfileColour { get; } = new Bindable<Colour4>(Colour4.FromHex(LocalProfileOptions.DEFAULT_PROFILE_COLOUR));
-
-        private ScheduledDelegate? pendingProfileColourWrite;
+        public event Action? ProfileColourChanged;
 
         /// <summary>
         /// Settings → Patchsu: check auto-switch rules once more when a beatmap is started (without waiting for the 2 seconds).
@@ -276,9 +274,6 @@ namespace osu.Game.LocalProfiles
             DeleteWithScoresWithoutAsking.BindValueChanged(_ => writeOptions());
             SuggestSyncingSameNamePlays.BindValueChanged(_ => writeOptions());
             ProfilesWithModRules.BindValueChanged(_ => writeOptions());
-            ProfileColouring.BindValueChanged(_ => writeProfileColours(true));
-            // The picker changes it every frame while dragged: save once it settles.
-            ProfileColour.BindValueChanged(_ => writeProfileColours(false));
             AutoSwitchNotifications.BindValueChanged(_ => writeOptions());
             LongerLastLook.BindValueChanged(_ => writeOptions());
             SwitchOnBeatmapStart.BindValueChanged(_ => writeOptions());
@@ -344,12 +339,6 @@ namespace osu.Game.LocalProfiles
             DeleteWithScoresWithoutAsking.Value = options.DeleteWithScoresWithoutAsking;
             SuggestSyncingSameNamePlays.Value = options.SuggestSyncingSameNamePlays;
             ProfilesWithModRules.Value = options.ProfilesWithModRules;
-            ProfileColouring.Value = options.ProfileColouring;
-
-            // A colour still waiting to be saved is newer than the stored one.
-            if (pendingProfileColourWrite == null)
-                ProfileColour.Value = parseProfileColour(options.ProfileColour);
-
             AutoSwitchNotifications.Value = options.AutoSwitchNotifications;
             LongerLastLook.Value = options.LongerLastLook;
             SwitchOnBeatmapStart.Value = options.SwitchOnBeatmapStart;
@@ -373,8 +362,6 @@ namespace osu.Game.LocalProfiles
                 DeleteWithScoresWithoutAsking = DeleteWithScoresWithoutAsking.Value,
                 SuggestSyncingSameNamePlays = SuggestSyncingSameNamePlays.Value,
                 ProfilesWithModRules = ProfilesWithModRules.Value,
-                ProfileColouring = ProfileColouring.Value,
-                ProfileColour = ProfileColour.Value.ToHex(),
                 AutoSwitchNotifications = AutoSwitchNotifications.Value,
                 LongerLastLook = LongerLastLook.Value,
                 SwitchOnBeatmapStart = SwitchOnBeatmapStart.Value,
@@ -385,32 +372,23 @@ namespace osu.Game.LocalProfiles
             });
         }
 
-        private void writeProfileColours(bool now)
+        /// <summary>
+        /// Sets a profile's page colour (null: the usual pink).
+        /// </summary>
+        public void SetProfileColour(Guid id, Colour4? colour)
         {
-            if (readingOptions)
-                return;
-
-            pendingProfileColourWrite?.Cancel();
-            pendingProfileColourWrite = null;
-
-            if (now)
-            {
-                Store.SetProfileColours(ProfileColouring.Value, ProfileColour.Value.ToHex());
-                return;
-            }
-
-            pendingProfileColourWrite = Scheduler.AddDelayed(() =>
-            {
-                pendingProfileColourWrite = null;
-                Store.SetProfileColours(ProfileColouring.Value, ProfileColour.Value.ToHex());
-            }, 500);
+            if (Store.SetProfileColour(id, colour?.ToHex()))
+                ProfileColourChanged?.Invoke();
         }
 
-        private static Colour4 parseProfileColour(string? hex)
-            => Colour4.TryParseHex(hex ?? string.Empty, out var colour) ? colour.Opacity(1f) : Colour4.FromHex(LocalProfileOptions.DEFAULT_PROFILE_COLOUR);
+        /// <summary>
+        /// A profile's page colour, or null for the usual pink.
+        /// </summary>
+        public static Colour4? GetProfileColour(LocalProfile profile)
+            => profile.Colour != null && Colour4.TryParseHex(profile.Colour, out var colour) ? colour.Opacity(1f) : null;
 
         /// <summary>
-        /// The page colours for a profile: red for Sudden Death, amber for Perfect Death, otherwise Settings → Profile Colors (or the usual pink).
+        /// The page colours for a profile: red for Sudden Death, amber for Perfect Death, otherwise its own colour (or the usual pink).
         /// </summary>
         public (int hue, float saturation) GetProfilePageColours(LocalProfile profile)
         {
@@ -424,10 +402,10 @@ namespace osu.Game.LocalProfiles
                     return (30, 1);
             }
 
-            if (!ProfileColouring.Value)
+            if (GetProfileColour(profile) is not Colour4 colour)
                 return (OverlayColourScheme.Pink.GetHue(), 1);
 
-            var hsv = ProfileColour.Value.ToHSV();
+            var hsv = colour.ToHSV();
             return ((int)MathF.Round(hsv.X * 360) % 360, hsv.Y);
         }
 
@@ -1949,14 +1927,6 @@ namespace osu.Game.LocalProfiles
             Store.Changed -= onStoreChanged;
             Store.CalculationsFailed -= onCalculationsFailed;
             scoreSubscription?.Dispose();
-
-            // A colour picked less than half a second before quitting.
-            if (pendingProfileColourWrite != null)
-            {
-                pendingProfileColourWrite.Cancel();
-                pendingProfileColourWrite = null;
-                Store.SetProfileColours(ProfileColouring.Value, ProfileColour.Value.ToHex());
-            }
 
             // A running Speedrun profile keeps the time it had when the game closed.
             stopSpeedrunTimer();

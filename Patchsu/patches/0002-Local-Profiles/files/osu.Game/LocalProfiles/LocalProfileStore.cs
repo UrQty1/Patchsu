@@ -254,21 +254,22 @@ namespace osu.Game.LocalProfiles
         }
 
         /// <summary>
-        /// Saves Settings → Profile Colors. Unlike <see cref="SetOptions"/> this doesn't raise <see cref="Changed"/>:
-        /// nothing but the page colours depends on it, and a change would otherwise recalculate every profile's statistics.
+        /// Saves a profile's page colour ("#RRGGBB", or null for the usual pink). Returns whether it changed.
+        /// Unlike other profile changes this doesn't raise <see cref="Changed"/>: nothing but the page colours depends on it,
+        /// and a change would otherwise recalculate every profile's statistics.
         /// </summary>
-        public void SetProfileColours(bool enabled, string colour)
+        public bool SetProfileColour(Guid id, string? colour)
         {
             lock (sync)
             {
-                if (options.ProfileColouring == enabled && options.ProfileColour == colour)
-                    return;
+                var profile = data.Profiles.FirstOrDefault(p => p.Id == id);
 
-                var changed = options.Clone();
-                changed.ProfileColouring = enabled;
-                changed.ProfileColour = colour;
-                options = changed;
-                settings.Set(settings_section, @"Options", options);
+                if (profile == null || profile.Colour == colour)
+                    return false;
+
+                profile.Colour = colour;
+                save();
+                return true;
             }
         }
 
@@ -805,7 +806,7 @@ namespace osu.Game.LocalProfiles
         /// <summary>
         /// How many uploaded covers are kept to pick from again (every profile shares them).
         /// </summary>
-        public const int MAX_RECENT_COVERS = 2;
+        public const int MAX_RECENT_COVERS = 4;
 
         /// <summary>
         /// Copies an image into the cover folder (centre-cropped to the cover shape, scaled down to <see cref="COVER_WIDTH"/>),
@@ -1458,6 +1459,13 @@ namespace osu.Game.LocalProfiles
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public string? CoverFile { get; set; }
 
+        /// <summary>
+        /// The profile page tint, as "#RRGGBB" (like a supporter's profile colour on the website), or null for osu!'s usual pink.
+        /// Its hue picks the colours, its saturation how strong they are. Sudden Death / Perfect Death profiles ignore it.
+        /// </summary>
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public string? Colour { get; set; }
+
         public DateTimeOffset Created { get; set; }
 
         /// <summary>
@@ -1550,6 +1558,7 @@ namespace osu.Game.LocalProfiles
             Country = Country,
             AvatarFile = AvatarFile,
             CoverFile = CoverFile,
+            Colour = Colour,
             Created = Created,
             IncludeRelaxAutopilot = IncludeRelaxAutopilot,
             CountAllAsRanked = CountAllAsRanked,
@@ -1616,21 +1625,6 @@ namespace osu.Game.LocalProfiles
         public bool ProfilesWithModRules { get; set; } = true;
 
         /// <summary>
-        /// Settings → Profile Colors: tint every profile page (except Sudden Death / Perfect Death ones) with <see cref="ProfileColour"/>.
-        /// </summary>
-        public bool ProfileColouring { get; set; }
-
-        /// <summary>
-        /// The profile page tint, as "#RRGGBB". Its hue picks the colours like a supporter's profile colour; its saturation how strong they are.
-        /// </summary>
-        public string ProfileColour { get; set; } = DEFAULT_PROFILE_COLOUR;
-
-        /// <summary>
-        /// osu!'s usual pink (the page's colours when colouring is off).
-        /// </summary>
-        public const string DEFAULT_PROFILE_COLOUR = @"#FF0088";
-
-        /// <summary>
         /// Show a notification when a profile is switched to (or back) automatically.
         /// </summary>
         public bool AutoSwitchNotifications { get; set; } = true;
@@ -1672,8 +1666,6 @@ namespace osu.Game.LocalProfiles
                                                           && other.DeleteWithScoresWithoutAsking == DeleteWithScoresWithoutAsking
                                                           && other.SuggestSyncingSameNamePlays == SuggestSyncingSameNamePlays
                                                           && other.ProfilesWithModRules == ProfilesWithModRules
-                                                          && other.ProfileColouring == ProfileColouring
-                                                          && other.ProfileColour == ProfileColour
                                                           && other.LocalMapsGivePerformance == LocalMapsGivePerformance
                                                           && other.AutoSwitchNotifications == AutoSwitchNotifications
                                                           && other.LongerLastLook == LongerLastLook

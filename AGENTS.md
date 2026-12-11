@@ -26,6 +26,8 @@ In 2026-11-24 Claude did massive optimisation passes on every patch, details in 
 
 You have separate files to type in your changelogs, patches and contributing rules placed in Agents/*_AGENTS.md files. DO NOT CHANGE ROOT DOCUMENTATION FILES UNDER ANY CIRCUMSTANCES unless specifically asked to.
 
+Skip test checking on really small changes, don't waste compute on it
+
 ## Patch rules that affect this
 
 - `Patchsu/patches/patches.meta.json` lists each patch's `needs`. The "Vanilla+" preset should only be patches that improve/minimally affect gameplay/user interface and do not overcomplicate lazer, rather complimenting it with a small set features.

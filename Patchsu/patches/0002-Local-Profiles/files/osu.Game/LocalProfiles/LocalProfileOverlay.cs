@@ -248,12 +248,8 @@ namespace osu.Game.LocalProfiles
             });
             profileRuleset.BindValueChanged(_ => refreshIfVisible());
 
-            // Settings → Profile Colors: recolour an open page (the statistics are kept, see refresh). Dragging the picker changes it
-            // every frame, so wait until it pauses briefly instead of rebuilding the page each time.
-            profileColouring.BindTo(manager.ProfileColouring);
-            profileColour.BindTo(manager.ProfileColour);
-            profileColouring.BindValueChanged(_ => recolourIfVisible());
-            profileColour.BindValueChanged(_ => recolourIfVisible());
+            // A profile's colour (cover popover): recolour an open page (the statistics are kept, see refresh).
+            manager.ProfileColourChanged += recolourIfVisible;
 
             // Score display mode (Settings → Gameplay) changes how every score on the page is shown.
             scoringMode = config.GetBindable<ScoringMode>(OsuSetting.ScoreDisplayMode);
@@ -345,7 +341,7 @@ namespace osu.Game.LocalProfiles
 
         /// <summary>
         /// The page's tint, like a supporter's profile colour on the website: red for Sudden Death profiles, amber for Perfect Death ones,
-        /// otherwise Settings → Profile Colors (or the usual pink). Changing it rebuilds everything coloured by it (header, top part, sections).
+        /// otherwise the profile's own colour (or the usual pink). Changing it rebuilds everything coloured by it (header, top part, sections).
         /// </summary>
         private void applyProfileColours(LocalProfile profile)
         {
@@ -762,6 +758,7 @@ namespace osu.Game.LocalProfiles
             {
                 manager.ShowLastScores -= showLastScores;
                 manager.ProfileDeathFinished -= onProfileDeathFinished;
+                manager.ProfileColourChanged -= recolourIfVisible;
             }
         }
 
@@ -976,13 +973,16 @@ namespace osu.Game.LocalProfiles
             return id;
         }
 
-        private readonly IBindable<bool> profileColouring = new Bindable<bool>();
-        private readonly IBindable<Colour4> profileColour = new Bindable<Colour4>();
         private ScheduledDelegate? pendingRecolour;
 
+        /// <summary>
+        /// At most every 100 ms while the colour slider is dragged (each recolour rebuilds the page).
+        /// </summary>
         private void recolourIfVisible()
         {
-            pendingRecolour?.Cancel();
+            if (pendingRecolour?.State == ScheduledDelegate.RunState.Waiting)
+                return;
+
             pendingRecolour = Scheduler.AddDelayed(refreshIfVisible, 100);
         }
 
@@ -999,7 +999,9 @@ namespace osu.Game.LocalProfiles
             var token = refreshCancellation.Token;
 
             var allProfiles = manager.GetProfiles();
-            var profile = (displayedProfileId != null ? allProfiles.FirstOrDefault(p => p.Id == displayedProfileId) : null) ?? manager.ActiveProfile.Value;
+            // The fresh copy from the list: the active profile's copy isn't renewed for colour changes (they don't raise the store's Changed).
+            var shownId = displayedProfileId ?? manager.ActiveProfile.Value?.Id;
+            var profile = allProfiles.FirstOrDefault(p => p.Id == shownId) ?? manager.ActiveProfile.Value;
             var mode = profileRuleset.Value ?? gameRuleset.Value;
 
             if (profile == null || mode == null)
@@ -1102,7 +1104,10 @@ namespace osu.Game.LocalProfiles
             {
                 currentTopSignature = signature;
 
-                headerArea.Child = currentTop = new TopSection(profile, allProfiles, ppByProfile)
+                // Recolouring while the cover popover is open (its colour slider): the cover, the pen and its popover stay.
+                var keptCover = currentTop?.ProfileId == profile.Id ? currentTop.TakeCoverIfEditing() : null;
+
+                headerArea.Child = currentTop = new TopSection(profile, allProfiles, ppByProfile, keptCover)
                     {
                         LastPlayed = stats?.Plays.LastPlayed,
                         CountdownEnd = profile.Id == dyingProfileId ? manager.LastLookEndTime : null,
@@ -1637,11 +1642,17 @@ namespace osu.Game.LocalProfiles
             private readonly IReadOnlyList<LocalProfile> allProfiles;
             private readonly IReadOnlyDictionary<Guid, double>? ppByProfile;
 
-            public TopSection(LocalProfile profile, IReadOnlyList<LocalProfile> allProfiles, IReadOnlyDictionary<Guid, double>? ppByProfile)
+            private readonly (Container area, EditCoverButton pen)? keptCover;
+
+            public Guid ProfileId => profile.Id;
+
+            public TopSection(LocalProfile profile, IReadOnlyList<LocalProfile> allProfiles, IReadOnlyDictionary<Guid, double>? ppByProfile,
+                              (Container area, EditCoverButton pen)? keptCover = null)
             {
                 this.profile = profile;
                 this.allProfiles = allProfiles;
                 this.ppByProfile = ppByProfile;
+                this.keptCover = keptCover;
 
                 RelativeSizeAxes = Axes.X;
                 AutoSizeAxes = Axes.Y;
@@ -1785,7 +1796,7 @@ namespace osu.Game.LocalProfiles
                                     Children = new Drawable[]
                                     {
                                         // The profile's own cover (or the profile's usual gradient), with the website's pen button in its corner.
-                                        cover = new Container
+                                        cover = keptCover?.area ?? new Container
                                         {
                                             RelativeSizeAxes = Axes.X,
                                             Height = 0,
@@ -1798,7 +1809,7 @@ namespace osu.Game.LocalProfiles
                                                     RelativeSizeAxes = Axes.Both,
                                                     Model = profile.ToUser(),
                                                 },
-                                                new EditCoverButton(profile, manager)
+                                                editCover = new EditCoverButton(profile, manager)
                                                 {
                                                     Anchor = Anchor.BottomRight,
                                                     Origin = Anchor.BottomRight,
@@ -1958,7 +1969,20 @@ namespace osu.Game.LocalProfiles
             private const float speedrun_block_raise = 11;
 
             private Container cover = null!;
+            private EditCoverButton editCover = null!;
             private FillFlowContainer headerFlow = null!;
+
+            /// <summary>
+            /// The cover with its pen, taken out of this (about to be replaced) top part while the pen's popover is open.
+            /// </summary>
+            public (Container area, EditCoverButton pen)? TakeCoverIfEditing()
+            {
+                if (!IsLoaded || !editCover.PopoverOpen)
+                    return null;
+
+                ((Container<Drawable>)cover.Parent!).Remove(cover, false);
+                return (cover, editCover);
+            }
             private AvatarButton avatar = null!;
             private ToggleCoverButton coverToggle = null!;
             private OsuTextFlowContainer infoText = null!;
@@ -1975,6 +1999,12 @@ namespace osu.Game.LocalProfiles
             protected override void LoadComplete()
             {
                 base.LoadComplete();
+
+                if (keptCover is var (_, keptPen))
+                {
+                    editCover = keptPen;
+                    editCover.RefreshColours();
+                }
 
                 // Same setting as the regular profile's cover toggle.
                 coverToggle.CoverExpanded.BindTo(config.GetBindable<bool>(OsuSetting.ProfileCoverExpanded));
@@ -2051,6 +2081,29 @@ namespace osu.Game.LocalProfiles
             /// </summary>
             private bool chooseFileNext;
 
+            private CoverPopover? coverPopover;
+            private Popover? currentPopover;
+
+            /// <summary>
+            /// One of its popovers is shown (the page keeps this button while recolouring, see <see cref="TopSection.TakeCoverIfEditing"/>).
+            /// </summary>
+            public bool PopoverOpen { get; private set; }
+
+            [Resolved]
+            private OverlayColourProvider colourProvider { get; set; } = null!;
+
+            /// <summary>
+            /// The page colours changed while this button was kept.
+            /// </summary>
+            public void RefreshColours()
+            {
+                IdleColour = colourProvider.Background2;
+                HoverColour = colourProvider.Background1;
+                foreach (var target in EffectTargets)
+                    target.FadeColour(IsHovered ? HoverColour.Value : IdleColour.Value);
+                coverPopover?.RefreshColours();
+            }
+
             public override LocalisableString TooltipText => @"Change profile cover";
 
             protected override HoverSounds CreateHoverSounds(HoverSampleSet sampleSet) => new HoverClickSounds();
@@ -2064,7 +2117,7 @@ namespace osu.Game.LocalProfiles
             }
 
             [BackgroundDependencyLoader]
-            private void load(OverlayColourProvider colourProvider)
+            private void load()
             {
                 IdleColour = colourProvider.Background2;
                 HoverColour = colourProvider.Background1;
@@ -2101,22 +2154,38 @@ namespace osu.Game.LocalProfiles
 
             public Popover GetPopover()
             {
+                Popover popover;
+
                 if (!chooseFileNext)
                 {
-                    return new CoverPopover(profile, manager, () =>
+                    popover = coverPopover = new CoverPopover(profile, manager, () =>
                     {
                         chooseFileNext = true;
                         this.ShowPopover();
                     });
                 }
+                else
+                {
+                    chooseFileNext = false;
+                    coverPopover = null;
+                    popover = new FormFileSelector.FileChooserPopover(image_extensions, image, null, false);
+                }
 
-                chooseFileNext = false;
-                return new FormFileSelector.FileChooserPopover(image_extensions, image, null, false);
+                currentPopover = popover;
+                popover.State.BindValueChanged(s =>
+                {
+                    if (s.NewValue == Visibility.Visible)
+                        PopoverOpen = true;
+                    else if (popover == currentPopover)
+                        PopoverOpen = false;
+                });
+                return popover;
             }
         }
 
         /// <summary>
-        /// The cover picker: the last uploaded covers (shared by every profile), uploading a new one and removing the cover.
+        /// The cover picker: the last uploaded covers (shared by every profile), uploading a new one and removing the cover;
+        /// then the profile's page colour (not for Sudden Death / Perfect Death profiles), applied while sliding.
         /// </summary>
         private partial class CoverPopover : OsuPopover
         {
@@ -2127,6 +2196,19 @@ namespace osu.Game.LocalProfiles
             private readonly LocalProfileManager manager;
             private readonly Action chooseFile;
 
+            private ProfileHueSlider hueSlider = null!;
+            private RoundedButton upload = null!;
+            private RoundedButton? removeCover;
+
+            /// <summary>
+            /// Moving the slider back to pink on "Reset colour" doesn't pick pink as a colour.
+            /// </summary>
+            private bool resetting;
+
+            [Resolved]
+            private OverlayColourProvider colourProvider { get; set; } = null!;
+
+
             public CoverPopover(LocalProfile profile, LocalProfileManager manager, Action chooseFile)
             {
                 this.profile = profile;
@@ -2134,8 +2216,20 @@ namespace osu.Game.LocalProfiles
                 this.chooseFile = chooseFile;
             }
 
+            /// <summary>
+            /// The page colours changed while this popover is open.
+            /// </summary>
+            public void RefreshColours()
+            {
+                Background.Colour = Arrow.Colour = colourProvider.Background4;
+                upload.BackgroundColour = colourProvider.Colour3;
+
+                if (removeCover != null)
+                    removeCover.BackgroundColour = colourProvider.Colour3;
+            }
+
             [BackgroundDependencyLoader]
-            private void load(OverlayColourProvider colourProvider)
+            private void load()
             {
                 var flow = new FillFlowContainer
                 {
@@ -2177,7 +2271,7 @@ namespace osu.Game.LocalProfiles
                     flow.Add(grid);
                 }
 
-                var upload = new RoundedButton
+                upload = new RoundedButton
                 {
                     RelativeSizeAxes = Axes.X,
                     Text = @"Upload image",
@@ -2206,7 +2300,7 @@ namespace osu.Game.LocalProfiles
                             {
                                 upload,
                                 Empty(),
-                                new DangerousRoundedButton
+                                removeCover = new RoundedButton
                                 {
                                     RelativeSizeAxes = Axes.X,
                                     Text = @"Remove cover",
@@ -2221,16 +2315,95 @@ namespace osu.Game.LocalProfiles
                     });
                 }
 
-                flow.Add(new OsuSpriteText
-                {
-                    Anchor = Anchor.TopCentre,
-                    Origin = Anchor.TopCentre,
-                    Text = $@"Cover size should be {LocalProfileStore.COVER_WIDTH}x{LocalProfileStore.COVER_HEIGHT}",
-                    Font = OsuFont.GetFont(size: 12),
-                    Colour = colourProvider.Content2,
-                });
+                if (profile.DeathMode == LocalDeathMode.None)
+                    addColourSection(flow);
 
                 Child = flow;
+            }
+
+            private void addColourSection(FillFlowContainer flow)
+            {
+                flow.AddRange(new Drawable[]
+                {
+                    new OsuSpriteText
+                    {
+                        Margin = new MarginPadding { Top = 10 },
+                        Text = @"Colour",
+                        Font = OsuFont.GetFont(size: 18, weight: FontWeight.SemiBold),
+                    },
+                    hueSlider = new ProfileHueSlider { RelativeSizeAxes = Axes.X },
+                    new RoundedButton
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        Text = @"Reset colour",
+                        // The colour it goes back to (the page's usual pink), whatever the page's colour is now.
+                        BackgroundColour = new OverlayColourProvider(OverlayColourScheme.Pink).Colour3,
+                        Action = () =>
+                        {
+                            resetting = true;
+                            hueSlider.Hue.Value = LocalProfileManager.DEFAULT_PROFILE_COLOUR.ToHSV().X;
+                            resetting = false;
+                            manager.SetProfileColour(profile.Id, null);
+                        },
+                    },
+                });
+
+                hueSlider.Hue.Value = (LocalProfileManager.GetProfileColour(profile) ?? LocalProfileManager.DEFAULT_PROFILE_COLOUR).ToHSV().X;
+                hueSlider.Hue.BindValueChanged(h =>
+                {
+                    if (!resetting)
+                        manager.SetProfileColour(profile.Id, Colour4.FromHSV(h.NewValue, 1, 1));
+                });
+            }
+        }
+
+        /// <summary>
+        /// The website's profile colour slider: a hue bar with lazer's colour picker nub.
+        /// </summary>
+        private partial class ProfileHueSlider : HSVColourPicker.HueSelector
+        {
+            public ProfileHueSlider()
+            {
+                SliderBar.CornerRadius = 10;
+                SliderBar.Masking = true;
+            }
+
+            protected override Drawable CreateSliderNub() => new SliderNub(Hue);
+
+            private partial class SliderNub : CompositeDrawable
+            {
+                private readonly IBindable<float> hue;
+                private readonly Box fill;
+
+                public SliderNub(IBindable<float> hue)
+                {
+                    this.hue = hue.GetBoundCopy();
+
+                    InternalChild = new CircularContainer
+                    {
+                        Height = 35,
+                        Width = 10,
+                        Origin = Anchor.Centre,
+                        Anchor = Anchor.Centre,
+                        Masking = true,
+                        BorderColour = Colour4.White,
+                        BorderThickness = 3,
+                        EdgeEffect = new EdgeEffectParameters
+                        {
+                            Type = EdgeEffectType.Shadow,
+                            Offset = new Vector2(0, 1),
+                            Radius = 3,
+                            Colour = Colour4.Black.Opacity(0.3f),
+                        },
+                        Child = fill = new Box { RelativeSizeAxes = Axes.Both },
+                    };
+                }
+
+                protected override void LoadComplete()
+                {
+                    base.LoadComplete();
+                    hue.BindValueChanged(h => fill.Colour = Colour4.FromHSV(h.NewValue, 1, 1), true);
+                }
             }
         }
 
