@@ -1853,10 +1853,12 @@ namespace osu.Game.LocalProfiles
                                                     Alpha = 0,
                                                 },
                                                 // A Speedrun profile's timer (only dying profiles' countdowns need to be drawn above the grey fade).
+                                                // Raised with its goal line so the two are centred together in the header (the digits sit low in their text).
                                                 speedrunTimer = new LocalSpeedrunTimeDisplay
                                                 {
                                                     Anchor = Anchor.Centre,
                                                     Origin = Anchor.Centre,
+                                                    Y = -speedrun_block_raise,
                                                     Alpha = 0,
                                                 },
                                                 // A Speedrun profile's goal, under its timer.
@@ -1864,7 +1866,7 @@ namespace osu.Game.LocalProfiles
                                                 {
                                                     Anchor = Anchor.Centre,
                                                     Origin = Anchor.TopCentre,
-                                                    Y = 20,
+                                                    Y = 20 - speedrun_block_raise,
                                                     Text = speedrun?.DescribeGoal() ?? string.Empty,
                                                     Font = OsuFont.GetFont(size: 14, weight: FontWeight.SemiBold),
                                                     Colour = colours.Content2,
@@ -1935,6 +1937,11 @@ namespace osu.Game.LocalProfiles
 
             private const float header_content_height = 65;
             private const float header_vertical_padding = 10;
+
+            /// <summary>
+            /// How far a Speedrun profile's timer and goal line are raised from the header's middle.
+            /// </summary>
+            private const float speedrun_block_raise = 11;
 
             private Box cover = null!;
             private FillFlowContainer headerFlow = null!;
