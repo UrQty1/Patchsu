@@ -36,7 +36,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         {
             var sections = decode("[Gimmicks]\n"
                                   + "0,1000,2000,Name=First|HD|NoMiss|Unknown=5|CS=6.5\n"
-                                  + "1,2000,-1,HP|HP300=-5|HPStart=50|HR|Max100=40%|MaxMiss=3|HPSliders=100m|Gradual\n").Gimmicks!.Sections;
+                                  + "1,2000,-1,HP300=-5|HPStart=50|HR|Max100=40%|MaxMiss=3|HPSliders=100m|Gradual|GradualAt=50\n").Gimmicks!.Sections;
 
             Assert.That(sections, Has.Count.EqualTo(2));
 
@@ -45,10 +45,12 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(first.ForceHidden && first.NoMiss, Is.True);
             Assert.That(first.CircleSize, Is.EqualTo(6.5f));
             Assert.That(first.ForceHardRock, Is.False);
+            Assert.That(first.EnableHP, Is.False);
 
             var second = sections[1];
             Assert.That(second.EndTime, Is.EqualTo(-1));
             Assert.That(second.EnableHP && second.ForceHardRock && second.Gradual, Is.True);
+            Assert.That(second.GradualAt, Is.EqualTo(50f));
             Assert.That(second.HP300, Is.EqualTo(-5f));
             Assert.That(second.HPStart, Is.EqualTo(50f));
             Assert.That(second.Max100s.Value, Is.EqualTo(40f));
@@ -84,8 +86,8 @@ namespace osu.Game.Rulesets.Osu.Tests
                 Id = 3, StartTime = 1000, EndTime = 2500.5, Name = GimmickSection.SanitiseName("a|b // c"),
                 ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true,
                 RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true,
-                CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, SliderTickRate = 2, Gradual = true,
-                EnableHP = true, HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
+                CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, DrainRate = 8.5f, SliderTickRate = 2, Gradual = true, GradualAt = 50,
+                HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
                 HPSliders = new SliderRouting { Hits = HitResult.Great },
                 NoMiss = true, NoSliderBreak = true, EnableAccuracy = true, SectionAccuracy = 95, PlayAccuracy = 90.5f,
                 EnableCountLimits = true, Max300s = new CountLimit(10, true), Max100s = new CountLimit(2, false), Max50s = new CountLimit(0, false), MaxMisses = new CountLimit(5.5f, true),
@@ -100,11 +102,19 @@ namespace osu.Game.Rulesets.Osu.Tests
 
             Assert.That(decoded.ToLegacyString(), Is.EqualTo(section.ToLegacyString()));
             Assert.That(decoded.Name, Is.EqualTo("ab / c"));
+            Assert.That(decoded.DrainRate, Is.EqualTo(8.5f));
+            Assert.That(decoded.GradualAt, Is.EqualTo(50f));
+            Assert.That(decoded.EnableHP, Is.True);
             Assert.That(decoded.Max50s.Value, Is.EqualTo(0f), "a limit of 0 is kept");
 
             // a default section writes no keys, this one all of them.
-            Assert.That(new GimmickSection().ToLegacyString(), Is.EqualTo("0,0,-1,"));
-            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(38));
+            var empty = new GimmickSection();
+            Assert.That(empty.ToLegacyString(), Is.EqualTo("0,0,-1,"));
+            Assert.That(empty.EnableHP, Is.False);
+            Assert.That(empty.HasHealthRules, Is.False);
+            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(39));
+            Assert.That(section.ToLegacyString(), Does.Contain("HPDrain=8.5"));
+            Assert.That(section.ToLegacyString(), Does.Contain("GradualAt=50"));
         }
 
         [Test]
@@ -147,6 +157,27 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(g.ValueAt(s => s.CircleSize, 4500, 4, 10000), Is.EqualTo(4));
         }
 
+        [Test]
+        public void TestValueAtGradualAt()
+        {
+            var g = gimmicks(
+                new GimmickSection { StartTime = 1000, EndTime = 2000, CircleSize = 6 },
+                new GimmickSection { StartTime = 2000, EndTime = 4000, CircleSize = 8, Gradual = true, GradualAt = 50 });
+
+            Assert.That(g.ValueAt(s => s.CircleSize, 2000, 4, 10000), Is.EqualTo(6));
+            Assert.That(g.ValueAt(s => s.CircleSize, 2500, 4, 10000), Is.EqualTo(7));
+            Assert.That(g.ValueAt(s => s.CircleSize, 3000, 4, 10000), Is.EqualTo(8), "reaches full value halfway");
+            Assert.That(g.ValueAt(s => s.CircleSize, 3500, 4, 10000), Is.EqualTo(8), "holds after ramp end");
+            Assert.That(g.ValueAt(s => s.CircleSize, 4000, 4, 10000), Is.EqualTo(8));
+            Assert.That(g.ValueAt(s => s.CircleSize, 4500, 4, 10000), Is.EqualTo(4));
+
+            // open-ended section uses map end for the ramp duration.
+            var open = gimmicks(new GimmickSection { StartTime = 1000, EndTime = -1, CircleSize = 8, Gradual = true, GradualAt = 50 });
+            Assert.That(open.ValueAt(s => s.CircleSize, 1500, 4, 3000), Is.EqualTo(6));
+            Assert.That(open.ValueAt(s => s.CircleSize, 2000, 4, 3000), Is.EqualTo(8));
+            Assert.That(open.ValueAt(s => s.CircleSize, 2500, 4, 3000), Is.EqualTo(8));
+        }
+
         #endregion
 
         #region Mods
@@ -156,7 +187,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         {
             var mods = new Mod[] { new OsuModHidden() };
             Assert.That(OsuGimmickMods.Apply(createWorking(null).Beatmap, mods), Is.SameAs(mods));
-            Assert.That(OsuGimmickMods.Apply(beatmapWith(new GimmickSection { EnableHP = true }), mods), Is.SameAs(mods));
+            Assert.That(OsuGimmickMods.Apply(beatmapWith(new GimmickSection { HP300 = 5 }), mods), Is.SameAs(mods));
         }
 
         [Test]
@@ -281,6 +312,20 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(OsuGimmickMods.Apply(stepInRamp, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single().SizeChanges, Is.EqualTo(new[]
             {
                 (1000d, 1.25f, 500d), (1500d, 0.3f, 200d), (2000d, 1.5f, 0d), (2000d, 2f, 1000d), (3000d, 1f, 200d)
+            }));
+
+            // a 50% gradual section ramps over the first half, holds the second half, then resets at section end.
+            var halfRamp = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true, GradualAt = 50 });
+            Assert.That(OsuGimmickMods.Apply(halfRamp, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single().SizeChanges, Is.EqualTo(new[]
+            {
+                (1000d, 0.5f, 500d), (2000d, 1f, 200d)
+            }));
+
+            // open-ended 50% gradual section ramps over half the remaining map (1000..3500 -> 1250 ms) and holds.
+            var openHalfRamp = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = -1, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true, GradualAt = 50 });
+            Assert.That(OsuGimmickMods.Apply(openHalfRamp, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single().SizeChanges, Is.EqualTo(new[]
+            {
+                (1000d, 0.5f, 1250d)
             }));
         }
 
@@ -541,7 +586,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             // the outer section's no miss applies inside a section with only HP rules.
             var (processor, objects) = createHealthProcessor(
                 new GimmickSection { StartTime = 0, EndTime = -1, NoMiss = true },
-                new GimmickSection { StartTime = 1000, EndTime = 2000, EnableHP = true, HP300 = 10 });
+                new GimmickSection { StartTime = 1000, EndTime = 2000, HP300 = 10 });
 
             apply(processor, objects.First(h => h.StartTime >= 1000), HitResult.Miss);
             Assert.That(processor.HasFailed, Is.True);
@@ -550,7 +595,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         [Test]
         public void TestHealthValues()
         {
-            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 1000, EndTime = -1, EnableHP = true, HP300 = -10, HPStart = 50 });
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 1000, EndTime = -1, HP300 = -10, HPStart = 50 });
 
             var result = apply(processor, objects.First(h => h.StartTime >= 1000), HitResult.Great);
             // starts at 50%, a 300 takes 10% away.
@@ -561,15 +606,100 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestEmptyHPSectionDoesNotOverrideEarlierHP()
+        {
+            var (processor, objects) = createHealthProcessor(
+                new GimmickSection { StartTime = 0, EndTime = -1, HPStart = 50, HP300 = -10 },
+                new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHidden = true });
+
+            apply(processor, objects[0], HitResult.Great);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.4).Within(0.0001));
+
+            // inside the second section (which sets no HP values), the earlier HP section still applies.
+            apply(processor, objects.First(h => h.StartTime >= 1000), HitResult.Great);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.3).Within(0.0001));
+        }
+
+        [Test]
         public void TestOffBeatHP()
         {
-            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 0, EndTime = -1, EnableHP = true, HPStart = 50, HP300 = 0, OffBeatWindow = 20, OffBeatHP = -10 });
+            var (processor, objects) = createHealthProcessor(new GimmickSection { StartTime = 0, EndTime = -1, HPStart = 50, HP300 = 0, OffBeatWindow = 20, OffBeatHP = -10 });
 
             apply(processor, objects[0], HitResult.Great, 10);
             Assert.That(processor.Health.Value, Is.EqualTo(0.5).Within(0.0001), "on beat");
 
             apply(processor, objects[1], HitResult.Great, -30);
             Assert.That(processor.Health.Value, Is.EqualTo(0.4).Within(0.0001), "off beat");
+        }
+
+        [Test]
+        public void TestSectionHPDrain()
+        {
+            // Beatmap default DrainRate is 5 (miss = -0.125); section sets HP drain 10 (miss = -0.2).
+            var (processor, objects) = createHealthProcessorWithMods(
+                Array.Empty<Mod>(),
+                new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 10 });
+
+            // Miss outside section uses map HP 5 (-0.125).
+            double beforeOutside = processor.Health.Value;
+            apply(processor, objects[0], HitResult.Miss);
+            Assert.That(processor.Health.Value - beforeOutside, Is.EqualTo(-0.125).Within(0.0001), "miss before section uses map HP");
+
+            // Miss inside section uses section HP 10 (-0.2).
+            double beforeInside = processor.Health.Value;
+            apply(processor, objects.First(h => h.StartTime == 1500), HitResult.Miss);
+            Assert.That(processor.Health.Value - beforeInside, Is.EqualTo(-0.2).Within(0.0001), "miss inside section uses section HP");
+
+            // Miss after section returns to map HP 5 (-0.125).
+            double beforeAfter = processor.Health.Value;
+            apply(processor, objects.First(h => h.StartTime == 2500), HitResult.Miss);
+            Assert.That(processor.Health.Value - beforeAfter, Is.EqualTo(-0.125).Within(0.0001), "miss after section uses map HP");
+
+            // Passive drain rate is higher inside the HP 10 section and matches the map's outside.
+            Assert.That(processor.GetDrainRateAt(500), Is.EqualTo(processor.DrainRate), "passive drain before section");
+            Assert.That(processor.GetDrainRateAt(2500), Is.EqualTo(processor.DrainRate), "passive drain after section");
+            Assert.That(processor.GetDrainRateAt(1500), Is.GreaterThan(processor.DrainRate), "passive drain inside HP 10 section is higher");
+
+            // HR selected on top multiplies section HP drain (section HP 5 * 1.4 = 7 -> miss = -0.155).
+            var (hrProcessor, hrObjects) = createHealthProcessorWithMods(
+                new Mod[] { new OsuModHardRock() },
+                new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 5 });
+
+            double beforeHr = hrProcessor.Health.Value;
+            apply(hrProcessor, hrObjects.First(h => h.StartTime == 1500), HitResult.Miss);
+            double expectedHrMiss = IBeatmapDifficultyInfo.DifficultyRange(7, -0.03, -0.125, -0.2);
+            Assert.That(hrProcessor.Health.Value - beforeHr, Is.EqualTo(expectedHrMiss).Within(0.0001), "HR multiplies section HP drain");
+
+            // Gradual HP drain ramps passive drain and miss penalty across the section (5 -> 10, halfway = 7.5).
+            var (gradualProcessor, gradualObjects) = createHealthProcessorWithMods(
+                Array.Empty<Mod>(),
+                new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 10, Gradual = true });
+
+            double beforeMid = gradualProcessor.Health.Value;
+            apply(gradualProcessor, gradualObjects.First(h => h.StartTime == 1500), HitResult.Miss);
+            double expectedMidMiss = IBeatmapDifficultyInfo.DifficultyRange(7.5, -0.03, -0.125, -0.2);
+            Assert.That(gradualProcessor.Health.Value - beforeMid, Is.EqualTo(expectedMidMiss).Within(0.0001), "gradual HP drain mid-section");
+            Assert.That(gradualProcessor.GetDrainRateAt(1500), Is.GreaterThan(gradualProcessor.GetDrainRateAt(1000)));
+            Assert.That(gradualProcessor.GetDrainRateAt(2000), Is.GreaterThan(gradualProcessor.GetDrainRateAt(1500)));
+
+            // Star rating is unaffected by section HPDrain.
+            var ruleset = new OsuRuleset();
+            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, createWorking(null)).Calculate().StarRating;
+            double hpStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, DrainRate = 10 }))).Calculate().StarRating;
+            Assert.That(hpStars, Is.EqualTo(plainStars).Within(0.0001));
+        }
+
+        [Test]
+        public void TestExplicitHPMissOverridesSectionHPDrain()
+        {
+            var (processor, objects) = createHealthProcessorWithMods(
+                Array.Empty<Mod>(),
+                new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 10, HPMiss = -5 });
+
+            double before = processor.Health.Value;
+            apply(processor, objects.First(h => h.StartTime == 1500), HitResult.Miss);
+            Assert.That(processor.Health.Value - before, Is.EqualTo(-0.05).Within(0.0001), "explicit HPMiss wins over section HPDrain");
+            Assert.That(processor.GetDrainRateAt(1500), Is.GreaterThan(processor.DrainRate), "section HPDrain still drives passive drain");
         }
 
         #endregion
@@ -671,6 +801,20 @@ namespace osu.Game.Rulesets.Osu.Tests
             var playable = createWorking(gimmicks(sections)).GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
             var processor = new OsuGimmickHealthProcessor(0);
             processor.ApplyBeatmap(playable);
+            return (processor, playable.HitObjects.ToArray());
+        }
+
+        private static (OsuGimmickHealthProcessor, HitObject[]) createHealthProcessorWithMods(Mod[] selectedMods, params GimmickSection[] sections)
+        {
+            var working = createWorking(gimmicks(sections));
+            var allMods = OsuGimmickMods.Apply(working.Beatmap, selectedMods);
+            var playable = working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, allMods);
+            var processor = new OsuGimmickHealthProcessor(0);
+            processor.ApplyBeatmap(playable);
+
+            foreach (var mod in allMods.OfType<IApplicableToHealthProcessor>())
+                mod.ApplyToHealthProcessor(processor);
+
             return (processor, playable.HitObjects.ToArray());
         }
 

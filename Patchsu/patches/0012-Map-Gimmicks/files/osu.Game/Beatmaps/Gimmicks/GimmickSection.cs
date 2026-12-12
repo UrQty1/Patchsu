@@ -58,6 +58,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         public float CircleSize { get; set; } = float.NaN;
         public float ApproachRate { get; set; } = float.NaN;
         public float OverallDifficulty { get; set; } = float.NaN;
+        public float DrainRate { get; set; } = float.NaN;
         public float SliderTickRate { get; set; } = float.NaN;
 
         /// <summary>
@@ -65,7 +66,10 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public bool Gradual { get; set; }
 
-        public bool EnableHP { get; set; }
+        /// <summary>
+        /// Percent of a <see cref="Gradual"/> section's duration at which the target value is reached (1-100, NaN = 100%).
+        /// </summary>
+        public float GradualAt { get; set; } = float.NaN;
 
         // changes in percent of full HP, positive gives HP.
         public float HP300 { get; set; } = float.NaN;
@@ -113,9 +117,27 @@ namespace osu.Game.Beatmaps.Gimmicks
 
         public bool Contains(double time) => time >= StartTime && (EndTime < 0 || time <= EndTime);
 
+        /// <summary>
+        /// The time a <see cref="Gradual"/> section reaches its target value, using <paramref name="mapEnd"/> for open-ended sections.
+        /// </summary>
+        public double GradualEndTime(double mapEnd)
+        {
+            double end = EndTime < 0 ? mapEnd : EndTime;
+            if (!Gradual || end <= StartTime || float.IsNaN(GradualAt))
+                return end;
+
+            float pct = Math.Clamp(GradualAt, 1, 100);
+            return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
+        }
+
         public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate;
 
-        public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(SliderTickRate);
+        public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
+
+        public bool EnableHP => !float.IsNaN(HP300) || !float.IsNaN(HP100) || !float.IsNaN(HP50) || !float.IsNaN(HPMiss)
+                                || !float.IsNaN(OffBeatHP) || !float.IsNaN(OffBeatWindow)
+                                || !float.IsNaN(HPStart) || !float.IsNaN(HPCap)
+                                || NoDrain || HPSliders.Hits != HitResult.None || HPSliders.Misses;
 
         public bool HasHealthRules => EnableHP || NoMiss || NoSliderBreak || EnableAccuracy || EnableCountLimits;
 
@@ -206,9 +228,10 @@ namespace osu.Game.Beatmaps.Gimmicks
             number("CS", s => s.CircleSize, (s, v) => s.CircleSize = v),
             number("AR", s => s.ApproachRate, (s, v) => s.ApproachRate = v),
             number("OD", s => s.OverallDifficulty, (s, v) => s.OverallDifficulty = v),
+            number("HPDrain", s => s.DrainRate, (s, v) => s.DrainRate = v),
             number("TickRate", s => s.SliderTickRate, (s, v) => s.SliderTickRate = v),
             flag("Gradual", s => s.Gradual, (s, v) => s.Gradual = v),
-            flag("HP", s => s.EnableHP, (s, v) => s.EnableHP = v),
+            number("GradualAt", s => s.GradualAt, (s, v) => s.GradualAt = v),
             number("HP300", s => s.HP300, (s, v) => s.HP300 = v),
             number("HP100", s => s.HP100, (s, v) => s.HP100 = v),
             number("HP50", s => s.HP50, (s, v) => s.HP50 = v),

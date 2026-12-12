@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using osu.Game.Utils;
 
 namespace osu.Game.Beatmaps.Gimmicks
@@ -48,24 +47,39 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// <summary>
         /// The time ranges between section starts and ends (from <see cref="double.MinValue"/> to <see cref="double.MaxValue"/>):
         /// the sections containing a time only change from one to the next.
+        /// When <paramref name="mapEnd"/> is provided, also splits at <see cref="GimmickSection.GradualEndTime"/> points so gradual ramps can end mid-section.
         /// </summary>
-        public IEnumerable<(double Start, double End)> GetIntervals()
+        public IEnumerable<(double Start, double End)> GetIntervals(double? mapEnd = null)
         {
-            var bounds = Sections.SelectMany(s => s.EndTime < 0 ? new[] { s.StartTime } : new[] { s.StartTime, s.EndTime })
-                                 .Append(double.MinValue)
-                                 .Append(double.MaxValue)
-                                 .Distinct()
-                                 .Order()
-                                 .ToArray();
+            var points = new List<double>(Sections.Count * 3 + 2) { double.MinValue, double.MaxValue };
 
-            for (int i = 0; i < bounds.Length - 1; i++)
-                yield return (bounds[i], bounds[i + 1]);
+            foreach (var s in Sections)
+            {
+                points.Add(s.StartTime);
+                if (s.EndTime >= 0)
+                    points.Add(s.EndTime);
+
+                if (mapEnd is double me && s.Gradual)
+                {
+                    double rampEnd = s.GradualEndTime(me);
+                    if (rampEnd > s.StartTime && (s.EndTime < 0 || rampEnd < s.EndTime))
+                        points.Add(rampEnd);
+                }
+            }
+
+            points.Sort();
+
+            for (int i = 0; i < points.Count - 1; i++)
+            {
+                if (points[i] != points[i + 1])
+                    yield return (points[i], points[i + 1]);
+            }
         }
 
         /// <summary>
         /// A value at a time: the one of the latest started section containing <paramref name="probe"/> (default: the time) that sets it (isn't NaN),
-        /// or <paramref name="baseValue"/>. <see cref="GimmickSection.Gradual"/> sections go from the value before them to theirs, reached at their end
-        /// (<paramref name="mapEnd"/> for sections without one).
+        /// or <paramref name="baseValue"/>. <see cref="GimmickSection.Gradual"/> sections go from the value before them to theirs, reached at
+        /// <see cref="GimmickSection.GradualEndTime"/> (<paramref name="mapEnd"/> for sections without an end), then hold.
         /// </summary>
         public float ValueAt(Func<GimmickSection, float> value, double time, float baseValue, double mapEnd, double? probe = null)
             => valueAt(value, time, probe ?? time, Sections.Count, baseValue, mapEnd);
@@ -83,9 +97,9 @@ namespace osu.Game.Beatmaps.Gimmicks
                 if (!section.Gradual)
                     return target;
 
-                double end = section.EndTime < 0 ? mapEnd : section.EndTime;
+                double rampEnd = section.GradualEndTime(mapEnd);
                 float from = valueAt(value, section.StartTime, section.StartTime, i, baseValue, mapEnd);
-                double progress = end > section.StartTime ? Math.Clamp((time - section.StartTime) / (end - section.StartTime), 0, 1) : 1;
+                double progress = rampEnd > section.StartTime ? Math.Clamp((time - section.StartTime) / (rampEnd - section.StartTime), 0, 1) : 1;
 
                 return from + (target - from) * (float)progress;
             }

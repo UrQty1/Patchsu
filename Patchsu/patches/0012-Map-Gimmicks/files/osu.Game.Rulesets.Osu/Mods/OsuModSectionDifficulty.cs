@@ -61,12 +61,17 @@ namespace osu.Game.Rulesets.Osu.Mods
             unmodifiedDifficulty = beatmap.Difficulty.Clone();
         }
 
+        private static readonly Func<GimmickSection, float> getDrainRate = s => s.DrainRate;
+
+        private static bool changesObjectDifficulty(GimmickSection s)
+            => !float.IsNaN(s.CircleSize) || !float.IsNaN(s.ApproachRate) || !float.IsNaN(s.OverallDifficulty) || !float.IsNaN(s.SliderTickRate);
+
         public void ApplyToHitObject(HitObject hitObject)
         {
             double time = hitObject.StartTime;
             bool hardRockChanged = hardRockChangedAt?.Invoke(time) == true;
 
-            if (!hardRockChanged && !gimmicks.Sections.Any(s => s.ChangesDifficulty && s.Contains(time)))
+            if (!hardRockChanged && !gimmicks.Sections.Any(s => changesObjectDifficulty(s) && s.Contains(time)))
                 return;
 
             var osuObject = (OsuHitObject)hitObject;
@@ -103,15 +108,50 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         public void ApplyToHealthProcessor(HealthProcessor healthProcessor)
         {
-            if (hardRockChangedAt == null || healthProcessor is not OsuHealthProcessor osuHealthProcessor)
+            bool hasSectionDrain = gimmicks.Sections.Any(s => !float.IsNaN(s.DrainRate));
+
+            if ((hardRockChangedAt == null && !hasSectionDrain) || healthProcessor is not OsuHealthProcessor osuHealthProcessor)
                 return;
 
-            // misses take Hard Rock's HP where it's forced, the unmodified where it's taken off.
-            var difficulty = unmodifiedDifficulty.Clone();
-            applyMods(difficulty, !hardRockSelected);
+            // Precompute difficulty-mod lists and reuse a scratch difficulty so per-frame DrainRateAt allocates nothing.
+            var modsWithoutHR = IApplicableToDifficulty.InApplicationOrder(selectedMods.Where(m => m is not OsuModHardRock)).ToArray();
+            var modsWithHR = IApplicableToDifficulty.InApplicationOrder(selectedMods.Where(m => m is not OsuModHardRock).Append(new OsuModHardRock())).ToArray();
+            var scratch = new BeatmapDifficulty();
 
-            float drainRate = difficulty.DrainRate;
-            osuHealthProcessor.DrainRateAt = t => hardRockChangedAt(t) ? drainRate : null;
+            osuHealthProcessor.DrainRateAt = t =>
+            {
+                bool hardRockChanged = hardRockChangedAt?.Invoke(t) == true;
+                bool sectionSetsDrain = hasSectionDrain && sectionChangesDrainAt(t);
+
+                if (!hardRockChanged && !sectionSetsDrain)
+                    return null;
+
+                scratch.CircleSize = unmodifiedDifficulty.CircleSize;
+                scratch.ApproachRate = unmodifiedDifficulty.ApproachRate;
+                scratch.OverallDifficulty = unmodifiedDifficulty.OverallDifficulty;
+                scratch.DrainRate = sectionSetsDrain
+                    ? Math.Clamp(gimmicks.ValueAt(getDrainRate, t, unmodifiedDifficulty.DrainRate, mapEnd), 0, 10)
+                    : unmodifiedDifficulty.DrainRate;
+
+                var mods = hardRockSelected != hardRockChanged ? modsWithHR : modsWithoutHR;
+                foreach (var mod in mods)
+                    mod.ApplyToDifficulty(scratch);
+
+                return scratch.DrainRate;
+            };
+        }
+
+        private bool sectionChangesDrainAt(double time)
+        {
+            var sections = gimmicks.Sections;
+
+            for (int i = 0; i < sections.Count && sections[i].StartTime <= time; i++)
+            {
+                if (!float.IsNaN(sections[i].DrainRate) && sections[i].Contains(time))
+                    return true;
+            }
+
+            return false;
         }
     }
 }

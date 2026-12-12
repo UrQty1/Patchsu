@@ -3,6 +3,7 @@
 
 using System;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Pooling;
@@ -17,7 +18,7 @@ using osuTK.Graphics;
 namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 {
     /// <summary>
-    /// The part of the timeline that displays gimmick sections in the song.
+    /// Patchsu (0012): the part of the summary timeline that displays gimmick sections while the gimmicks tab is active.
     /// </summary>
     public partial class GimmickSectionPart : TimelinePart
     {
@@ -26,9 +27,16 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
         [Resolved]
         private OsuColour colours { get; set; } = null!;
 
+        [Resolved]
+        private Editor? editor { get; set; }
+
+        private IBindable<EditorScreenMode>? editorMode;
         private EditorBeatmap? subscribedBeatmap;
         private bool hasOpenEndedSection;
         private float lastTrackLength;
+        private bool partsDirty = true;
+
+        private bool isActive => editorMode?.Value == EditorScreenMode.Gimmicks;
 
         [BackgroundDependencyLoader]
         private void load()
@@ -45,12 +53,22 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
             subscribedBeatmap = beatmap;
             subscribedBeatmap.GimmicksChanged += onGimmicksChanged;
+            partsDirty = true;
         }
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
-            updateParts();
+
+            if (editor != null)
+            {
+                editorMode = editor.Mode.GetBoundCopy();
+                editorMode.BindValueChanged(onModeChanged, true);
+            }
+            else
+            {
+                Alpha = 0;
+            }
         }
 
         protected override void Update()
@@ -61,10 +79,29 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                 updateParts();
         }
 
-        private void onGimmicksChanged() => Scheduler.AddOnce(updateParts);
+        private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
+        {
+            bool active = e.NewValue == EditorScreenMode.Gimmicks;
+            Alpha = active ? 1 : 0;
+
+            if (active && partsDirty)
+                Scheduler.AddOnce(updateParts);
+        }
+
+        private void onGimmicksChanged()
+        {
+            partsDirty = true;
+
+            if (isActive)
+                Scheduler.AddOnce(updateParts);
+        }
 
         private void updateParts()
         {
+            if (!isActive)
+                return;
+
+            partsDirty = false;
             Clear(disposeChildren: false);
 
             hasOpenEndedSection = false;
@@ -94,6 +131,8 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
         {
             base.Dispose(isDisposing);
 
+            editorMode?.UnbindAll();
+
             if (subscribedBeatmap != null)
             {
                 subscribedBeatmap.GimmicksChanged -= onGimmicksChanged;
@@ -112,7 +151,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                 X = (float)section.StartTime;
                 Width = (float)Math.Max(0, endTime - section.StartTime);
 
-                // thin bars at the top, overlapping sections stacked like on the compose timeline.
+                // thin bars at the top, overlapping sections stacked like on the gimmicks timeline.
                 Y = lane * 0.1f;
                 Colour = colour;
             }

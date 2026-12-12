@@ -184,7 +184,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         }
 
         public static LocalisableString GimmickSectionTooltip(GimmickSection section) =>
-            $"{section.StartTime.ToEditorFormattedString()} - {(section.EndTime < 0 ? "end" : section.EndTime.ToEditorFormattedString())} {(string.IsNullOrWhiteSpace(section.Name) ? "gimmick section" : section.Name)}";
+            $"{(string.IsNullOrWhiteSpace(section.Name) ? "Gimmick section" : section.Name)} {section.StartTime.ToEditorFormattedString()} - {(section.EndTime < 0 ? "end" : section.EndTime.ToEditorFormattedString())}";
 
         private partial class DragHandle : FillFlowContainer
         {

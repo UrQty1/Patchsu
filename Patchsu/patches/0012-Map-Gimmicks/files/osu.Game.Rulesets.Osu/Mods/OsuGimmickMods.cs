@@ -173,7 +173,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             var changes = new List<(double, float, double)>();
             float current = 1;
 
-            foreach (var (start, end) in gimmicks.GetIntervals())
+            foreach (var (start, end) in gimmicks.GetIntervals(mapEnd))
             {
                 if (start == double.MinValue)
                     continue;
