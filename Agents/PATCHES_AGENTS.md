@@ -442,7 +442,7 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount`, fade style, `EndSkip`, and `BlendSeam`),
   per-part RMB menu on the timeline ("Try to blend the seam" toggle, plus "Remove part" when 2+ parts exist),
   "Play intro" / "Play gaps between parts" / "Continue after loops" toggles, target length spread, live playfield preview with audio,
-  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz`).
+  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz` with streaming Ogg Vorbis `.ogg` encoding via `OggVorbisEncoder` 1.2.2 at VBR quality `0.5` and `BlockSizes[1] / 2` zero-frame prepadding for sample-accurate timing, falling back to `.wav` on unsupported layouts).
 - Per-part stream seam blending (`PracticePart.BlendSeam`, default off, serialized as optional 6th `:1` field in `ExtraParts` and `|b1` in
   `PracticeScoreHelper.GetSettingsDigest` only when enabled so existing digests stay unchanged): in `OsuModPractice.BlendSeams`, artificial seams
   (loop-to-loop, or direct part-to-part when `PlayGaps` is off) with a 1/4-beat or faster gap and raw distance `<= 100 px` (skipping spinners

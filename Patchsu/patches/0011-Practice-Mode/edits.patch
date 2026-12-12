@@ -1389,13 +1389,14 @@ index 3c610d8b72..f5a11fbbe6 100644
          DifficultyName,
          Creator,
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 91a13c3859..b8b1d81f70 100644
+index 91a13c3859..0b1474be0a 100644
 --- a/osu.Game/osu.Game.csproj
 +++ b/osu.Game/osu.Game.csproj
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,8 @@
  ﻿<Project Sdk="Microsoft.NET.Sdk">
 +  <ItemGroup Label="Practice mod icons">
 +    <EmbeddedResource Include="Textures\Icons\Mods\patchsu-practice*.png" />
++    <PackageReference Include="OggVorbisEncoder" Version="1.2.2" />
 +  </ItemGroup>
    <PropertyGroup Label="Project">
      <TargetFramework>net10.0</TargetFramework>
