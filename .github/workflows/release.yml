@@ -288,10 +288,129 @@ jobs:
     needs: [meta, cli, game-linux, game-windows, game-macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v7
         with:
           path: all-assets
           merge-multiple: true
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURR_TAG: ${{ needs.meta.outputs.tag }}
+          TARGET_SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          curr_tag = os.environ["CURR_TAG"]
+          target_sha = os.environ["TARGET_SHA"]
+          repo = os.environ["REPO"]
+
+          def run(cmd, check=True):
+            return subprocess.run(cmd, text=True, capture_output=True, check=check)
+
+          tag_exists = run(["git", "rev-parse", "-q", "--verify", f"refs/tags/{curr_tag}"], check=False).returncode == 0
+          target_ref = curr_tag if tag_exists else "HEAD"
+
+          tags = run(["git", "tag", "-l", "--sort=-v:refname", "v*"]).stdout.splitlines()
+          if curr_tag in tags:
+            idx = tags.index(curr_tag)
+            prev_tag = tags[idx + 1] if idx + 1 < len(tags) else ""
+          else:
+            prev_tag = tags[0] if tags else ""
+
+          # 1. Fetch merged PR notes from GitHub's generate-notes API
+          pr_lines = []
+          new_contributors = []
+          pr_numbers = set()
+
+          api_cmd = [
+            "gh", "api", f"repos/{repo}/releases/generate-notes",
+            "-f", f"tag_name={curr_tag}",
+            "-f", f"target_commitish={target_sha}",
+          ]
+          if prev_tag:
+            api_cmd += ["-f", f"previous_tag_name={prev_tag}"]
+
+          api_res = run(api_cmd, check=False)
+          if api_res.returncode == 0:
+            body = json.loads(api_res.stdout).get("body", "")
+            pr_numbers.update(re.findall(r"/pull/(\d+)", body))
+
+            section = None
+            for line in body.splitlines():
+              stripped = line.strip()
+              if stripped.startswith("## What's Changed"):
+                section = "prs"
+                continue
+              if stripped.startswith("## New Contributors"):
+                section = "contributors"
+                continue
+              if stripped.startswith("**Full Changelog**:"):
+                section = None
+                continue
+              if stripped.startswith("## "):
+                section = None
+                continue
+              if section == "prs" and stripped:
+                pr_lines.append(line)
+              elif section == "contributors" and stripped:
+                new_contributors.append(line)
+          else:
+            print(f"::warning::generate-notes API failed: {api_res.stderr.strip()}")
+
+          # 2. Collect direct commits on the main history (excluding PR merge/squash commits)
+          commit_range = f"{prev_tag}..{target_ref}" if prev_tag else target_ref
+          log_out = run([
+            "git", "log", commit_range,
+            "--first-parent",
+            "--format=%h%x1f%s%x1f%an",
+          ]).stdout
+
+          direct_commits = []
+          merge_pr_re = re.compile(r"^Merge pull request #(\d+)\b")
+          squash_pr_re = re.compile(r"\(#(\d+)\)$")
+
+          for row in log_out.splitlines():
+            if not row:
+              continue
+            short_hash, subject, author = row.split("\x1f", 2)
+            m_merge = merge_pr_re.match(subject)
+            if m_merge and (not pr_numbers or m_merge.group(1) in pr_numbers):
+              continue
+            m_squash = squash_pr_re.search(subject)
+            if m_squash and m_squash.group(1) in pr_numbers:
+              continue
+            direct_commits.append(f"- {short_hash} {subject} ({author})")
+
+          # 3. Write release-notes.md
+          sections = []
+          if pr_lines:
+            sections.append("## Pull Requests\n" + "\n".join(pr_lines))
+          if direct_commits:
+            sections.append("## Direct Commits\n" + "\n".join(direct_commits))
+          if new_contributors:
+            sections.append("## New Contributors\n" + "\n".join(new_contributors))
+          if not sections:
+            sections.append(f"No changes since `{prev_tag}`." if prev_tag else "Initial release.")
+          if prev_tag:
+            sections.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev_tag}...{curr_tag}")
+
+          notes = "\n\n".join(sections) + "\n"
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+            f.write(notes)
+          print(notes)
+          PY
 
       - name: Create GitHub Release and attach all binaries
         uses: softprops/action-gh-release@v3
@@ -299,5 +418,5 @@ jobs:
           tag_name: ${{ needs.meta.outputs.tag }}
           name: Patchsu ${{ needs.meta.outputs.tag }}
           draft: ${{ needs.meta.outputs.draft == 'true' }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: all-assets/*
