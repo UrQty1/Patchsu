@@ -889,10 +889,18 @@ index d652db0fd4..f9a816bb3a 100644
      }
  }
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 20fb166dce..206e6d2748 100644
+index 20fb166dce..145f8187e9 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -57,7 +57,12 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
+@@ -12,6 +12,7 @@
+ using osu.Framework.Input.Bindings;
+ using osu.Framework.Localisation;
+ using osu.Game.Beatmaps;
++using osu.Game.Beatmaps.Gimmicks;
+ using osu.Game.Beatmaps.Legacy;
+ using osu.Game.Configuration;
+ using osu.Game.Graphics;
+@@ -57,7 +58,15 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
  
          public override ScoreProcessor CreateScoreProcessor() => new OsuScoreProcessor();
  
@@ -903,6 +911,9 @@ index 20fb166dce..206e6d2748 100644
 +        public override bool SupportsGimmicks => true;
 +
 +        public override Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => OsuGimmickMods.Apply(beatmap, mods);
++
++        public override GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods)
++            => OsuGimmickMods.CreateTimeline(beatmap, playableBeatmap, selectedMods);
  
          public override IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap) => new OsuBeatmapConverter(beatmap, this);
  
@@ -1894,10 +1905,18 @@ index 61c6c9f46f..3f6ea1c9c0 100644
          /// The hit windows for this <see cref="HitObject"/>.
          /// </summary>
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 38ba32fbf3..579f747cd5 100644
+index 38ba32fbf3..8815cba8ce 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -262,6 +262,18 @@ protected Ruleset()
+@@ -15,6 +15,7 @@
+ using osu.Framework.Localisation;
+ using osu.Framework.Utils;
+ using osu.Game.Beatmaps;
++using osu.Game.Beatmaps.Gimmicks;
+ using osu.Game.Beatmaps.Legacy;
+ using osu.Game.Configuration;
+ using osu.Game.Extensions;
+@@ -262,6 +263,24 @@ protected Ruleset()
          /// <returns>The health processor.</returns>
          public virtual HealthProcessor CreateHealthProcessor(double drainStartTime) => new DrainingHealthProcessor(drainStartTime);
  
@@ -1912,6 +1931,12 @@ index 38ba32fbf3..579f747cd5 100644
 +        /// Scores, the HUD and everything else keep using the selected mods.
 +        /// </summary>
 +        public virtual Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => mods;
++
++        /// <summary>
++        /// Patchsu (0012): builds the gameplay HUD timeline (effective section difficulty and active mods over time) for a beatmap with gimmick sections,
++        /// or null if the beatmap has no section gimmicks or the ruleset does not support them.
++        /// </summary>
++        public virtual GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods) => null;
 +
          /// <summary>
          /// Creates a <see cref="IBeatmapConverter"/> to convert a <see cref="IBeatmap"/> to one that is applicable for this <see cref="Ruleset"/>.
@@ -2651,11 +2676,179 @@ index 06f2279ce0..c1566753c2 100644
          private void processTimingPoints(Func<IBeatmap> getNewBeatmap)
          {
              ControlPointInfo newControlPoints = EditorBeatmap.ConvertControlPoints(getNewBeatmap().ControlPointInfo);
+diff --git a/osu.Game/Screens/Play/HUD/ModDisplay.cs b/osu.Game/Screens/Play/HUD/ModDisplay.cs
+index 986bc525cc..f70e983288 100644
+--- a/osu.Game/Screens/Play/HUD/ModDisplay.cs
++++ b/osu.Game/Screens/Play/HUD/ModDisplay.cs
+@@ -148,6 +148,23 @@ protected override void OnHoverLost(HoverLostEvent e)
+             contract();
+             base.OnHoverLost(e);
+         }
++
++        /// <summary>
++        /// Patchsu (0012): pulses icons for mods that are about to activate or deactivate in an upcoming gimmick section.
++        /// Pass null to restore all icons to full opacity.
++        /// </summary>
++        internal void SetTransitioningMods(IReadOnlySet<Mod>? transitioningMods)
++        {
++            foreach (var icon in iconsContainer)
++            {
++                icon.ClearTransforms(targetMember: nameof(Alpha));
++
++                if (transitioningMods != null && icon.Mod is Mod mod && transitioningMods.Contains(mod))
++                    icon.FadeTo(0.45f).Then().FadeTo(0.95f, 450, Easing.InOutSine).Then().FadeTo(0.45f, 450, Easing.InOutSine).Loop();
++                else
++                    icon.FadeTo(1, 150, Easing.OutQuint);
++            }
++        }
+     }
+ 
+     public enum ExpansionMode
+diff --git a/osu.Game/Screens/Play/HUDOverlay.cs b/osu.Game/Screens/Play/HUDOverlay.cs
+index 7da996c208..ff991a079a 100644
+--- a/osu.Game/Screens/Play/HUDOverlay.cs
++++ b/osu.Game/Screens/Play/HUDOverlay.cs
+@@ -13,6 +13,7 @@
+ using osu.Framework.Graphics.Primitives;
+ using osu.Framework.Input.Bindings;
+ using osu.Framework.Input.Events;
++using osu.Game.Beatmaps.Gimmicks;
+ using osu.Game.Configuration;
+ using osu.Game.Input;
+ using osu.Game.Input.Bindings;
+@@ -52,6 +53,12 @@ protected override bool ShouldBeConsideredForInput(Drawable child)
+         public readonly ModDisplay ModDisplay;
+         public readonly HoldForMenuButton HoldToQuit;
+ 
++        /// <summary>
++        /// Patchsu (0012): top-left active gimmick indicator and mod-change display driver, or null if the beatmap has no gimmicks.
++        /// </summary>
++        [CanBeNull]
++        public readonly GameplayGimmickDisplay GimmickDisplay;
++
+         [Cached]
+         private readonly ClicksPerSecondController clicksPerSecondController;
+ 
+@@ -68,6 +75,8 @@ protected override bool ShouldBeConsideredForInput(Drawable child)
+ 
+         private readonly IReadOnlyList<Mod> mods;
+         private readonly PlayerConfiguration configuration;
++        [CanBeNull]
++        private readonly GimmickGameplayTimeline gimmickTimeline;
+ 
+         /// <summary>
+         /// Whether the elements that can optionally be hidden should be visible.
+@@ -107,11 +116,12 @@ protected override bool ShouldBeConsideredForInput(Drawable child)
+         /// </summary>
+         internal readonly Drawable PlayfieldSkinLayer;
+ 
+-        public HUDOverlay([CanBeNull] DrawableRuleset drawableRuleset, IReadOnlyList<Mod> mods, PlayerConfiguration configuration)
++        public HUDOverlay([CanBeNull] DrawableRuleset drawableRuleset, IReadOnlyList<Mod> mods, PlayerConfiguration configuration, [CanBeNull] GimmickGameplayTimeline gimmickTimeline = null)
+         {
+             this.drawableRuleset = drawableRuleset;
+             this.mods = mods;
+             this.configuration = configuration;
++            this.gimmickTimeline = gimmickTimeline;
+ 
+             RelativeSizeAxes = Axes.Both;
+ 
+@@ -181,6 +191,19 @@ public HUDOverlay([CanBeNull] DrawableRuleset drawableRuleset, IReadOnlyList<Mod
+                 hideTargets.Add(rulesetComponents);
+ 
+             hideTargets.Add(TopLeftElements);
++
++            if (gimmickTimeline != null)
++            {
++                GimmickDisplay = new GameplayGimmickDisplay(gimmickTimeline, ModDisplay, replayLoaded)
++                {
++                    Anchor = Anchor.TopLeft,
++                    Origin = Anchor.TopLeft,
++                    Margin = new MarginPadding { Left = 14, Top = 10 },
++                };
++
++                Add(GimmickDisplay);
++                hideTargets.Add(GimmickDisplay);
++            }
+         }
+ 
+         [BackgroundDependencyLoader(true)]
+@@ -227,20 +250,25 @@ protected override void LoadComplete()
+             {
+                 if (e.NewValue)
+                 {
+-                    ModDisplay.FadeIn(1000, FADE_EASING);
++                    if (gimmickTimeline?.HasModChanges != true)
++                        ModDisplay.FadeIn(1000, FADE_EASING);
+                     InputCountController.Margin = new MarginPadding(10) { Bottom = 30 };
+                 }
+                 else
+                 {
+-                    ModDisplay.Delay(2000).FadeOut(200);
++                    if (gimmickTimeline?.HasModChanges != true)
++                        ModDisplay.Delay(2000).FadeOut(200);
+                     InputCountController.Margin = new MarginPadding(10);
+                 }
+ 
+                 updateVisibility();
+             }, true);
+ 
+-            ModDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
+-            Scheduler.AddDelayed(() => ModDisplay.ExpansionMode = ExpansionMode.ExpandOnHover, 1200);
++            if (gimmickTimeline?.HasModChanges != true)
++            {
++                ModDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
++                Scheduler.AddDelayed(() => ModDisplay.ExpansionMode = ExpansionMode.ExpandOnHover, 1200);
++            }
+         }
+ 
+         protected override void Update()
+@@ -258,6 +286,7 @@ protected override void Update()
+             }
+ 
+             float? lowestTopScreenSpaceLeft = null;
++            float? lowestTopScreenSpaceLeftNoLeaderboard = null;
+             float? lowestTopScreenSpaceRight = null;
+ 
+             Vector2? highestBottomScreenSpace = null;
+@@ -277,6 +306,14 @@ protected override void Update()
+             else
+                 TopLeftElements.Y = 0;
+ 
++            if (GimmickDisplay != null)
++            {
++                if (lowestTopScreenSpaceLeftNoLeaderboard.HasValue && DrawHeight - GimmickDisplay.DrawHeight > 0)
++                    GimmickDisplay.Y = Math.Clamp(ToLocalSpace(new Vector2(0, lowestTopScreenSpaceLeftNoLeaderboard.Value)).Y, 0, DrawHeight - GimmickDisplay.DrawHeight);
++                else
++                    GimmickDisplay.Y = 0;
++            }
++
+             if (highestBottomScreenSpace.HasValue && DrawHeight - BottomRightElements.DrawHeight > 0)
+                 BottomRightElements.Y = -Math.Clamp(DrawHeight - ToLocalSpace(highestBottomScreenSpace.Value).Y, 0, DrawHeight - BottomRightElements.DrawHeight);
+             else
+@@ -318,6 +355,10 @@ void processDrawable(ISerialisableDrawable element)
+                     {
+                         if (lowestTopScreenSpaceLeft == null || bottom > lowestTopScreenSpaceLeft.Value)
+                             lowestTopScreenSpaceLeft = bottom;
++
++                        if (element is not DrawableGameplayLeaderboard
++                            && (lowestTopScreenSpaceLeftNoLeaderboard == null || bottom > lowestTopScreenSpaceLeftNoLeaderboard.Value))
++                            lowestTopScreenSpaceLeftNoLeaderboard = bottom;
+                     }
+                 }
+                 // and align bottom-right components with the top-edge of the highest bottom-anchored hud element.
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index accf69e1ef..4d9b397251 100644
+index accf69e1ef..6810e54ae4 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -283,7 +283,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -20,6 +20,7 @@
+ using osu.Framework.Threading;
+ using osu.Game.Audio;
+ using osu.Game.Beatmaps;
++using osu.Game.Beatmaps.Gimmicks;
+ using osu.Game.Configuration;
+ using osu.Game.Database;
+ using osu.Game.Extensions;
+@@ -283,7 +284,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              if (game != null)
                  gameActive.BindTo(game.IsActive);
  
@@ -2664,7 +2857,7 @@ index accf69e1ef..4d9b397251 100644
              dependencies.CacheAs(DrawableRuleset);
  
              if (DrawableRuleset is IDrawableScrollingRuleset scrollingRuleset)
-@@ -452,13 +452,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -452,13 +453,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              // this is required for mods that apply transforms to these processors.
              ScoreProcessor.OnLoadComplete += _ =>
              {
@@ -2680,7 +2873,16 @@ index accf69e1ef..4d9b397251 100644
                      mod.ApplyToHealthProcessor(HealthProcessor);
              };
  
-@@ -614,6 +614,12 @@ private void updatePauseOnFocusLostState()
+@@ -514,7 +515,7 @@ private Drawable createOverlayComponents()
+                 Children = new[]
+                 {
+                     DimmableStoryboard.OverlayLayerContainer.CreateProxy(),
+-                    HUDOverlay = new HUDOverlay(DrawableRuleset, GameplayState.Mods, Configuration)
++                    HUDOverlay = new HUDOverlay(DrawableRuleset, GameplayState.Mods, Configuration, gimmickTimeline)
+                     {
+                         HoldToQuit =
+                         {
+@@ -614,6 +615,13 @@ private void updatePauseOnFocusLostState()
              }
          }
  
@@ -2689,21 +2891,23 @@ index accf69e1ef..4d9b397251 100644
 +        /// Only for building the playable beatmap and drawable ruleset; scores keep the selected mods.
 +        /// </summary>
 +        private Mod[] gimmickMods;
++        private GimmickGameplayTimeline gimmickTimeline;
 +
          private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cancellationToken)
          {
              IBeatmap playable;
-@@ -631,7 +637,8 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
+@@ -631,7 +639,9 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
  
                  try
                  {
 -                    playable = Beatmap.Value.GetPlayableBeatmap(ruleset.RulesetInfo, gameplayMods, cancellationToken);
 +                    gimmickMods = ruleset.ApplyGimmickMods(Beatmap.Value.Beatmap, gameplayMods);
 +                    playable = Beatmap.Value.GetPlayableBeatmap(ruleset.RulesetInfo, gimmickMods, cancellationToken);
++                    gimmickTimeline = ruleset.CreateGimmickTimeline(Beatmap.Value.Beatmap, playable, gameplayMods);
                  }
                  catch (BeatmapInvalidForRulesetException)
                  {
-@@ -1201,6 +1208,16 @@ public override void OnEntering(ScreenTransitionEvent e)
+@@ -1201,6 +1211,16 @@ public override void OnEntering(ScreenTransitionEvent e)
              HUDOverlay.IsPlaying.BindTo(localUserPlaying);
              ShowingOverlayComponents.BindTo(HUDOverlay.ShowHud);
  
