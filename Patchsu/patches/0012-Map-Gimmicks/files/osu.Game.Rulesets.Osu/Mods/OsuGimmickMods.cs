@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using osu.Framework.Bindables;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Rulesets.Mods;
@@ -27,6 +28,11 @@ namespace osu.Game.Rulesets.Osu.Mods
         private static readonly Type? click_control_type = Type.GetType(click_control_type_name);
         private static readonly Action<Mod, IReadOnlyList<Period>?>? set_click_control_periods = createActivePeriodsSetter(click_control_type);
 
+        private const string metronome_type_name = "osu.Game.Rulesets.Osu.Mods.OsuModMetronome, osu.Game.Rulesets.Osu";
+        private static readonly Type? metronome_type = Type.GetType(metronome_type_name);
+        private static readonly Action<Mod, IReadOnlyList<Period>?>? set_metronome_periods = createActivePeriodsSetter(metronome_type);
+        private static readonly Func<Mod, BindableInt?>? get_metronome_tempo = createPropertyGetter<BindableInt>(metronome_type, "TempoScale");
+
         public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
         {
             var gimmicks = beatmap.Gimmicks;
@@ -44,6 +50,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             applyFlashlight(gimmicks, mods, added, mapEnd);
             applyInput(gimmicks, mods, added);
             applyClickControl(gimmicks, mods, added);
+            applyMetronome(gimmicks, mods, added);
 
             bool hardRock = mods.Any(m => m is OsuModHardRock);
             Func<double, bool>? hardRockChangedAt = null;
@@ -301,6 +308,83 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             return (mod, periods) => setter.Invoke(mod, new object?[] { periods });
         }
+
+        private static Func<Mod, T?>? createPropertyGetter<T>(Type? modType, string propertyName) where T : class
+        {
+            var getter = modType?.GetProperty(propertyName)?.GetGetMethod();
+            if (getter == null)
+                return null;
+
+            return mod => getter.Invoke(mod, null) as T;
+        }
+
+        private static void applyMetronome(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added)
+        {
+            if (metronome_type == null || set_metronome_periods == null || get_metronome_tempo == null)
+                return;
+
+            var selected = mods.FirstOrDefault(m => metronome_type.IsInstanceOfType(m));
+            int selectedScale = selected != null ? (get_metronome_tempo(selected)?.Value ?? 4) : 0;
+
+            if (selected == null && !canForce((Mod)Activator.CreateInstance(metronome_type)!, mods))
+                return;
+
+            if (!gimmicks.Sections.Any(s => s.ForceMetronome && (selected == null || s.RemoveSelectedMods || (s.MetronomeTempoScale > 0 && s.MetronomeTempoScale != selectedScale))))
+                return;
+
+            int scaleAt(double time)
+            {
+                int forcedScale = 0;
+
+                foreach (var section in gimmicks.Sections)
+                {
+                    if (section.StartTime > time)
+                        break;
+
+                    if (!section.ForceMetronome || !section.Contains(time))
+                        continue;
+
+                    if (selected != null && section.RemoveSelectedMods)
+                        return 0;
+
+                    forcedScale = section.MetronomeTempoScale > 0 ? section.MetronomeTempoScale : (selected != null ? selectedScale : 4);
+                }
+
+                return forcedScale > 0 ? forcedScale : selectedScale;
+            }
+
+            if (selected != null)
+            {
+                var selectedPeriods = gimmicks.GetPeriods(t => scaleAt(t) == selectedScale);
+                if (!isFullMap(selectedPeriods))
+                    set_metronome_periods(selected, selectedPeriods);
+            }
+
+            var extraScales = new HashSet<int>();
+
+            foreach (var (start, end) in gimmicks.GetIntervals())
+            {
+                int sc = scaleAt(BeatmapGimmicks.Probe(start, end));
+                if (sc > 0 && sc != selectedScale)
+                    extraScales.Add(sc);
+            }
+
+            foreach (int sc in extraScales)
+            {
+                var periods = gimmicks.GetPeriods(t => scaleAt(t) == sc);
+                if (periods.Count == 0)
+                    continue;
+
+                var forced = (Mod)Activator.CreateInstance(metronome_type)!;
+                if (get_metronome_tempo(forced) is BindableInt tempo)
+                    tempo.Value = sc;
+                set_metronome_periods(forced, periods);
+                added.Add(forced);
+            }
+        }
+
+        private static bool isFullMap(List<Period> periods)
+            => periods.Count == 1 && periods[0].Start == double.MinValue && periods[0].End == double.MaxValue;
 
         /// <summary>
         /// Whether a mod (a family of mods) can be forced next to the selected mods.

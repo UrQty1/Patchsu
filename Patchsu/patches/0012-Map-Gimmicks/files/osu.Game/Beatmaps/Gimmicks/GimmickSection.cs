@@ -41,6 +41,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool ForceAlternate { get; set; }
         public bool ForceOneEye { get; set; }
         public bool ForceClickControl { get; set; }
+        public bool ForceMetronome { get; set; }
 
         /// <summary>
         /// Players who already selected a mod this section forces get it removed here instead.
@@ -56,6 +57,11 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// The forced flashlight fades in over the whole section.
         /// </summary>
         public bool FlashlightFadeIn { get; set; }
+
+        /// <summary>
+        /// The forced metronome's tempo scale (1, 2, 4, 8, 12 in quarter-beat units; 0 = default 4 / 1x).
+        /// </summary>
+        public int MetronomeTempoScale { get; set; }
 
         public float CircleSize { get; set; } = float.NaN;
         public float ApproachRate { get; set; } = float.NaN;
@@ -135,7 +141,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
         }
 
-        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl;
+        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome;
 
         public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
 
@@ -229,6 +235,8 @@ namespace osu.Game.Beatmaps.Gimmicks
             flag("AL", s => s.ForceAlternate, (s, v) => s.ForceAlternate = v),
             flag("OE", s => s.ForceOneEye, (s, v) => s.ForceOneEye = v),
             flag("CC", s => s.ForceClickControl, (s, v) => s.ForceClickControl = v),
+            flag("ME", s => s.ForceMetronome, (s, v) => s.ForceMetronome = v),
+            ("METempo", s => s.MetronomeTempoScale is > 0 and not 4 ? s.MetronomeTempoScale.ToString(CultureInfo.InvariantCulture) : null, (s, v) => s.MetronomeTempoScale = parseMetronomeTempo(v)),
             flag("Invert", s => s.RemoveSelectedMods, (s, v) => s.RemoveSelectedMods = v),
             number("FLSize", s => s.FlashlightSize, (s, v) => s.FlashlightSize = v),
             flag("FLFadeIn", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v),
@@ -276,6 +284,9 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public static float ParseNumber(string? text)
             => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value) ? value : float.NaN;
+
+        private static int parseMetronomeTempo(string? text)
+            => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value is 1 or 2 or 8 or 12 ? value : 0;
 
         #endregion
     }

@@ -67,6 +67,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private Ruleset ruleset = null!;
         private bool hasOneEyeMod;
         private bool hasClickControlMod;
+        private bool hasMetronomeMod;
         private Bindable<IReadOnlyList<Mod>>? overlaySelectedMods;
         private Bindable<Visibility>? overlayState;
         private ModSettingChangeTracker? modSettingChangeTracker;
@@ -106,6 +107,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 ruleset = editorBeatmap.BeatmapInfo.Ruleset.CreateInstance();
                 hasOneEyeMod = ruleset.CreateModFromAcronym("OE") != null;
                 hasClickControlMod = ruleset.CreateModFromAcronym("CC") != null;
+                hasMetronomeMod = ruleset.CreateModFromAcronym("ME") != null;
             }
 
             Children = new Drawable[]
@@ -448,6 +450,14 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (section.ForceClickControl && ruleset.CreateModFromAcronym("CC") is Mod cc)
                 mods.Add(cc);
 
+            if (section.ForceMetronome && ruleset.CreateModFromAcronym("ME") is Mod me)
+            {
+                if (section.MetronomeTempoScale > 0 && getSettingBindable<BindableInt>(me, "TempoScale") is BindableInt tempo)
+                    tempo.Value = section.MetronomeTempoScale;
+
+                mods.Add(me);
+            }
+
             return mods;
         }
 
@@ -471,6 +481,11 @@ namespace osu.Game.Screens.Edit.Gimmicks
             bool forceAlternate = mods.Any(m => m.Acronym == "AL");
             bool forceOneEye = hasOneEyeMod ? mods.Any(m => m.Acronym == "OE") : section.ForceOneEye;
             bool forceClickControl = hasClickControlMod ? mods.Any(m => m.Acronym == "CC") : section.ForceClickControl;
+            Mod? me = mods.FirstOrDefault(m => m.Acronym == "ME");
+            bool forceMetronome = hasMetronomeMod ? me != null : section.ForceMetronome;
+            int metronomeTempoScale = hasMetronomeMod
+                ? (me != null && getSettingBindable<BindableInt>(me, "TempoScale") is BindableInt meTempo && !meTempo.IsDefault ? meTempo.Value : 0)
+                : section.MetronomeTempoScale;
 
             if (section.ForceHidden == forceHidden
                 && section.HideApproachCircles == hideApproachCircles
@@ -481,7 +496,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 && section.ForceSingleTap == forceSingleTap
                 && section.ForceAlternate == forceAlternate
                 && section.ForceOneEye == forceOneEye
-                && section.ForceClickControl == forceClickControl)
+                && section.ForceClickControl == forceClickControl
+                && section.ForceMetronome == forceMetronome
+                && section.MetronomeTempoScale == metronomeTempoScale)
                 return;
 
             edit(s =>
@@ -496,11 +513,16 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceAlternate = forceAlternate;
                 s.ForceOneEye = forceOneEye;
                 s.ForceClickControl = forceClickControl;
+                s.ForceMetronome = forceMetronome;
+                s.MetronomeTempoScale = metronomeTempoScale;
             }, section);
         }
 
         private static Bindable<bool>? getOnlyFadeApproachCircles(Mod mod)
-            => mod.GetSettingsSourceProperties().FirstOrDefault(p => p.Item2.Name == "OnlyFadeApproachCircles").Item2?.GetValue(mod) as Bindable<bool>;
+            => getSettingBindable<Bindable<bool>>(mod, "OnlyFadeApproachCircles");
+
+        private static T? getSettingBindable<T>(Mod mod, string propertyName) where T : class
+            => mod.GetSettingsSourceProperties().FirstOrDefault(p => p.Item2.Name == propertyName).Item2?.GetValue(mod) as T;
 
         private static bool floatEqual(float a, float b) => (float.IsNaN(a) && float.IsNaN(b)) || a == b;
 
@@ -559,7 +581,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
             bool ForceSingleTap,
             bool ForceAlternate,
             bool ForceOneEye,
-            bool ForceClickControl)
+            bool ForceClickControl,
+            bool ForceMetronome,
+            int MetronomeTempoScale)
         {
             public static ForcedModsState From(GimmickSection s) => new ForcedModsState(
                 s.ForceHidden,
@@ -571,7 +595,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceSingleTap,
                 s.ForceAlternate,
                 s.ForceOneEye,
-                s.ForceClickControl);
+                s.ForceClickControl,
+                s.ForceMetronome,
+                s.MetronomeTempoScale);
         }
 
         // the setup screen changing the difficulty reprocesses the beatmap.
