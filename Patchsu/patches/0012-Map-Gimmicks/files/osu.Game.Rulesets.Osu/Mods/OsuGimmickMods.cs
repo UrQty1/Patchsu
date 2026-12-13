@@ -19,6 +19,9 @@ namespace osu.Game.Rulesets.Osu.Mods
     /// </summary>
     public static class OsuGimmickMods
     {
+        private const string one_eye_type_name = "osu.Game.Rulesets.Osu.Mods.OsuModOneEye, osu.Game.Rulesets.Osu";
+        private static readonly Type? one_eye_type = Type.GetType(one_eye_type_name);
+
         public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
         {
             var gimmicks = beatmap.Gimmicks;
@@ -42,8 +45,16 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (gimmicks.Sections.Any(s => s.ForceHardRock && (!hardRock || s.RemoveSelectedMods)) && (hardRock || canForce(new OsuModHardRock(), mods)))
                 hardRockChangedAt = t => (levelWith(forcedAt(gimmicks, t, s => s.ForceHardRock ? 1 : 0, hardRock), hardRock ? 1 : 0) > 0) != hardRock;
 
-            if (hardRockChangedAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
-                added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd));
+            bool oneEye = one_eye_type != null && mods.Any(m => one_eye_type.IsInstanceOfType(m));
+            Func<double, bool>? oneEyeChangedAt = null;
+
+            if (one_eye_type != null
+                && gimmicks.Sections.Any(s => s.ForceOneEye && (!oneEye || s.RemoveSelectedMods))
+                && (oneEye || canForce((Mod)Activator.CreateInstance(one_eye_type)!, mods)))
+                oneEyeChangedAt = t => (levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEye), oneEye ? 1 : 0) > 0) != oneEye;
+
+            if (hardRockChangedAt != null || oneEyeChangedAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
+                added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd, oneEyeChangedAt, oneEye, one_eye_type));
 
             return added.Count == 0 ? mods : mods.Concat(added).ToArray();
         }

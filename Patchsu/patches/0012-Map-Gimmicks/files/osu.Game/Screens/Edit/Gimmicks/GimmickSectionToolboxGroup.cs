@@ -65,6 +65,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private FormTextBox tickRateBox = null!;
 
         private Ruleset ruleset = null!;
+        private bool hasOneEyeMod;
         private Bindable<IReadOnlyList<Mod>>? overlaySelectedMods;
         private Bindable<Visibility>? overlayState;
         private ModSettingChangeTracker? modSettingChangeTracker;
@@ -100,7 +101,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private void load()
         {
             if (part == GimmickSettingsPart.Mods)
+            {
                 ruleset = editorBeatmap.BeatmapInfo.Ruleset.CreateInstance();
+                hasOneEyeMod = ruleset.CreateModFromAcronym("OE") != null;
+            }
 
             Children = new Drawable[]
             {
@@ -436,6 +440,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
             else if (section.ForceSingleTap && ruleset.CreateModFromAcronym("SG") is Mod sg)
                 mods.Add(sg);
 
+            if (section.ForceOneEye && ruleset.CreateModFromAcronym("OE") is Mod oe)
+                mods.Add(oe);
+
             return mods;
         }
 
@@ -457,6 +464,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
             float flashlightSize = fl == null || fl.SizeMultiplier.IsDefault ? float.NaN : MathF.Round(fl.SizeMultiplier.Value, 3);
             bool forceSingleTap = mods.Any(m => m.Acronym == "SG");
             bool forceAlternate = mods.Any(m => m.Acronym == "AL");
+            bool forceOneEye = hasOneEyeMod ? mods.Any(m => m.Acronym == "OE") : section.ForceOneEye;
 
             if (section.ForceHidden == forceHidden
                 && section.HideApproachCircles == hideApproachCircles
@@ -465,7 +473,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 && section.ForceFlashlight == forceFlashlight
                 && floatEqual(section.FlashlightSize, flashlightSize)
                 && section.ForceSingleTap == forceSingleTap
-                && section.ForceAlternate == forceAlternate)
+                && section.ForceAlternate == forceAlternate
+                && section.ForceOneEye == forceOneEye)
                 return;
 
             edit(s =>
@@ -478,6 +487,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.FlashlightSize = flashlightSize;
                 s.ForceSingleTap = forceSingleTap;
                 s.ForceAlternate = forceAlternate;
+                s.ForceOneEye = forceOneEye;
             }, section);
         }
 
@@ -539,7 +549,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
             bool ForceFlashlight,
             float FlashlightSize,
             bool ForceSingleTap,
-            bool ForceAlternate)
+            bool ForceAlternate,
+            bool ForceOneEye)
         {
             public static ForcedModsState From(GimmickSection s) => new ForcedModsState(
                 s.ForceHidden,
@@ -549,7 +560,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceFlashlight,
                 s.FlashlightSize,
                 s.ForceSingleTap,
-                s.ForceAlternate);
+                s.ForceAlternate,
+                s.ForceOneEye);
         }
 
         // the setup screen changing the difficulty reprocesses the beatmap.

@@ -85,7 +85,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             var section = new GimmickSection
             {
                 Id = 3, StartTime = 1000, EndTime = 2500.5, Name = GimmickSection.SanitiseName("a|b // c"),
-                ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true,
+                ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true, ForceOneEye = true,
                 RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true,
                 CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, DrainRate = 8.5f, SliderTickRate = 2, Gradual = true, GradualAt = GradualTarget.Percent(50),
                 HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
@@ -114,7 +114,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(empty.ToLegacyString(), Is.EqualTo("0,0,-1,"));
             Assert.That(empty.EnableHP, Is.False);
             Assert.That(empty.HasHealthRules, Is.False);
-            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(39));
+            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(40));
             Assert.That(section.ToLegacyString(), Does.Contain("HPDrain=8.5"));
             Assert.That(section.ToLegacyString(), Does.Contain("GradualAt=50%"));
 
@@ -373,6 +373,46 @@ namespace osu.Game.Rulesets.Osu.Tests
             // Approach Different lists Hidden as incompatible, Hidden doesn't list it.
             var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHidden = true });
             Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new OsuModApproachDifferent() }).OfType<OsuModHidden>(), Is.Empty);
+        }
+
+        [Test]
+        public void TestForcedAndRemovedOneEye()
+        {
+            var ruleset = new OsuRuleset();
+            var oneEyeMod = ruleset.CreateModFromAcronym("OE");
+            var forcing = gimmicks(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceOneEye = true });
+
+            if (oneEyeMod == null)
+            {
+                // Without 0500 installed, One Eye defaults to no effect.
+                var inputMods = Array.Empty<Mod>();
+                Assert.That(OsuGimmickMods.Apply(beatmapWith(forcing.Sections[0]), inputMods), Is.SameAs(inputMods));
+                return;
+            }
+
+            var plain = build(null);
+            var halved = build(null, oneEyeMod);
+            var forced = buildWithGimmicks(forcing);
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                var expected = plain[i].StartTime >= 1000 && plain[i].StartTime <= 2000 ? halved[i] : plain[i];
+                Assert.That(forced[i].TimePreempt, Is.EqualTo(expected.TimePreempt), $"forced OE object {i} preempt");
+            }
+
+            // Inverted when player already selected One Eye.
+            var removing = gimmicks(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceOneEye = true, RemoveSelectedMods = true });
+            var removed = buildWithGimmicks(removing, ruleset.CreateModFromAcronym("OE")!);
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                var expected = plain[i].StartTime >= 1000 && plain[i].StartTime <= 2000 ? plain[i] : halved[i];
+                Assert.That(removed[i].TimePreempt, Is.EqualTo(expected.TimePreempt), $"removed OE object {i} preempt");
+            }
+
+            // Incompatible with Mafham if 0502 is present.
+            if (ruleset.CreateModFromAcronym("MH") is Mod mafham)
+                Assert.That(OsuGimmickMods.Apply(beatmapWith(forcing.Sections[0]), new[] { mafham }).OfType<OsuModSectionDifficulty>(), Is.Empty);
         }
 
         #endregion

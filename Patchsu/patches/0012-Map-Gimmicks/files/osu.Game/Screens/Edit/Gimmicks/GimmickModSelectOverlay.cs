@@ -22,7 +22,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         }
 
         public static bool IsSupportedMod(Mod mod)
-            => mod.Acronym is "HD" or "TC" or "HR" or "FL" or "SG" or "AL";
+            => mod.Acronym is "HD" or "TC" or "HR" or "FL" or "SG" or "AL" or "OE";
 
         [BackgroundDependencyLoader]
         private void load()

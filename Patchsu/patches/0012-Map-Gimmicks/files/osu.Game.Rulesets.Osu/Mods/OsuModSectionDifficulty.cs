@@ -33,8 +33,15 @@ namespace osu.Game.Rulesets.Osu.Mods
         private readonly BeatmapGimmicks gimmicks;
         private readonly Func<double, bool>? hardRockChangedAt;
         private readonly bool hardRockSelected;
+        private readonly Func<double, bool>? oneEyeChangedAt;
+        private readonly bool oneEyeSelected;
         private readonly Mod[] selectedMods;
         private readonly double mapEnd;
+
+        private readonly IApplicableToDifficulty[] modsNoHrNoOe;
+        private readonly IApplicableToDifficulty[] modsHrNoOe;
+        private readonly IApplicableToDifficulty[] modsNoHrOe;
+        private readonly IApplicableToDifficulty[] modsHrOe;
 
         private IBeatmap beatmap = null!;
         private BeatmapDifficulty unmodifiedDifficulty = null!;
@@ -44,13 +51,28 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// <param name="hardRockSelected">Whether Hard Rock is selected (and so gets taken off where it's changed).</param>
         /// <param name="selectedMods">The selected mods.</param>
         /// <param name="mapEnd">The time gradual sections without an end end at.</param>
-        public OsuModSectionDifficulty(BeatmapGimmicks gimmicks, Func<double, bool>? hardRockChangedAt, bool hardRockSelected, Mod[] selectedMods, double mapEnd)
+        /// <param name="oneEyeChangedAt">Whether a top-level object starting at a time gets One Eye's state changed, or null for none.</param>
+        /// <param name="oneEyeSelected">Whether One Eye is selected (and so gets taken off where it's changed).</param>
+        /// <param name="oneEyeType">The optional <c>OsuModOneEye</c> type when patch 0500 is installed, or null.</param>
+        public OsuModSectionDifficulty(BeatmapGimmicks gimmicks, Func<double, bool>? hardRockChangedAt, bool hardRockSelected, Mod[] selectedMods, double mapEnd,
+                                       Func<double, bool>? oneEyeChangedAt = null, bool oneEyeSelected = false, Type? oneEyeType = null)
         {
             this.gimmicks = gimmicks;
             this.hardRockChangedAt = hardRockChangedAt;
             this.hardRockSelected = hardRockSelected;
+            this.oneEyeChangedAt = oneEyeChangedAt;
+            this.oneEyeSelected = oneEyeSelected;
             this.selectedMods = selectedMods;
             this.mapEnd = mapEnd;
+
+            var baseMods = selectedMods.Where(m => m is not OsuModHardRock && (oneEyeType == null || !oneEyeType.IsInstanceOfType(m))).ToArray();
+            var hr = new OsuModHardRock();
+            var oe = oneEyeType != null ? (Mod)Activator.CreateInstance(oneEyeType)! : null;
+
+            modsNoHrNoOe = IApplicableToDifficulty.InApplicationOrder(baseMods).ToArray();
+            modsHrNoOe = IApplicableToDifficulty.InApplicationOrder(baseMods.Append(hr)).ToArray();
+            modsNoHrOe = oe != null ? IApplicableToDifficulty.InApplicationOrder(baseMods.Append(oe)).ToArray() : modsNoHrNoOe;
+            modsHrOe = oe != null ? IApplicableToDifficulty.InApplicationOrder(baseMods.Append(hr).Append(oe)).ToArray() : modsHrNoOe;
         }
 
         public void ApplyToBeatmap(IBeatmap beatmap)
@@ -72,9 +94,10 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             double time = hitObject.StartTime;
             bool hardRockChanged = hardRockChangedAt?.Invoke(time) == true;
+            bool oneEyeChanged = oneEyeChangedAt?.Invoke(time) == true;
             var objGimmick = hitObject.Gimmick;
 
-            if (!hardRockChanged && objGimmick is not { ChangesDifficulty: true } && !gimmicks.Sections.Any(s => changesObjectDifficulty(s) && s.Contains(time)))
+            if (!hardRockChanged && !oneEyeChanged && objGimmick is not { ChangesDifficulty: true } && !gimmicks.Sections.Any(s => changesObjectDifficulty(s) && s.Contains(time)))
                 return false;
 
             var osuObject = (OsuHitObject)hitObject;
@@ -91,7 +114,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             difficulty.OverallDifficulty = objectOrSection(objGimmick?.OverallDifficulty ?? float.NaN, s => s.OverallDifficulty, difficulty.OverallDifficulty, 0, 11);
             difficulty.SliderTickRate = valueAt(s => s.SliderTickRate, (float)difficulty.SliderTickRate, 0.1f, 8);
 
-            applyMods(difficulty, hardRockSelected != hardRockChanged);
+            applyMods(difficulty, hardRockSelected != hardRockChanged, oneEyeSelected != oneEyeChanged);
             osuObject.ApplyDefaults(beatmap.ControlPointInfo, difficulty);
             return true;
 
@@ -102,15 +125,19 @@ namespace osu.Game.Rulesets.Osu.Mods
                 => Math.Clamp(gimmicks.ValueAt(value, time, baseValue, mapEnd), min, max);
         }
 
-        // the selected difficulty mods with Hard Rock only where it applies.
-        private void applyMods(BeatmapDifficulty difficulty, bool hardRock)
+        // the selected difficulty mods with Hard Rock and One Eye only where they apply.
+        private void applyMods(BeatmapDifficulty difficulty, bool hardRock, bool oneEye)
         {
-            var mods = selectedMods.Where(m => m is not OsuModHardRock);
-            if (hardRock)
-                mods = mods.Append(new OsuModHardRock());
+            var mods = (hardRock, oneEye) switch
+            {
+                (true, true) => modsHrOe,
+                (true, false) => modsHrNoOe,
+                (false, true) => modsNoHrOe,
+                _ => modsNoHrNoOe,
+            };
 
-            foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
-                mod.ApplyToDifficulty(difficulty);
+            for (int i = 0; i < mods.Length; i++)
+                mods[i].ApplyToDifficulty(difficulty);
         }
 
         public void ApplyToHealthProcessor(HealthProcessor healthProcessor)

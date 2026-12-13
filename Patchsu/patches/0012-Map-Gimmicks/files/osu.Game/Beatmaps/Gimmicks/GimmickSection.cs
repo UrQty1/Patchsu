@@ -39,6 +39,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool ForceFlashlight { get; set; }
         public bool ForceSingleTap { get; set; }
         public bool ForceAlternate { get; set; }
+        public bool ForceOneEye { get; set; }
 
         /// <summary>
         /// Players who already selected a mod this section forces get it removed here instead.
@@ -133,7 +134,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
         }
 
-        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate;
+        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye;
 
         public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
 
@@ -225,6 +226,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             flag("FL", s => s.ForceFlashlight, (s, v) => s.ForceFlashlight = v),
             flag("SG", s => s.ForceSingleTap, (s, v) => s.ForceSingleTap = v),
             flag("AL", s => s.ForceAlternate, (s, v) => s.ForceAlternate = v),
+            flag("OE", s => s.ForceOneEye, (s, v) => s.ForceOneEye = v),
             flag("Invert", s => s.RemoveSelectedMods, (s, v) => s.RemoveSelectedMods = v),
             number("FLSize", s => s.FlashlightSize, (s, v) => s.FlashlightSize = v),
             flag("FLFadeIn", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v),
