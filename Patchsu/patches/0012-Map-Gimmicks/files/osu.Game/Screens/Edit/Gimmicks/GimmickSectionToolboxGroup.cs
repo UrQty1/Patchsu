@@ -15,6 +15,7 @@ using osu.Framework.Threading;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Configuration;
+using osu.Game.Extensions;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterfaceV2;
@@ -135,9 +136,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
                         GimmickSettingsPart.Basics => new Drawable[]
                         {
                             text("Name", s => s.Name, (s, v) => s.Name = GimmickSection.SanitiseName(v)),
-                            time("Start (ms)", s => s.StartTime, (s, v) => s.StartTime = v),
+                            time("Start", s => s.StartTime, (s, v) => s.StartTime = v),
                             new RoundedButton { RelativeSizeAxes = Axes.X, Text = "Start at current time", Action = () => edit(s => s.StartTime = currentTime) },
-                            time("End (ms, -1 for map end)", s => s.EndTime, (s, v) => s.EndTime = v < 0 ? -1 : v),
+                            time("End", s => s.EndTime, (s, v) => s.EndTime = v < 0 ? -1 : v, isEnd: true),
                             new RoundedButton { RelativeSizeAxes = Axes.X, Text = "End at current time", Action = () => edit(s => s.EndTime = currentTime) },
                         },
                         GimmickSettingsPart.Mods => new Drawable[]
@@ -840,18 +841,131 @@ namespace osu.Game.Screens.Edit.Gimmicks
             return textBox;
         }
 
-        // number fields are plain text boxes: FormNumberBox only takes the system culture's decimal separator, these always use ".".
-        private FormTextBox time(LocalisableString caption, Func<GimmickSection, double> get, Action<GimmickSection, double> set)
+        public const string MAP_END_TIMECODE = "99:99:999";
+
+        /// <summary>
+        /// Formats a section timestamp in milliseconds as an editor timecode (<c>mm:ss:fff</c>),
+        /// or empty string for an open-ended end time so the <see cref="MAP_END_TIMECODE"/> placeholder shows.
+        /// </summary>
+        public static string FormatTimecode(double milliseconds, bool isEnd = false)
         {
-            var box = new FormTextBox { Caption = caption };
+            if (isEnd && milliseconds < 0)
+                return string.Empty;
+
+            double rounded = Math.Round(milliseconds);
+            if (rounded == 0)
+                rounded = 0;
+
+            return rounded < 0
+                ? $"-{(-rounded).ToEditorFormattedString()}"
+                : rounded.ToEditorFormattedString();
+        }
+
+        /// <summary>
+        /// Parses an editor timecode (<c>mm:ss:fff</c>, pasted timestamp, or raw ms) into rounded milliseconds.
+        /// When <paramref name="allowMapEnd"/> is true, empty input, <see cref="MAP_END_TIMECODE"/>, <c>end</c>, <c>map end</c>, or negative values parse to <c>-1</c>.
+        /// </summary>
+        public static bool TryParseTimecode(string? text, bool allowMapEnd, out double milliseconds)
+        {
+            string trimmed = text?.Trim() ?? string.Empty;
+
+            if (allowMapEnd && (trimmed.Length == 0
+                                || trimmed.Equals(MAP_END_TIMECODE, StringComparison.Ordinal)
+                                || trimmed.Equals("99:99.999", StringComparison.Ordinal)
+                                || trimmed.Equals("end", StringComparison.OrdinalIgnoreCase)
+                                || trimmed.Equals("map end", StringComparison.OrdinalIgnoreCase)))
+            {
+                milliseconds = -1;
+                return true;
+            }
+
+            if (trimmed.Length == 0)
+            {
+                milliseconds = 0;
+                return false;
+            }
+
+            if (double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double rawMs))
+            {
+                if (!double.IsFinite(rawMs) || !GimmickSection.IsValidTime(rawMs))
+                {
+                    milliseconds = 0;
+                    return false;
+                }
+
+                double rounded = Math.Round(rawMs);
+                if (allowMapEnd && rounded < 0)
+                {
+                    milliseconds = -1;
+                    return true;
+                }
+
+                milliseconds = rounded == 0 ? 0 : rounded;
+                return true;
+            }
+
+            bool negative = trimmed.StartsWith('-');
+            string unsignedText = negative ? trimmed[1..].TrimStart() : trimmed;
+
+            if (unsignedText.Length == 0 || unsignedText[0] is '-' or '+')
+            {
+                milliseconds = 0;
+                return false;
+            }
+
+            if (!EditorTimestampParser.TryParse(unsignedText, out var parsedTime, out _))
+            {
+                milliseconds = 0;
+                return false;
+            }
+
+            double value = Math.Round(parsedTime.Value.TotalMilliseconds) * (negative ? -1 : 1);
+
+            if (!GimmickSection.IsValidTime(value))
+            {
+                milliseconds = 0;
+                return false;
+            }
+
+            if (allowMapEnd && value < 0)
+            {
+                milliseconds = -1;
+                return true;
+            }
+
+            milliseconds = value == 0 ? 0 : value;
+            return true;
+        }
+
+        private FormTextBox time(LocalisableString caption, Func<GimmickSection, double> get, Action<GimmickSection, double> set, bool isEnd = false)
+        {
+            var box = new FormTextBox
+            {
+                Caption = caption,
+                PlaceholderText = isEnd ? MAP_END_TIMECODE : "00:00:000",
+                HintText = isEnd ? $"Map timecode (mm:ss:fff) or ms. Leave empty or enter {MAP_END_TIMECODE} for map end." : "Map timecode (mm:ss:fff) or ms.",
+                SelectAllOnFocus = true,
+            };
             box.OnCommit += (_, _) =>
             {
-                if (double.TryParse(box.Current.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && GimmickSection.IsValidTime(value))
-                    edit(s => set(s, Math.Round(value)));
+                if (TryParseTimecode(box.Current.Value, isEnd, out double value))
+                {
+                    var section = selected.Value;
+                    double current = section != null ? Math.Round(get(section)) : double.NaN;
+                    if (isEnd && current < 0)
+                        current = -1;
+
+                    if (value != current)
+                        edit(s => set(s, value));
+                    else
+                        refresh();
+                }
                 else
+                {
                     refresh();
+                }
             };
-            refreshActions.Add(s => box.Current.Value = Math.Round(get(s)).ToString(CultureInfo.InvariantCulture));
+            refreshActions.Add(s => box.Current.Value = FormatTimecode(get(s), isEnd));
             return box;
         }
 

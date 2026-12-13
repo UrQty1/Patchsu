@@ -1385,6 +1385,50 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(partialSectionReading, Is.LessThan(normalReading));
         }
 
+        [Test]
+        public void TestSidebarTimecodeFormat()
+        {
+            Assert.That(GimmickSectionToolboxGroup.FormatTimecode(0), Is.EqualTo("00:00:000"));
+            Assert.That(GimmickSectionToolboxGroup.FormatTimecode(70348), Is.EqualTo("01:10:348"));
+            Assert.That(GimmickSectionToolboxGroup.FormatTimecode(70348.4), Is.EqualTo("01:10:348"));
+            Assert.That(GimmickSectionToolboxGroup.FormatTimecode(-500), Is.EqualTo("-00:00:500"));
+            Assert.That(GimmickSectionToolboxGroup.FormatTimecode(-70348), Is.EqualTo("-01:10:348"));
+            Assert.That(GimmickSectionToolboxGroup.FormatTimecode(-1, isEnd: true), Is.EqualTo(string.Empty));
+            Assert.That(GimmickSectionToolboxGroup.FormatTimecode(70348, isEnd: true), Is.EqualTo("01:10:348"));
+        }
+
+        [TestCase("01:10:348", false, true, 70348)]
+        [TestCase(" 01:10:348 (1,2,3) - ", false, true, 70348)]
+        [TestCase("01:10:348 - ", false, true, 70348)]
+        [TestCase("1:10.348", false, true, 70348)]
+        [TestCase("1:10", false, true, 70000)]
+        [TestCase("70348", false, true, 70348)]
+        [TestCase("-00:00:500", false, true, -500)]
+        [TestCase("-01:10:348", false, true, -70348)]
+        [TestCase("-500", false, true, -500)]
+        [TestCase("", true, true, -1)]
+        [TestCase("99:99:999", true, true, -1)]
+        [TestCase("end", true, true, -1)]
+        [TestCase("map end", true, true, -1)]
+        [TestCase("-1", true, true, -1)]
+        [TestCase("-00:00:500", true, true, -1)]
+        [TestCase("01:10:348", true, true, 70348)]
+        [TestCase("", false, false, 0)]
+        [TestCase("99:99:999", false, false, 0)]
+        [TestCase("01:92:000", false, false, 0)]
+        [TestCase("--00:01:000", false, false, 0)]
+        [TestCase("not a time", false, false, 0)]
+        [TestCase("not a time", true, false, 0)]
+        [TestCase("01:92:000", true, false, 0)]
+        public void TestSidebarTimecodeParse(string input, bool allowMapEnd, bool expectedOk, double expectedMs)
+        {
+            bool ok = GimmickSectionToolboxGroup.TryParseTimecode(input, allowMapEnd, out double ms);
+
+            Assert.That(ok, Is.EqualTo(expectedOk));
+            if (expectedOk)
+                Assert.That(ms, Is.EqualTo(expectedMs));
+        }
+
         #endregion
 
         private static TestWorkingBeatmap createSliderWorking(BeatmapGimmicks? beatmapGimmicks)
