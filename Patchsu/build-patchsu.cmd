@@ -8,8 +8,9 @@ rem Nothing in the original checkout is modified: the current commit of .\osu-la
 rem the patches in .\patches are applied there, and the result is published to the install folder.
 rem
 rem Usage:
-rem   build-patchsu.cmd              build + install + create the shortcut
-rem   build-patchsu.cmd uninstall    remove the installed build and the shortcut (your osu! data is untouched)
+rem   build-patchsu.cmd                  build + install + create the shortcut
+rem   build-patchsu.cmd --preset NAME    build a preset from patches.meta.json (e.g. Vanilla+, Patchsu)
+rem   build-patchsu.cmd uninstall        remove the installed build and the shortcut (your osu! data is untouched)
 rem
 rem Optional: set LP_PREFIX to install somewhere other than %LOCALAPPDATA%\patchsu-app
 
@@ -38,7 +39,31 @@ rem Runtime performance options baked into the build (written to osu!.runtimecon
 rem pauses), concurrent GC, memory kept for reuse, profile-guided JIT, and ReadyToRun (precompiled code, no JIT stalls on first use).
 set "PERF_OPTIONS=-p:ServerGarbageCollection=true -p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true"
 
+set "PRESET="
+:parse_args
+if "%~1"=="" goto :args_done
 if /i "%~1"=="uninstall" goto :uninstall
+if /i "%~1"=="--uninstall" goto :uninstall
+if /i "%~1"=="-h" goto :show_help
+if /i "%~1"=="--help" goto :show_help
+if "%~1"=="/?" goto :show_help
+if /i "%~1"=="--preset" (
+    if "%~2"=="" (echo Error: --preset requires a preset name.& exit /b 2)
+    set "PRESET=%~2"
+    shift
+    shift
+    goto :parse_args
+)
+set "ARG=%~1"
+if /i "%ARG:~0,9%"=="--preset=" (
+    set "PRESET=%ARG:~9%"
+    if "%ARG:~9%"=="" (echo Error: --preset requires a preset name.& exit /b 2)
+    shift
+    goto :parse_args
+)
+echo Error: unknown option "%~1".
+exit /b 2
+:args_done
 
 where git >nul 2>&1 || (echo Error: git is not installed or not on PATH.& exit /b 1)
 where dotnet >nul 2>&1 || (echo Error: dotnet is not installed or not on PATH.& exit /b 1)
@@ -55,34 +80,91 @@ pushd "%SRC_DIR%"
 git config user.name "patchsu"
 git config user.email "patchsu@localhost"
 
-for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "(Get-Content -Raw '%PATCH_DIR%\patches.meta.json' | ConvertFrom-Json).patches | ForEach-Object { if ($_.dir) { $_.dir } else { $_.file } }"`) do (
+set "PATCHDEV=%SCRIPT_DIR%\tools\patchdev.py"
+set "PY_CMD="
+if exist "%PATCHDEV%" (
+    where python3 >nul 2>&1 && (
+        python3 --version >nul 2>&1 && set "PY_CMD=python3"
+    )
+    if not defined PY_CMD (
+        where py >nul 2>&1 && (
+            py -3 --version >nul 2>&1 && set "PY_CMD=py -3"
+        )
+    )
+    if not defined PY_CMD (
+        where python >nul 2>&1 && (
+            python -c "import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)" >nul 2>&1 && set "PY_CMD=python"
+        )
+    )
+)
+
+if defined PY_CMD (
+    if defined PRESET (
+        %PY_CMD% "%PATCHDEV%" apply "%SRC_DIR%" --preset "%PRESET%"
+    ) else (
+        %PY_CMD% "%PATCHDEV%" apply "%SRC_DIR%"
+    )
+    if errorlevel 1 (
+        popd
+        exit /b 1
+    )
+    goto :patches_applied
+)
+
+set "PATCHSU_META=%PATCH_DIR%\patches.meta.json"
+set "PATCHSU_PRESET=%PRESET%"
+set "PATCH_LIST=%WORK_DIR%\patch-list.txt"
+if exist "%PATCH_LIST%" del /q "%PATCH_LIST%"
+powershell -NoProfile -Command "$m = Get-Content -Raw $env:PATCHSU_META | ConvertFrom-Json; $byId = @{}; foreach ($p in $m.patches) { $byId[$p.id] = $p }; if ($env:PATCHSU_PRESET) { $pr = $m.presets | Where-Object { $_.name -ieq $env:PATCHSU_PRESET } | Select-Object -First 1; if (-not $pr) { Write-Error ('Unknown preset: ' + $env:PATCHSU_PRESET); exit 1 }; if ($pr.patches -eq '*') { $ids = $m.patches | ForEach-Object { $_.id } } else { $sel = New-Object System.Collections.Generic.HashSet[string]; foreach ($p in $m.patches) { if ($p.required) { [void]$sel.Add($p.id) } }; $q = New-Object System.Collections.Queue; foreach ($id in $pr.patches) { $q.Enqueue([string]$id) }; while ($q.Count -gt 0) { $cur = $q.Dequeue(); if ($sel.Add($cur) -and $byId.ContainsKey($cur) -and $byId[$cur].needs) { foreach ($d in $byId[$cur].needs) { $q.Enqueue([string]$d) } } }; $ids = $m.patches | Where-Object { $sel.Contains($_.id) } | ForEach-Object { $_.id } } } else { $ids = $m.patches | ForEach-Object { $_.id } }; $out = @($ids | ForEach-Object { $p = $byId[$_]; if ($p.dir) { $p.dir } else { $p.file } }); if ($out.Count -eq 0) { Write-Error 'No patches resolved from patches.meta.json'; exit 1 }; [System.IO.File]::WriteAllLines($env:PATCH_LIST, [string[]]$out, (New-Object System.Text.UTF8Encoding($false)))"
+if errorlevel 1 (
+    echo Error: failed to resolve patch list from "%PATCHSU_META%".
+    if exist "%PATCH_LIST%" del /q "%PATCH_LIST%"
+    popd
+    exit /b 1
+)
+set "APPLIED_COUNT=0"
+for /f "usebackq delims=" %%P in ("%PATCH_LIST%") do (
+    set /a APPLIED_COUNT+=1
     echo ==^> Applying %%P
     if exist "%PATCH_DIR%\%%P\" (
         if exist "%PATCH_DIR%\%%P\files\" (
             xcopy /e /i /y /q "%PATCH_DIR%\%%P\files\*" "%SRC_DIR%\" >nul
             if errorlevel 1 (
                 echo Error: failed to copy overlay files for %%P.
+                del /q "%PATCH_LIST%" 2>nul
                 popd
                 exit /b 1
             )
         )
         if exist "%PATCH_DIR%\%%P\edits.patch" (
-            git apply --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch" 2>nul || git apply --3way --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch"
-            if errorlevel 1 (
-                echo Error: %%P\edits.patch does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code.
-                popd
-                exit /b 1
+            findstr /b /c:"diff --git " "%PATCH_DIR%\%%P\edits.patch" >nul 2>&1
+            if not errorlevel 1 (
+                git apply --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch" 2>nul || git apply --3way --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch"
+                if errorlevel 1 (
+                    echo Error: %%P\edits.patch does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code.
+                    del /q "%PATCH_LIST%" 2>nul
+                    popd
+                    exit /b 1
+                )
             )
         )
     ) else (
         git apply --whitespace=nowarn "%PATCH_DIR%\%%P" 2>nul || git apply --3way --whitespace=nowarn "%PATCH_DIR%\%%P"
         if errorlevel 1 (
             echo Error: %%P does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code.
+            del /q "%PATCH_LIST%" 2>nul
             popd
             exit /b 1
         )
     )
 )
+del /q "%PATCH_LIST%" 2>nul
+if "%APPLIED_COUNT%"=="0" (
+    echo Error: no patches were applied.
+    popd
+    exit /b 1
+)
+:patches_applied
 
 if exist "%LOGO_ICO%" (
     copy /y "%LOGO_ICO%" "osu.Desktop\lazer.ico" >nul
@@ -126,6 +208,13 @@ echo ==^> Done.
 echo   Game:  "%PREFIX%\Patchsu.exe"
 echo   Menu:  Patchsu
 echo   Data:  %APPDATA%\osu  (shared with the official osu!lazer; Patchsu settings and local profiles in patchsu-osu\)
+exit /b 0
+
+:show_help
+echo Usage:
+echo   build-patchsu.cmd                  build + install + create the shortcut
+echo   build-patchsu.cmd --preset NAME    build a preset from patches.meta.json (e.g. Vanilla+, Patchsu)
+echo   build-patchsu.cmd uninstall        remove the installed build and the shortcut (your osu! data is untouched)
 exit /b 0
 
 :uninstall

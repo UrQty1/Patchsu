@@ -371,6 +371,7 @@ jobs:
 
           # 2. Collect direct commits on the main history (excluding PR merge/squash commits)
           commit_range = f"{prev_tag}..{target_ref}" if prev_tag else target_ref
+          commit_count = int(run(["git", "rev-list", "--first-parent", "--count", commit_range]).stdout.strip() or "0")
           log_out = run([
             "git", "log", commit_range,
             "--first-parent",
@@ -394,15 +395,27 @@ jobs:
             direct_commits.append(f"- {short_hash} {subject} ({author})")
 
           # 3. Write release-notes.md
-          sections = []
-          if pr_lines:
-            sections.append("## Pull Requests\n" + "\n".join(pr_lines))
-          if direct_commits:
-            sections.append("## Direct Commits\n" + "\n".join(direct_commits))
+          sections = ["# TL;DR\n\n- "]
+
+          detail_parts = []
+          if pr_lines and direct_commits:
+            detail_parts.append("### Pull Requests\n" + "\n".join(pr_lines))
+            detail_parts.append("### Direct Commits\n" + "\n".join(direct_commits))
+          elif pr_lines:
+            detail_parts.append("\n".join(pr_lines))
+          elif direct_commits:
+            detail_parts.append("\n".join(direct_commits))
+
+          if detail_parts:
+            noun = "commit" if commit_count == 1 else "commits"
+            summary = f"{commit_count} {noun} since {prev_tag}" if prev_tag else f"{commit_count} {noun}"
+            details_body = "\n\n".join(detail_parts)
+            sections.append(f"<details>\n<summary>{summary}</summary>\n\n{details_body}\n\n</details>")
+          else:
+            sections.append(f"No changes since `{prev_tag}`." if prev_tag else "Initial release.")
+
           if new_contributors:
             sections.append("## New Contributors\n" + "\n".join(new_contributors))
-          if not sections:
-            sections.append(f"No changes since `{prev_tag}`." if prev_tag else "Initial release.")
           if prev_tag:
             sections.append(f"**Full Changelog**: https://github.com/{repo}/compare/{prev_tag}...{curr_tag}")
 
