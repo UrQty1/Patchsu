@@ -32,7 +32,10 @@ namespace osu.Game.Screens.Play.HUD
         public const float IDLE_ALPHA = 0.3f;
 
         private const float skin_editor_idle_alpha = 0.85f;
-        private const double panel_fade_duration = 150;
+        private const double panel_fade_duration = 300;
+        private const double panel_resize_duration = 250;
+        private const double line_fade_in_duration = 220;
+        private const double line_fade_out_duration = 120;
         private const float min_panel_width = 140;
         private const float max_line_width = 380;
 
@@ -111,6 +114,8 @@ namespace osu.Game.Screens.Play.HUD
             InternalChild = content = new Container
             {
                 AutoSizeAxes = Axes.Both,
+                AutoSizeDuration = (float)panel_resize_duration,
+                AutoSizeEasing = Easing.OutQuint,
                 CornerRadius = 6,
                 Masking = true,
                 Alpha = 0,
@@ -131,6 +136,8 @@ namespace osu.Game.Screens.Play.HUD
                     {
                         AutoSizeAxes = Axes.Both,
                         Direction = FillDirection.Vertical,
+                        LayoutDuration = (float)panel_resize_duration,
+                        LayoutEasing = Easing.OutQuint,
                         Padding = new MarginPadding { Horizontal = 10, Top = 6, Bottom = 9 },
                         Spacing = new Vector2(0, 2),
                         Children = new Drawable[]
@@ -243,6 +250,7 @@ namespace osu.Game.Screens.Play.HUD
             }
 
             updateState(immediate: true);
+            content.FinishTransforms(true);
         }
 
         protected override void Update()
@@ -297,12 +305,12 @@ namespace osu.Game.Screens.Play.HUD
             resetCachedLines();
 
             setName("Gimmick");
-            setOptionalLine(modsText, "Mods: HD, FL", ref modsVisible);
-            setOptionalLine(difficultyText, "Difficulty: CS5 AR9 OD9 HP6", ref difficultyVisible);
-            setOptionalLine(hpRulesText, null, ref hpRulesVisible);
-            setOptionalLine(failRulesText, null, ref failRulesVisible);
+            setOptionalLine(modsText, "Mods: HD, FL", ref modsVisible, immediate);
+            setOptionalLine(difficultyText, "Difficulty: CS5 AR9 OD9 HP6", ref difficultyVisible, immediate);
+            setOptionalLine(hpRulesText, null, ref hpRulesVisible, immediate);
+            setOptionalLine(failRulesText, null, ref failRulesVisible, immediate);
             setTimer("Ends in: ", 15);
-            setProgress(0.5f);
+            setProgress(0.5f, animate: false);
             setContentAlpha(1f, immediate);
         }
 
@@ -360,10 +368,10 @@ namespace osu.Game.Screens.Play.HUD
                 if (enteringIdle)
                 {
                     resetCachedLines();
-                    setOptionalLine(modsText, null, ref modsVisible);
-                    setOptionalLine(difficultyText, null, ref difficultyVisible);
-                    setOptionalLine(hpRulesText, null, ref hpRulesVisible);
-                    setOptionalLine(failRulesText, null, ref failRulesVisible);
+                    setOptionalLine(modsText, null, ref modsVisible, immediate);
+                    setOptionalLine(difficultyText, null, ref difficultyVisible, immediate);
+                    setOptionalLine(hpRulesText, null, ref hpRulesVisible, immediate);
+                    setOptionalLine(failRulesText, null, ref failRulesVisible, immediate);
                 }
 
                 setContentAlpha(isSkinEditorOpen ? skin_editor_idle_alpha : IDLE_ALPHA, immediate);
@@ -383,7 +391,7 @@ namespace osu.Game.Screens.Play.HUD
                     setTimer("None", null);
                 }
 
-                setProgress(0f);
+                setProgress(0f, animate: enteringIdle && !immediate);
                 return;
             }
 
@@ -407,7 +415,7 @@ namespace osu.Game.Screens.Play.HUD
                 lastModFallbackSections.AddRange(activeSections);
 
                 string? formattedMods = formatMods(timeline, modIntervalIdx, activeSections);
-                setOptionalLine(modsText, formattedMods, ref modsVisible);
+                setOptionalLine(modsText, formattedMods, ref modsVisible, immediate);
             }
 
             // 3. Difficulty line (current section difficulty values, including gradual ramps, ignoring per-object overrides).
@@ -423,7 +431,7 @@ namespace osu.Game.Screens.Play.HUD
             {
                 lastDifficultyKey = diffKey;
                 string? diffText = diff.ModifiesDifficulty ? formatDifficulty(diff) : null;
-                setOptionalLine(difficultyText, diffText, ref difficultyVisible);
+                setOptionalLine(difficultyText, diffText, ref difficultyVisible, immediate);
             }
 
             // 4. HP Rules line (latest started active section with HP rules).
@@ -433,7 +441,7 @@ namespace osu.Game.Screens.Play.HUD
                 lastHpSection = hpSection;
 
                 string? hpText = hpSection != null ? formatHPRules(hpSection) : null;
-                setOptionalLine(hpRulesText, hpText, ref hpRulesVisible);
+                setOptionalLine(hpRulesText, hpText, ref hpRulesVisible, immediate);
             }
 
             // 5. Fail Rules line (union of all active sections with fail rules).
@@ -444,7 +452,7 @@ namespace osu.Game.Screens.Play.HUD
                 lastFailSections.AddRange(activeFailSections);
 
                 string? failText = activeFailSections.Count > 0 ? formatFailRules(activeFailSections) : null;
-                setOptionalLine(failRulesText, failText, ref failRulesVisible);
+                setOptionalLine(failRulesText, failText, ref failRulesVisible, immediate);
             }
 
             // 6. Ends in line + bottom section progress bar (tracking earliest ending active section).
@@ -454,7 +462,7 @@ namespace osu.Game.Screens.Play.HUD
 
             double duration = earliestEnd - earliestStart;
             float progress = duration > 0 ? (float)Math.Clamp((time - earliestStart) / duration, 0, 1) : 1f;
-            setProgress(progress);
+            setProgress(progress, animate: false);
         }
 
         private void resetCachedLines()
@@ -519,13 +527,18 @@ namespace osu.Game.Screens.Play.HUD
             }
         }
 
-        private void setProgress(float progress)
+        private void setProgress(float progress, bool animate)
         {
             if (MathF.Abs(progress - lastProgress) <= 0.0005f)
                 return;
 
             lastProgress = progress;
-            progressFill.Width = progress;
+            progressFill.ClearTransforms(targetMember: nameof(Width));
+
+            if (animate)
+                progressFill.ResizeWidthTo(progress, panel_resize_duration, Easing.OutQuint);
+            else
+                progressFill.Width = progress;
         }
 
         private string? formatMods(GimmickGameplayTimeline timeline, int modIntervalIdx, List<GimmickSection> sections)
@@ -733,19 +746,31 @@ namespace osu.Game.Screens.Play.HUD
                || (s.EnableAccuracy && (!float.IsNaN(s.SectionAccuracy) || !float.IsNaN(s.PlayAccuracy)))
                || (s.EnableCountLimits && (s.Max300s.Value.HasValue || s.Max100s.Value.HasValue || s.Max50s.Value.HasValue || s.MaxMisses.Value.HasValue));
 
-        private static void setOptionalLine(OsuSpriteText text, string? value, ref bool visible)
+        private static void setOptionalLine(OsuSpriteText text, string? value, ref bool visible, bool immediate)
         {
             if (value != null)
             {
                 text.Text = value;
-                text.Alpha = 1;
                 text.BypassAutoSizeAxes = Axes.None;
+
+                if (!visible || immediate)
+                {
+                    text.ClearTransforms(targetMember: nameof(Alpha));
+                    text.FadeTo(1, immediate ? 0 : line_fade_in_duration, Easing.OutQuint);
+                }
+
                 visible = true;
             }
             else
             {
-                text.Alpha = 0;
                 text.BypassAutoSizeAxes = Axes.Both;
+
+                if (visible || immediate)
+                {
+                    text.ClearTransforms(targetMember: nameof(Alpha));
+                    text.FadeTo(0, immediate ? 0 : line_fade_out_duration, Easing.OutQuint);
+                }
+
                 visible = false;
             }
         }

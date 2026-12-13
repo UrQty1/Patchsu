@@ -125,7 +125,7 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddUntilStep("panel returns to idle after section", () => hudOverlay.GimmickDisplay!.IsPanelVisible && !hudOverlay.GimmickDisplay.IsPanelActive);
             AddAssert("idle panel target alpha is 30% after section", () => hudOverlay.GimmickDisplay!.PanelTargetAlpha, () => Is.EqualTo(GameplayGimmickDisplay.IDLE_ALPHA).Within(0.01f));
             AddAssert("no upcoming section shows Gimmick / None", () => hudOverlay.GimmickDisplay!.SectionNameText == "Gimmick" && hudOverlay.GimmickDisplay.EndsInText == "None");
-            AddAssert("idle progress bar reset to 0", () => hudOverlay.GimmickDisplay!.SectionProgress, () => Is.EqualTo(0f).Within(0.001f));
+            AddUntilStep("idle progress bar smoothly resets to 0", () => hudOverlay.GimmickDisplay!.SectionProgress <= 0.001f);
         }
 
         [Test]
