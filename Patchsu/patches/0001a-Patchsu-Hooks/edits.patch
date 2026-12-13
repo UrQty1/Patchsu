@@ -6,8 +6,10 @@ Patchsu patch 1a: shared Patchsu hooks, settings, colours and mod plumbing (appl
   loaded in OsuGameBase.SetHost before game.ini and flushed on close.
 - Adds Patchsu build info display to SettingsFooter.
 - Adds green MenuItemType.Positive for right-click menus (DrawableOsuMenuItem).
-- Adds two-way mod compatibility checks (ModUtils, tooltips, presets, difficulty combinations) and trailing commas/markers in OsuRuleset.GetModsFor
-  so mod patches (0500, 0501, 0502) don't conflict with each other.
+- Adds two-way mod compatibility checks (ModUtils, tooltips, presets, difficulty combinations) and reflection-discovered
+  IPatchsuOsuModProvider in OsuRuleset.GetModsFor so mod patches (0011, 0500, 0501, 0502) register mods from files/.
+- Registers osu.Game embedded resources once (DllResourceStore + wildcard EmbeddedResource entries in osu.Game.csproj),
+  exposes OsuIcon.FromTexture + partial OsuIcon, and adds OsuGameBase.PatchsuDependencies / PatchsuCanvasSize and IPatchsuGameModule.
 - Adds SettingSourceAttribute.HideInSettings, IBeatmapVariant / BeatmapConverter detaching and IApplicableToDifficulty
   application order shared by beatmap-variant patches (0500, 0501).
 - Adds IAppliesAfterMods: a mod can ask to be applied after certain other mods of the same stage (after conversion,
@@ -19,28 +21,28 @@ Patchsu patch 1a: shared Patchsu hooks, settings, colours and mod plumbing (appl
   (within 10 s of the first hit object, if the mod asks) hand the previous play's rolled mod state to the next Player.
 
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 5b37417499..60e4d3f27c 100644
+index 5b37417499..20fb166dce 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -208,7 +208,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                         new OsuModClassic(),
-                         new OsuModRandom(),
-                         new OsuModMirror(),
--                        new MultiMod(new OsuModAlternate(), new OsuModSingleTap())
-+                        new MultiMod(new OsuModAlternate(), new OsuModSingleTap()),
-+                        // Patchsu conversion mods
-                     };
+@@ -30,6 +30,7 @@
+ using osu.Game.Rulesets.Osu.Edit.Setup;
+ using osu.Game.Rulesets.Osu.Mods;
+ using osu.Game.Rulesets.Osu.Objects;
++using osu.Game.Rulesets.Osu.Patchsu;
+ using osu.Game.Rulesets.Osu.Replays;
+ using osu.Game.Rulesets.Osu.Scoring;
+ using osu.Game.Rulesets.Osu.Skinning.Argon;
+@@ -176,7 +177,9 @@ public override LegacyMods ConvertToLegacyMods(Mod[] mods)
+             return value;
+         }
  
-                 case ModType.Automation:
-@@ -238,7 +239,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                         new OsuModBubbles(),
-                         new OsuModSynesthesia(),
-                         new OsuModDepth(),
--                        new OsuModBloom()
-+                        new OsuModBloom(),
-                     };
- 
-                 case ModType.System:
+-        public override IEnumerable<Mod> GetModsFor(ModType type)
++        public override IEnumerable<Mod> GetModsFor(ModType type) => PatchsuOsuModProviders.Combine(type, getBaseModsFor(type));
++
++        private static IEnumerable<Mod> getBaseModsFor(ModType type)
+         {
+             switch (type)
+             {
 diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs b/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
 index 7b43886057..785b671257 100644
 --- a/osu.Game.Rulesets.Osu/Skinning/Default/PlaySliderBody.cs
@@ -620,6 +622,68 @@ index ca544aa332..dfd600d06b 100644
              }
          }
  
+diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
+index 1135b21114..6608c2d1b3 100644
+--- a/osu.Game/Graphics/OsuIcon.cs
++++ b/osu.Game/Graphics/OsuIcon.cs
+@@ -2,6 +2,7 @@
+ // See the LICENCE file in the repository root for full licence text.
+ 
+ using System;
++using System.Collections.Concurrent;
+ using System.Collections.Generic;
+ using System.ComponentModel;
+ using System.IO;
+@@ -14,9 +15,35 @@
+ 
+ namespace osu.Game.Graphics
+ {
+-    public static class OsuIcon
++    public static partial class OsuIcon
+     {
+         public const string FONT_NAME = @"Icons";
++        private const string custom_icon_prefix = FONT_NAME + @"/";
++        private const char custom_icon_char = '\x01';
++
++        private static class CustomIconCache
++        {
++            public static readonly ConcurrentDictionary<string, IconUsage> Entries = new ConcurrentDictionary<string, IconUsage>(StringComparer.Ordinal);
++        }
++
++        /// <summary>
++        /// Patchsu: creates (and caches) an <see cref="IconUsage"/> backed by an embedded texture under <c>Textures/Icons/</c>
++        /// (for example <c>"Mods/mcosu-mafham"</c>), so patches can define icons in their own files without editing <c>OsuIcon.cs</c>.
++        /// </summary>
++        public static IconUsage FromTexture(string path) => CustomIconCache.Entries.GetOrAdd(path, static raw =>
++        {
++            string normalized = raw.Replace('\\', '/').TrimStart('/');
++
++            if (normalized.StartsWith(@"Textures/Icons/", StringComparison.OrdinalIgnoreCase))
++                normalized = normalized.Substring(@"Textures/Icons/".Length);
++            else if (normalized.StartsWith(@"Icons/", StringComparison.OrdinalIgnoreCase))
++                normalized = normalized.Substring(@"Icons/".Length);
++
++            if (normalized.EndsWith(@".png", StringComparison.OrdinalIgnoreCase))
++                normalized = normalized.Substring(0, normalized.Length - 4);
++
++            return new IconUsage(custom_icon_char, custom_icon_prefix + normalized);
++        });
+ 
+         // ruleset icons
+         public static IconUsage RulesetOsu => get(OsuIconMapping.RulesetOsu);
+@@ -769,6 +796,12 @@ public OsuIconStore(TextureStore textures)
+                 if (fontName == FONT_NAME)
+                     return new Glyph(textures.Get($@"{fontName}/{((OsuIconMapping)character).GetDescription()}"));
+ 
++                if (fontName != null && fontName.StartsWith(custom_icon_prefix, StringComparison.Ordinal))
++                {
++                    var texture = textures.Get(fontName);
++                    return texture != null ? new Glyph(texture) : null;
++                }
++
+                 return null;
+             }
+ 
 diff --git a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
 index deb2a18b28..ce0ddaccf0 100644
 --- a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
@@ -724,10 +788,111 @@ index d4a258a307..39cfde3bf2 100644
 +    public partial record LeaderboardCriteria(
          BeatmapInfo? Beatmap,
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index a5e1f93176..2efaf367a5 100644
+index a5e1f93176..9b8e4f9941 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
-@@ -551,6 +551,9 @@ public override void SetHost(GameHost host)
+@@ -282,6 +282,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+             }
+ 
+             Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
++            // Patchsu: embedded icons and textures across patches live in this assembly.
++            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
+ 
+             dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
+ 
+@@ -373,6 +375,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+             RegisterImportHandler(ScoreManager);
+             RegisterImportHandler(SkinManager);
+ 
++            // Patchsu: expose game dependencies while an OsuGameBase is alive so mods can inspect patchsu-osu/ caches before scene load.
++            pushPatchsuGame(this, dependencies);
++
+             // drop track volume game-wide to leave some head-room for UI effects / samples.
+             // this means that for the time being, gameplay sample playback is louder relative to the audio track, compared to stable.
+             // we may want to revisit this if users notice or complain about the difference (consider this a bit of a trial).
+@@ -449,6 +454,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+             // if this becomes a more common thing, tracked settings should be reconsidered to allow local DI.
+             LocalConfig.LookupSkinName = id => SkinManager.Query(s => s.ID == id)?.ToString() ?? "Unknown";
+             LocalConfig.LookupKeyBindings = l => KeyBindingStore.GetBindingsStringFor(l);
++
++            patchsuGameModules = Patchsu.PatchsuGameModules.CreateAndLoadAll(this, dependencies);
+         }
+ 
+         private void updateLanguage() => CurrentLanguage.Value = LanguageExtensions.GetLanguageFor(frameworkLocale.Value, localisationParameters.Value);
+@@ -479,6 +486,72 @@ private void addFilesWarning()
+ 
+         private void onTrackChanged(WorkingBeatmap beatmap, TrackChangeDirection direction) => beatmapClock.ChangeSource(beatmap.Track);
+ 
++        private static readonly object patchsu_game_stack_lock = new object();
++        private static readonly List<(OsuGameBase Game, IReadOnlyDependencyContainer Dependencies)> patchsu_game_stack = new List<(OsuGameBase, IReadOnlyDependencyContainer)>();
++
++        private static void pushPatchsuGame(OsuGameBase game, IReadOnlyDependencyContainer deps)
++        {
++            lock (patchsu_game_stack_lock)
++            {
++                for (int i = patchsu_game_stack.Count - 1; i >= 0; i--)
++                {
++                    if (ReferenceEquals(patchsu_game_stack[i].Game, game))
++                        patchsu_game_stack.RemoveAt(i);
++                }
++
++                patchsu_game_stack.Add((game, deps));
++            }
++        }
++
++        private static void popPatchsuGame(OsuGameBase game)
++        {
++            lock (patchsu_game_stack_lock)
++            {
++                for (int i = patchsu_game_stack.Count - 1; i >= 0; i--)
++                {
++                    if (ReferenceEquals(patchsu_game_stack[i].Game, game))
++                        patchsu_game_stack.RemoveAt(i);
++                }
++            }
++        }
++
++        private List<Patchsu.IPatchsuGameModule> patchsuGameModules;
++
++        /// <summary>
++        /// Patchsu: read-only game dependencies exposed while an <see cref="OsuGameBase"/> is alive,
++        /// so mods can inspect <c>patchsu-osu/</c> disk caches before their drawables enter the scene graph.
++        /// </summary>
++        public static IReadOnlyDependencyContainer PatchsuDependencies
++        {
++            get
++            {
++                lock (patchsu_game_stack_lock)
++                    return patchsu_game_stack.Count > 0 ? patchsu_game_stack[^1].Dependencies : null;
++            }
++        }
++
++        /// <summary>
++        /// Patchsu: current game canvas pixel size for disk cache resolution matching.
++        /// </summary>
++        public static (int Width, int Height) PatchsuCanvasSize
++        {
++            get
++            {
++                OsuGameBase game;
++                lock (patchsu_game_stack_lock)
++                    game = patchsu_game_stack.Count > 0 ? patchsu_game_stack[^1].Game : null;
++
++                if (game == null)
++                    return default;
++
++                if (game.Host?.Window is { } window)
++                    return (window.ClientSize.Width, window.ClientSize.Height);
++
++                var size = game.DrawSize;
++                return ((int)MathF.Round(size.X), (int)MathF.Round(size.Y));
++            }
++        }
++
+         protected virtual void InitialiseFonts()
+         {
+             AddFont(Resources, @"Fonts/Torus/Torus-Regular");
+@@ -551,6 +624,9 @@ public override void SetHost(GameHost host)
              // may be non-null for certain tests
              Storage ??= host.Storage;
  
@@ -737,13 +902,7 @@ index a5e1f93176..2efaf367a5 100644
              LocalConfig ??= UseDevelopmentServer
                  ? new DevelopmentOsuConfigManager(Storage)
                  : new OsuConfigManager(Storage);
-@@ -735,11 +738,17 @@ private void onRulesetChanged(ValueChangedEvent<RulesetInfo> r)
-             {
-                 foreach (ModType type in Enum.GetValues<ModType>())
-                 {
--                    dict[type] = instance.GetModsFor(type)
-+                    dict[type] = instance.GetAllModsFor(type)
-                                          // Rulesets should never return null mods, but let's be defensive just in case.
+@@ -740,6 +816,12 @@ private void onRulesetChanged(ValueChangedEvent<RulesetInfo> r)
                                           // ReSharper disable once ConditionIsAlwaysTrueOrFalse
                                           .Where(mod => mod != null)
                                           .ToList();
@@ -756,7 +915,20 @@ index a5e1f93176..2efaf367a5 100644
                  }
              }
              catch (Exception e)
-@@ -797,6 +806,7 @@ protected override void Dispose(bool isDisposing)
+@@ -793,10 +875,20 @@ private bool onExceptionThrown(Exception ex)
+ 
+         protected override void Dispose(bool isDisposing)
+         {
++            if (patchsuGameModules != null)
++            {
++                for (int i = patchsuGameModules.Count - 1; i >= 0; i--)
++                    patchsuGameModules[i].Dispose();
++                patchsuGameModules = null;
++            }
++
++            popPatchsuGame(this);
++
+             base.Dispose(isDisposing);
  
              RulesetStore?.Dispose();
              LocalConfig?.Dispose();
@@ -1304,36 +1476,18 @@ index 42b520ab26..6e381153a1 100644
          /// Called post beatmap conversion. Can be used to apply changes to difficulty attributes.
          /// </summary>
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 3ff18386ef..00798e50d1 100644
+index 3ff18386ef..38ba32fbf3 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -96,7 +96,7 @@ public IEnumerable<IMod> AllMods
-         /// </remarks>
-         public IEnumerable<Mod> CreateAllMods() => Enum.GetValues<ModType>()
-                                                        // Confine all mods of each mod type into a single IEnumerable<Mod>
--                                                       .SelectMany(GetModsFor)
-+                                                       .SelectMany(GetAllModsFor)
-                                                        // Filter out all null mods
-                                                        // This is to handle old rulesets which were doing mods bad. Can be removed at some point we are sure nulls will not appear here.
-                                                        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
-@@ -132,6 +132,17 @@ public IEnumerable<Mod> CreateAllMods() => Enum.GetValues<ModType>()
-         /// </remarks>
-         public abstract IEnumerable<Mod> GetModsFor(ModType type);
+@@ -431,7 +431,7 @@ public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatm
+         {
+             BeatmapDifficulty adjustedDifficulty = new BeatmapDifficulty(beatmapInfo.Difficulty);
  
-+        /// <summary>
-+        /// Patchsu: extra system mods registered outside <see cref="GetModsFor"/> so feature patches don't collide on its System array.
-+        /// </summary>
-+        protected virtual IEnumerable<Mod> GetExtraSystemMods() => Array.Empty<Mod>();
-+
-+        /// <summary>
-+        /// Patchsu: returns all mods for <paramref name="type"/>, including <see cref="GetExtraSystemMods"/> for <see cref="ModType.System"/>.
-+        /// </summary>
-+        public IEnumerable<Mod> GetAllModsFor(ModType type) =>
-+            type == ModType.System ? GetModsFor(type).Concat(GetExtraSystemMods()) : GetModsFor(type);
-+
-         /// <summary>
-         /// Converts mods from legacy enum values. Do not override if you're not a legacy ruleset.
-         /// </summary>
+-            foreach (var mod in mods.OfType<IApplicableToDifficulty>())
++            foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
+                 mod.ApplyToDifficulty(adjustedDifficulty);
+ 
+             return adjustedDifficulty;
 diff --git a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
 index 0dbb5b2000..5b5056e818 100644
 --- a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
@@ -2459,3 +2613,17 @@ index 8c45ba0666..169898dfd8 100644
          /// <summary>
          /// Checks that all <see cref="Mod"/>s in a combination appear within a set of allowed types.
          /// </summary>
+diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
+index 91a13c3859..1fe740f51c 100644
+--- a/osu.Game/osu.Game.csproj
++++ b/osu.Game/osu.Game.csproj
+@@ -17,6 +17,9 @@
+       <PackagePath>icon.png</PackagePath>
+     </None>
+   </ItemGroup>
++  <ItemGroup Label="Patchsu embedded textures">
++    <EmbeddedResource Include="Textures\**\*.png" Exclude="Textures\Patchsu\*.png" />
++  </ItemGroup>
+   <ItemGroup Label="Package References">
+     <!-- Held back due to licencing change stupidness. Silenced vulnerability does not affect us. -->
+     <PackageReference Include="AutoMapper" Version="13.0.1">

@@ -2158,7 +2158,8 @@ namespace osu.Game.LocalProfiles
 
                 if (!chooseFileNext)
                 {
-                    popover = coverPopover = new CoverPopover(profile, manager, () =>
+                    var latest = manager.Store.GetProfile(profile.Id) ?? profile;
+                    popover = coverPopover = new CoverPopover(latest, manager, () =>
                     {
                         chooseFileNext = true;
                         this.ShowPopover();

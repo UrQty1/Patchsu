@@ -7,9 +7,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using OggVorbisEncoder;
+using Encoding = System.Text.Encoding;
 using osu.Framework.Extensions;
 using osu.Framework.Logging;
 using osu.Game.Beatmaps;
@@ -36,6 +39,8 @@ namespace osu.Game.Practice
         public const string TITLE_SUFFIX = @" [Practice]";
 
         private const int copy_buffer_size = 256 * 1024;
+        private const float ogg_quality = 0.5f;
+        private const int ogg_encode_frames = 4096;
 
         private readonly BeatmapManager beatmaps;
         private readonly RealmAccess realm;
@@ -185,14 +190,27 @@ namespace osu.Game.Practice
 
             onProgress?.Invoke(0.05f);
 
-            string wavName = $@"practice-{setupDigest[..8]}.wav";
+            VorbisInfo? vorbisInfo = tryInitVorbis(pcm.Channels, pcm.SampleRate);
+            string audioName = vorbisInfo != null
+                ? $@"practice-{setupDigest[..8]}.ogg"
+                : $@"practice-{setupDigest[..8]}.wav";
             string tempPath = Path.GetTempFileName();
 
             try
             {
                 using (var wav = new VirtualLoopedWavStream(pcm, section, controlPoints: original.Beatmap.ControlPointInfo))
                 using (var output = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, copy_buffer_size))
-                    copyWithProgress(wav, output, p => onProgress?.Invoke(0.05f + p * 0.8f), cancellationToken);
+                {
+                    if (vorbisInfo != null)
+                    {
+                        int serialNumber = int.Parse(setupDigest.AsSpan(0, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                        encodeOggWithProgress(wav, output, vorbisInfo, serialNumber, p => onProgress?.Invoke(0.05f + p * 0.8f), cancellationToken);
+                    }
+                    else
+                    {
+                        copyWithProgress(wav, output, p => onProgress?.Invoke(0.05f + p * 0.8f), cancellationToken);
+                    }
+                }
 
                 var info = new BeatmapInfo(rulesetInfo, new BeatmapDifficulty(), new BeatmapMetadata())
                 {
@@ -205,7 +223,7 @@ namespace osu.Game.Practice
                 // Saving from a practice difficulty keeps pointing at its original.
                 string sourceTag = findTagWithPrefix(original.Metadata.Tags, SOURCE_TAG_PREFIX) ?? string.Concat(SOURCE_TAG_PREFIX, originalInfo.ID.ToString(@"N"));
 
-                applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, sourceTag, wavName,
+                applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, sourceTag, audioName,
                     (int)Math.Round(ModPractice.MapOriginalTimeToPractice(section.Parts[0].StartTime, section)));
 
                 playable.Difficulty.CopyTo(info.Difficulty);
@@ -247,8 +265,8 @@ namespace osu.Game.Practice
                     if (set.GetFile(osuName) != null)
                         throw new InvalidOperationException($@"the practice set already has a file named ""{osuName}""");
 
-                    using (var wavFile = File.OpenRead(tempPath))
-                        beatmaps.AddFile(set, wavFile, wavName, r);
+                    using (var audioFile = File.OpenRead(tempPath))
+                        beatmaps.AddFile(set, audioFile, audioName, r);
 
                     // Content-addressed: this only adds a reference to the original's file.
                     if (background != null && backgroundPath != null && set.GetFile(background) == null)
@@ -397,6 +415,151 @@ namespace osu.Game.Practice
 
             tags.Append(setTag).Append(' ').Append(setupTag).Append(' ').Append(sourceTag);
             target.Tags = tags.ToString();
+        }
+
+        private static VorbisInfo? tryInitVorbis(int channels, int sampleRate)
+        {
+            try
+            {
+                return VorbisInfo.InitVariableBitRate(channels, sampleRate, ogg_quality);
+            }
+            catch (Exception e)
+            {
+                Logger.Log($@"Patchsu Practice: Ogg Vorbis unavailable for {channels}ch @ {sampleRate}Hz ({e.Message}); falling back to WAV.");
+                return null;
+            }
+        }
+
+        private static void encodeOggWithProgress(
+            VirtualLoopedWavStream wav,
+            Stream destination,
+            VorbisInfo vorbisInfo,
+            int serialNumber,
+            Action<float> onProgress,
+            CancellationToken cancellationToken)
+        {
+            int channels = vorbisInfo.Channels;
+            int frameBytes = channels * sizeof(short);
+            int readChunkBytes = ogg_encode_frames * frameBytes;
+
+            var oggStream = new OggStream(serialNumber);
+            oggStream.PacketIn(HeaderPacketBuilder.BuildInfoPacket(vorbisInfo));
+            oggStream.PacketIn(HeaderPacketBuilder.BuildCommentsPacket(new Comments()));
+            oggStream.PacketIn(HeaderPacketBuilder.BuildBooksPacket(vorbisInfo));
+            flushOggPages(oggStream, destination, force: true);
+
+            var processingState = ProcessingState.Create(vorbisInfo);
+            float[][] channelBuffers = new float[channels][];
+            for (int c = 0; c < channels; c++)
+                channelBuffers[c] = new float[ogg_encode_frames];
+
+            // OggVorbisEncoder starts ProcessingState at pcm_current = 0 instead of libvorbis's BlockSizes[1] / 2,
+            // which otherwise eats the first half-long-block and shifts the entire track early (~23.2 ms at 44.1 kHz).
+            int prePadFrames = vorbisInfo.CodecSetup.BlockSizes[1] / 2;
+
+            while (prePadFrames > 0)
+            {
+                int chunk = Math.Min(prePadFrames, ogg_encode_frames);
+                processingState.WriteData(channelBuffers, chunk, 0);
+                prePadFrames -= chunk;
+            }
+
+            byte[] readBuffer = ArrayPool<byte>.Shared.Rent(readChunkBytes);
+
+            try
+            {
+                wav.Seek(VirtualLoopedWavStream.WAV_HEADER_SIZE, SeekOrigin.Begin);
+
+                long totalFrames = Math.Max(1, wav.TotalFrames);
+                long framesEncoded = 0;
+                const float scale = 1f / 32768f;
+
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    int bytesRead = 0;
+
+                    while (bytesRead < readChunkBytes)
+                    {
+                        int n = wav.Read(readBuffer, bytesRead, readChunkBytes - bytesRead);
+                        if (n <= 0)
+                            break;
+
+                        bytesRead += n;
+                    }
+
+                    int framesRead = bytesRead / frameBytes;
+                    if (framesRead <= 0)
+                        break;
+
+                    var samples = MemoryMarshal.Cast<byte, short>(readBuffer.AsSpan(0, framesRead * frameBytes));
+
+                    if (channels == 2)
+                    {
+                        float[] left = channelBuffers[0];
+                        float[] right = channelBuffers[1];
+
+                        for (int i = 0; i < framesRead; i++)
+                        {
+                            left[i] = samples[i * 2] * scale;
+                            right[i] = samples[i * 2 + 1] * scale;
+                        }
+                    }
+                    else if (channels == 1)
+                    {
+                        float[] mono = channelBuffers[0];
+
+                        for (int i = 0; i < framesRead; i++)
+                            mono[i] = samples[i] * scale;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < framesRead; i++)
+                        {
+                            int baseIdx = i * channels;
+                            for (int c = 0; c < channels; c++)
+                                channelBuffers[c][i] = samples[baseIdx + c] * scale;
+                        }
+                    }
+
+                    processingState.WriteData(channelBuffers, framesRead, 0);
+
+                    while (!oggStream.Finished && processingState.PacketOut(out OggPacket packet))
+                    {
+                        oggStream.PacketIn(packet);
+                        flushOggPages(oggStream, destination, force: false);
+                    }
+
+                    framesEncoded += framesRead;
+                    onProgress((float)Math.Min(1.0, (double)framesEncoded / totalFrames));
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                processingState.WriteEndOfStream();
+
+                while (!oggStream.Finished && processingState.PacketOut(out OggPacket packet))
+                {
+                    oggStream.PacketIn(packet);
+                    flushOggPages(oggStream, destination, force: true);
+                }
+
+                flushOggPages(oggStream, destination, force: true);
+                onProgress(1f);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(readBuffer);
+            }
+        }
+
+        private static void flushOggPages(OggStream oggStream, Stream destination, bool force)
+        {
+            while (oggStream.PageOut(out OggPage page, force))
+            {
+                destination.Write(page.Header, 0, page.Header.Length);
+                destination.Write(page.Body, 0, page.Body.Length);
+            }
         }
 
         private static void copyWithProgress(Stream source, Stream destination, Action<float> onProgress, CancellationToken cancellationToken)

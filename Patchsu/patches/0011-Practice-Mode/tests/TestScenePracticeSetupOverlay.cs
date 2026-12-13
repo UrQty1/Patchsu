@@ -2050,6 +2050,7 @@ namespace osu.Game.Tests.Visual.SongSelect
                         TotalScore = practiceScore.TotalScore,
                         APIMods = practiceScore.APIMods,
                         BeatmapHash = managedBeatmap.Hash,
+                        Date = DateTimeOffset.UtcNow,
                     };
                     r.Add(managedScore);
                 });
@@ -2067,12 +2068,17 @@ namespace osu.Game.Tests.Visual.SongSelect
             });
 
             AddAssert("informational PP calculated for practice score is non-zero", () => calculatedInformationalPP, () => Is.GreaterThan(0));
-            AddAssert("practice score excluded from local profile total PP, best plays, and global rank", () =>
+            AddAssert("practice score excluded from local profile total PP, best plays, grades, max combo, and global rank while visible in recent plays", () =>
                 stats != null
                 && stats.PP == 0
                 && stats.BestScores.Count == 0
-                && stats.SavedScoreCount == 0
-                && stats.EstimatedGlobalRank == null);
+                && stats.MaxCombo == 0
+                && stats.CountA == 0
+                && stats.EstimatedGlobalRank == null
+                && stats.SavedScoreCount == 1
+                && stats.RecentScores.Count == 1
+                && !stats.RecentScores[0].CountsForPerformance
+                && stats.RecentScores[0].NoPerformanceReason == "PP is not awarded for Practice plays.");
         }
 
         [Test]
@@ -3232,21 +3238,23 @@ namespace osu.Game.Tests.Visual.SongSelect
             ctrlDragTimeline(15_000, 25_000);
             AddAssert("Ctrl+drag starting on existing part is ignored", () => overlay.Parts.Count == 2);
 
-            // Rejected: starting on empty space but dragging into an existing part (overlap).
+            // Starting on empty space and dragging into an existing part clamps to the empty gap boundary instead of overlapping.
             ctrlDragTimeline(25_000, 15_000);
-            AddAssert("Ctrl+drag overlapping an existing part is ignored", () => overlay.Parts.Count == 2);
+            AddAssert("Ctrl+drag into existing part clamps to empty gap without overlapping", () =>
+                overlay.Parts.Count == 3
+                && Math.Abs(overlay.StartTimeMs - 20_000) < 1
+                && overlay.EndTimeMs > 24_000 && overlay.EndTimeMs < 26_000);
 
             // Rejected: shorter than minimum section length (zoom in so 40ms is > drag threshold in pixels).
             AddStep("zoom into 44s..48s", () => overlay.ChildrenOfType<PracticeSummaryTimeline>().Single().SetView(44_000, 48_000));
             ctrlDragTimeline(45_000, 45_040);
-            AddAssert("Ctrl+drag shorter than MIN_SECTION_MS is ignored", () => overlay.Parts.Count == 2);
+            AddAssert("Ctrl+drag shorter than MIN_SECTION_MS is ignored", () => overlay.Parts.Count == 3);
 
             // Zoom back out and fill up to MAX_PARTS (8).
             AddStep("zoom back out", () => overlay.ChildrenOfType<PracticeSummaryTimeline>().Single().SetView(0, 59_000));
-            ctrlDragTimeline(1_000, 3_000);   // 3
-            ctrlDragTimeline(4_000, 6_000);   // 4
-            ctrlDragTimeline(7_000, 9_000);   // 5
-            ctrlDragTimeline(22_000, 24_000); // 6
+            ctrlDragTimeline(1_000, 3_000);   // 4
+            ctrlDragTimeline(4_000, 6_000);   // 5
+            ctrlDragTimeline(7_000, 9_000);   // 6
             ctrlDragTimeline(26_000, 28_000); // 7
             ctrlDragTimeline(43_000, 46_000); // 8
 

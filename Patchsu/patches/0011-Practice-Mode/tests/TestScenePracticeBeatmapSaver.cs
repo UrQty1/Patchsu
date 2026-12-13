@@ -118,10 +118,11 @@ namespace osu.Game.Tests.Visual.SongSelect
                                          && b.Metadata.Title == original.Metadata.Title + PracticeBeatmapSaver.TITLE_SUFFIX
                                          && b.DifficultyName == @"Insane 0:10–0:20 ×3";
             }));
-            AddAssert("own wav and original background", () => readPracticeSet(set =>
+            AddAssert("own ogg and original background", () => readPracticeSet(set =>
             {
                 var b = set.Beatmaps.Single();
                 return b.Metadata.AudioFile.StartsWith(@"practice-", StringComparison.Ordinal)
+                       && b.Metadata.AudioFile.EndsWith(@".ogg", StringComparison.Ordinal)
                        && set.GetFile(b.Metadata.AudioFile) != null
                        && set.GetFile(original.Metadata.BackgroundFile)?.File.Hash == original.BeatmapSetInfo.GetFile(original.Metadata.BackgroundFile)?.File.Hash;
             }));
@@ -196,22 +197,56 @@ namespace osu.Game.Tests.Visual.SongSelect
                                                      .SequenceEqual(expected.ControlPointInfo.EffectPoints.Where(e => e.KiaiMode).Select(e => e.Time)));
             AddAssert("breaks match", () => saved.Breaks.Select(b => (b.StartTime, b.EndTime)).SequenceEqual(expected.Breaks.Select(b => (b.StartTime, b.EndTime))));
             AddAssert("combo colours match", () => comboColours(savedWorking), () => Is.EqualTo(comboColours(original)));
-            AddAssert("wav length matches practice duration", () =>
+            AddAssert("ogg length matches practice duration and is compressed", () =>
             {
                 string path = readPracticeSet(set => set.GetPathForFile(result.Beatmap.Metadata.AudioFile))!;
                 using var stream = savedWorking.GetStream(path)!;
-                byte[] header = new byte[VirtualLoopedWavStream.WAV_HEADER_SIZE];
-                stream.ReadExactly(header);
 
-                uint dataBytes = BitConverter.ToUInt32(header, 40);
-                double wavMs = dataBytes / (double)(sample_rate * sizeof(short)) * 1000;
+                long totalFrames = readOggGranulePosition(stream);
+                double oggMs = totalFrames / (double)sample_rate * 1000;
 
                 var mod = createMod(10, 40, 3, twoParts);
                 PracticeBeatmapSaver.ClampToAudio(mod, pcm);
                 double expectedMs = ModPractice.ComputePlayableDurationMs(pcm.DurationMs, mod.GetParts(), playIntro: true, mod.PlayGaps.Value, mod.ContinueAfterLoop.Value);
+                long rawPcmBytes = (long)(expectedMs / 1000 * sample_rate) * sizeof(short);
 
-                return stream.Length == VirtualLoopedWavStream.WAV_HEADER_SIZE + dataBytes && Math.Abs(wavMs - expectedMs) < 2;
+                return result.Beatmap.Metadata.AudioFile.EndsWith(@".ogg", StringComparison.Ordinal)
+                       && totalFrames > 0
+                       && stream.Length < rawPcmBytes / 2
+                       && Math.Abs(oggMs - expectedMs) < 2;
             });
+        }
+
+        private static long readOggGranulePosition(Stream stream)
+        {
+            byte[] header = new byte[27];
+            byte[] segments = new byte[255];
+            long lastGranule = -1;
+
+            while (true)
+            {
+                int read = stream.Read(header, 0, header.Length);
+                if (read == 0)
+                    break;
+
+                if (read < header.Length || header[0] != 'O' || header[1] != 'g' || header[2] != 'g' || header[3] != 'S')
+                    return -1;
+
+                long granule = BitConverter.ToInt64(header, 6);
+                if (granule >= 0)
+                    lastGranule = granule;
+
+                int segCount = header[26];
+                stream.ReadExactly(segments.AsSpan(0, segCount));
+
+                int bodyBytes = 0;
+                for (int i = 0; i < segCount; i++)
+                    bodyBytes += segments[i];
+
+                stream.Seek(bodyBytes, SeekOrigin.Current);
+            }
+
+            return lastGranule;
         }
 
         private static Color4[] comboColours(WorkingBeatmap working)

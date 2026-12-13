@@ -146,6 +146,15 @@ namespace osu.Game.Practice
 
             detachTrack();
 
+            // Bind after detachTrack(): StopUsingBeatmapClock() calls addAdjustmentsToTrack() -> musicController.ResetTrackAdjustments(),
+            // which would wipe adjustments bound before it.
+            if (clockContainer != null)
+            {
+                unbindHandoffTrack();
+                handoffTrack = musicController.CurrentTrack;
+                handoffTrack.BindAdjustments(clockContainer.AdjustmentsFromMods);
+            }
+
             // Disposing the looped track and its store is not needed for the switch, so keep it out of this frame.
             if (pendingTrack != null || pendingStore != null)
                 Scheduler.AddDelayed(disposePending, 1000);
@@ -161,12 +170,25 @@ namespace osu.Game.Practice
 
         public void ReleaseTrack()
         {
+            unbindHandoffTrack();
             detachTrack();
             disposePending();
         }
 
+        private IAdjustableAudioComponent? handoffTrack;
         private Track? pendingTrack;
         private ITrackStore? pendingStore;
+
+        private void unbindHandoffTrack()
+        {
+            if (handoffTrack == null)
+                return;
+
+            if (clockContainer != null)
+                handoffTrack.UnbindAdjustments(clockContainer.AdjustmentsFromMods);
+
+            handoffTrack = null;
+        }
 
         private void detachTrack()
         {

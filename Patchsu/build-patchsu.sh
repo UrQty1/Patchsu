@@ -9,6 +9,7 @@
 #
 # Usage:
 #   ./build-patchsu.sh                 build + install + create the menu entry
+#   ./build-patchsu.sh --preset NAME   build a preset from patches.meta.json (e.g. Vanilla+, Patchsu)
 #   ./build-patchsu.sh --prefix DIR    install somewhere else (default: ~/.local/share/patchsu-app)
 #   ./build-patchsu.sh --no-desktop    don't create the menu entry
 #   ./build-patchsu.sh --uninstall     remove the installed build and the menu entry (your osu! data is untouched)
@@ -33,6 +34,7 @@ OLD_PREFIXES=("$DATA_HOME/osu-local-app" "$DATA_HOME/osu-local-priority-app")
 OLD_DESKTOP_FILES=("$DATA_HOME/applications/osu-local.desktop" "$DATA_HOME/applications/osu-local-priority.desktop")
 CREATE_DESKTOP=1
 UNINSTALL=0
+PRESET=""
 
 case "$(uname -m)" in
     aarch64|arm64) RID="linux-arm64" ;;
@@ -47,19 +49,31 @@ esac
 #   PublishReadyToRun         game code is precompiled, so first use of a screen / beatmap doesn't stall on JIT compilation
 PERF_OPTIONS=(-p:ServerGarbageCollection=true -p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true)
 
+say()  { printf '\033[1;35m==>\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --prefix)     PREFIX="$2"; shift 2 ;;
-        --prefix=*)   PREFIX="${1#*=}"; shift ;;
+        --preset)
+            [ $# -ge 2 ] && [ -n "$2" ] || fail "--preset requires a preset name (e.g. Vanilla+)."
+            PRESET="$2"; shift 2 ;;
+        --preset=*)
+            PRESET="${1#*=}"
+            [ -n "$PRESET" ] || fail "--preset requires a preset name (e.g. Vanilla+)."
+            shift ;;
+        --prefix)
+            [ $# -ge 2 ] && [ -n "$2" ] || fail "--prefix requires a directory path."
+            PREFIX="$2"; shift 2 ;;
+        --prefix=*)
+            PREFIX="${1#*=}"
+            [ -n "$PREFIX" ] || fail "--prefix requires a directory path."
+            shift ;;
         --no-desktop) CREATE_DESKTOP=0; shift ;;
         --uninstall)  UNINSTALL=1; shift ;;
-        -h|--help)    sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help)    sed -n '2,15p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
-
-say()  { printf '\033[1;35m==>\033[0m %s\n' "$*"; }
-fail() { printf '\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
 if [ "$UNINSTALL" -eq 1 ]; then
     say "Removing $PREFIX and $DESKTOP_FILE"
@@ -87,34 +101,74 @@ cd "$SRC_DIR"
 git config user.name "patchsu"
 git config user.email "patchsu@localhost"
 
-# Sort under C locale so `0001-Offline-Fix` precedes `0001a-Patchsu-Hooks` (UTF-8 locales ignore hyphens).
-shopt -s nullglob
-PATCH_ENTRIES=("$PATCH_DIR"/0*/)
-[ ${#PATCH_ENTRIES[@]} -eq 0 ] && PATCH_ENTRIES=("$PATCH_DIR"/0*.patch)
-shopt -u nullglob
-[ ${#PATCH_ENTRIES[@]} -gt 0 ] || fail "No patches found in $PATCH_DIR"
-
-mapfile -d '' -t PATCHES < <(printf '%s\0' "${PATCH_ENTRIES[@]}" | LC_ALL=C sort -z)
-for patch in "${PATCHES[@]}"; do
-    patch="${patch%/}"
-    name="$(basename "$patch")"
-    say "Applying $name"
-    if [ -d "$patch" ]; then
-        if [ -d "$patch/files" ]; then
-            cp -a -- "$patch/files/." "$SRC_DIR/"
-        fi
-        if [ -f "$patch/edits.patch" ] && grep -q '^diff --git ' "$patch/edits.patch"; then
-            if ! git apply --whitespace=nowarn "$patch/edits.patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch/edits.patch"; then
-                fail "$name/edits.patch does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
-            fi
+if command -v python3 >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/tools/patchdev.py" ]; then
+    APPLY_ARGS=("$SRC_DIR")
+    [ -n "$PRESET" ] && APPLY_ARGS+=(--preset "$PRESET")
+    python3 "$SCRIPT_DIR/tools/patchdev.py" apply "${APPLY_ARGS[@]}"
+else
+    # Fallback without python3: read patches.meta.json in exact manifest order.
+    if command -v jq >/dev/null 2>&1; then
+        if [ -n "$PRESET" ]; then
+            PATCH_LIST="$(jq -r --arg preset "$PRESET" '
+                .patches as $all |
+                ($all | map({(.id): .}) | add) as $byId |
+                ((.presets // []) | map(select((.name | ascii_downcase) == ($preset | ascii_downcase))) | .[0]) as $pr |
+                if $pr == null then error("unknown preset: " + $preset)
+                elif $pr.patches == "*" then ($all[] | .dir // .file)
+                else
+                    (
+                        [($all[] | select(.required == true) | .id), ($pr.patches[])] |
+                        def expand($ids):
+                            reduce $ids[] as $id ([];
+                                if index($id) then .
+                                else . + [$id] + expand($byId[$id].needs // [])
+                                end);
+                        expand(.) | unique
+                    ) as $wanted |
+                    ($all[] | select(.id as $i | $wanted | index($i)) | .dir // .file)
+                end
+            ' "$PATCH_DIR/patches.meta.json")" || fail "Could not resolve preset '$PRESET' from $PATCH_DIR/patches.meta.json"
+        else
+            PATCH_LIST="$(jq -r '.patches[] | .dir // .file' "$PATCH_DIR/patches.meta.json")" || fail "Could not read $PATCH_DIR/patches.meta.json"
         fi
     else
-        # Legacy single .patch file fallback
-        if ! git apply --whitespace=nowarn "$patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch"; then
-            fail "$name does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
-        fi
+        [ -z "$PRESET" ] || fail "--preset requires python3 or jq."
+        PATCH_LIST="$(awk '
+            /"patches"[[:space:]]*:[[:space:]]*\[/ { in_patches=1; next }
+            in_patches && /"presets"[[:space:]]*:/ { in_patches=0 }
+            in_patches && /"(dir|file)"[[:space:]]*:[[:space:]]*"/ {
+                line=$0
+                sub(/.*"(dir|file)"[[:space:]]*:[[:space:]]*"/, "", line)
+                sub(/".*/, "", line)
+                if (length(line) > 0) print line
+            }
+        ' "$PATCH_DIR/patches.meta.json")" || fail "Could not parse $PATCH_DIR/patches.meta.json"
     fi
-done
+    PATCH_NAMES=()
+    while IFS= read -r line; do
+        [ -n "$line" ] && PATCH_NAMES+=("$line")
+    done <<< "$PATCH_LIST"
+    [ ${#PATCH_NAMES[@]} -gt 0 ] || fail "No patches found in $PATCH_DIR/patches.meta.json"
+
+    for name in "${PATCH_NAMES[@]}"; do
+        patch="$PATCH_DIR/$name"
+        say "Applying $name"
+        if [ -d "$patch" ]; then
+            if [ -d "$patch/files" ]; then
+                cp -a -- "$patch/files/." "$SRC_DIR/"
+            fi
+            if [ -f "$patch/edits.patch" ] && grep -q '^diff --git ' "$patch/edits.patch"; then
+                if ! git apply --whitespace=nowarn "$patch/edits.patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch/edits.patch"; then
+                    fail "$name/edits.patch does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
+                fi
+            fi
+        else
+            if ! git apply --whitespace=nowarn "$patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch"; then
+                fail "$name does not apply to this osu! version. The patches were made for commit 8cb6e6e68d; they need updating for newer code."
+            fi
+        fi
+    done
+fi
 
 # The game's own icon (the window icon comes from osu.Desktop/lazer.ico, embedded at build time).
 if [ -f "$LOGO_ICO" ]; then
@@ -157,13 +211,18 @@ if [ "$CREATE_DESKTOP" -eq 1 ]; then
     # Desktop-entry quoting: wrap in double quotes and escape \ " ` $
     quoted_exec=$(printf '%s' "$EXECUTABLE" | sed -e 's/[\\"`$]/\\&/g')
 
+    DESKTOP_COMMENT="osu!lazer that never submits scores; local profiles on right-click; shares the official osu! data"
+    if [ -n "$PRESET" ] && [ "${PRESET,,}" != "patchsu" ]; then
+        DESKTOP_COMMENT="osu!lazer (${PRESET} preset, local-priority); shares the official osu! data"
+    fi
+
     cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
 Name=Patchsu
 GenericName=Rhythm game (osu!lazer, local-priority)
-Comment=osu!lazer that never submits scores; local profiles on right-click; shares the official osu! data
+Comment=$DESKTOP_COMMENT
 Exec="$quoted_exec"
 Path=$PREFIX
 Icon=$PREFIX/patchsu-icon.png

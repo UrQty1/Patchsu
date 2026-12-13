@@ -87,8 +87,8 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   - `ModUtils.CheckCompatibleSet` flags both sides of any `IncompatibleMods` conflict (avoiding duplicate entries in `invalidMods`) so `UserModSelectOverlay`, `SoloSongSelect`, `SkinEditorOverlay`, etc. drop one-way conflicting mods regardless of selection order; `ModUtils.AreIncompatible(first, second)` checks both directions.
   - `ModPresetPanel.Select` and `DifficultyCalculator.CreateDifficultyAdjustmentModCombinations` use `ModUtils.AreIncompatible`.
   - `IncompatibilityDisplayingTooltip.UpdateDisplay` uses `ModUtils.AreIncompatible` (so hovering vanilla mods like `Hidden` shows conflicting patch mods like `Mafham`) and hides unplayable placeholder system mods (`candidate.HasImplementation && (candidate.Type != ModType.System || candidate.UserPlayable)`, hiding `PMR`, `ECH`, `SWG`, `SV2` while keeping `TD`, `AT`, `CN`).
-- Shared mod/beatmap plumbing: `OsuRuleset.cs` trailing commas (`Bloom`, `SingleTap` + marker comment), `SettingSourceAttribute.HideInSettings`,
-  and `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty` application order shared by `0500` and `0501`.
+- Shared mod/beatmap plumbing: reflection-discovered `IPatchsuOsuModProvider` (`osu.Game.Rulesets.Osu/Patchsu/IPatchsuOsuModProvider.cs`, cached once via `GetExportedTypes()`, supports `Order`, `GetModsFor`, and `GetModsInsertedAfter` including `MultiMod` anchors) wired into `OsuRuleset.GetModsFor` so mod patches (`0011`, `0500`, `0501`, `0502`) register mods from `files/` without editing `OsuRuleset.cs`; `SettingSourceAttribute.HideInSettings`; `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty.InApplicationOrder` (also used in `Ruleset.GetAdjustedDisplayDifficulty`).
+- Shared icons, embedded resources, and game startup hooks: `OsuGameBase` registers `DllResourceStore(typeof(OsuGameBase).Assembly)` once, exposes a thread-safe nested-game stack for `PatchsuDependencies` / `PatchsuCanvasSize`, and runs `IPatchsuGameModule` hooks (`osu.Game/Patchsu/IPatchsuGameModule.cs`, sharing one `PatchsuAssemblyDiscovery` `GetExportedTypes()` scan of `osu.Game` with `PatchsuSection`, used by `0008`). `osu.Game/osu.Game.csproj` embeds `Textures\**\*.png` (excluding `0001`'s `Textures\Patchsu\*.png`). `OsuIcon` is `partial` with `OsuIcon.FromTexture(string path)` (cached via nested `CustomIconCache`, path-normalized, resolved by `OsuIconStore.Get`) so `0003`, `0011`, `0500`, `0501`, `0502` define icons in `files/osu.Game/Graphics/OsuIcon.*.cs`.
 - `IAppliesAfterMods` (`osu.Game/Rulesets/Mods/IAppliesAfterMods.cs`): `WorkingBeatmap.GetPlayableBeatmap` runs the
   `IApplicableAfterBeatmapConversion` and `IApplicableToBeatmap` loops through `IAppliesAfterMods.InApplicationOrder<T>`. A mod with
   `AppliesAfter(other) == true` is moved right after the last such mod; selections without such a pair keep their selection order (no
@@ -96,7 +96,7 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   a mod (e.g. Practice) to the front before `IAppliesAfterMods` runs.
 - `INoPerformanceMod` / `NoPerformanceMods` (`osu.Game/Rulesets/Mods/INoPerformanceMod.cs`): marks mods excluded from PP totals, local
   profiles, PP simulation, PP carousel sorting, leaderboard mod filter, gameplay leaderboard, and personal bests. `OsuGameBase` registers
-  acronyms via `GetAllModsFor` (`Ruleset.GetExtraSystemMods()` avoids System mod array collisions), and `"PR"` is pre-seeded so shared
+  acronyms from `instance.GetModsFor(type)`, and `"PR"` is pre-seeded so shared
   Realm databases exclude Practice scores even in builds without `0011`.
 - `OsuMenuItem.CustomColour` (`OsuMenuItem.cs`, `DrawableOsuMenuItem.cs`, `FooterButtonOptions.Popover.cs`), `ScoreProcessor` custom
   total score hook (`HasCustomTotalScore` / `SetCustomTotalScoreCalculator`, honoured in `Legacy/ScoreInfoExtensions.cs`), `partial record LeaderboardCriteria` + `BeatmapLeaderboardWedge.createLeaderboardCriteria`, and `ScoreInfoExtensions` demotion of `INoPerformanceMod` scores.
@@ -443,7 +443,7 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   interactive strain/difficulty timeline supporting up to 8 parts (`StartTime`/`EndTime`/per-part `LoopCount`, fade style, `EndSkip`, and `BlendSeam`),
   per-part RMB menu on the timeline ("Try to blend the seam" toggle, plus "Remove part" when 2+ parts exist),
   "Play intro" / "Play gaps between parts" / "Continue after loops" toggles, target length spread, live playfield preview with audio,
-  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz`).
+  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz` with streaming Ogg Vorbis `.ogg` encoding via `OggVorbisEncoder` 1.2.2 at VBR quality `0.5` and `BlockSizes[1] / 2` zero-frame prepadding for sample-accurate timing, falling back to `.wav` on unsupported layouts).
 - Per-part stream seam blending (`PracticePart.BlendSeam`, default off, serialized as optional 6th `:1` field in `ExtraParts` and `|b1` in
   `PracticeScoreHelper.GetSettingsDigest` only when enabled so existing digests stay unchanged): in `OsuModPractice.BlendSeams`, artificial seams
   (loop-to-loop, or direct part-to-part when `PlayGaps` is off) with a 1/4-beat or faster gap and raw distance `<= 100 px` (skipping spinners

@@ -98,6 +98,7 @@ namespace osu.Game.Tests.Visual.Navigation
 
             clickPen();
             AddUntilStep("colour slider shown", () => picker() != null);
+            AddAssert("slider keeps picked colour", () => precision(picker()!.Hue.Value, 1 / 3f));
             AddStep("reset colour", () => Game.ChildrenOfType<osu.Game.Graphics.UserInterfaceV2.RoundedButton>().Single(b => b.Text.ToString() == @"Reset colour").TriggerClick());
             AddStep("close popover", () => InputManager.Key(Key.Escape));
             AddUntilStep("pink again", () => pageColours.Hue == 333);
