@@ -8,38 +8,6 @@ Patchsu mods One Eye, Click Control, Metronome and Hit Sounder when 0500/0502 ar
 already has them, set circle size / approach rate / overall difficulty / slider tick rate (optionally gradual), plus
 per-section HP and fail rules. Inspired by DeltaLazer, stored in the .osu file in an own [Gimmicks] section.
 
-diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-index 5cb08112c9..4d1596ec7c 100644
---- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-+++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-@@ -152,6 +152,9 @@ private double calculateStarRating(double basePerformance)
- 
-         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
-         {
-+            if (OsuGimmickMods.RateAt(beatmap, mods) is { } rateAt)
-+                return OsuGimmickMods.CreateDifficultyHitObjects(beatmap, rateAt);
-+
-             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
- 
-             double clockRate = ModUtils.CalculateRateWithMods(mods);
-@@ -180,7 +183,7 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
-                 new Aim(mods, true),
-                 new Aim(mods, false),
-                 new Speed(mods),
--                new Reading(mods)
-+                new Reading(mods, OsuGimmickMods.HiddenAt(beatmap, mods))
-             };
- 
-             if (mods.Any(h => h is OsuModFlashlight))
-@@ -189,6 +192,8 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
-             return skills.ToArray();
-         }
- 
-+        protected override Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => OsuGimmickMods.Apply(beatmap, mods);
-+
-         protected override Mod[] DifficultyAdjustmentMods => new Mod[]
-         {
-             new OsuModTouchDevice(),
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs b/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
 index ced184299b..1ad2b10f88 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
@@ -83,177 +51,6 @@ index 99190a0220..dda96c7e1d 100644
  
              if (Mods.Any(m => m is OsuModTouchDevice))
                  difficulty = DiffUtils.Pow(difficulty, 0.89);
-diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
-index fd2bbe9916..fcce6ec945 100644
---- a/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
-+++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
-@@ -52,11 +52,9 @@ protected override void Update()
-         {
-             base.Update();
- 
--            CirclePiece.UpdateFrom(HitObject);
--            marker.UpdateFrom(HitObject);
--
--            if (showHitMarkers.Value)
--                DrawableObject.SuppressHitAnimations();
-+            var displayObject = DrawableObject?.HitObject as HitCircle ?? HitObject;
-+            CirclePiece.UpdateFrom(displayObject);
-+            updateGimmickHitMarker(displayObject);
-         }
- 
-         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => DrawableObject.HitArea.ReceivePositionalInputAt(screenSpacePos);
-diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
-index 9c2998466a..b840fb3ffa 100644
---- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
-+++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
-@@ -66,7 +66,7 @@ protected override void Update()
-                 slider.RepeatCount % 2 == 0 ? slider.TailCircle : slider.LastRepeat!;
- 
-             CirclePiece.UpdateFrom(circle);
--            marker?.UpdateFrom(circle);
-+            updateOverlapMarker(circle);
- 
-             if (endDragMarkerContainer != null)
-             {
-@@ -86,7 +86,7 @@ public override void Hide()
-         public override void Show()
-         {
-             CirclePiece.Show();
--            endDragMarkerContainer?.Show();
-+            if (showEndDragMarker) endDragMarkerContainer?.Show();
-         }
-     }
- }
-diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
-index b46dd44ce5..8c81f85d70 100644
---- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
-+++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
-@@ -97,16 +97,14 @@ private void load(OsuConfigManager config)
-             InternalChildren = new Drawable[]
-             {
-                 BodyPiece = new SliderBodyPiece(),
--                HeadOverlay = CreateCircleOverlay(HitObject, SliderPosition.Start),
--                TailOverlay = CreateCircleOverlay(HitObject, SliderPosition.End),
-+                HeadOverlay = CreateCircleOverlay(displaySlider, SliderPosition.Start),
-+                TailOverlay = CreateCircleOverlay(displaySlider, SliderPosition.End),
-             };
- 
-             // tail will always have a non-null end drag marker.
-             Debug.Assert(TailOverlay.EndDragMarker != null);
- 
--            TailOverlay.EndDragMarker.StartDrag += startAdjustingLength;
--            TailOverlay.EndDragMarker.Drag += adjustLength;
--            TailOverlay.EndDragMarker.EndDrag += endAdjustLength;
-+            attachEndDragOrDisable();
- 
-             config.BindWith(OsuSetting.EditorShowHitMarkers, showHitMarkers);
-         }
-@@ -121,7 +119,7 @@ protected override void LoadComplete()
-             pathVersion.BindTo(HitObject.Path.Version);
-             pathVersion.BindValueChanged(_ => editorBeatmap?.Update(HitObject));
- 
--            BodyPiece.UpdateFrom(HitObject);
-+            BodyPiece.UpdateFrom(displaySlider);
- 
-             if (editorBeatmap != null)
-                 selectedObjects.BindTo(editorBeatmap.SelectedHitObjects);
-@@ -152,11 +150,10 @@ protected override void Update()
-         {
-             base.Update();
- 
--            if (IsSelected)
--                BodyPiece.UpdateFrom(HitObject);
-+            if (IsSelected || isPreviewGimmicks)
-+                BodyPiece.UpdateFrom(displaySlider);
- 
--            if (showHitMarkers.Value)
--                DrawableObject.SuppressHitAnimations();
-+            updateGimmickHitMarker();
-         }
- 
-         protected override bool OnHover(HoverEvent e)
-@@ -191,7 +188,7 @@ protected override void OnDeselected()
-         private void updateVisualDefinition()
-         {
-             // To reduce overhead of drawing these blueprints, only add extra detail when only this slider is selected.
--            if (IsSelected && selectedObjects.Count < 2)
-+            if (!isPreviewGimmicks && IsSelected && selectedObjects.Count < 2)
-             {
-                 if (ControlPointVisualiser == null)
-                 {
-@@ -220,7 +217,7 @@ protected override bool OnMouseDown(MouseDownEvent e)
-                 case MouseButton.Left:
- 
-                     // If there's more than two objects selected, ctrl+click should deselect
--                    if (e.ControlPressed && IsSelected && selectedObjects.Count < 2)
-+                    if (!isPreviewGimmicks && e.ControlPressed && IsSelected && selectedObjects.Count < 2)
-                     {
-                         changeHandler?.BeginChange();
-                         placementControlPoint = addControlPoint(e.MousePosition);
-diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs
-index b273292f8a..740f991f32 100644
---- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs
-+++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs
-@@ -21,7 +21,7 @@ protected override void Update()
-         {
-             base.Update();
- 
--            piece.UpdateFrom(HitObject);
-+            piece.UpdateFrom(DrawableObject?.HitObject as Spinner ?? HitObject);
-         }
- 
-         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => piece.ReceivePositionalInputAt(screenSpacePos);
-diff --git a/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs b/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
-index 9d82046c23..390c907886 100644
---- a/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
-+++ b/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
-@@ -56,6 +56,8 @@ private void load(OsuConfigManager config)
- 
-         protected override bool TryMoveBlueprints(DragEvent e, IList<(SelectionBlueprint<HitObject> blueprint, Vector2[] originalSnapPositions)> blueprints)
-         {
-+            if (Composer.PreviewGimmicks) return false;
-+
-             Vector2 distanceTravelled = e.ScreenSpaceMousePosition - e.ScreenSpaceMouseDownPosition;
- 
-             for (int i = 0; i < blueprints.Count; i++)
-diff --git a/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs b/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
-index d4f8a60f92..4954fd3a26 100644
---- a/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
-+++ b/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
-@@ -93,7 +93,7 @@ protected override IEnumerable<Drawable> CreateTernaryButtons()
-         private void load()
-         {
-             AddInternal(DistanceSnapProvider);
--            DistanceSnapProvider.AttachToToolbox(RightToolbox);
-+            if (!UseCustomSidebars) DistanceSnapProvider.AttachToToolbox(RightToolbox);
- 
-             // Give a bit of breathing room around the playfield content.
-             PlayfieldContentContainer.Padding = new MarginPadding(10);
-@@ -115,6 +115,7 @@ private void load()
-             // we may be entering the screen with a selection already active
-             updateDistanceSnapGrid();
- 
-+            if (UseCustomSidebars) return;
-             OsuGridToolboxGroup.GridType.BindValueChanged(updatePositionSnapGrid, true);
- 
-             RightToolbox.AddRange(new Drawable[]
-@@ -285,7 +286,7 @@ public SnapResult TrySnapToDistanceGrid(Vector2 screenSpacePosition, double? fix
-         [CanBeNull]
-         public SnapResult TrySnapToPositionGrid(Vector2 screenSpacePosition, double? fallbackTime = null)
-         {
--            if (rectangularGridSnapToggle.Value != TernaryState.True)
-+            if (rectangularGridSnapToggle.Value != TernaryState.True || positionSnapGrid == null)
-                 return null;
- 
-             Vector2 pos = positionSnapGrid.GetSnappedPosition(positionSnapGrid.ToLocalSpace(screenSpacePosition));
-@@ -419,6 +420,7 @@ protected override void OnKeyUp(KeyUpEvent e)
- 
-         private void handleToggleViaKey(KeyboardEvent key)
-         {
-+            if (UseCustomSidebars) return;
-             bool shiftPressed = key.ShiftPressed;
- 
-             if (shiftPressed != gridSnapMomentary)
 diff --git a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs b/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
 index 1952a7081d..b771c23a30 100644
 --- a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
@@ -296,18 +93,6 @@ index 0e3f972d41..2fd8b20d9f 100644
          }
  
          public void ApplyToDrawableHitObject(DrawableHitObject obj)
-diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs b/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
-index 2d9a8a3c1b..724717c6e8 100644
---- a/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
-+++ b/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
-@@ -88,6 +88,7 @@ public void OnSliderUpdate(DrawableSlider e)
- 
-             protected override bool OnMouseMove(MouseMoveEvent e)
-             {
-+                if (EditorPreviewMode) return false;
-                 var position = FlashlightPosition;
-                 var destination = e.MousePosition;
- 
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
 index d3ac5ce50c..b9892023f4 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
@@ -419,10 +204,10 @@ index d652db0fd4..9552344c0a 100644
      }
  }
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 20fb166dce..4e11b95306 100644
+index 20fb166dce..e0bdc400d4 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -57,7 +57,12 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
+@@ -57,7 +57,13 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
  
          public override ScoreProcessor CreateScoreProcessor() => new OsuScoreProcessor();
  
@@ -430,33 +215,22 @@ index 20fb166dce..4e11b95306 100644
 +        public override HealthProcessor CreateHealthProcessor(double drainStartTime) => new OsuGimmickHealthProcessor(drainStartTime);
 +
 +        public override bool SupportsGimmicks => true;
++        public override HitObjectComposer CreateGimmickHitObjectComposer() => new OsuGimmickHitObjectComposer(this);
 +        public override Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => OsuGimmickMods.Apply(beatmap, mods);
 +        public override osu.Game.Beatmaps.Gimmicks.GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods)
 +            => OsuGimmickMods.CreateTimeline(beatmap, playableBeatmap, selectedMods);
  
          public override IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap) => new OsuBeatmapConverter(beatmap, this);
  
-diff --git a/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs b/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs
-index fe6da9af35..6318e9e555 100644
---- a/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs
-+++ b/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs
-@@ -79,13 +79,13 @@ private double getHealthIncreaseFor(JudgementResult result)
-             switch (result.Type)
-             {
-                 case HitResult.SmallTickMiss:
--                    return IBeatmapDifficultyInfo.DifficultyRange(Beatmap.Difficulty.DrainRate, -0.02, -0.075, -0.14);
-+                    return IBeatmapDifficultyInfo.DifficultyRange(drainRateFor(result), -0.02, -0.075, -0.14);
+@@ -266,7 +272,7 @@ public override ScoreMultiplierCalculator CreateScoreMultiplierCalculator(ScoreM
  
-                 case HitResult.LargeTickMiss:
--                    return IBeatmapDifficultyInfo.DifficultyRange(Beatmap.Difficulty.DrainRate, -0.02, -0.075, -0.14);
-+                    return IBeatmapDifficultyInfo.DifficultyRange(drainRateFor(result), -0.02, -0.075, -0.14);
+         public override Drawable CreateIcon() => new SpriteIcon { Icon = OsuIcon.RulesetOsu };
  
-                 case HitResult.Miss:
--                    return IBeatmapDifficultyInfo.DifficultyRange(Beatmap.Difficulty.DrainRate, -0.03, -0.125, -0.2);
-+                    return IBeatmapDifficultyInfo.DifficultyRange(drainRateFor(result), -0.03, -0.125, -0.2);
+-        public override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new OsuDifficultyCalculator(RulesetInfo, beatmap);
++        public override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new OsuGimmickDifficultyCalculator(RulesetInfo, beatmap);
  
-                 case HitResult.SmallTickHit:
-                     // When classic slider mechanics are enabled, this result comes from the tail.
+         public override PerformanceCalculator CreatePerformanceCalculator() => new OsuPerformanceCalculator();
+ 
 diff --git a/osu.Game/Beatmaps/Beatmap.cs b/osu.Game/Beatmaps/Beatmap.cs
 index ef408d5d01..32b39cbdca 100644
 --- a/osu.Game/Beatmaps/Beatmap.cs
@@ -617,28 +391,6 @@ index 8cacf582e5..8074b1f3c7 100644
              ClockRate = clockRate;
              HitWindowGreat = HitWindow(HitResult.Great);
          }
-diff --git a/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs b/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
-index b228255dca..426cc44653 100644
---- a/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
-+++ b/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
-@@ -169,6 +169,8 @@ protected override void Update()
-         {
-             base.Update();
- 
-+            if (toolboxGroup == null) return;
-+
-             (HitObject before, HitObject after)? objects = getObjectsOnEitherSideOfCurrentTime();
- 
-             double currentSnap = objects == null
-@@ -243,7 +245,7 @@ public bool OnScroll(KeyBindingScrollEvent<GlobalAction> e)
- 
-         protected virtual bool AdjustDistanceSpacing(GlobalAction action, float amount)
-         {
--            if (DistanceSpacingMultiplier.Disabled)
-+            if (toolboxGroup == null || DistanceSpacingMultiplier.Disabled)
-                 return false;
- 
-             if (action == GlobalAction.EditorIncreaseDistanceSpacing)
 diff --git a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs b/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
 index cb8fecaa07..742a81118e 100644
 --- a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
@@ -784,14 +536,15 @@ index 61c6c9f46f..95f7984a6b 100644
          /// The hit windows for this <see cref="HitObject"/>.
          /// </summary>
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 38ba32fbf3..4ee10d2da8 100644
+index 38ba32fbf3..5d03ef3c1d 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -262,6 +262,10 @@ protected Ruleset()
+@@ -262,6 +262,11 @@ protected Ruleset()
          /// <returns>The health processor.</returns>
          public virtual HealthProcessor CreateHealthProcessor(double drainStartTime) => new DrainingHealthProcessor(drainStartTime);
  
 +        public virtual bool SupportsGimmicks => false;
++        public virtual Edit.HitObjectComposer? CreateGimmickHitObjectComposer() => null;
 +        public virtual Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => mods;
 +        public virtual Beatmaps.Gimmicks.GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods) => null;
 +
@@ -853,18 +606,9 @@ index 568137cce1..7801cc77ed 100644
                  {
                      Anchor = Anchor.Centre,
 diff --git a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
-index bde98aa3aa..95f84faff2 100644
+index bde98aa3aa..b2ba029833 100644
 --- a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
 +++ b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
-@@ -87,7 +87,7 @@ protected override void TransferBlueprintFor(HitObject hitObject, DrawableHitObj
-             base.TransferBlueprintFor(hitObject, drawableObject);
- 
-             var blueprint = (HitObjectSelectionBlueprint)GetBlueprintFor(hitObject);
--            blueprint.DrawableObject = drawableObject;
-+            if (blueprint != null) blueprint.DrawableObject = drawableObject;
-         }
- 
-         #region Placement
 @@ -152,7 +152,8 @@ protected override bool OnMouseMove(MouseMoveEvent e)
  
          protected sealed override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
@@ -929,30 +673,8 @@ index e8de1eaad9..724e91137e 100644
          }
  
          protected override void Dispose(bool isDisposing)
-diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
-index 4c6fff9217..0bba84f217 100644
---- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
-+++ b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
-@@ -144,7 +144,7 @@ protected override void Update()
- 
-             base.Update();
- 
--            updateSamplePointContractedState();
-+            if (!gimmickMode) updateSamplePointContractedState();
-             updateStacking();
-         }
- 
-@@ -259,7 +259,7 @@ private void updateStacking()
- 
-         protected override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
-         {
--            return new TimelineHitObjectBlueprint(item)
-+            return new TimelineHitObjectBlueprint(item, gimmickMode)
-             {
-                 OnDragHandled = e => hitObjectDragged = e != null,
-             };
 diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
-index 9f02800993..a4a17d9e1f 100644
+index 9f02800993..34acb7ba4c 100644
 --- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
 +++ b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
 @@ -245,6 +245,7 @@ private void updateRepeats(IHasRepeats repeats)
@@ -963,15 +685,6 @@ index 9f02800993..a4a17d9e1f 100644
              // Add node sample pieces
              sampleComponents.Clear();
  
-@@ -282,7 +283,7 @@ protected override bool ComputeIsMaskedAway(RectangleF maskingBounds)
-             // If the component is considered masked away, we'll use children to create an extended quad that encapsulates all parts of this blueprint
-             // to ensure it doesn't pop in and out of existence abruptly when scrolling the timeline.
-             var rect = RectangleF.Union(ScreenSpaceDrawQuad.AABBFloat, circle.ScreenSpaceDrawQuad.AABBFloat);
--            rect = RectangleF.Union(rect, samplePointPiece.ScreenSpaceDrawQuad.AABBFloat);
-+            rect = unionPointPieceBounds(rect);
- 
-             if (difficultyPointPiece != null)
-                 rect = RectangleF.Union(rect, difficultyPointPiece.ScreenSpaceDrawQuad.AABBFloat);
 diff --git a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs b/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
 index 00690c617e..fd3de26e75 100644
 --- a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
@@ -1063,7 +776,7 @@ index 06f2279ce0..6b944da91a 100644
          }
  
 diff --git a/osu.Game/Screens/Play/HUDOverlay.cs b/osu.Game/Screens/Play/HUDOverlay.cs
-index 7da996c208..8cf4b54fb2 100644
+index 7da996c208..f710c19b00 100644
 --- a/osu.Game/Screens/Play/HUDOverlay.cs
 +++ b/osu.Game/Screens/Play/HUDOverlay.cs
 @@ -227,18 +227,20 @@ protected override void LoadComplete()
@@ -1098,15 +811,6 @@ index 7da996c208..8cf4b54fb2 100644
              if (highestBottomScreenSpace.HasValue && DrawHeight - BottomRightElements.DrawHeight > 0)
                  BottomRightElements.Y = -Math.Clamp(DrawHeight - ToLocalSpace(highestBottomScreenSpace.Value).Y, 0, DrawHeight - BottomRightElements.DrawHeight);
              else
-@@ -318,6 +322,8 @@ void processDrawable(ISerialisableDrawable element)
-                     {
-                         if (lowestTopScreenSpaceLeft == null || bottom > lowestTopScreenSpaceLeft.Value)
-                             lowestTopScreenSpaceLeft = bottom;
-+
-+                        trackLowestTopLeftForGimmicks(element, bottom);
-                     }
-                 }
-                 // and align bottom-right components with the top-edge of the highest bottom-anchored hud element.
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
 index accf69e1ef..e9c50e80a1 100644
 --- a/osu.Game/Screens/Play/Player.cs

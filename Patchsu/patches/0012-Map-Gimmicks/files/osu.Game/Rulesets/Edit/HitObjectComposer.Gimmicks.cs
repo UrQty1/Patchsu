@@ -124,11 +124,6 @@ namespace osu.Game.Rulesets.Edit
         protected bool UseCustomSidebars => CreateLeftSidebar != null || CreateRightSidebar != null;
 
         /// <summary>
-        /// Patchsu (0012): when true, the composer previews gimmick section mods, section difficulty and per-object overrides on the playfield.
-        /// </summary>
-        public bool PreviewGimmicks { get; set; }
-
-        /// <summary>
         /// Patchsu (0012): maps an <see cref="EditorBeatmap"/> hit object to the hit object displayed by <see cref="Playfield"/>.
         /// </summary>
         public virtual HitObject MapBeatmapToPlayfieldObject(HitObject beatmapObject) => beatmapObject;

@@ -4,6 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using osu.Framework.Bindables;
+using osu.Framework.Graphics;
+using osu.Framework.Input.Events;
+using osu.Framework.Utils;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
@@ -11,8 +15,13 @@ using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Osu.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Replays;
+using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.UI;
 using osu.Game.Screens.Edit;
+using osu.Game.Utils;
+using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Edit
 {
@@ -20,7 +29,7 @@ namespace osu.Game.Rulesets.Osu.Edit
     /// Patchsu (0012): maintains a cloned preview <see cref="OsuBeatmap"/> and live gimmick mods for <see cref="OsuHitObjectComposer"/>
     /// on the gimmicks editor tab so section mods, section difficulty and per-object overrides render live without mutating <see cref="EditorBeatmap"/>.
     /// </summary>
-    internal sealed class OsuGimmickEditorPreview : IDisposable
+    internal sealed partial class OsuGimmickEditorPreview : IDisposable
     {
         private static readonly Func<double, bool> always_true = static _ => true;
         private static readonly Func<double, bool> always_false = static _ => false;
@@ -33,7 +42,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         private readonly OsuModHidden fullHidden;
         private readonly OsuModHidden approachOnlyHidden;
         private readonly OsuModTraceable traceable;
-        private readonly OsuModFlashlight flashlight;
+        private readonly PreviewOsuModFlashlight flashlight;
 
         private Func<double, bool> fullHiddenActiveAt = always_false;
         private Func<double, bool> approachOnlyHiddenActiveAt = always_false;
@@ -71,7 +80,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             traceable = new OsuModTraceable { ActiveAt = t => traceableActiveAt(t) };
 
-            flashlight = new OsuModFlashlight
+            flashlight = new PreviewOsuModFlashlight
             {
                 OverlayAlpha = 0.3f,
                 EditorPreviewMode = true,
@@ -387,6 +396,135 @@ namespace osu.Game.Rulesets.Osu.Edit
             editorBeatmap.HitObjectUpdated -= onHitObjectUpdated;
             editorBeatmap.HitObjectAdded -= onHitObjectAdded;
             editorBeatmap.HitObjectRemoved -= onHitObjectRemoved;
+        }
+
+        private partial class PreviewOsuModFlashlight : ModFlashlight<OsuHitObject>, IApplicableToDrawableHitObject
+        {
+            private const double default_follow_delay = 120;
+
+            public override BindableFloat SizeMultiplier { get; } = new BindableFloat(1) { MinValue = 0.5f, MaxValue = 2f, Precision = 0.1f };
+            public override BindableBool ComboBasedSize { get; } = new BindableBool(false);
+            public override float DefaultFlashlightSize => 125;
+
+            private PreviewOsuFlashlight? flashlight;
+
+            public override void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
+            {
+                base.ApplyToDrawableRuleset(drawableRuleset);
+                if (flashlight != null)
+                    flashlight.PreviewDrawableRuleset = drawableRuleset;
+            }
+
+            protected override Flashlight CreateFlashlight() => flashlight = new PreviewOsuFlashlight(this);
+
+            public void UpdateGimmickSchedule(IReadOnlyList<(Period Period, double FadeIn)>? activePeriods,
+                                              IReadOnlyList<(double Time, float Multiplier, double Duration)>? sizeChanges)
+            {
+                ActivePeriods = activePeriods;
+                SizeChanges = sizeChanges;
+                flashlight?.UpdateGimmickSchedule(activePeriods, sizeChanges);
+            }
+
+            public void ApplyToDrawableHitObject(DrawableHitObject drawable)
+            {
+                if (drawable is DrawableSlider s)
+                    s.OnUpdate += _ => flashlight?.OnSliderUpdate(s);
+            }
+
+            private partial class PreviewOsuFlashlight : Flashlight
+            {
+                internal DrawableRuleset<OsuHitObject>? PreviewDrawableRuleset;
+
+                private DrawableSlider? activeSlider;
+                private bool hasPreviewPosition;
+
+                public PreviewOsuFlashlight(PreviewOsuModFlashlight modFlashlight)
+                    : base(modFlashlight)
+                {
+                    FlashlightSize = new Vector2(0, GetSize());
+                    FlashlightSmoothness = 1.4f;
+                }
+
+                public void OnSliderUpdate(DrawableSlider e)
+                {
+                    if (e.Tracking.Value)
+                        activeSlider = e;
+
+                    FlashlightDim = activeSlider != null && activeSlider.IsInUse && Time.Current >= activeSlider.HitObject.StartTime && activeSlider.Tracking.Value ? 0.8f : 0.0f;
+                }
+
+                protected override void Update()
+                {
+                    base.Update();
+
+                    if (PreviewDrawableRuleset == null || Alpha <= 0)
+                        return;
+
+                    if (activeSlider != null && (!activeSlider.IsInUse || Time.Current < activeSlider.HitObject.StartTime || Time.Current > activeSlider.HitObject.EndTime))
+                    {
+                        activeSlider = null;
+                        FlashlightDim = 0;
+                    }
+
+                    Vector2 playfieldPosition = sampleAutoplayCursorPosition(Time.Current);
+                    Vector2 destination = ToLocalSpace(PreviewDrawableRuleset.Playfield.GamefieldToScreenSpace(playfieldPosition));
+
+                    double elapsed = Math.Abs(Clock.ElapsedFrameTime);
+
+                    if (!hasPreviewPosition || elapsed == 0 || elapsed > default_follow_delay)
+                    {
+                        FlashlightPosition = destination;
+                        hasPreviewPosition = true;
+                    }
+                    else
+                    {
+                        FlashlightPosition = Interpolation.ValueAt(elapsed, FlashlightPosition, destination, 0, default_follow_delay, Easing.Out);
+                    }
+                }
+
+                private Vector2 sampleAutoplayCursorPosition(double time)
+                {
+                    var frames = PreviewDrawableRuleset?.ReplayScore?.Replay.Frames;
+                    if (frames == null || frames.Count == 0)
+                        return OsuPlayfield.BASE_SIZE / 2;
+
+                    if (time <= frames[0].Time)
+                        return ((OsuReplayFrame)frames[0]).Position;
+
+                    int last = frames.Count - 1;
+                    if (time >= frames[last].Time)
+                        return ((OsuReplayFrame)frames[last]).Position;
+
+                    int lo = 0;
+                    int hi = last;
+
+                    while (lo + 1 < hi)
+                    {
+                        int mid = lo + ((hi - lo) >> 1);
+                        if (frames[mid].Time <= time)
+                            lo = mid;
+                        else
+                            hi = mid;
+                    }
+
+                    var start = (OsuReplayFrame)frames[lo];
+                    var end = (OsuReplayFrame)frames[hi];
+
+                    if (end.Time <= start.Time)
+                        return end.Position;
+
+                    return Interpolation.ValueAt(time, start.Position, end.Position, start.Time, end.Time);
+                }
+
+                protected override bool OnMouseMove(MouseMoveEvent e) => false;
+
+                protected override void UpdateFlashlightSize(float size)
+                {
+                    FlashlightSize = new Vector2(0, size);
+                }
+
+                protected override string FragmentShader => "CircularFlashlight";
+            }
         }
     }
 }

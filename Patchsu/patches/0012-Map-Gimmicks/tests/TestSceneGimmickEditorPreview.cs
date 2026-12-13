@@ -207,7 +207,7 @@ namespace osu.Game.Tests.Visual.Editing
                     return false;
 
                 var circle = findDrawableCircle(1000);
-                var blueprint = gimmicksScreen()?.ChildrenOfType<HitCircleSelectionBlueprint>().FirstOrDefault(b => b.Item == EditorBeatmap.HitObjects[0]);
+                var blueprint = gimmicksScreen()?.ChildrenOfType<osu.Game.Rulesets.Edit.HitObjectSelectionBlueprint>().FirstOrDefault(b => b.Item == EditorBeatmap.HitObjects[0]);
                 if (circle == null || blueprint == null)
                     return false;
 

@@ -144,7 +144,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             bool hasSectionDrain = gimmicks.Sections.Any(s => !float.IsNaN(s.DrainRate));
 
-            if ((hardRockChangedAt == null && !hasSectionDrain) || healthProcessor is not OsuHealthProcessor osuHealthProcessor)
+            if ((hardRockChangedAt == null && !hasSectionDrain) || healthProcessor is not OsuGimmickHealthProcessor osuHealthProcessor)
                 return;
 
             // Precompute difficulty-mod lists and reuse a scratch difficulty so per-frame DrainRateAt allocates nothing.

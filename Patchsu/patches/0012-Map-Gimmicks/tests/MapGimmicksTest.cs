@@ -741,9 +741,9 @@ namespace osu.Game.Rulesets.Osu.Tests
             var plain = createWorking(null);
             var forced = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, ForceHidden = true }));
 
-            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate().StarRating;
-            double forcedStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, forced).Calculate().StarRating;
-            double hiddenStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate(new Mod[] { new OsuModHidden() }).StarRating;
+            double plainStars = ruleset.CreateDifficultyCalculator(plain).Calculate().StarRating;
+            double forcedStars = ruleset.CreateDifficultyCalculator(forced).Calculate().StarRating;
+            double hiddenStars = ruleset.CreateDifficultyCalculator(plain).Calculate(new Mod[] { new OsuModHidden() }).StarRating;
 
             Assert.That(forcedStars, Is.GreaterThan(plainStars));
             Assert.That(forcedStars, Is.EqualTo(hiddenStars).Within(0.0001));
@@ -755,8 +755,8 @@ namespace osu.Game.Rulesets.Osu.Tests
             var ruleset = new OsuRuleset();
             var section = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = 9, ApproachRate = 10 }));
 
-            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, createWorking(null)).Calculate().StarRating;
-            double sectionStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, section).Calculate().StarRating;
+            double plainStars = ruleset.CreateDifficultyCalculator(createWorking(null)).Calculate().StarRating;
+            double sectionStars = ruleset.CreateDifficultyCalculator(section).Calculate().StarRating;
 
             Assert.That(sectionStars, Is.GreaterThan(plainStars));
         }
@@ -770,12 +770,12 @@ namespace osu.Game.Rulesets.Osu.Tests
             var forcedHt = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, SpeedMod = GimmickSpeedMod.HalfTime }));
             var partialDt = createWorking(gimmicks(new GimmickSection { StartTime = 1500, EndTime = 3500, SpeedMod = GimmickSpeedMod.DoubleTime }));
 
-            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate().StarRating;
-            double dtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate(new Mod[] { new OsuModDoubleTime() }).StarRating;
-            double htStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate(new Mod[] { new OsuModHalfTime() }).StarRating;
-            double forcedDtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, forcedDt).Calculate().StarRating;
-            double forcedHtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, forcedHt).Calculate().StarRating;
-            double partialDtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, partialDt).Calculate().StarRating;
+            double plainStars = ruleset.CreateDifficultyCalculator(plain).Calculate().StarRating;
+            double dtStars = ruleset.CreateDifficultyCalculator(plain).Calculate(new Mod[] { new OsuModDoubleTime() }).StarRating;
+            double htStars = ruleset.CreateDifficultyCalculator(plain).Calculate(new Mod[] { new OsuModHalfTime() }).StarRating;
+            double forcedDtStars = ruleset.CreateDifficultyCalculator(forcedDt).Calculate().StarRating;
+            double forcedHtStars = ruleset.CreateDifficultyCalculator(forcedHt).Calculate().StarRating;
+            double partialDtStars = ruleset.CreateDifficultyCalculator(partialDt).Calculate().StarRating;
 
             Assert.That(forcedDtStars, Is.EqualTo(dtStars).Within(0.0001));
             Assert.That(forcedHtStars, Is.EqualTo(htStars).Within(0.0001));
@@ -1010,8 +1010,8 @@ namespace osu.Game.Rulesets.Osu.Tests
 
             // Star rating is unaffected by section HPDrain.
             var ruleset = new OsuRuleset();
-            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, createWorking(null)).Calculate().StarRating;
-            double hpStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, DrainRate = 10 }))).Calculate().StarRating;
+            double plainStars = ruleset.CreateDifficultyCalculator(createWorking(null)).Calculate().StarRating;
+            double hpStars = ruleset.CreateDifficultyCalculator(createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, DrainRate = 10 }))).Calculate().StarRating;
             Assert.That(hpStars, Is.EqualTo(plainStars).Within(0.0001));
         }
 

@@ -1,44 +1,36 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using osu.Framework.Graphics;
 using osu.Framework.Graphics.Primitives;
-using osu.Game.Rulesets.Objects;
+using osu.Framework.Utils;
 
 namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 {
     public partial class TimelineHitObjectBlueprint
     {
         private bool gimmickMode;
-        private GimmickPointPiece? gimmickPointPiece;
 
-        public TimelineHitObjectBlueprint(HitObject item, bool gimmickMode)
-            : this(item)
+        protected void EnableGimmickMode()
         {
-            if (!gimmickMode)
-                return;
-
-            this.gimmickMode = true;
+            gimmickMode = true;
             RemoveInternal(samplePointPiece, true);
             RemoveInternal(sampleComponents, true);
-
-            AddInternal(gimmickPointPiece = new GimmickPointPiece(Item)
-            {
-                Anchor = Anchor.BottomLeft,
-                Origin = Anchor.TopCentre,
-                RelativePositionAxes = Axes.X,
-            });
         }
 
-        private RectangleF unionPointPieceBounds(RectangleF rect)
+        protected bool ComputeGimmickMaskedAway(RectangleF maskingBounds, GimmickPointPiece gimmickPointPiece)
         {
-            if (!gimmickMode)
-                return RectangleF.Union(rect, samplePointPiece.ScreenSpaceDrawQuad.AABBFloat);
+            if (!base.ComputeIsMaskedAway(maskingBounds))
+                return false;
 
-            if (gimmickPointPiece is { IsPresent: true })
-                return RectangleF.Union(rect, gimmickPointPiece.ScreenSpaceDrawQuad.AABBFloat);
+            var rect = RectangleF.Union(ScreenSpaceDrawQuad.AABBFloat, circle.ScreenSpaceDrawQuad.AABBFloat);
 
-            return rect;
+            if (gimmickPointPiece.IsPresent)
+                rect = RectangleF.Union(rect, gimmickPointPiece.ScreenSpaceDrawQuad.AABBFloat);
+
+            if (difficultyPointPiece != null)
+                rect = RectangleF.Union(rect, difficultyPointPiece.ScreenSpaceDrawQuad.AABBFloat);
+
+            return !Precision.AlmostIntersects(maskingBounds, rect);
         }
     }
 }

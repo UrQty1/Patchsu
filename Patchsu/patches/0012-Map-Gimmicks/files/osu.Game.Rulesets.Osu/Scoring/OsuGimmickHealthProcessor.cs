@@ -29,10 +29,14 @@ namespace osu.Game.Rulesets.Osu.Scoring
         private double baseScore;
         private double maximumBaseScore;
 
+        public Func<double, double?>? DrainRateAt { get; set; }
+
         public OsuGimmickHealthProcessor(double drainStartTime)
             : base(drainStartTime)
         {
         }
+
+        protected override double? GetDifficultyDrainRateAt(double time) => DrainRateAt?.Invoke(time);
 
         public override void ApplyBeatmap(IBeatmap beatmap)
         {
@@ -111,6 +115,21 @@ namespace osu.Game.Rulesets.Osu.Scoring
         {
             // always called, as it keeps track of the combo bonus.
             double increase = base.GetHealthIncreaseFor(result);
+
+            if (DrainRateAt?.Invoke(result.HitObject.StartTime) is double sectionDrain)
+            {
+                switch (result.Type)
+                {
+                    case HitResult.SmallTickMiss:
+                    case HitResult.LargeTickMiss:
+                        increase = IBeatmapDifficultyInfo.DifficultyRange(sectionDrain, -0.02, -0.075, -0.14);
+                        break;
+
+                    case HitResult.Miss:
+                        increase = IBeatmapDifficultyInfo.DifficultyRange(sectionDrain, -0.03, -0.125, -0.2);
+                        break;
+                }
+            }
 
             if (IsSimulating)
                 return increase;

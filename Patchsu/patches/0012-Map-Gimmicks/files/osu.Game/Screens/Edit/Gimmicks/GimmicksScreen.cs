@@ -64,11 +64,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (ruleset?.SupportsGimmicks != true)
                 return null;
 
-            var composer = ruleset.CreateHitObjectComposer();
+            var composer = ruleset.CreateGimmickHitObjectComposer();
             if (composer == null)
                 return null;
-
-            composer.PreviewGimmicks = true;
 
             composer.CreateLeftSidebar = () => new FillFlowContainer
             {
@@ -163,7 +161,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                     breakDisplay.CreateProxy(),
                     // Draw gimmick sections below hitobjects while handling edge drags above them.
                     gimmickDisplay.CreateProxy(),
-                    new TimelineBlueprintContainer(Composer, gimmickMode: true),
+                    new GimmickTimelineBlueprintContainer(Composer),
                     breakDisplay,
                     gimmickDisplay,
                 }

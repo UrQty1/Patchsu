@@ -48,27 +48,41 @@ namespace osu.Game.Screens.Play
             }
         }
 
-        private float? lowestTopScreenSpaceLeftNoLeaderboard;
-
         private void updateGimmickDisplayPosition()
         {
-            float? lowest = lowestTopScreenSpaceLeftNoLeaderboard;
-            lowestTopScreenSpaceLeftNoLeaderboard = null;
-
             if (GimmickDisplay == null)
                 return;
+
+            float? lowest = null;
+            scanTopLeft(mainComponents, ref lowest);
+            if (rulesetComponents != null)
+                scanTopLeft(rulesetComponents, ref lowest);
 
             if (lowest.HasValue && DrawHeight - GimmickDisplay.DrawHeight > 0)
                 GimmickDisplay.Y = Math.Clamp(ToLocalSpace(new Vector2(0, lowest.Value)).Y, 0, DrawHeight - GimmickDisplay.DrawHeight);
             else
                 GimmickDisplay.Y = 0;
-        }
 
-        private void trackLowestTopLeftForGimmicks(ISerialisableDrawable element, float bottom)
-        {
-            if (element is not DrawableGameplayLeaderboard
-                && (lowestTopScreenSpaceLeftNoLeaderboard == null || bottom > lowestTopScreenSpaceLeftNoLeaderboard.Value))
-                lowestTopScreenSpaceLeftNoLeaderboard = bottom;
+            static void scanTopLeft(SkinnableContainer components, ref float? lowestTopLeft)
+            {
+                for (int i = 0; i < components.Components.Count; i++)
+                {
+                    var element = components.Components[i];
+                    if (element is LegacyHealthDisplay || element is DrawableGameplayLeaderboard)
+                        continue;
+
+                    var drawable = (Drawable)element;
+                    if (!drawable.Anchor.HasFlag(Anchor.y0))
+                        continue;
+
+                    if (!drawable.Anchor.HasFlag(Anchor.TopLeft) && drawable.RelativeSizeAxes != Axes.X)
+                        continue;
+
+                    float bottom = drawable.ScreenSpaceDrawQuad.AABBFloat.BottomRight.Y;
+                    if (lowestTopLeft == null || bottom > lowestTopLeft.Value)
+                        lowestTopLeft = bottom;
+                }
+            }
         }
     }
 }
