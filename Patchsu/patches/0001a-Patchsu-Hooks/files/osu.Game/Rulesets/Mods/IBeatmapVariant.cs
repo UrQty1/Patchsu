@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using osu.Framework.Bindables;
 
 namespace osu.Game.Rulesets.Mods
@@ -11,6 +12,15 @@ namespace osu.Game.Rulesets.Mods
         BindableInt TransformationVersion { get; }
         int DefaultTransformationVersion => 1;
         int LatestTransformationVersion => 1;
+
+        static void Validate(IReadOnlyList<Mod> mods)
+        {
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is IBeatmapVariant variant && (variant.TransformationVersion.Value < 0 || variant.TransformationVersion.Value > variant.LatestTransformationVersion))
+                    throw new UnsupportedBeatmapVariantException(mods[i], variant.TransformationVersion.Value);
+            }
+        }
     }
 
     /// <summary>

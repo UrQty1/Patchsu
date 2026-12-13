@@ -619,7 +619,7 @@ index 08b4b8a100..3d9055608c 100644
              foreach (var overlay in singleDisplaySideOverlays)
              {
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 2efaf367a5..3555835215 100644
+index f507ec37ea..34ba25ffef 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -47,6 +47,7 @@
@@ -719,14 +719,23 @@ index 84336319b7..6cec7cbcc4 100644
          }
  
          protected override Colour4 BackgroundColour => incompatible.Value ? ColourProvider.Background6 : base.BackgroundColour;
-diff --git a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
-index b3c6d7338e..d94bb6a337 100644
---- a/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
-+++ b/osu.Game/Overlays/Mods/ModCustomisationPanel.cs
-@@ -178,6 +178,29 @@ private void updateDisplay()
-             }
-         }
+diff --git a/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs b/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs
+index 7c99799a94..c60251364f 100644
+--- a/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs
++++ b/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs
+@@ -2,6 +2,8 @@
  
+ using System.Collections.Generic;
+ using System.Linq;
++using osu.Framework.Allocation;
++using osu.Framework.Graphics;
+ using osu.Game.Configuration;
+ using osu.Game.Rulesets.Mods;
+ 
+@@ -9,6 +11,29 @@ namespace osu.Game.Overlays.Mods
+ {
+     public partial class ModCustomisationPanel
+     {
 +        [Resolved(canBeNull: true)]
 +        private osu.Game.LocalProfiles.LocalProfileManager? localProfiles { get; set; }
 +
@@ -750,10 +759,10 @@ index b3c6d7338e..d94bb6a337 100644
 +            }
 +        }
 +
-         private void updateMods()
+         private void updateModsPatchsu()
          {
-             ExpandedState.Value = ModCustomisationPanelState.Collapsed;
-@@ -215,7 +238,11 @@ private void updateMods()
+             // Patchsu: keep existing sections for mods that remain selected so toggling other mods doesn't destroy and rebuild heavy settings trees.
+@@ -44,7 +69,11 @@ private void updateModsPatchsu()
                      orderedSections.Add(created);
              }
  
@@ -766,7 +775,7 @@ index b3c6d7338e..d94bb6a337 100644
              {
                  bool identical = true;
                  for (int i = 0; i < orderedSections.Count; i++)
-@@ -231,9 +258,15 @@ private void updateMods()
+@@ -60,9 +89,15 @@ private void updateModsPatchsu()
                      return;
              }
  
@@ -782,7 +791,7 @@ index b3c6d7338e..d94bb6a337 100644
              foreach (var section in orderedSections)
                  sectionsFlow.Add(section);
          }
-@@ -242,6 +275,10 @@ private void updateMods()
+@@ -71,6 +106,10 @@ private void updateModsPatchsu()
          {
              var settings = mod.CreateSettingsControls().ToList();
  

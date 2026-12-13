@@ -68,6 +68,9 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
 
 - Code layout: `osu.Game/Patchsu/` (namespace `osu.Game.Patchsu`) holds the shared hooks and the settings of patches that don't need 0002;
   `osu.Game/LocalProfiles/` (`osu.Game.LocalProfiles`) holds 0002 and what 0004 / 0009 add to it. (Both were `osu.Game.LocalPriority` before 2026-12-09.)
+  Bulk 0001a hook logic lives in separate `files/` C# files (`*.Patchsu.cs` partials for `BeatmapDifficultyCache`, `SettingSourceExtensions`, `OsuSliderBar`,
+  `ModCustomisationPanel`, `SettingsItem`, `SkinComponentToolbox`, `SkinEditor`, `ScoreProcessor`, `BeatmapMetadataDisplay`, `Player`, `PlayerLoader`,
+  `BeatmapAttributeText`, `ModUtils`, plus standalone `ModSettingBindableBinder` and `PatchsuBuild`) so `edits.patch` stays minimal. `0002` patches `ModCustomisationPanel.Patchsu.cs` directly.
 - `PatchsuSection` + `PatchSettingsSubsection` (`Patchsu/PatchSettings.cs`) & `PatchsuSettings` (`Patchsu/PatchsuSettings.cs`): Settings → "Patchsu" tab and `patchsu-osu/PatchsuSettings.json`.
   `PatchsuSettings.Current.GetBindable(section, key, default, oldGameIniKey)` / `BindWith(…)` for single values (shared
   bindables, written 250 ms after a change and on exit), `Get` / `Set` for whole objects. Loaded in `OsuGameBase.SetHost`

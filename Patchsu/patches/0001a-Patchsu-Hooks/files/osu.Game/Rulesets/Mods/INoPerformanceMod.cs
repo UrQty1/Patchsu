@@ -30,6 +30,15 @@ namespace osu.Game.Rulesets.Mods
         private static volatile string[] acronymSnapshot = new[] { practice_acronym };
         private static volatile string[] jsonTokenSnapshot = new[] { $"\"acronym\":\"{practice_acronym}\"" };
 
+        public static void RegisterMods(IEnumerable<Mod> mods)
+        {
+            foreach (var mod in mods)
+            {
+                if (mod is INoPerformanceMod)
+                    RegisterAcronym(mod.Acronym);
+            }
+        }
+
         public static void RegisterAcronym(string acronym)
         {
             if (string.IsNullOrWhiteSpace(acronym))
