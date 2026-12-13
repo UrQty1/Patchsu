@@ -9,7 +9,7 @@ Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear f
   - HP Drain (all rulesets): 0 to 63.3 (passive drain caps at 14.0; single-miss drain reaches 100% HP at 63.3).
   - Overall Difficulty (Difficulty Adjust only): up to 19.9 in osu!std (50 window hits 0.5 ms), 18.1 in taiko, 50.3 in mania.
 - Beatmaps and Editor ("Extended limits" checkbox in Difficulty setup):
-  - Beatmap / editor / mod clamp keeps osu!std OD capped at 13.2 (taiko 16.3, catch 12.9, mania 21.3), CS at 12.0, AR at -10..12.9, HP at 63.3.
+  - Beatmap / editor / mod clamp keeps osu!std OD capped at 13.1 (taiko 16.3, catch 12.9, mania 21.3), CS at 12.0, AR at -10..12.9, HP at 63.3.
   - Standard [Difficulty] in .osu files stays clamped to 0-10 (or mania key count) for vanilla osu!lazer compatibility.
   - Out-of-range values are appended in a Patchsu-only [PatchsuDifficulty] section; normal 0-10 beatmaps are untouched and keep their exact hash.
 - Safety clamps:

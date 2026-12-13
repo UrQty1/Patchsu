@@ -22,6 +22,7 @@ using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Rulesets.Taiko;
 using osu.Game.Rulesets.Taiko.Mods;
@@ -69,7 +70,7 @@ namespace osu.Game.Tests.Beatmaps
             {
                 DrainRate = 63.3f,
                 CircleSize = 12.0f,
-                OverallDifficulty = 13.2f,
+                OverallDifficulty = 13.1f,
                 ApproachRate = 12.9f,
             });
 
@@ -84,7 +85,7 @@ namespace osu.Game.Tests.Beatmaps
 
             Assert.That(decoded.Difficulty.DrainRate, Is.EqualTo(63.3f).Within(0.001f));
             Assert.That(decoded.Difficulty.CircleSize, Is.EqualTo(12.0f).Within(0.001f));
-            Assert.That(decoded.Difficulty.OverallDifficulty, Is.EqualTo(13.2f).Within(0.001f));
+            Assert.That(decoded.Difficulty.OverallDifficulty, Is.EqualTo(13.1f).Within(0.001f));
             Assert.That(decoded.Difficulty.ApproachRate, Is.EqualTo(12.9f).Within(0.001f));
         }
 
@@ -118,8 +119,14 @@ namespace osu.Game.Tests.Beatmaps
         }
 
         [Test]
-        public void TestPatchsuDifficultyClampsBeatmapOdTo13Point2()
+        public void TestPatchsuDifficultyClampsBeatmapOdTo13Point1()
         {
+            var hitWindows = new OsuHitWindows();
+            hitWindows.SetDifficulty(13.1);
+            Assert.That(hitWindows.WindowFor(HitResult.Great), Is.EqualTo(0.5));
+            hitWindows.SetDifficulty(13.2);
+            Assert.That(hitWindows.WindowFor(HitResult.Great), Is.LessThanOrEqualTo(0));
+
             const string osuContent = """
                                       osu file format v128
 
@@ -219,12 +226,12 @@ namespace osu.Game.Tests.Beatmaps
             Assert.That(normal.DrainRate, Is.EqualTo(8.4f).Within(0.001f));
 
             // Extended beatmap is preserved instead of dropped to 10 or multiplied past linear ceilings.
-            var extended = new BeatmapDifficulty { CircleSize = 12.0f, ApproachRate = 12.9f, OverallDifficulty = 13.2f, DrainRate = 63.3f };
+            var extended = new BeatmapDifficulty { CircleSize = 12.0f, ApproachRate = 12.9f, OverallDifficulty = 13.1f, DrainRate = 63.3f };
             hr.ApplyToDifficulty(extended);
 
             Assert.That(extended.CircleSize, Is.EqualTo(12.0f));
             Assert.That(extended.ApproachRate, Is.EqualTo(12.9f));
-            Assert.That(extended.OverallDifficulty, Is.EqualTo(13.2f));
+            Assert.That(extended.OverallDifficulty, Is.EqualTo(13.1f));
             Assert.That(extended.DrainRate, Is.EqualTo(63.3f));
 
             // Out-of-bounds values are clamped down to safe mod limits.
@@ -233,7 +240,7 @@ namespace osu.Game.Tests.Beatmaps
 
             Assert.That(overLimit.CircleSize, Is.EqualTo(12.0f));
             Assert.That(overLimit.ApproachRate, Is.EqualTo(12.9f));
-            Assert.That(overLimit.OverallDifficulty, Is.EqualTo(13.2f));
+            Assert.That(overLimit.OverallDifficulty, Is.EqualTo(13.1f));
             Assert.That(overLimit.DrainRate, Is.EqualTo(63.3f));
 
             // Negative AR is not made slower by HR.

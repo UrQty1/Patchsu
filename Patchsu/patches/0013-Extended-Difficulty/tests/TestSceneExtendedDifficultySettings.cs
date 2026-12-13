@@ -108,7 +108,7 @@ namespace osu.Game.Tests.Visual.UserInterface
                         CircleSize = 12.0f,
                         DrainRate = 25.0f,
                         ApproachRate = 12.9f,
-                        OverallDifficulty = 13.2f,
+                        OverallDifficulty = 13.1f,
                     },
                 };
 
@@ -134,7 +134,7 @@ namespace osu.Game.Tests.Visual.UserInterface
                 editorBeatmap.Difficulty.CircleSize == 12.0f
                 && editorBeatmap.Difficulty.DrainRate == 25.0f
                 && editorBeatmap.Difficulty.ApproachRate == 12.9f
-                && editorBeatmap.Difficulty.OverallDifficulty == 13.2f);
+                && editorBeatmap.Difficulty.OverallDifficulty == 13.1f);
 
             AddStep("uncheck extended limits", () => section.ChildrenOfType<FormCheckBox>().Single().Current.Value = false);
             AddAssert("difficulty clamped back to 10", () =>

@@ -488,7 +488,7 @@ Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear f
   - HP (all rulesets): `0..63.3` (passive drain caps at `14.0`; miss penalty hits `-1.0` at `63.3`).
   - Extreme OD (Difficulty Adjust only): osu!std `19.9` (50 window hits 0.5 ms), taiko `18.1`, mania `50.3`.
 - Beatmaps and editor (`*DifficultySection.cs`, `LegacyDecoder`, `LegacyBeatmapDecoder`, `LegacyBeatmapEncoder`):
-  - Beatmap / editor / mod clamp keeps osu!std OD capped at `13.2` (taiko `16.3`, catch `12.9`, mania `21.3`), CS `12.0`, AR `-10..12.9`, HP `63.3`.
+  - Beatmap / editor / mod clamp keeps osu!std OD capped at `13.1` (taiko `16.3`, catch `12.9`, mania `21.3`), CS `12.0`, AR `-10..12.9`, HP `63.3`.
   - Editor Difficulty setup adds an `"Extended limits"` `FormCheckBox` (auto-checked when opening an extended map so values aren't truncated).
   - `[Difficulty]` stays clamped to `0..10` (or mania key count `1..18`) for vanilla osu!lazer compatibility; out-of-range stats are written to `[PatchsuDifficulty]` right after `[Difficulty]`. Normal `0..10` maps omit `[PatchsuDifficulty]` and stay byte-identical.
   - `Section.PatchsuDifficulty` is inserted right after `Section.Difficulty` (avoiding collisions with `0012`'s `Section.Gimmicks`).

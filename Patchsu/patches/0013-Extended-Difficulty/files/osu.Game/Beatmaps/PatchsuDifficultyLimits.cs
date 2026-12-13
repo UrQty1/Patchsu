@@ -40,7 +40,7 @@ namespace osu.Game.Beatmaps
         /// Extreme OD above these limits is allowed only in Difficulty Adjust.
         /// </summary>
         public const float MIN_OVERALL_DIFFICULTY = 0f;
-        public const float MAX_OSU_OVERALL_DIFFICULTY = 13.2f;
+        public const float MAX_OSU_OVERALL_DIFFICULTY = 13.1f;
         public const float MAX_TAIKO_OVERALL_DIFFICULTY = 16.3f;
         public const float MAX_CATCH_OVERALL_DIFFICULTY = MAX_APPROACH_RATE;
         public const float MAX_MANIA_OVERALL_DIFFICULTY = 21.3f;
