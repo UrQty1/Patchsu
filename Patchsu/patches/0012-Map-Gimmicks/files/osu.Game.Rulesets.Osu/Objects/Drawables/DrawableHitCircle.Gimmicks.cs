@@ -1,0 +1,93 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using osu.Framework.Graphics;
+using osu.Framework.Utils;
+using osu.Game.Rulesets.Scoring;
+using osuTK.Graphics;
+
+namespace osu.Game.Rulesets.Osu.Objects.Drawables
+{
+    public partial class DrawableHitCircle
+    {
+        private static readonly Color4 decoy_red = new Color4(235, 55, 55, 255);
+
+        public override bool DisplayResult => HitObject.Gimmick?.IsDecoy == true ? Result?.Type == HitResult.Miss : base.DisplayResult;
+
+        private bool checkDecoyResult(bool userTriggered, double timeOffset)
+        {
+            if (HitObject.Gimmick?.IsDecoy != true)
+                return false;
+
+            if (!userTriggered)
+            {
+                if (!HitObject.HitWindows.CanBeHit(timeOffset))
+                    ApplyMinResult();
+                return true;
+            }
+
+            if (ResultFor(timeOffset) != HitResult.None)
+                ApplyResult(static (judgement, _) => judgement.Type = HitResult.Miss, 0);
+
+            return true;
+        }
+
+        private Color4 getDecoyColourAt(double time)
+        {
+            Color4 comboColour = GetComboColour();
+            double fadeStart = HitObject.StartTime - HitObject.TimePreempt * 0.85;
+            double fadeEnd = fadeStart + HitObject.TimePreempt * 0.95;
+
+            if (time <= fadeStart)
+                return decoy_red;
+            if (time >= fadeEnd)
+                return comboColour;
+
+            return Interpolation.ValueAt(time, decoy_red, comboColour, fadeStart, fadeEnd, Easing.InOutSine);
+        }
+
+        private bool applyGimmickInitialTransforms()
+        {
+            Color4 comboColour = GetComboColour();
+
+            if (HitObject.Gimmick?.IsDecoy == true)
+            {
+                this.TransformBindableTo(AccentColour, decoy_red)
+                    .Then()
+                    .TransformBindableTo(AccentColour, decoy_red, HitObject.TimePreempt * 0.15)
+                    .Then()
+                    .TransformBindableTo(AccentColour, comboColour, HitObject.TimePreempt * 0.95, Easing.InOutSine);
+            }
+            else if (AccentColour.Value != comboColour)
+            {
+                AccentColour.Value = comboColour;
+            }
+
+            if (HitObject.Gimmick?.HideApproachCircle == true || ParentHitObject?.HitObject.Gimmick?.HideApproachCircle == true)
+            {
+                ApproachCircle.Hide();
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool tryApplyDecoyHitStateTransforms()
+        {
+            if (HitObject.Gimmick?.IsDecoy != true || Result?.Type != HitResult.IgnoreMiss)
+                return false;
+
+            this.FadeOut(60);
+            Expire();
+            return true;
+        }
+
+        private void updateGimmickComboColour()
+        {
+            if (HitObject.Gimmick?.IsDecoy == true)
+                AccentColour.Value = getDecoyColourAt(Time.Current);
+            else
+                UpdateComboColour();
+        }
+    }
+}

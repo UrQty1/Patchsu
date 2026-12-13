@@ -9,38 +9,20 @@ already has them, set circle size / approach rate / overall difficulty / slider 
 per-section HP and fail rules. Inspired by DeltaLazer, stored in the .osu file in an own [Gimmicks] section.
 
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-index 5cb08112c9..c3794aca3c 100644
+index 5cb08112c9..4d1596ec7c 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-@@ -155,6 +155,8 @@ protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(I
+@@ -152,6 +152,9 @@ private double calculateStarRating(double basePerformance)
+ 
+         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
+         {
++            if (OsuGimmickMods.RateAt(beatmap, mods) is { } rateAt)
++                return OsuGimmickMods.CreateDifficultyHitObjects(beatmap, rateAt);
++
              List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
  
              double clockRate = ModUtils.CalculateRateWithMods(mods);
-+            var rateAt = OsuGimmickMods.RateAt(beatmap, mods);
-+            double? cumulativeStartTime = null;
- 
-             // The first jump is formed by the first two hitobjects of the map.
-             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
-@@ -166,7 +168,17 @@ protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(I
-                 if (current is OsuHitObject { IsDecoy: true })
-                     continue;
-                 if (previous != null)
--                    objects.Add(new OsuDifficultyHitObject(current, previous, clockRate, objects, objects.Count));
-+                {
-+                    double objRate = rateAt?.Invoke(current.StartTime) ?? clockRate;
-+                    if (rateAt != null)
-+                    {
-+                        cumulativeStartTime = cumulativeStartTime.HasValue
-+                            ? cumulativeStartTime.Value + (current.StartTime - previous.StartTime) / objRate
-+                            : previous.StartTime / rateAt(previous.StartTime) + (current.StartTime - previous.StartTime) / objRate;
-+                    }
-+
-+                    objects.Add(new OsuDifficultyHitObject(current, previous, objRate, objects, objects.Count, cumulativeStartTime));
-+                }
-                 previous = current;
-             }
- 
-@@ -180,7 +192,7 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
+@@ -180,7 +183,7 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
                  new Aim(mods, true),
                  new Aim(mods, false),
                  new Speed(mods),
@@ -49,7 +31,7 @@ index 5cb08112c9..c3794aca3c 100644
              };
  
              if (mods.Any(h => h is OsuModFlashlight))
-@@ -189,6 +201,8 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
+@@ -189,6 +192,8 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
              return skills.ToArray();
          }
  
@@ -74,17 +56,16 @@ index ced184299b..1ad2b10f88 100644
              // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
              AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
-index 99190a0220..25b3a127e4 100644
+index 99190a0220..dda96c7e1d 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
-@@ -19,10 +19,14 @@ public class Reading : HarmonicSkill
+@@ -18,11 +18,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
+     public class Reading : HarmonicSkill
      {
          private readonly bool hasHiddenMod;
++        private readonly Func<double, bool>? hiddenAt;
  
 -        public Reading(Mod[] mods)
-+        // Patchsu (0012): Hidden per object when gimmick sections force or remove it.
-+        private readonly Func<double, bool>? hiddenAt;
-+
 +        public Reading(Mod[] mods, Func<double, bool>? hiddenAt = null)
              : base(mods)
          {
@@ -93,7 +74,7 @@ index 99190a0220..25b3a127e4 100644
          }
  
          private double currentStrain;
-@@ -55,7 +59,7 @@ protected override double ObjectDifficultyOf(DifficultyHitObject current)
+@@ -55,7 +57,7 @@ protected override double ObjectDifficultyOf(DifficultyHitObject current)
  
          private double calculateAdjustedDifficulty(DifficultyHitObject current)
          {
@@ -103,132 +84,58 @@ index 99190a0220..25b3a127e4 100644
              if (Mods.Any(m => m is OsuModTouchDevice))
                  difficulty = DiffUtils.Pow(difficulty, 0.89);
 diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
-index fd2bbe9916..ef2b7a466c 100644
+index fd2bbe9916..fcce6ec945 100644
 --- a/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
 +++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
-@@ -20,6 +20,10 @@ public partial class HitCircleSelectionBlueprint : OsuSelectionBlueprint<HitCirc
-         protected readonly HitCirclePiece CirclePiece;
-         private readonly HitCircleOverlapMarker marker;
-         private readonly Bindable<bool> showHitMarkers = new Bindable<bool>();
-+        private bool wasSuppressingHitAnimations;
-+
-+        [Resolved]
-+        private OsuHitObjectComposer? composer { get; set; }
- 
-         public HitCircleSelectionBlueprint(HitCircle circle)
-             : base(circle)
-@@ -52,11 +56,26 @@ protected override void Update()
+@@ -52,11 +52,9 @@ protected override void Update()
          {
              base.Update();
  
 -            CirclePiece.UpdateFrom(HitObject);
 -            marker.UpdateFrom(HitObject);
-+            var displayObject = DrawableObject?.HitObject as HitCircle ?? HitObject;
-+            CirclePiece.UpdateFrom(displayObject);
-+
-+            bool suppressHitAnimations = showHitMarkers.Value && composer?.IsVisibilityModActiveAt(HitObject.StartTime) != true;
-+            marker.Alpha = suppressHitAnimations ? 1 : 0;
-+
-+            if (suppressHitAnimations)
-+            {
-+                marker.UpdateFrom(displayObject);
-+                DrawableObject?.SuppressHitAnimations();
-+            }
-+            else if (wasSuppressingHitAnimations && DrawableObject != null)
-+            {
-+                if (DrawableObject.Result?.IsHit == true)
-+                    DrawableObject.RestoreHitAnimations();
-+                else
-+                    DrawableObject.RefreshStateTransforms();
-+            }
- 
+-
 -            if (showHitMarkers.Value)
 -                DrawableObject.SuppressHitAnimations();
-+            wasSuppressingHitAnimations = suppressHitAnimations;
++            var displayObject = DrawableObject?.HitObject as HitCircle ?? HitObject;
++            CirclePiece.UpdateFrom(displayObject);
++            updateGimmickHitMarker(displayObject);
          }
  
          public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => DrawableObject.HitArea.ReceivePositionalInputAt(screenSpacePos);
 diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
-index 9c2998466a..04b574d0ec 100644
+index 9c2998466a..b840fb3ffa 100644
 --- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
 +++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
-@@ -14,6 +14,21 @@ public partial class SliderCircleOverlay : CompositeDrawable
-     {
-         public SliderEndDragMarker? EndDragMarker { get; }
- 
-+        public bool ShowOverlapMarker { get; set; } = true;
-+
-+        public bool ShowEndDragMarker
-+        {
-+            get => showEndDragMarker;
-+            set
-+            {
-+                showEndDragMarker = value;
-+                if (endDragMarkerContainer != null)
-+                    endDragMarkerContainer.Alpha = value ? 1 : 0;
-+            }
-+        }
-+
-+        private bool showEndDragMarker = true;
-+
-         public RectangleF VisibleQuad
-         {
-             get
-@@ -66,7 +81,13 @@ protected override void Update()
+@@ -66,7 +66,7 @@ protected override void Update()
                  slider.RepeatCount % 2 == 0 ? slider.TailCircle : slider.LastRepeat!;
  
              CirclePiece.UpdateFrom(circle);
 -            marker?.UpdateFrom(circle);
-+
-+            if (marker != null)
-+            {
-+                marker.Alpha = ShowOverlapMarker ? 1 : 0;
-+                if (ShowOverlapMarker)
-+                    marker.UpdateFrom(circle);
-+            }
++            updateOverlapMarker(circle);
  
              if (endDragMarkerContainer != null)
              {
-@@ -86,7 +107,8 @@ public override void Hide()
+@@ -86,7 +86,7 @@ public override void Hide()
          public override void Show()
          {
              CirclePiece.Show();
 -            endDragMarkerContainer?.Show();
-+            if (showEndDragMarker)
-+                endDragMarkerContainer?.Show();
++            if (showEndDragMarker) endDragMarkerContainer?.Show();
          }
      }
  }
 diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
-index b46dd44ce5..c13b39547f 100644
+index b46dd44ce5..8c81f85d70 100644
 --- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
 +++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
-@@ -55,6 +55,12 @@ public partial class SliderSelectionBlueprint : OsuSelectionBlueprint<Slider>
-         [Resolved]
-         private BindableBeatDivisor? beatDivisor { get; set; }
- 
-+        [Resolved]
-+        private OsuHitObjectComposer? composer { get; set; }
-+
-+        private Slider displaySlider => DrawableObject?.HitObject as Slider ?? HitObject;
-+        private bool wasSuppressingHitAnimations;
-+
-         private PathControlPoint? placementControlPoint;
- 
-         public override Quad SelectionQuad
-@@ -94,19 +100,28 @@ public SliderSelectionBlueprint(Slider slider)
-         [BackgroundDependencyLoader]
-         private void load(OsuConfigManager config)
-         {
-+            var previewTarget = displaySlider;
-+
+@@ -97,16 +97,14 @@ private void load(OsuConfigManager config)
              InternalChildren = new Drawable[]
              {
                  BodyPiece = new SliderBodyPiece(),
 -                HeadOverlay = CreateCircleOverlay(HitObject, SliderPosition.Start),
 -                TailOverlay = CreateCircleOverlay(HitObject, SliderPosition.End),
-+                HeadOverlay = CreateCircleOverlay(previewTarget, SliderPosition.Start),
-+                TailOverlay = CreateCircleOverlay(previewTarget, SliderPosition.End),
++                HeadOverlay = CreateCircleOverlay(displaySlider, SliderPosition.Start),
++                TailOverlay = CreateCircleOverlay(displaySlider, SliderPosition.End),
              };
  
              // tail will always have a non-null end drag marker.
@@ -237,20 +144,11 @@ index b46dd44ce5..c13b39547f 100644
 -            TailOverlay.EndDragMarker.StartDrag += startAdjustingLength;
 -            TailOverlay.EndDragMarker.Drag += adjustLength;
 -            TailOverlay.EndDragMarker.EndDrag += endAdjustLength;
-+            if (composer?.PreviewGimmicks == true)
-+            {
-+                TailOverlay.ShowEndDragMarker = false;
-+            }
-+            else
-+            {
-+                TailOverlay.EndDragMarker.StartDrag += startAdjustingLength;
-+                TailOverlay.EndDragMarker.Drag += adjustLength;
-+                TailOverlay.EndDragMarker.EndDrag += endAdjustLength;
-+            }
++            attachEndDragOrDisable();
  
              config.BindWith(OsuSetting.EditorShowHitMarkers, showHitMarkers);
          }
-@@ -121,7 +136,7 @@ protected override void LoadComplete()
+@@ -121,7 +119,7 @@ protected override void LoadComplete()
              pathVersion.BindTo(HitObject.Path.Version);
              pathVersion.BindValueChanged(_ => editorBeatmap?.Update(HitObject));
  
@@ -259,51 +157,36 @@ index b46dd44ce5..c13b39547f 100644
  
              if (editorBeatmap != null)
                  selectedObjects.BindTo(editorBeatmap.SelectedHitObjects);
-@@ -152,11 +167,25 @@ protected override void Update()
+@@ -152,11 +150,10 @@ protected override void Update()
          {
              base.Update();
  
 -            if (IsSelected)
 -                BodyPiece.UpdateFrom(HitObject);
-+            if (IsSelected || composer?.PreviewGimmicks == true)
++            if (IsSelected || isPreviewGimmicks)
 +                BodyPiece.UpdateFrom(displaySlider);
-+
-+            bool suppressHitAnimations = showHitMarkers.Value && composer?.IsVisibilityModActiveAt(HitObject.StartTime) != true;
-+            HeadOverlay.ShowOverlapMarker = suppressHitAnimations;
-+
-+            if (suppressHitAnimations)
-+            {
-+                DrawableObject?.SuppressHitAnimations();
-+            }
-+            else if (wasSuppressingHitAnimations && DrawableObject != null)
-+            {
-+                if (DrawableObject.Result?.IsHit == true)
-+                    DrawableObject.RestoreHitAnimations();
-+                else
-+                    DrawableObject.RefreshStateTransforms();
-+            }
  
 -            if (showHitMarkers.Value)
 -                DrawableObject.SuppressHitAnimations();
-+            wasSuppressingHitAnimations = suppressHitAnimations;
++            updateGimmickHitMarker();
          }
  
          protected override bool OnHover(HoverEvent e)
-@@ -191,7 +220,7 @@ protected override void OnDeselected()
+@@ -191,7 +188,7 @@ protected override void OnDeselected()
          private void updateVisualDefinition()
          {
              // To reduce overhead of drawing these blueprints, only add extra detail when only this slider is selected.
 -            if (IsSelected && selectedObjects.Count < 2)
-+            if (composer?.PreviewGimmicks != true && IsSelected && selectedObjects.Count < 2)
++            if (!isPreviewGimmicks && IsSelected && selectedObjects.Count < 2)
              {
                  if (ControlPointVisualiser == null)
                  {
-@@ -220,7 +249,7 @@ protected override bool OnMouseDown(MouseDownEvent e)
+@@ -220,7 +217,7 @@ protected override bool OnMouseDown(MouseDownEvent e)
                  case MouseButton.Left:
  
                      // If there's more than two objects selected, ctrl+click should deselect
 -                    if (e.ControlPressed && IsSelected && selectedObjects.Count < 2)
-+                    if (composer?.PreviewGimmicks != true && e.ControlPressed && IsSelected && selectedObjects.Count < 2)
++                    if (!isPreviewGimmicks && e.ControlPressed && IsSelected && selectedObjects.Count < 2)
                      {
                          changeHandler?.BeginChange();
                          placementControlPoint = addControlPoint(e.MousePosition);
@@ -321,188 +204,65 @@ index b273292f8a..740f991f32 100644
  
          public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => piece.ReceivePositionalInputAt(screenSpacePos);
 diff --git a/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs b/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
-index 9d82046c23..88a8e885a2 100644
+index 9d82046c23..390c907886 100644
 --- a/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
 +++ b/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
-@@ -56,6 +56,10 @@ private void load(OsuConfigManager config)
+@@ -56,6 +56,8 @@ private void load(OsuConfigManager config)
  
          protected override bool TryMoveBlueprints(DragEvent e, IList<(SelectionBlueprint<HitObject> blueprint, Vector2[] originalSnapPositions)> blueprints)
          {
-+            // Patchsu (0012): keep the gimmicks preview playfield select-only so dragging flipped/scaled objects does not move real geometry.
-+            if (Composer.PreviewGimmicks)
-+                return false;
++            if (Composer.PreviewGimmicks) return false;
 +
              Vector2 distanceTravelled = e.ScreenSpaceMousePosition - e.ScreenSpaceMouseDownPosition;
  
              for (int i = 0; i < blueprints.Count; i++)
 diff --git a/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs b/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
-index d4f8a60f92..8d60bbfaf7 100644
+index d4f8a60f92..4954fd3a26 100644
 --- a/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
 +++ b/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
-@@ -44,8 +44,38 @@ public OsuHitObjectComposer(Ruleset ruleset)
-         {
-         }
- 
-+        private OsuGimmickEditorPreview gimmickPreview;
-+
-         public override Bindable<TernaryState> SelectionNewComboState { get; } = new Bindable<TernaryState>();
- 
-+        protected override IBeatmap CreatePlayfieldBeatmap()
-+        {
-+            if (PreviewGimmicks)
-+            {
-+                gimmickPreview ??= new OsuGimmickEditorPreview(EditorBeatmap, Ruleset);
-+                return gimmickPreview.PreviewBeatmap;
-+            }
-+
-+            return base.CreatePlayfieldBeatmap();
-+        }
-+
-+        protected override IReadOnlyList<Mod> CreatePlayfieldMods()
-+        {
-+            if (PreviewGimmicks && gimmickPreview != null)
-+                return gimmickPreview.PreviewMods;
-+
-+            return base.CreatePlayfieldMods();
-+        }
-+
-+        public override HitObject MapBeatmapToPlayfieldObject(HitObject beatmapObject)
-+            => gimmickPreview?.MapBeatmapToPlayfieldObject(beatmapObject) ?? beatmapObject;
-+
-+        public override HitObject MapPlayfieldToBeatmapObject(HitObject playfieldObject)
-+            => gimmickPreview?.MapPlayfieldToBeatmapObject(playfieldObject) ?? playfieldObject;
-+
-+        internal bool IsVisibilityModActiveAt(double time)
-+            => gimmickPreview?.IsVisibilityModActiveAt(time) == true;
-+
-         protected override DrawableRuleset<OsuHitObject> CreateDrawableRuleset(Ruleset ruleset, IBeatmap beatmap, IReadOnlyList<Mod> mods)
-             => new DrawableOsuEditorRuleset(ruleset, beatmap, mods);
- 
-@@ -93,7 +123,6 @@ protected override IEnumerable<Drawable> CreateTernaryButtons()
+@@ -93,7 +93,7 @@ protected override IEnumerable<Drawable> CreateTernaryButtons()
          private void load()
          {
              AddInternal(DistanceSnapProvider);
 -            DistanceSnapProvider.AttachToToolbox(RightToolbox);
++            if (!UseCustomSidebars) DistanceSnapProvider.AttachToToolbox(RightToolbox);
  
              // Give a bit of breathing room around the playfield content.
              PlayfieldContentContainer.Padding = new MarginPadding(10);
-@@ -115,27 +144,32 @@ private void load()
+@@ -115,6 +115,7 @@ private void load()
              // we may be entering the screen with a selection already active
              updateDistanceSnapGrid();
  
--            OsuGridToolboxGroup.GridType.BindValueChanged(updatePositionSnapGrid, true);
-+            // Patchsu (0012): skip default right-sidebar toolboxes and grid overlay when another screen provides custom sidebars.
-+            if (!UseCustomSidebars)
-+            {
-+                DistanceSnapProvider.AttachToToolbox(RightToolbox);
-+                OsuGridToolboxGroup.GridType.BindValueChanged(updatePositionSnapGrid, true);
++            if (UseCustomSidebars) return;
+             OsuGridToolboxGroup.GridType.BindValueChanged(updatePositionSnapGrid, true);
  
--            RightToolbox.AddRange(new Drawable[]
--                {
--                    new OsuContextMenuContainer
--                    {
--                        RelativeSizeAxes = Axes.X,
--                        AutoSizeAxes = Axes.Y,
--                        Child = sliderVelocityToolboxGroup,
--                    },
--                    OsuGridToolboxGroup,
--                    new TransformToolboxGroup
-+                RightToolbox.AddRange(new Drawable[]
-                     {
--                        RotationHandler = BlueprintContainer.SelectionHandler.RotationHandler,
--                        ScaleHandler = (OsuSelectionScaleHandler)BlueprintContainer.SelectionHandler.ScaleHandler,
--                        GridToolbox = OsuGridToolboxGroup,
--                    },
--                    new GenerateToolboxGroup(),
--                    FreehandSliderToolboxGroup
--                }
--            );
-+                        new OsuContextMenuContainer
-+                        {
-+                            RelativeSizeAxes = Axes.X,
-+                            AutoSizeAxes = Axes.Y,
-+                            Child = sliderVelocityToolboxGroup,
-+                        },
-+                        OsuGridToolboxGroup,
-+                        new TransformToolboxGroup
-+                        {
-+                            RotationHandler = BlueprintContainer.SelectionHandler.RotationHandler,
-+                            ScaleHandler = (OsuSelectionScaleHandler)BlueprintContainer.SelectionHandler.ScaleHandler,
-+                            GridToolbox = OsuGridToolboxGroup,
-+                        },
-+                        new GenerateToolboxGroup(),
-+                        FreehandSliderToolboxGroup
-+                    }
-+                );
-+            }
-         }
- 
-         private void updatePositionSnapGrid(ValueChangedEvent<PositionSnapGridType> obj)
-@@ -285,7 +319,8 @@ public SnapResult TrySnapToDistanceGrid(Vector2 screenSpacePosition, double? fix
+             RightToolbox.AddRange(new Drawable[]
+@@ -285,7 +286,7 @@ public SnapResult TrySnapToDistanceGrid(Vector2 screenSpacePosition, double? fix
          [CanBeNull]
          public SnapResult TrySnapToPositionGrid(Vector2 screenSpacePosition, double? fallbackTime = null)
          {
 -            if (rectangularGridSnapToggle.Value != TernaryState.True)
-+            // Patchsu (0012): positionSnapGrid is not created in custom-sidebar mode.
 +            if (rectangularGridSnapToggle.Value != TernaryState.True || positionSnapGrid == null)
                  return null;
  
              Vector2 pos = positionSnapGrid.GetSnappedPosition(positionSnapGrid.ToLocalSpace(screenSpacePosition));
-@@ -419,6 +454,10 @@ protected override void OnKeyUp(KeyUpEvent e)
+@@ -419,6 +420,7 @@ protected override void OnKeyUp(KeyUpEvent e)
  
          private void handleToggleViaKey(KeyboardEvent key)
          {
-+            // Patchsu (0012): no grid/distance snap toggles in custom-sidebar mode.
-+            if (UseCustomSidebars)
-+                return;
-+
++            if (UseCustomSidebars) return;
              bool shiftPressed = key.ShiftPressed;
  
              if (shiftPressed != gridSnapMomentary)
-@@ -498,5 +537,18 @@ private OsuDistanceSnapGrid createGrid(Func<HitObject, bool> sourceSelector, int
- 
-             return new OsuDistanceSnapGrid((OsuHitObject)sourceObject, (OsuHitObject)targetObject, sliderVelocitySource);
-         }
-+
-+        protected override void LoadComplete()
-+        {
-+            base.LoadComplete();
-+
-+            gimmickPreview?.Attach(DrawableRuleset, action => Scheduler.AddOnce(action), RegeneratePlayfieldAutoplay);
-+        }
-+
-+        protected override void Dispose(bool isDisposing)
-+        {
-+            gimmickPreview?.Dispose();
-+            base.Dispose(isDisposing);
-+        }
-     }
- }
 diff --git a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs b/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
-index 1952a7081d..835a438d30 100644
+index 1952a7081d..b771c23a30 100644
 --- a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
-@@ -38,6 +38,15 @@ public abstract partial class InputBlockingMod : Mod, IApplicableToDrawableRules
-         /// </remarks>
-         private PeriodTracker nonGameplayPeriods = null!;
- 
-+        /// <summary>
-+        /// Patchsu (0012): the gameplay time ranges the mod applies in (gimmick sections), or null for the whole beatmap.
-+        /// </summary>
-+        public IReadOnlyList<Period>? ActivePeriods { get; set; }
-+
-+        private PeriodTracker? activePeriods;
-+
-+        private bool isBlocking(double time) => !nonGameplayPeriods.IsInAny(time) && activePeriods?.IsInAny(time) != false;
-+
-         private IFrameStableClock gameplayClock = null!;
- 
-         public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
-@@ -58,13 +67,14 @@ public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset
+@@ -58,13 +58,14 @@ public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset
              }
  
              nonGameplayPeriods = new PeriodTracker(periods);
-+            activePeriods = ActivePeriods == null ? null : new PeriodTracker(ActivePeriods);
++            initGimmickPeriods();
  
              gameplayClock = drawableRuleset.FrameStableClock;
          }
@@ -514,7 +274,7 @@ index 1952a7081d..835a438d30 100644
                  LastAcceptedAction = null;
  
              if (LastAcceptedAction != null && gameplayClock.IsRewinding)
-@@ -75,7 +85,7 @@ public void Update(Playfield playfield)
+@@ -75,7 +76,7 @@ public void Update(Playfield playfield)
  
          private bool checkCorrectAction(OsuAction action)
          {
@@ -524,165 +284,32 @@ index 1952a7081d..835a438d30 100644
  
              switch (action)
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs b/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs
-index 0e3f972d41..856ca07a62 100644
+index 0e3f972d41..2fd8b20d9f 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs
-@@ -59,7 +59,8 @@ public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset
+@@ -59,7 +59,7 @@ public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset
                  osuRuleset.Playfield.HitPolicy = new LegacyHitPolicy(hittableRange);
              }
  
 -            usingHiddenFading = drawableRuleset.Mods.OfType<OsuModHidden>().SingleOrDefault()?.OnlyFadeApproachCircles.Value == false;
-+            // Patchsu (0012): gimmick sections can add Hidden for parts of the map, with or without the approach circles only.
 +            usingHiddenFading = drawableRuleset.Mods.OfType<OsuModHidden>().Any(m => m.ActiveAt == null && !m.OnlyFadeApproachCircles.Value);
          }
  
          public void ApplyToDrawableHitObject(DrawableHitObject obj)
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs b/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
-index 2d9a8a3c1b..0b75cddca6 100644
+index 2d9a8a3c1b..724717c6e8 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
-@@ -2,6 +2,7 @@
- // See the LICENCE file in the repository root for full licence text.
+@@ -88,6 +88,7 @@ public void OnSliderUpdate(DrawableSlider e)
  
- using System;
-+using System.Collections.Generic;
- using System.Linq;
- using osu.Framework.Bindables;
- using osu.Framework.Graphics;
-@@ -13,6 +14,10 @@
- using osu.Game.Rulesets.Objects.Drawables;
- using osu.Game.Rulesets.Osu.Objects;
- using osu.Game.Rulesets.Osu.Objects.Drawables;
-+using osu.Game.Rulesets.Osu.Replays;
-+using osu.Game.Rulesets.Osu.UI;
-+using osu.Game.Rulesets.UI;
-+using osu.Game.Utils;
- using osuTK;
- 
- namespace osu.Game.Rulesets.Osu.Mods
-@@ -43,8 +48,26 @@ public partial class OsuModFlashlight : ModFlashlight<OsuHitObject>, IApplicable
-         public override float DefaultFlashlightSize => 125;
- 
-         private OsuFlashlight flashlight = null!;
-+        private DrawableRuleset<OsuHitObject>? previewDrawableRuleset;
- 
--        protected override Flashlight CreateFlashlight() => flashlight = new OsuFlashlight(this);
-+        public override void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
-+        {
-+            previewDrawableRuleset = EditorPreviewMode ? drawableRuleset : null;
-+            base.ApplyToDrawableRuleset(drawableRuleset);
-+        }
-+
-+        protected override Flashlight CreateFlashlight() => flashlight = new OsuFlashlight(this, previewDrawableRuleset);
-+
-+        /// <summary>
-+        /// Patchsu (0012): updates the flashlight's gimmick schedule in place (used by the gimmick editor preview).
-+        /// </summary>
-+        public void UpdateGimmickSchedule(IReadOnlyList<(Period Period, double FadeIn)>? activePeriods,
-+                                          IReadOnlyList<(double Time, float Multiplier, double Duration)>? sizeChanges)
-+        {
-+            ActivePeriods = activePeriods;
-+            SizeChanges = sizeChanges;
-+            flashlight?.UpdateGimmickSchedule(activePeriods, sizeChanges);
-+        }
- 
-         public void ApplyToDrawableHitObject(DrawableHitObject drawable)
-         {
-@@ -55,13 +78,16 @@ public void ApplyToDrawableHitObject(DrawableHitObject drawable)
-         private partial class OsuFlashlight : Flashlight, IRequireHighFrequencyMousePosition
-         {
-             private readonly double followDelay;
-+            private readonly DrawableRuleset<OsuHitObject>? previewDrawableRuleset;
- 
-             private DrawableSlider? activeSlider;
-+            private bool hasPreviewPosition;
- 
--            public OsuFlashlight(OsuModFlashlight modFlashlight)
-+            public OsuFlashlight(OsuModFlashlight modFlashlight, DrawableRuleset<OsuHitObject>? previewDrawableRuleset = null)
-                 : base(modFlashlight)
-             {
-                 followDelay = modFlashlight.FollowDelay.Value;
-+                this.previewDrawableRuleset = previewDrawableRuleset;
- 
-                 FlashlightSize = new Vector2(0, GetSize());
-                 FlashlightSmoothness = 1.4f;
-@@ -86,8 +112,74 @@ public void OnSliderUpdate(DrawableSlider e)
-                 FlashlightDim = activeSlider != null && activeSlider.IsInUse && Time.Current >= activeSlider.HitObject.StartTime && activeSlider.Tracking.Value ? 0.8f : 0.0f;
-             }
- 
-+            protected override void Update()
-+            {
-+                base.Update();
-+
-+                if (!EditorPreviewMode || previewDrawableRuleset == null || Alpha <= 0)
-+                    return;
-+
-+                if (activeSlider != null && (!activeSlider.IsInUse || Time.Current < activeSlider.HitObject.StartTime || Time.Current > activeSlider.HitObject.EndTime))
-+                {
-+                    activeSlider = null;
-+                    FlashlightDim = 0;
-+                }
-+
-+                Vector2 playfieldPosition = sampleAutoplayCursorPosition(Time.Current);
-+                Vector2 destination = ToLocalSpace(previewDrawableRuleset.Playfield.GamefieldToScreenSpace(playfieldPosition));
-+
-+                double elapsed = Math.Abs(Clock.ElapsedFrameTime);
-+
-+                if (!hasPreviewPosition || elapsed == 0 || elapsed > followDelay)
-+                {
-+                    FlashlightPosition = destination;
-+                    hasPreviewPosition = true;
-+                }
-+                else
-+                {
-+                    FlashlightPosition = Interpolation.ValueAt(elapsed, FlashlightPosition, destination, 0, followDelay, Easing.Out);
-+                }
-+            }
-+
-+            private Vector2 sampleAutoplayCursorPosition(double time)
-+            {
-+                var frames = previewDrawableRuleset?.ReplayScore?.Replay.Frames;
-+                if (frames == null || frames.Count == 0)
-+                    return OsuPlayfield.BASE_SIZE / 2;
-+
-+                if (time <= frames[0].Time)
-+                    return ((OsuReplayFrame)frames[0]).Position;
-+
-+                int last = frames.Count - 1;
-+                if (time >= frames[last].Time)
-+                    return ((OsuReplayFrame)frames[last]).Position;
-+
-+                int lo = 0;
-+                int hi = last;
-+
-+                while (lo + 1 < hi)
-+                {
-+                    int mid = lo + ((hi - lo) >> 1);
-+                    if (frames[mid].Time <= time)
-+                        lo = mid;
-+                    else
-+                        hi = mid;
-+                }
-+
-+                var start = (OsuReplayFrame)frames[lo];
-+                var end = (OsuReplayFrame)frames[hi];
-+
-+                if (end.Time <= start.Time)
-+                    return end.Position;
-+
-+                return Interpolation.ValueAt(time, start.Position, end.Position, start.Time, end.Time);
-+            }
-+
              protected override bool OnMouseMove(MouseMoveEvent e)
              {
-+                if (EditorPreviewMode)
-+                    return false;
-+
++                if (EditorPreviewMode) return false;
                  var position = FlashlightPosition;
                  var destination = e.MousePosition;
  
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
-index d3ac5ce50c..f5961a16f3 100644
+index d3ac5ce50c..b9892023f4 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
 @@ -36,7 +36,7 @@ public override void ApplyToBeatmap(IBeatmap beatmap)
@@ -694,165 +321,81 @@ index d3ac5ce50c..f5961a16f3 100644
                  applyFadeInAdjustment(obj);
  
              static void applyFadeInAdjustment(OsuHitObject osuObject)
-@@ -79,7 +79,11 @@ private void applyHiddenState(DrawableHitObject drawableObject, bool increaseVis
+@@ -79,7 +79,7 @@ private void applyHiddenState(DrawableHitObject drawableObject, bool increaseVis
                  }
                  else if (drawableObject is DrawableSpinner spinner)
                  {
 -                    spinner.Body.OnSkinChanged += () => hideSpinnerApproachCircle(spinner);
-+                    spinner.Body.OnSkinChanged += () =>
-+                    {
-+                        if (IsActive(spinner))
-+                            hideSpinnerApproachCircle(spinner);
-+                    };
++                    spinner.Body.OnSkinChanged += () => { if (IsActive(spinner)) hideSpinnerApproachCircle(spinner); };
                      hideSpinnerApproachCircle(spinner);
                  }
              }
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs b/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
-index f48d04dc9e..555098ff5a 100644
+index f48d04dc9e..d2e011afd3 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
-@@ -29,6 +29,21 @@ public class OsuModTraceable : ModTraceable, IRequiresApproachCircles
+@@ -29,6 +29,12 @@ public class OsuModTraceable : ModTraceable, IRequiresApproachCircles
  
          protected override bool IsFirstAdjustableObject(HitObject hitObject) => !(hitObject is Spinner || hitObject is SpinnerTick);
  
 +        public override void ApplyToDrawableHitObject(DrawableHitObject dho)
 +        {
 +            base.ApplyToDrawableHitObject(dho);
-+
-+            // Patchsu (0012): pooled sliders reused for objects outside the mod's gimmick sections get their colours back.
-+            if (ActiveAt != null && dho is DrawableSlider slider)
-+            {
-+                slider.ApplyCustomUpdateState += (_, _) =>
-+                {
-+                    if (!IsActive(slider))
-+                        (slider.Body.Drawable as PlaySliderBody)?.RestoreDefaultColours();
-+                };
-+            }
++            if (ActiveAt != null) OsuGimmickMods.BindTraceableSliderRestore(dho, IsActive);
 +        }
 +
          protected override void ApplyIncreasedVisibilityState(DrawableHitObject hitObject, ArmedState state)
          {
          }
-@@ -74,6 +89,9 @@ private void applyCirclePieceState(DrawableOsuHitObject hitObject, IDrawable? hi
+@@ -74,6 +80,8 @@ private void applyCirclePieceState(DrawableOsuHitObject hitObject, IDrawable? hi
  
          private void applySliderState(DrawableSlider slider)
          {
-+            if (!IsActive(slider)) // Patchsu (0012): a skin change also gets here for pooled sliders outside the gimmick sections.
-+                return;
++            if (!IsActive(slider)) return;
 +
              ((PlaySliderBody)slider.Body.Drawable).AccentColour = slider.AccentColour.Value.Opacity(0);
              ((PlaySliderBody)slider.Body.Drawable).BorderColour = slider.AccentColour.Value;
          }
 diff --git a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
-index b2e80702d6..f9f765d604 100644
+index b2e80702d6..abdb970ff0 100644
 --- a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
 +++ b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
-@@ -134,10 +134,27 @@ protected virtual void UpdatePosition()
- 
-         public override void Shake() => shakeContainer.Shake();
- 
-+        public override bool DisplayResult => HitObject.Gimmick?.IsDecoy == true ? Result?.Type == HitResult.Miss : base.DisplayResult;
-+
-         protected override void CheckForResult(bool userTriggered, double timeOffset)
+@@ -138,6 +138,8 @@ protected override void CheckForResult(bool userTriggered, double timeOffset)
          {
              Debug.Assert(HitObject.HitWindows != null);
  
-+            if (HitObject.Gimmick?.IsDecoy == true)
-+            {
-+                if (!userTriggered)
-+                {
-+                    if (!HitObject.HitWindows.CanBeHit(timeOffset))
-+                        ApplyMinResult();
-+                    return;
-+                }
-+
-+                var decoyResult = ResultFor(timeOffset);
-+                if (decoyResult != HitResult.None)
-+                    ApplyResult(static (judgement, _) => judgement.Type = HitResult.Miss, 0);
-+                return;
-+            }
++            if (checkDecoyResult(userTriggered, timeOffset)) return;
 +
              if (!userTriggered)
              {
                  if (!HitObject.HitWindows.CanBeHit(timeOffset))
-@@ -187,12 +204,49 @@ protected override void CheckForResult(bool userTriggered, double timeOffset)
-         /// <returns>The hit result, or <see cref="HitResult.None"/> if <paramref name="timeOffset"/> doesn't result in a judgement.</returns>
-         protected virtual HitResult ResultFor(double timeOffset) => HitObject.HitWindows.ResultFor(timeOffset);
- 
-+        private static readonly Color4 decoy_red = new Color4(235, 55, 55, 255);
-+
-+        private Color4 getDecoyColourAt(double time)
-+        {
-+            Color4 comboColour = GetComboColour();
-+            double fadeStart = HitObject.StartTime - HitObject.TimePreempt * 0.85;
-+            double fadeEnd = fadeStart + HitObject.TimePreempt * 0.95;
-+
-+            if (time <= fadeStart)
-+                return decoy_red;
-+            if (time >= fadeEnd)
-+                return comboColour;
-+
-+            return Interpolation.ValueAt(time, decoy_red, comboColour, fadeStart, fadeEnd, Easing.InOutSine);
-+        }
-+
-         protected override void UpdateInitialTransforms()
-         {
+@@ -192,6 +194,7 @@ protected override void UpdateInitialTransforms()
              base.UpdateInitialTransforms();
  
-+            Color4 comboColour = GetComboColour();
-+
-+            if (HitObject.Gimmick?.IsDecoy == true)
-+            {
-+                this.TransformBindableTo(AccentColour, decoy_red)
-+                    .Then()
-+                    .TransformBindableTo(AccentColour, decoy_red, HitObject.TimePreempt * 0.15)
-+                    .Then()
-+                    .TransformBindableTo(AccentColour, comboColour, HitObject.TimePreempt * 0.95, Easing.InOutSine);
-+            }
-+            else if (AccentColour.Value != comboColour)
-+            {
-+                AccentColour.Value = comboColour;
-+            }
-+
              CirclePiece.FadeInFromZero(HitObject.TimeFadeIn);
++            if (applyGimmickInitialTransforms()) return;
  
-+            if (HitObject.Gimmick?.HideApproachCircle == true || ParentHitObject?.HitObject.Gimmick?.HideApproachCircle == true)
-+            {
-+                ApproachCircle.Hide();
-+                return;
-+            }
-+
              ApproachCircle.FadeTo(0.9f, Math.Min(HitObject.TimeFadeIn * 2, HitObject.TimePreempt));
              ApproachCircle.ScaleTo(1f, HitObject.TimePreempt);
-             ApproachCircle.Expire(true);
-@@ -210,6 +264,13 @@ protected override void UpdateHitStateTransforms(ArmedState state)
+@@ -210,6 +213,8 @@ protected override void UpdateHitStateTransforms(ArmedState state)
          {
              Debug.Assert(HitObject.HitWindows != null);
  
-+            if (HitObject.Gimmick?.IsDecoy == true && Result?.Type == HitResult.IgnoreMiss)
-+            {
-+                this.FadeOut(60);
-+                Expire();
-+                return;
-+            }
++            if (tryApplyDecoyHitStateTransforms()) return;
 +
              // todo: temporary / arbitrary, used for lifetime optimisation.
              this.Delay(800).FadeOut();
  
-@@ -336,7 +397,11 @@ public ProxyableSkinnableDrawable(ISkinComponentLookup lookup, Func<ISkinCompone
+@@ -336,7 +341,7 @@ public ProxyableSkinnableDrawable(ISkinComponentLookup lookup, Func<ISkinCompone
          internal void SuppressHitAnimations()
          {
              UpdateState(ArmedState.Idle);
 -            UpdateComboColour();
-+
-+            if (HitObject.Gimmick?.IsDecoy == true)
-+                AccentColour.Value = getDecoyColourAt(Time.Current);
-+            else
-+                UpdateComboColour();
++            updateGimmickComboColour();
  
              // This method is called every frame in editor contexts, thus the lack of need for transforms.
  
-@@ -352,8 +417,8 @@ internal void SuppressHitAnimations()
+@@ -352,8 +357,8 @@ internal void SuppressHitAnimations()
  
          internal void RestoreHitAnimations()
          {
@@ -863,82 +406,41 @@ index b2e80702d6..f9f765d604 100644
  
          #endregion
 diff --git a/osu.Game.Rulesets.Osu/Objects/HitCircle.cs b/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
-index d652db0fd4..f9a816bb3a 100644
+index d652db0fd4..9552344c0a 100644
 --- a/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
 +++ b/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
-@@ -3,11 +3,20 @@
- 
- using osu.Game.Rulesets.Judgements;
- using osu.Game.Rulesets.Osu.Judgements;
-+using osu.Game.Rulesets.Scoring;
- 
- namespace osu.Game.Rulesets.Osu.Objects
+@@ -8,6 +8,7 @@ namespace osu.Game.Rulesets.Osu.Objects
  {
      public class HitCircle : OsuHitObject
      {
 -        public override Judgement CreateJudgement() => new OsuJudgement();
 +        public override bool IsDecoy => Gimmick?.IsDecoy == true;
-+
 +        public override Judgement CreateJudgement() => IsDecoy ? new DecoyHitCircleJudgement() : new OsuJudgement();
-+
-+        private class DecoyHitCircleJudgement : OsuJudgement
-+        {
-+            public override HitResult MaxResult => HitResult.IgnoreHit;
-+            public override bool IsValidResult(HitResult result) => result == HitResult.Miss || base.IsValidResult(result);
-+        }
      }
  }
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 20fb166dce..145f8187e9 100644
+index 20fb166dce..4e11b95306 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -12,6 +12,7 @@
- using osu.Framework.Input.Bindings;
- using osu.Framework.Localisation;
- using osu.Game.Beatmaps;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Beatmaps.Legacy;
- using osu.Game.Configuration;
- using osu.Game.Graphics;
-@@ -57,7 +58,15 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
+@@ -57,7 +57,12 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
  
          public override ScoreProcessor CreateScoreProcessor() => new OsuScoreProcessor();
  
 -        public override HealthProcessor CreateHealthProcessor(double drainStartTime) => new OsuHealthProcessor(drainStartTime);
 +        public override HealthProcessor CreateHealthProcessor(double drainStartTime) => new OsuGimmickHealthProcessor(drainStartTime);
 +
-+        // Patchsu (0012): map gimmicks support.
 +        public override bool SupportsGimmicks => true;
-+
 +        public override Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => OsuGimmickMods.Apply(beatmap, mods);
-+
-+        public override GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods)
++        public override osu.Game.Beatmaps.Gimmicks.GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods)
 +            => OsuGimmickMods.CreateTimeline(beatmap, playableBeatmap, selectedMods);
  
          public override IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap) => new OsuBeatmapConverter(beatmap, this);
  
 diff --git a/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs b/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs
-index fe6da9af35..0d580facb7 100644
+index fe6da9af35..6318e9e555 100644
 --- a/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs
 +++ b/osu.Game.Rulesets.Osu/Scoring/OsuHealthProcessor.cs
-@@ -68,6 +68,16 @@ protected override double GetHealthIncreaseFor(JudgementResult result)
-             void setComboResult(ComboResult comboResult) => currentComboResult = (ComboResult)Math.Min((int)currentComboResult, (int)comboResult);
-         }
- 
-+        /// <summary>
-+        /// Patchsu (0012): the HP drain rate at a time used instead of the beatmap's, or null for the beatmap's
-+        /// (gimmick sections that set HP drain or force/remove Hard Rock).
-+        /// </summary>
-+        public Func<double, double?>? DrainRateAt { get; set; }
-+
-+        protected override double? GetDifficultyDrainRateAt(double time) => DrainRateAt?.Invoke(time);
-+
-+        private double drainRateFor(JudgementResult result) => DrainRateAt?.Invoke(result.HitObject.StartTime) ?? Beatmap.Difficulty.DrainRate;
-+
-         protected override void Reset(bool storeResults)
-         {
-             base.Reset(storeResults);
-@@ -79,13 +89,13 @@ private double getHealthIncreaseFor(JudgementResult result)
+@@ -79,13 +79,13 @@ private double getHealthIncreaseFor(JudgementResult result)
              switch (result.Type)
              {
                  case HitResult.SmallTickMiss:
@@ -956,28 +458,20 @@ index fe6da9af35..0d580facb7 100644
                  case HitResult.SmallTickHit:
                      // When classic slider mechanics are enabled, this result comes from the tail.
 diff --git a/osu.Game/Beatmaps/Beatmap.cs b/osu.Game/Beatmaps/Beatmap.cs
-index ef408d5d01..6a71690f67 100644
+index ef408d5d01..32b39cbdca 100644
 --- a/osu.Game/Beatmaps/Beatmap.cs
 +++ b/osu.Game/Beatmaps/Beatmap.cs
-@@ -7,6 +7,7 @@
- using System.Collections.Generic;
- using System.Linq;
- using osu.Game.Beatmaps.ControlPoints;
-+using osu.Game.Beatmaps.Gimmicks;
- using Newtonsoft.Json;
- using osu.Framework.Lists;
- using osu.Game.Beatmaps.Formats;
-@@ -146,6 +147,8 @@ public double GetMostCommonBeatLength()
+@@ -146,6 +146,8 @@ public double GetMostCommonBeatLength()
  
          public int[] Bookmarks { get; set; } = Array.Empty<int>();
  
-+        public BeatmapGimmicks? Gimmicks { get; set; }
++        public Gimmicks.BeatmapGimmicks? Gimmicks { get; set; }
 +
          public double[] SliderVelocityPresets { get; set; } = [0.75, 1, 1.5];
  
          public int BeatmapVersion { get; set; } = LegacyBeatmapEncoder.FIRST_LAZER_VERSION;
 diff --git a/osu.Game/Beatmaps/BeatmapConverter.cs b/osu.Game/Beatmaps/BeatmapConverter.cs
-index 2857e731ba..2b1efc49f3 100644
+index 2857e731ba..1a8fe84e41 100644
 --- a/osu.Game/Beatmaps/BeatmapConverter.cs
 +++ b/osu.Game/Beatmaps/BeatmapConverter.cs
 @@ -96,6 +96,7 @@ protected virtual Beatmap<T> ConvertBeatmap(IBeatmap original, CancellationToken
@@ -988,194 +482,96 @@ index 2857e731ba..2b1efc49f3 100644
              beatmap.SliderVelocityPresets = original.SliderVelocityPresets;
              beatmap.BeatmapVersion = original.BeatmapVersion;
  
-@@ -125,7 +126,11 @@ private List<T> convertHitObjects(IReadOnlyList<HitObject> hitObjects, IBeatmap
+@@ -125,7 +126,10 @@ private List<T> convertHitObjects(IReadOnlyList<HitObject> hitObjects, IBeatmap
                  foreach (var c in converted)
                  {
                      if (c != null)
 +                    {
-+                        if (obj.Gimmick != null)
-+                            c.Gimmick = obj.Gimmick.Clone();
++                        c.Gimmick = obj.Gimmick?.Clone();
                          result.Add(c);
 +                    }
                  }
              }
  
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
-index c851a83412..e7d2f9d0f2 100644
+index c851a83412..29e8f3bf93 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
-@@ -10,6 +10,7 @@
- using osu.Framework.Logging;
- using osu.Game.Audio;
- using osu.Game.Beatmaps.ControlPoints;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Beatmaps.Legacy;
- using osu.Game.Beatmaps.Timing;
- using osu.Game.IO;
-@@ -236,6 +237,16 @@ protected override void ParseLine(Beatmap beatmap, Section section, string line,
+@@ -236,6 +236,10 @@ protected override void ParseLine(Beatmap beatmap, Section section, string line,
                  case Section.HitObjects:
                      handleHitObject(line);
                      return;
 +
 +                case Section.Gimmicks:
-+                    if (HitObjectGimmick.TryParse(line, out int objIndex, out var objGimmick))
-+                    {
-+                        if (objIndex < beatmap.HitObjects.Count)
-+                            beatmap.HitObjects[objIndex].Gimmick = objGimmick;
-+                    }
-+                    else if (GimmickSection.Parse(line) is GimmickSection gimmickSection)
-+                        (beatmap.Gimmicks ??= new BeatmapGimmicks()).Add(gimmickSection);
++                    Gimmicks.BeatmapGimmicks.ParseLegacyLine(beatmap, line);
 +                    return;
              }
  
              base.ParseLine(beatmap, section, line, isPrimaryStream);
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
-index a8b8329128..0cf739b1c4 100644
+index a8b8329128..09137e286d 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
-@@ -79,6 +79,30 @@ public void Encode(TextWriter writer)
+@@ -79,6 +79,7 @@ public void Encode(TextWriter writer)
  
              writer.WriteLine();
              handleHitObjects(writer);
-+
-+            bool hasObjectGimmicks = beatmap.HitObjects.Any(h => h.Gimmick is { IsEmpty: false });
-+
-+            // Patchsu (0012): gimmick sections and per-object gimmicks, last so the editor's undo can find them as the end of the file.
-+            if (beatmap.Gimmicks is { Sections.Count: > 0 } || hasObjectGimmicks)
-+            {
-+                writer.WriteLine();
-+                writer.WriteLine("[Gimmicks]");
-+
-+                if (beatmap.Gimmicks != null)
-+                {
-+                    foreach (var section in beatmap.Gimmicks.Sections)
-+                        writer.WriteLine(section.ToLegacyString());
-+                }
-+
-+                if (hasObjectGimmicks)
-+                {
-+                    for (int i = 0; i < beatmap.HitObjects.Count; i++)
-+                    {
-+                        if (beatmap.HitObjects[i].Gimmick is { IsEmpty: false } objGimmick)
-+                            writer.WriteLine(objGimmick.ToLegacyString(i));
-+                    }
-+                }
-+            }
++            Gimmicks.BeatmapGimmicks.EncodeLegacy(beatmap, writer);
          }
  
          private void handleGeneral(TextWriter writer)
 diff --git a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
-index eebb4e5a8f..0d60e965bf 100644
+index eebb4e5a8f..154d50c344 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
-@@ -183,6 +183,9 @@ public enum Section
+@@ -183,6 +183,7 @@ public enum Section
              Fonts,
              CatchTheBeat,
              Mania,
-+
-+            // Patchsu (0012): gimmick sections.
 +            Gimmicks,
          }
  
          internal class LegacySampleControlPoint : SampleControlPoint, IEquatable<LegacySampleControlPoint>
 diff --git a/osu.Game/Beatmaps/IBeatmap.cs b/osu.Game/Beatmaps/IBeatmap.cs
-index 4be8d1fda5..af8ade3445 100644
+index 4be8d1fda5..b8c14ae379 100644
 --- a/osu.Game/Beatmaps/IBeatmap.cs
 +++ b/osu.Game/Beatmaps/IBeatmap.cs
-@@ -6,6 +6,7 @@
- using System.Linq;
- using osu.Framework.Lists;
- using osu.Game.Beatmaps.ControlPoints;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Beatmaps.Timing;
- using osu.Game.Rulesets.Edit;
- using osu.Game.Rulesets.Objects;
-@@ -103,6 +104,11 @@ public interface IBeatmap
+@@ -103,6 +103,8 @@ public interface IBeatmap
  
          int[] Bookmarks { get; internal set; }
  
-+        /// <summary>
-+        /// Patchsu (0012): the beatmap's gimmick sections, or null if it has none.
-+        /// </summary>
-+        BeatmapGimmicks? Gimmicks { get; set; }
++        Gimmicks.BeatmapGimmicks? Gimmicks { get; set; }
 +
          double[] SliderVelocityPresets { get; internal set; }
  
          int BeatmapVersion { get; }
-diff --git a/osu.Game/Graphics/UserInterfaceV2/FormTextBox.cs b/osu.Game/Graphics/UserInterfaceV2/FormTextBox.cs
-index 00a2275453..be28279860 100644
---- a/osu.Game/Graphics/UserInterfaceV2/FormTextBox.cs
-+++ b/osu.Game/Graphics/UserInterfaceV2/FormTextBox.cs
-@@ -68,10 +68,23 @@ public CompositeDrawable? TabbableContentContainer
-         /// </summary>
-         public LocalisableString HintText { get; init; }
- 
-+        private LocalisableString placeholderText;
-+
-         /// <summary>
-         /// Text displayed in the text box when its contents are empty.
-         /// </summary>
--        public LocalisableString PlaceholderText { get; init; }
-+        public LocalisableString PlaceholderText
-+        {
-+            get => placeholderText;
-+            // Patchsu (0012): settable after load, for placeholders showing values that can change (map gimmick HP defaults).
-+            set
-+            {
-+                placeholderText = value;
-+
-+                if (textBox.IsNotNull())
-+                    textBox.PlaceholderText = value;
-+            }
-+        }
- 
-         /// <summary>
-         /// Maximum allowed length of text.
 diff --git a/osu.Game/Input/Bindings/GlobalActionContainer.cs b/osu.Game/Input/Bindings/GlobalActionContainer.cs
-index 80e6f9a789..5b9ddec6c8 100644
+index 80e6f9a789..db89b7fd7b 100644
 --- a/osu.Game/Input/Bindings/GlobalActionContainer.cs
 +++ b/osu.Game/Input/Bindings/GlobalActionContainer.cs
-@@ -3,6 +3,7 @@
- 
- using System;
- using System.Collections.Generic;
-+using System.ComponentModel;
- using System.Linq;
- using osu.Framework.Input;
- using osu.Framework.Input.Bindings;
-@@ -131,6 +132,8 @@ public static IEnumerable<GlobalAction> GetGlobalActionsFor(GlobalActionCategory
+@@ -131,6 +131,7 @@ public static IEnumerable<GlobalAction> GetGlobalActionsFor(GlobalActionCategory
              new KeyBinding(new[] { InputKey.F3 }, GlobalAction.EditorTimingMode),
              new KeyBinding(new[] { InputKey.F4 }, GlobalAction.EditorSetupMode),
              new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.A }, GlobalAction.EditorVerifyMode),
-+            // Patchsu (0012): map gimmicks editor screen hotkey (overrides F6 Now Playing inside the editor).
 +            new KeyBinding(new[] { InputKey.F6 }, GlobalAction.EditorGimmicksMode),
              new KeyBinding(new[] { InputKey.Number1 }, GlobalAction.EditorSelectTool),
              new KeyBinding(new[] { InputKey.Q }, GlobalAction.EditorToggleNewCombo),
              new KeyBinding(new[] { InputKey.W }, GlobalAction.EditorToggleWhistleSound),
-@@ -635,6 +638,10 @@ public enum GlobalAction
+@@ -635,6 +636,9 @@ public enum GlobalAction
  
          [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.TakeAndUploadScreenshot))]
          TakeAndUploadScreeshot,
 +
-+        // Patchsu (0012): map gimmicks editor screen hotkey.
-+        [Description("Gimmicks mode")]
++        [System.ComponentModel.Description("Gimmicks mode")]
 +        EditorGimmicksMode,
      }
  
      public enum GlobalActionCategory
 diff --git a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs b/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
-index 377960c9f6..397bebccdd 100644
+index 377960c9f6..813ef5d3da 100644
 --- a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
 +++ b/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
-@@ -12,6 +12,7 @@
- using osu.Framework.Lists;
- using osu.Game.Beatmaps;
- using osu.Game.Beatmaps.ControlPoints;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Beatmaps.Timing;
- using osu.Game.Rulesets.Difficulty.Preprocessing;
- using osu.Game.Rulesets.Difficulty.Skills;
-@@ -183,9 +184,16 @@ public IEnumerable<DifficultyAttributes> CalculateAllLegacyCombinations(Cancella
+@@ -183,9 +183,11 @@ public IEnumerable<DifficultyAttributes> CalculateAllLegacyCombinations(Cancella
          private void preProcess([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken)
          {
              playableMods = mods.Select(m => m.DeepClone()).ToArray();
@@ -1183,31 +579,22 @@ index 377960c9f6..397bebccdd 100644
 +            Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, ApplyGimmickMods(WorkingBeatmap.Beatmap, playableMods), cancellationToken);
          }
  
-+        /// <summary>
-+        /// Patchsu (0012): the mods the playable beatmap is built with, given the selected <paramref name="mods"/>:
-+        /// rulesets supporting gimmick sections (<see cref="IBeatmap.Gimmicks"/>) add the mods sections force on parts of the beatmap.
-+        /// Skills and attributes keep using the selected mods.
-+        /// </summary>
 +        protected virtual Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => mods;
 +
          /// <summary>
          /// Sorts a given set of <see cref="DifficultyHitObject"/>s.
          /// </summary>
-@@ -421,6 +429,12 @@ public int[] Bookmarks
+@@ -421,6 +423,8 @@ public int[] Bookmarks
                  set => baseBeatmap.Bookmarks = value;
              }
  
-+            public BeatmapGimmicks Gimmicks
-+            {
-+                get => baseBeatmap.Gimmicks;
-+                set => baseBeatmap.Gimmicks = value;
-+            }
++            public Beatmaps.Gimmicks.BeatmapGimmicks Gimmicks { get => baseBeatmap.Gimmicks; set => baseBeatmap.Gimmicks = value; }
 +
              public double[] SliderVelocityPresets
              {
                  get => baseBeatmap.SliderVelocityPresets;
 diff --git a/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs b/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
-index 8cacf582e5..c446bc78b4 100644
+index 8cacf582e5..8074b1f3c7 100644
 --- a/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
 +++ b/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
 @@ -61,15 +61,16 @@ public class DifficultyHitObject
@@ -1215,7 +602,7 @@ index 8cacf582e5..c446bc78b4 100644
          /// <param name="objects">The list of <see cref="DifficultyHitObject"/>s in the current beatmap.</param>
          /// <param name="index">The index of this <see cref="DifficultyHitObject"/> in <paramref name="objects"/> list.</param>
 -        public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
-+        /// <param name="startTime">Optional clock-rate-adjusted start time override (used when playback rate varies over the beatmap).</param>
++        /// <param name="startTime">Optional clock-rate-adjusted start time override.</param>
 +        public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index, double? startTime = null)
          {
              difficultyHitObjects = objects;
@@ -1231,67 +618,43 @@ index 8cacf582e5..c446bc78b4 100644
              HitWindowGreat = HitWindow(HitResult.Great);
          }
 diff --git a/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs b/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
-index b228255dca..c4238c54a6 100644
+index b228255dca..426cc44653 100644
 --- a/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
 +++ b/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
-@@ -169,6 +169,10 @@ protected override void Update()
+@@ -169,6 +169,8 @@ protected override void Update()
          {
              base.Update();
  
-+            // Patchsu (0012): no toolbox UI attached when the composer uses custom sidebars.
-+            if (toolboxGroup == null)
-+                return;
++            if (toolboxGroup == null) return;
 +
              (HitObject before, HitObject after)? objects = getObjectsOnEitherSideOfCurrentTime();
  
              double currentSnap = objects == null
-@@ -243,7 +247,8 @@ public bool OnScroll(KeyBindingScrollEvent<GlobalAction> e)
+@@ -243,7 +245,7 @@ public bool OnScroll(KeyBindingScrollEvent<GlobalAction> e)
  
          protected virtual bool AdjustDistanceSpacing(GlobalAction action, float amount)
          {
 -            if (DistanceSpacingMultiplier.Disabled)
-+            // Patchsu (0012): no distance snapping when toolbox UI is not attached.
 +            if (toolboxGroup == null || DistanceSpacingMultiplier.Disabled)
                  return false;
  
              if (action == GlobalAction.EditorIncreaseDistanceSpacing)
 diff --git a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs b/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
-index cb8fecaa07..3fa8b09472 100644
+index cb8fecaa07..742a81118e 100644
 --- a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
 +++ b/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
-@@ -52,12 +52,19 @@ private void load()
- 
-         private readonly Cached autoplayRegenerated = new Cached();
- 
-+        private bool ownsBeatmapHitObjects;
-+
-         protected override void LoadComplete()
+@@ -56,8 +56,7 @@ protected override void LoadComplete()
          {
              base.LoadComplete();
  
 -            beatmap.HitObjectAdded += hitObjectAdded;
 -            beatmap.HitObjectRemoved += hitObjectRemoved;
-+            ownsBeatmapHitObjects = ReferenceEquals(drawableRuleset.Beatmap, beatmap.PlayableBeatmap);
-+
-+            if (ownsBeatmapHitObjects)
-+            {
-+                beatmap.HitObjectAdded += hitObjectAdded;
-+                beatmap.HitObjectRemoved += hitObjectRemoved;
-+            }
++            bindBeatmapHitObjects();
  
              if (changeHandler != null)
              {
-@@ -72,6 +79,8 @@ protected override void LoadComplete()
-             Scheduler.AddOnce(regenerateAutoplay);
-         }
- 
-+        internal void RegenerateAutoplay() => Scheduler.AddOnce(regenerateAutoplay);
-+
-         protected override void Update()
-         {
-             base.Update();
 diff --git a/osu.Game/Rulesets/Edit/HitObjectComposer.cs b/osu.Game/Rulesets/Edit/HitObjectComposer.cs
-index ea6da0f655..46a5711bf7 100644
+index ea6da0f655..1fdc9b93ef 100644
 --- a/osu.Game/Rulesets/Edit/HitObjectComposer.cs
 +++ b/osu.Game/Rulesets/Edit/HitObjectComposer.cs
 @@ -118,7 +118,7 @@ private void load(OsuConfigManager config, Editor? editor)
@@ -1303,489 +666,65 @@ index ea6da0f655..46a5711bf7 100644
                  drawableRulesetWrapper = new DrawableEditorRulesetWrapper<TObject>(DrawableRuleset)
                  {
                      Clock = EditorClock,
-@@ -167,75 +167,78 @@ private void load(OsuConfigManager config, Editor? editor)
-                                 Colour = colourProvider.Background5,
-                                 RelativeSizeAxes = Axes.Both,
-                             },
--                            LeftToolbox = new ExpandingToolboxContainer(TOOLBOX_CONTRACTED_SIZE_LEFT, 200)
-+                            // Patchsu (0012): allow custom sidebars (e.g. GimmicksScreen) without default placement tools / toggles.
-+                            LeftToolbox = new ExpandingToolboxContainer(UseCustomSidebars ? TOOLBOX_CONTRACTED_SIZE_RIGHT : TOOLBOX_CONTRACTED_SIZE_LEFT, UseCustomSidebars ? 250 : 200)
-                             {
--                                Children = new Drawable[]
--                                {
--                                    new EditorToolboxGroup("tools")
-+                                Children = UseCustomSidebars
-+                                    ? CreateLeftSidebar != null ? new[] { CreateLeftSidebar() } : Array.Empty<Drawable>()
-+                                    : new Drawable[]
-                                     {
--                                        Child = toolboxCollection = new EditorRadioButtonCollection { RelativeSizeAxes = Axes.X }
--                                    },
--                                    new EditorToolboxGroup("toggles")
--                                    {
--                                        Child = togglesCollection = new FillFlowContainer
-+                                        new EditorToolboxGroup("tools")
-                                         {
--                                            RelativeSizeAxes = Axes.X,
--                                            AutoSizeAxes = Axes.Y,
--                                            Direction = FillDirection.Vertical,
--                                            Spacing = new Vector2(0, 5),
-+                                            Child = toolboxCollection = new EditorRadioButtonCollection { RelativeSizeAxes = Axes.X }
-                                         },
--                                    },
--                                    new EditorToolboxGroup("bank")
--                                    {
--                                        Child = new FillFlowContainer
-+                                        new EditorToolboxGroup("toggles")
-+                                        {
-+                                            Child = togglesCollection = new FillFlowContainer
-+                                            {
-+                                                RelativeSizeAxes = Axes.X,
-+                                                AutoSizeAxes = Axes.Y,
-+                                                Direction = FillDirection.Vertical,
-+                                                Spacing = new Vector2(0, 5),
-+                                            },
-+                                        },
-+                                        new EditorToolboxGroup("bank")
-                                         {
--                                            RelativeSizeAxes = Axes.X,
--                                            AutoSizeAxes = Axes.Y,
--                                            Direction = FillDirection.Vertical,
--                                            Spacing = new Vector2(0, 5),
--                                            Children = new Drawable[]
-+                                            Child = new FillFlowContainer
-                                             {
--                                                new Container
-+                                                RelativeSizeAxes = Axes.X,
-+                                                AutoSizeAxes = Axes.Y,
-+                                                Direction = FillDirection.Vertical,
-+                                                Spacing = new Vector2(0, 5),
-+                                                Children = new Drawable[]
-                                                 {
--                                                    RelativeSizeAxes = Axes.X,
--                                                    AutoSizeAxes = Axes.Y,
--                                                    Children = new Drawable[]
-+                                                    new Container
-                                                     {
--                                                        new ExpandableSpriteText
--                                                        {
--                                                            Text = "Normal",
--                                                            AlwaysPresent = true,
--                                                            AllowMultiline = false,
--                                                            RelativePositionAxes = Axes.X,
--                                                            X = 0.25f,
--                                                            Origin = Anchor.TopCentre,
--                                                            Anchor = Anchor.TopLeft,
--                                                            Font = OsuFont.GetFont(weight: FontWeight.Regular, size: 17),
--                                                        },
--                                                        new ExpandableSpriteText
-+                                                        RelativeSizeAxes = Axes.X,
-+                                                        AutoSizeAxes = Axes.Y,
-+                                                        Children = new Drawable[]
-                                                         {
--                                                            Text = "Addition",
--                                                            AlwaysPresent = true,
--                                                            AllowMultiline = false,
--                                                            RelativePositionAxes = Axes.X,
--                                                            X = 0.75f,
--                                                            Origin = Anchor.TopCentre,
--                                                            Anchor = Anchor.TopLeft,
--                                                            Font = OsuFont.GetFont(weight: FontWeight.Regular, size: 17),
--                                                        },
--                                                    }
--                                                },
--                                                sampleBankTogglesCollection = new FillFlowContainer<SampleBankTernaryButton>
--                                                {
--                                                    RelativeSizeAxes = Axes.X,
--                                                    AutoSizeAxes = Axes.Y,
--                                                    Direction = FillDirection.Vertical,
--                                                    Spacing = new Vector2(0, 5),
--                                                },
-+                                                            new ExpandableSpriteText
-+                                                            {
-+                                                                Text = "Normal",
-+                                                                AlwaysPresent = true,
-+                                                                AllowMultiline = false,
-+                                                                RelativePositionAxes = Axes.X,
-+                                                                X = 0.25f,
-+                                                                Origin = Anchor.TopCentre,
-+                                                                Anchor = Anchor.TopLeft,
-+                                                                Font = OsuFont.GetFont(weight: FontWeight.Regular, size: 17),
-+                                                            },
-+                                                            new ExpandableSpriteText
-+                                                            {
-+                                                                Text = "Addition",
-+                                                                AlwaysPresent = true,
-+                                                                AllowMultiline = false,
-+                                                                RelativePositionAxes = Axes.X,
-+                                                                X = 0.75f,
-+                                                                Origin = Anchor.TopCentre,
-+                                                                Anchor = Anchor.TopLeft,
-+                                                                Font = OsuFont.GetFont(weight: FontWeight.Regular, size: 17),
-+                                                            },
-+                                                        }
-+                                                    },
-+                                                    sampleBankTogglesCollection = new FillFlowContainer<SampleBankTernaryButton>
-+                                                    {
-+                                                        RelativeSizeAxes = Axes.X,
-+                                                        AutoSizeAxes = Axes.Y,
-+                                                        Direction = FillDirection.Vertical,
-+                                                        Spacing = new Vector2(0, 5),
-+                                                    },
-+                                                }
-                                             }
--                                        }
--                                    },
--                                }
-+                                        },
-+                                    }
-                             },
-                         }
-                     },
-@@ -252,36 +255,46 @@ private void load(OsuConfigManager config, Editor? editor)
-                                 Colour = colourProvider.Background5,
-                                 RelativeSizeAxes = Axes.Both,
-                             },
-+                            // Patchsu (0012): allow custom right sidebar instead of the default inspector.
-                             RightToolbox = new ExpandingToolboxContainer(TOOLBOX_CONTRACTED_SIZE_RIGHT, 250)
-                             {
--                                Child = new EditorToolboxGroup("inspector")
--                                {
--                                    Child = CreateHitObjectInspector()
--                                },
-+                                Children = UseCustomSidebars
-+                                    ? CreateRightSidebar != null ? new[] { CreateRightSidebar() } : Array.Empty<Drawable>()
-+                                    : new Drawable[]
-+                                    {
-+                                        new EditorToolboxGroup("inspector")
-+                                        {
-+                                            Child = CreateHitObjectInspector()
-+                                        },
-+                                    }
-                             }
-                         }
-                     },
-                 }
-             };
+@@ -137,6 +137,7 @@ private void load(OsuConfigManager config, Editor? editor)
+             dependencies.CacheAs(Playfield);
  
--            toolboxCollection.AddButton(new HitObjectCompositionToolButton<GlobalAction>(new SelectTool(), toolSelected)
--            {
--                Hotkey = new Hotkey(GlobalAction.EditorSelectTool)
--            });
--
--            foreach (var compositionTool in CompositionTools)
-+            // Patchsu (0012): skip placement tools and toggles when using custom sidebars (select-only mode).
-+            if (!UseCustomSidebars)
+             createSelectionStateBindables();
++            if (tryLoadCustomSidebars()) return;
+ 
+             InternalChild = new DatabasedKeyBindingContainer<TAction>(Ruleset.RulesetInfo, Ruleset.EDITOR_VARIANT, matchingMode: KeyCombinationMatchingMode.Modifiers)
              {
--                toolboxCollection.AddButton(new HitObjectCompositionToolButton<TAction>(compositionTool, toolSelected)
-+                toolboxCollection.AddButton(new HitObjectCompositionToolButton<GlobalAction>(new SelectTool(), toolSelected)
+@@ -316,6 +317,7 @@ protected override void LoadComplete()
+ 
+             EditorBeatmap.HasTiming.BindValueChanged(hasTiming =>
+             {
++                if (toolboxCollection == null) return;
+                 foreach (var item in toolboxCollection.Items)
                  {
--                    Hotkey = compositionTool.Action != null
--                        ? HotkeyForAction(compositionTool.Action.Value)
--                        : null,
-+                    Hotkey = new Hotkey(GlobalAction.EditorSelectTool)
-                 });
--            }
- 
--            togglesCollection.AddRange(CreateTernaryButtons().ToArray());
-+                foreach (var compositionTool in CompositionTools)
-+                {
-+                    toolboxCollection.AddButton(new HitObjectCompositionToolButton<TAction>(compositionTool, toolSelected)
-+                    {
-+                        Hotkey = compositionTool.Action != null
-+                            ? HotkeyForAction(compositionTool.Action.Value)
-+                            : null,
-+                    });
-+                }
- 
--            sampleBankTogglesCollection.AddRange(createSampleBankTernaryButtons());
-+                togglesCollection.AddRange(CreateTernaryButtons().ToArray());
-+
-+                sampleBankTogglesCollection.AddRange(createSampleBankTernaryButtons());
-+            }
- 
-             SetSelectTool();
- 
-@@ -314,13 +327,17 @@ protected override void LoadComplete()
-                     SetSelectTool();
-             });
- 
--            EditorBeatmap.HasTiming.BindValueChanged(hasTiming =>
-+            // Patchsu (0012): toolboxCollection is not created in custom-sidebar mode.
-+            if (!UseCustomSidebars)
-             {
--                foreach (var item in toolboxCollection.Items)
-+                EditorBeatmap.HasTiming.BindValueChanged(hasTiming =>
-                 {
--                    item.Selected.Disabled = !hasTiming.NewValue;
--                }
--            }, true);
-+                    foreach (var item in toolboxCollection.Items)
-+                    {
-+                        item.Selected.Disabled = !hasTiming.NewValue;
-+                    }
-+                }, true);
-+            }
- 
-             composerFocusMode.BindValueChanged(_ =>
-             {
-@@ -401,6 +418,21 @@ protected override void Update()
-         protected virtual DrawableRuleset<TObject> CreateDrawableRuleset(Ruleset ruleset, IBeatmap beatmap, IReadOnlyList<Mod> mods)
-             => (DrawableRuleset<TObject>)ruleset.CreateDrawableRulesetWith(beatmap, mods);
- 
-+        /// <summary>
-+        /// Patchsu (0012): beatmap passed to <see cref="CreateDrawableRuleset"/> (override to supply a preview clone).
-+        /// </summary>
-+        protected virtual IBeatmap CreatePlayfieldBeatmap() => EditorBeatmap.PlayableBeatmap;
-+
-+        /// <summary>
-+        /// Patchsu (0012): mods passed to <see cref="CreateDrawableRuleset"/> (override to attach preview mods).
-+        /// </summary>
-+        protected virtual IReadOnlyList<Mod> CreatePlayfieldMods() => Ruleset.GetAutoplayMod()?.Yield().ToArray() ?? [];
-+
-+        /// <summary>
-+        /// Patchsu (0012): schedules autoplay replay regeneration on the playfield wrapper after preview beatmap changes.
-+        /// </summary>
-+        protected void RegeneratePlayfieldAutoplay() => drawableRulesetWrapper?.RegenerateAutoplay();
-+
-         #region Tool selection logic
- 
-         private void selectionChanged(object? sender, NotifyCollectionChangedEventArgs changedArgs)
-@@ -422,9 +454,30 @@ private void hitObjectUpdated(HitObject _)
+                     item.Selected.Disabled = !hasTiming.NewValue;
+@@ -422,9 +424,9 @@ private void hitObjectUpdated(HitObject _)
              Scheduler.AddOnce(UpdateTernaryStates);
          }
  
 -        public void SetSelectTool() => toolboxCollection.Items.First().Select();
-+        public void SetSelectTool()
-+        {
-+            // Patchsu (0012): stay in select-only mode when using custom sidebars.
-+            if (UseCustomSidebars)
-+            {
-+                if (BlueprintContainer.CurrentTool is not SelectTool)
-+                    BlueprintContainer.CurrentTool = new SelectTool();
-+                return;
-+            }
-+
-+            toolboxCollection.Items.First().Select();
-+        }
-+
-+        public void SetLastTool()
-+        {
-+            // Patchsu (0012): stay in select-only mode when using custom sidebars.
-+            if (UseCustomSidebars)
-+            {
-+                SetSelectTool();
-+                return;
-+            }
++        public void SetSelectTool() { if (!trySelectCustomSidebarTool()) toolboxCollection.Items.First().Select(); }
  
 -        public void SetLastTool() => (lastTool ?? toolboxCollection.Items.First()).Select();
-+            (lastTool ?? toolboxCollection.Items.First()).Select();
-+        }
++        public void SetLastTool() { if (!trySelectCustomSidebarTool()) (lastTool ?? toolboxCollection.Items.First()).Select(); }
  
          private void toolSelected(CompositionTool tool)
          {
-@@ -528,6 +581,26 @@ public abstract partial class HitObjectComposer : CompositeDrawable
-         public const float TOOLBOX_CONTRACTED_SIZE_LEFT = 60;
-         public const float TOOLBOX_CONTRACTED_SIZE_RIGHT = 120;
- 
-+        // Patchsu (0012): lets another editor screen (GimmicksScreen) reuse a ruleset's composer in select-only mode with custom sidebars.
-+        public Func<Drawable>? CreateLeftSidebar { get; set; }
-+        public Func<Drawable>? CreateRightSidebar { get; set; }
-+        protected bool UseCustomSidebars => CreateLeftSidebar != null || CreateRightSidebar != null;
-+
-+        /// <summary>
-+        /// Patchsu (0012): when true, the composer previews gimmick section mods, section difficulty and per-object overrides on the playfield.
-+        /// </summary>
-+        public bool PreviewGimmicks { get; set; }
-+
-+        /// <summary>
-+        /// Patchsu (0012): maps an <see cref="EditorBeatmap"/> hit object to the hit object displayed by <see cref="Playfield"/>.
-+        /// </summary>
-+        public virtual HitObject MapBeatmapToPlayfieldObject(HitObject beatmapObject) => beatmapObject;
-+
-+        /// <summary>
-+        /// Patchsu (0012): maps a hit object displayed by <see cref="Playfield"/> back to the corresponding <see cref="EditorBeatmap"/> hit object.
-+        /// </summary>
-+        public virtual HitObject MapPlayfieldToBeatmapObject(HitObject playfieldObject) => playfieldObject;
-+
-         public readonly Ruleset Ruleset;
- 
-         protected HitObjectComposer(Ruleset ruleset)
 diff --git a/osu.Game/Rulesets/Mods/ModFlashlight.cs b/osu.Game/Rulesets/Mods/ModFlashlight.cs
-index bebeedbd55..7710766136 100644
+index bebeedbd55..c87d1656f6 100644
 --- a/osu.Game/Rulesets/Mods/ModFlashlight.cs
 +++ b/osu.Game/Rulesets/Mods/ModFlashlight.cs
-@@ -2,6 +2,7 @@
- // See the LICENCE file in the repository root for full licence text.
+@@ -28,7 +28,7 @@
  
- using System;
-+using System.Collections.Generic;
- using System.Runtime.InteropServices;
- using osu.Framework.Allocation;
- using osu.Framework.Bindables;
-@@ -23,6 +24,7 @@
- using osu.Game.Rulesets.UI;
- using osu.Game.Scoring;
- using osu.Game.Screens.Play;
-+using osu.Game.Utils;
- using osuTK;
- using osuTK.Graphics;
- 
-@@ -43,6 +45,28 @@ public abstract class ModFlashlight : Mod
-         [SettingSource("Change size based on combo", "Decrease the flashlight size as combo increases.")]
-         public abstract BindableBool ComboBasedSize { get; }
- 
-+        /// <summary>
-+        /// Patchsu (0012): the gameplay time ranges the flashlight is shown in (gimmick sections), or null to always show it.
-+        /// Each fades in over <c>FadeIn</c> milliseconds from its start, or shortly before its start for 0.
-+        /// </summary>
-+        public IReadOnlyList<(Period Period, double FadeIn)>? ActivePeriods { get; set; }
-+
-+        /// <summary>
-+        /// Patchsu (0012): changes of a multiplier on top of <see cref="SizeMultiplier"/> (gimmick sections), in time order:
-+        /// from <c>Time</c> on, it goes to <c>Multiplier</c> over <c>Duration</c> milliseconds.
-+        /// </summary>
-+        public IReadOnlyList<(double Time, float Multiplier, double Duration)>? SizeChanges { get; set; }
-+
-+        /// <summary>
-+        /// Patchsu (0012): opacity multiplier for the flashlight overlay (used by the gimmick editor preview).
-+        /// </summary>
-+        public float OverlayAlpha { get; set; } = 1;
-+
-+        /// <summary>
-+        /// Patchsu (0012): whether the flashlight is running inside the gimmick editor preview, allowing dynamic schedule updates.
-+        /// </summary>
-+        public bool EditorPreviewMode { get; set; }
-+
-         /// <summary>
-         /// The default size of the flashlight in ruleset-appropriate dimensions.
-         /// <see cref="SizeMultiplier"/> and <see cref="ComboBasedSize"/> will apply their adjustments on top of this size.
-@@ -128,8 +152,20 @@ protected Flashlight(ModFlashlight modFlashlight)
+ namespace osu.Game.Rulesets.Mods
+ {
+-    public abstract class ModFlashlight : Mod
++    public abstract partial class ModFlashlight : Mod
+     {
+         public override string Name => "Flashlight";
+         public override string Acronym => "FL";
+@@ -128,6 +128,7 @@ protected Flashlight(ModFlashlight modFlashlight)
                  DefaultFlashlightSize = modFlashlight.DefaultFlashlightSize;
                  sizeMultiplier = modFlashlight.SizeMultiplier.Value;
                  comboBasedSize = modFlashlight.ComboBasedSize.Value;
-+                EditorPreviewMode = modFlashlight.EditorPreviewMode;
-+                overlayAlpha = modFlashlight.OverlayAlpha;
-+                activePeriods = modFlashlight.ActivePeriods;
-+                sizeChanges = modFlashlight.SizeChanges;
++                initGimmick(modFlashlight);
              }
  
-+            protected readonly bool EditorPreviewMode;
-+            private readonly float overlayAlpha;
-+
-+            private IReadOnlyList<(Period Period, double FadeIn)>? activePeriods;
-+            private IReadOnlyList<(double Time, float Multiplier, double Duration)>? sizeChanges;
-+
-+            private const double active_period_fade_duration = 200;
-+
              [BackgroundDependencyLoader]
-             private void load(ShaderManager shaderManager)
-             {
-@@ -160,11 +196,81 @@ protected override void LoadComplete()
+@@ -160,7 +161,7 @@ protected override void LoadComplete()
                      });
                  }
  
 -                UpdateFlashlightSize(GetSize());
-+                if (overlayAlpha != 1)
-+                    Colour = new Color4(0, 0, 0, overlayAlpha);
-+
-+                if (EditorPreviewMode)
-+                    FlashlightSize = new Vector2(0, GetSize());
-+                else
-+                    UpdateFlashlightSize(GetSize());
-+
-+                applyGimmickSchedule();
++                onGimmickLoadComplete();
  
                  PlayfieldDrawInfoTracker.OnDrawInfoInvalidate += () => Invalidate(Invalidation.DrawNode);
              }
- 
-+            public void UpdateGimmickSchedule(IReadOnlyList<(Period Period, double FadeIn)>? newActivePeriods,
-+                                              IReadOnlyList<(double Time, float Multiplier, double Duration)>? newSizeChanges)
-+            {
-+                activePeriods = newActivePeriods;
-+                sizeChanges = newSizeChanges;
-+
-+                if (IsLoaded)
-+                    applyGimmickSchedule();
-+            }
-+
-+            private void applyGimmickSchedule()
-+            {
-+                if (EditorPreviewMode)
-+                {
-+                    ClearTransforms(false, nameof(Alpha));
-+                    ClearTransforms(false, nameof(sizeScale));
-+                    sizeScale = 1;
-+
-+                    if (activePeriods == null || activePeriods.Count == 0)
-+                    {
-+                        Alpha = 0;
-+                        return;
-+                    }
-+                }
-+
-+                if (activePeriods != null)
-+                {
-+                    // fully shown when the period starts, faded out right after it ends. Fades are shortened to half the gap between periods, so they never overlap.
-+                    Alpha = 0;
-+
-+                    for (int i = 0; i < activePeriods.Count; i++)
-+                    {
-+                        var (period, fadeIn) = activePeriods[i];
-+
-+                        if (period.Start == double.MinValue)
-+                            Alpha = 1;
-+                        else
-+                        {
-+                            double fade = fadeIn > 0 ? fadeIn : Math.Min(active_period_fade_duration, i > 0 ? (period.Start - activePeriods[i - 1].Period.End) / 2 : active_period_fade_duration);
-+
-+                            using (BeginAbsoluteSequence(fadeIn > 0 ? period.Start : period.Start - fade))
-+                                this.FadeIn(fade);
-+                        }
-+
-+                        if (period.End != double.MaxValue)
-+                        {
-+                            using (BeginAbsoluteSequence(period.End))
-+                                this.FadeOut(Math.Min(active_period_fade_duration, i < activePeriods.Count - 1 ? (activePeriods[i + 1].Period.Start - period.End) / 2 : active_period_fade_duration));
-+                        }
-+                    }
-+                }
-+
-+                if (sizeChanges != null)
-+                {
-+                    foreach (var (time, multiplier, duration) in sizeChanges)
-+                    {
-+                        using (BeginAbsoluteSequence(time))
-+                            this.TransformTo(nameof(sizeScale), multiplier, duration);
-+                    }
-+                }
-+            }
-+
-             protected abstract void UpdateFlashlightSize(float size);
- 
-             protected abstract string FragmentShader { get; }
-@@ -225,6 +331,21 @@ protected Vector2 FlashlightSize
-                 }
-             }
- 
-+            // Patchsu (0012): see SizeChanges.
-+            private float sizeScale
-+            {
-+                get => sizeScaleValue;
-+                set
-+                {
-+                    if (sizeScaleValue == value) return;
-+
-+                    sizeScaleValue = value;
-+                    Invalidate(Invalidation.DrawNode);
-+                }
-+            }
-+
-+            private float sizeScaleValue = 1;
-+
-             private float flashlightDim;
- 
-             public float FlashlightDim
-@@ -282,7 +403,7 @@ public override void ApplyState()
+@@ -282,7 +283,7 @@ public override void ApplyState()
  
                      // scale the flashlight based on the playfield to match gameplay components scale.
                      Vector2 drawInfoScale = Source.playfieldDrawInfo.Matrix.ExtractScale().Xy;
@@ -1795,43 +734,23 @@ index bebeedbd55..7710766136 100644
                      flashlightDim = Source.FlashlightDim;
                      flashlightSmoothness = Source.flashlightSmoothness;
 diff --git a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
-index 2e3619ec63..4c5347a8b4 100644
+index 2e3619ec63..f4763a6360 100644
 --- a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
 +++ b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
-@@ -3,2 +3,3 @@
+@@ -28,2 +28,6 @@ public abstract class ModWithVisibilityAdjustment : Mod, IReadFromConfig, IAppli
  
-+using System;
- using System.Collections.Generic;
-@@ -28,2 +29,21 @@ public abstract class ModWithVisibilityAdjustment : Mod, IReadFromConfig, IAppli
- 
-+        /// <summary>
-+        /// Patchsu (0012): limits the mod to top-level objects starting at times this returns true for (gimmick sections), or null for every object.
-+        /// </summary>
-+        public Func<double, bool>? ActiveAt { get; set; }
++        public System.Func<double, bool>? ActiveAt { get; set; }
 +
-+        /// <summary>
-+        /// Patchsu (0012): whether the mod applies to a drawable hit object, going by its top-level object (see <see cref="ActiveAt"/>).
-+        /// </summary>
-+        protected bool IsActive(DrawableHitObject drawable)
-+        {
-+            if (ActiveAt == null)
-+                return true;
-+
-+            while (drawable.ParentHitObject != null)
-+                drawable = drawable.ParentHitObject;
-+
-+            return ActiveAt(drawable.HitObject.StartTime);
-+        }
++        protected bool IsActive(DrawableHitObject drawable) => Beatmaps.Gimmicks.BeatmapGimmicks.IsVisibilityActive(ActiveAt, drawable);
 +
          /// <summary>
-@@ -80,2 +100,5 @@ public virtual void ApplyToDrawableHitObject(DrawableHitObject dho)
+@@ -80,2 +84,4 @@ public virtual void ApplyToDrawableHitObject(DrawableHitObject dho)
                  // Increased visibility is applied to the entire first object, including all of its nested hitobjects.
-+                if (!IsActive(o)) // Patchsu (0012): objects outside the gimmick sections stay unchanged.
-+                    return;
++                if (!IsActive(o)) return;
 +
                  if (IncreaseFirstObjectVisibility.Value && isObjectEqualToOrNestedIn(o.HitObject, FirstObject))
 diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
-index 09d9080c54..876a7d0610 100644
+index 09d9080c54..3bdd9a3d54 100644
 --- a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
 +++ b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
 @@ -311,11 +311,11 @@ protected sealed override void OnApply(HitObjectLifetimeEntry entry)
@@ -1849,116 +768,41 @@ index 09d9080c54..876a7d0610 100644
              }
          }
  
-@@ -571,9 +571,10 @@ private void skinChanged()
-                 UpdateState(State.Value, true);
-         }
- 
--        protected void UpdateComboColour()
-+        protected Color4 GetComboColour()
-         {
--            if (!(HitObject is IHasComboInformation combo)) return;
-+            if (!(HitObject is IHasComboInformation combo))
-+                return AccentColour.Value;
- 
-             Color4 colour = combo.GetComboColour(CurrentSkin);
- 
-@@ -583,7 +584,14 @@ protected void UpdateComboColour()
-                 colour = Interpolation.ValueAt(Math.Abs(comboColourBrightness.Value), colour, new HSPAColour(colour) { P = 0.6f }.ToColor4(), 0, 1);
-             }
- 
--            AccentColour.Value = colour;
-+            return colour;
-+        }
-+
-+        protected void UpdateComboColour()
-+        {
-+            if (!(HitObject is IHasComboInformation)) return;
-+
-+            AccentColour.Value = GetComboColour();
-         }
- 
-         /// <summary>
 diff --git a/osu.Game/Rulesets/Objects/HitObject.cs b/osu.Game/Rulesets/Objects/HitObject.cs
-index 61c6c9f46f..3f6ea1c9c0 100644
+index 61c6c9f46f..95f7984a6b 100644
 --- a/osu.Game/Rulesets/Objects/HitObject.cs
 +++ b/osu.Game/Rulesets/Objects/HitObject.cs
-@@ -17,6 +17,7 @@
- using osu.Game.Audio;
- using osu.Game.Beatmaps;
- using osu.Game.Beatmaps.ControlPoints;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Rulesets.Judgements;
- using osu.Game.Rulesets.Objects.Types;
- using osu.Game.Rulesets.Scoring;
-@@ -85,6 +86,13 @@ public IList<HitSampleInfo> Samples
+@@ -85,6 +85,10 @@ public IList<HitSampleInfo> Samples
          [JsonIgnore]
          public bool Kiai { get; private set; }
  
-+        /// <summary>
-+        /// Patchsu (0012): optional per-hit-object gimmick overrides.
-+        /// </summary>
 +        [JsonIgnore]
 +        [CanBeNull]
-+        public HitObjectGimmick Gimmick { get; set; }
++        public Beatmaps.Gimmicks.HitObjectGimmick Gimmick { get; set; }
 +
          /// <summary>
          /// The hit windows for this <see cref="HitObject"/>.
          /// </summary>
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 38ba32fbf3..8815cba8ce 100644
+index 38ba32fbf3..4ee10d2da8 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -15,6 +15,7 @@
- using osu.Framework.Localisation;
- using osu.Framework.Utils;
- using osu.Game.Beatmaps;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Beatmaps.Legacy;
- using osu.Game.Configuration;
- using osu.Game.Extensions;
-@@ -262,6 +263,24 @@ protected Ruleset()
+@@ -262,6 +262,10 @@ protected Ruleset()
          /// <returns>The health processor.</returns>
          public virtual HealthProcessor CreateHealthProcessor(double drainStartTime) => new DrainingHealthProcessor(drainStartTime);
  
-+        /// <summary>
-+        /// Patchsu (0012): whether this ruleset supports map gimmick sections (<see cref="IBeatmap.Gimmicks"/>).
-+        /// </summary>
 +        public virtual bool SupportsGimmicks => false;
-+
-+        /// <summary>
-+        /// Patchsu (0012): the mods gameplay builds the playable beatmap and drawable ruleset with, given the selected <paramref name="mods"/>:
-+        /// rulesets supporting gimmick sections (<see cref="IBeatmap.Gimmicks"/>) add the mods sections force on parts of the beatmap here.
-+        /// Scores, the HUD and everything else keep using the selected mods.
-+        /// </summary>
 +        public virtual Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => mods;
-+
-+        /// <summary>
-+        /// Patchsu (0012): builds the gameplay HUD timeline (effective section difficulty and active mods over time) for a beatmap with gimmick sections,
-+        /// or null if the beatmap has no section gimmicks or the ruleset does not support them.
-+        /// </summary>
-+        public virtual GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods) => null;
++        public virtual Beatmaps.Gimmicks.GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods) => null;
 +
          /// <summary>
          /// Creates a <see cref="IBeatmapConverter"/> to convert a <see cref="IBeatmap"/> to one that is applicable for this <see cref="Ruleset"/>.
          /// </summary>
 diff --git a/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs b/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs
-index e72a8aaf67..7936855230 100644
+index e72a8aaf67..a7a1a91a58 100644
 --- a/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs
 +++ b/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs
-@@ -63,6 +63,12 @@ public partial class DrainingHealthProcessor : HealthProcessor
- 
-         private readonly List<HealthIncrease> healthIncreases = new List<HealthIncrease>();
- 
-+        // Patchsu (0012): retained autoplay simulation and lazily populated passive drain lookup for gimmick HP drain sections.
-+        private const int drain_table_steps_per_unit = 10;
-+        private const int drain_table_max = 11;
-+        private HealthIncrease[] simulatedHealthIncreases;
-+        private double[] passiveDrainRateTable;
-+
-         private double gameplayEndTime;
-         private double targetMinimumHealth;
- 
-@@ -94,7 +100,7 @@ protected override void Update()
+@@ -94,7 +94,7 @@ protected override void Update()
              double currentGameplayTime = Math.Clamp(Time.Current, DrainStartTime, gameplayEndTime);
  
              if (DrainLenience < 1)
@@ -1967,7 +811,7 @@ index e72a8aaf67..7936855230 100644
          }
  
          public override void ApplyBeatmap(IBeatmap beatmap)
-@@ -104,7 +110,7 @@ public override void ApplyBeatmap(IBeatmap beatmap)
+@@ -104,7 +104,7 @@ public override void ApplyBeatmap(IBeatmap beatmap)
              if (beatmap.HitObjects.Count > 0)
                  gameplayEndTime = beatmap.HitObjects[^1].GetEndTime();
  
@@ -1976,215 +820,52 @@ index e72a8aaf67..7936855230 100644
                  beatmap.Breaks.Select(breakPeriod =>
                      new Period(
                          beatmap.HitObjects
-@@ -117,15 +123,9 @@ public override void ApplyBeatmap(IBeatmap beatmap)
+@@ -117,7 +117,7 @@ public override void ApplyBeatmap(IBeatmap beatmap)
                                 .Where(startTime => startTime >= breakPeriod.EndTime)
                                 .DefaultIfEmpty(double.MaxValue)
                                 .First()
 -                    )));
--
--            targetMinimumHealth = IBeatmapDifficultyInfo.DifficultyRange(beatmap.Difficulty.DrainRate, min_health_target, mid_health_target, max_health_target);
 +                    )).Concat(GetNoDrainPeriods(beatmap))));
  
--            // Add back a portion of the amount of HP to be drained, depending on the lenience requested.
--            targetMinimumHealth += DrainLenience * (1 - targetMinimumHealth);
--
--            // Ensure the target HP is within an acceptable range.
--            targetMinimumHealth = Math.Clamp(targetMinimumHealth, 0, 1);
-+            targetMinimumHealth = computeTargetMinimumHealth(beatmap.Difficulty.DrainRate);
+             targetMinimumHealth = IBeatmapDifficultyInfo.DifficultyRange(beatmap.Difficulty.DrainRate, min_health_target, mid_health_target, max_health_target);
  
-             base.ApplyBeatmap(beatmap);
-         }
-@@ -155,14 +155,117 @@ protected override void Reset(bool storeResults)
+@@ -155,7 +155,10 @@ protected override void Reset(bool storeResults)
              base.Reset(storeResults);
  
              if (storeResults)
 +            {
                  DrainRate = ComputeDrainRate();
- 
-+                // Patchsu (0012): retain autoplay health increases when gimmick sections may change HP drain over time.
-+                simulatedHealthIncreases = Beatmap?.Gimmicks?.Sections.Any(s => !float.IsNaN(s.DrainRate) || s.ForceHardRock) == true
-+                    ? healthIncreases.ToArray()
-+                    : null;
-+                passiveDrainRateTable = null;
++                captureGimmickDrainState();
 +            }
-+
+ 
              healthIncreases.Clear();
          }
- 
--        protected virtual double ComputeDrainRate()
-+        /// <summary>
-+        /// Patchsu (0012): periods without drain on top of breaks.
-+        /// </summary>
-+        protected virtual IEnumerable<Period> GetNoDrainPeriods(IBeatmap beatmap) => Enumerable.Empty<Period>();
-+
-+        // Patchsu (0012): PeriodTracker needs periods that don't overlap.
-+        private static IEnumerable<Period> mergeOverlapping(IEnumerable<Period> periods)
-+        {
-+            Period? last = null;
-+
-+            foreach (var period in periods.OrderBy(p => p.Start))
-+            {
-+                if (last is Period l && period.Start <= l.End)
-+                {
-+                    last = new Period(l.Start, Math.Max(l.End, period.End));
-+                    continue;
-+                }
-+
-+                if (last != null)
-+                    yield return last.Value;
-+
-+                last = period;
-+            }
-+
-+            if (last != null)
-+                yield return last.Value;
-+        }
-+
-+        /// <summary>
-+        /// Patchsu (0012): the difficulty HP drain rate at <paramref name="time"/>, or null to use the beatmap's.
-+        /// </summary>
-+        protected virtual double? GetDifficultyDrainRateAt(double time) => null;
-+
-+        /// <summary>
-+        /// Patchsu (0012): the passive health drain rate (per millisecond) at <paramref name="time"/>.
-+        /// </summary>
-+        public double GetDrainRateAt(double time)
-+        {
-+            if (simulatedHealthIncreases == null || GetDifficultyDrainRateAt(time) is not double difficultyDrainRate)
-+                return DrainRate;
-+
-+            return getCachedPassiveDrainRate(difficultyDrainRate);
-+        }
-+
-+        private double computeTargetMinimumHealth(double difficultyDrainRate)
-+        {
-+            double target = IBeatmapDifficultyInfo.DifficultyRange(difficultyDrainRate, min_health_target, mid_health_target, max_health_target);
-+
-+            // Add back a portion of the amount of HP to be drained, depending on the lenience requested.
-+            target += DrainLenience * (1 - target);
-+
-+            // Ensure the target HP is within an acceptable range.
-+            return Math.Clamp(target, 0, 1);
-+        }
-+
-+        private double getCachedPassiveDrainRate(double difficultyDrainRate)
-+        {
-+            if (passiveDrainRateTable == null)
-+            {
-+                passiveDrainRateTable = new double[drain_table_max * drain_table_steps_per_unit + 1];
-+                Array.Fill(passiveDrainRateTable, double.NaN);
-+            }
-+
-+            double clamped = Math.Clamp(difficultyDrainRate, 0, drain_table_max);
-+            double scaled = clamped * drain_table_steps_per_unit;
-+            double rounded = Math.Round(scaled);
-+
-+            if (Math.Abs(scaled - rounded) < 1e-4)
-+                return getOrCompute((int)rounded);
-+
-+            int lo = (int)Math.Floor(scaled);
-+            int hi = Math.Min(lo + 1, passiveDrainRateTable.Length - 1);
-+            double frac = scaled - lo;
-+
-+            double rateLo = getOrCompute(lo);
-+            if (hi == lo)
-+                return rateLo;
-+
-+            double rateHi = getOrCompute(hi);
-+            return rateLo + (rateHi - rateLo) * frac;
-+
-+            double getOrCompute(int index)
-+            {
-+                double cached = passiveDrainRateTable[index];
-+                if (!double.IsNaN(cached))
-+                    return cached;
-+
-+                double computed = computeDrainRate(simulatedHealthIncreases, computeTargetMinimumHealth(index / (double)drain_table_steps_per_unit));
-+                passiveDrainRateTable[index] = computed;
-+                return computed;
-+            }
-+        }
-+
-+        protected virtual double ComputeDrainRate() => computeDrainRate(healthIncreases, targetMinimumHealth);
-+
-+        private double computeDrainRate(IReadOnlyList<HealthIncrease> increases, double target)
-         {
--            if (healthIncreases.Count <= 1)
-+            if (increases.Count <= 1)
-                 return 0;
- 
-             int adjustment = 1;
-@@ -176,10 +279,10 @@ protected virtual double ComputeDrainRate()
-                 double lowestHealth = 1;
-                 int currentBreak = 0;
- 
--                for (int i = 0; i < healthIncreases.Count; i++)
-+                for (int i = 0; i < increases.Count; i++)
-                 {
--                    double currentTime = healthIncreases[i].Time;
--                    double lastTime = i > 0 ? healthIncreases[i - 1].Time : DrainStartTime;
-+                    double currentTime = increases[i].Time;
-+                    double lastTime = i > 0 ? increases[i - 1].Time : DrainStartTime;
- 
-                     while (currentBreak < Beatmap.Breaks.Count && Beatmap.Breaks[currentBreak].EndTime <= currentTime)
-                     {
-@@ -193,7 +296,7 @@ protected virtual double ComputeDrainRate()
-                     // Apply health adjustments
-                     currentHealth -= (currentTime - lastTime) * result;
-                     lowestHealth = Math.Min(lowestHealth, currentHealth);
--                    currentHealth = Math.Min(1, currentHealth + healthIncreases[i].Amount);
-+                    currentHealth = Math.Min(1, currentHealth + increases[i].Amount);
- 
-                     // Common scenario for when the drain rate is definitely too harsh
-                     if (lowestHealth < 0)
-@@ -201,12 +304,12 @@ protected virtual double ComputeDrainRate()
-                 }
- 
-                 // Stop if the resulting health is within a reasonable offset from the target
--                if (Math.Abs(lowestHealth - targetMinimumHealth) <= minimum_health_error)
-+                if (Math.Abs(lowestHealth - target) <= minimum_health_error)
-                     break;
- 
-                 // This effectively works like a binary search - each iteration the search space moves closer to the target, but may exceed it.
-                 adjustment *= 2;
--                result += 1.0 / adjustment * Math.Sign(lowestHealth - targetMinimumHealth);
-+                result += 1.0 / adjustment * Math.Sign(lowestHealth - target);
-             }
- 
-             return result;
 diff --git a/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs b/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs
-index 568137cce1..ff5dad67c2 100644
+index 568137cce1..7801cc77ed 100644
 --- a/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs
 +++ b/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs
-@@ -58,6 +58,13 @@ private void load(OverlayColourProvider colourProvider)
+@@ -58,6 +58,7 @@ private void load(OverlayColourProvider colourProvider)
                      Origin = Anchor.Centre,
                      RelativeSizeAxes = Axes.Both,
                  },
-+                // Patchsu (0012): gimmick sections on the summary timeline (visible only on the gimmicks tab).
-+                new GimmickSectionPart
-+                {
-+                    Anchor = Anchor.Centre,
-+                    Origin = Anchor.Centre,
-+                    RelativeSizeAxes = Axes.Both,
-+                },
++                new GimmickSectionPart { Anchor = Anchor.Centre, Origin = Anchor.Centre, RelativeSizeAxes = Axes.Both },
                  new KiaiPart
                  {
                      Anchor = Anchor.Centre,
 diff --git a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
-index bde98aa3aa..1529a5856e 100644
+index bde98aa3aa..95f84faff2 100644
 --- a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
 +++ b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
-@@ -87,7 +87,8 @@ protected override void TransferBlueprintFor(HitObject hitObject, DrawableHitObj
+@@ -87,7 +87,7 @@ protected override void TransferBlueprintFor(HitObject hitObject, DrawableHitObj
              base.TransferBlueprintFor(hitObject, drawableObject);
  
              var blueprint = (HitObjectSelectionBlueprint)GetBlueprintFor(hitObject);
 -            blueprint.DrawableObject = drawableObject;
-+            if (blueprint != null)
-+                blueprint.DrawableObject = drawableObject;
++            if (blueprint != null) blueprint.DrawableObject = drawableObject;
          }
  
          #region Placement
-@@ -152,7 +153,8 @@ protected override bool OnMouseMove(MouseMoveEvent e)
+@@ -152,7 +152,8 @@ protected override bool OnMouseMove(MouseMoveEvent e)
  
          protected sealed override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
          {
@@ -2195,27 +876,27 @@ index bde98aa3aa..1529a5856e 100644
              if (drawable == null)
                  return null;
 diff --git a/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
-index e8de1eaad9..00fa30c86e 100644
+index e8de1eaad9..724e91137e 100644
 --- a/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
 +++ b/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
-@@ -54,12 +54,12 @@ protected override void LoadComplete()
-             if (Composer != null)
-             {
-                 foreach (var obj in Composer.HitObjects)
--                    AddBlueprintFor(obj.HitObject);
-+                    AddBlueprintFor(Composer.MapPlayfieldToBeatmapObject(obj.HitObject));
+@@ -52,15 +52,7 @@ protected override void LoadComplete()
+             Beatmap.SelectedHitObjects.CollectionChanged += updateSelectionLifetime;
  
-                 usageEventBuffer = new HitObjectUsageEventBuffer(Composer.Playfield);
+             if (Composer != null)
+-            {
+-                foreach (var obj in Composer.HitObjects)
+-                    AddBlueprintFor(obj.HitObject);
+-
+-                usageEventBuffer = new HitObjectUsageEventBuffer(Composer.Playfield);
 -                usageEventBuffer.HitObjectUsageBegan += AddBlueprintFor;
 -                usageEventBuffer.HitObjectUsageFinished += RemoveBlueprintFor;
 -                usageEventBuffer.HitObjectUsageTransferred += TransferBlueprintFor;
-+                usageEventBuffer.HitObjectUsageBegan += h => AddBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h));
-+                usageEventBuffer.HitObjectUsageFinished += h => RemoveBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h));
-+                usageEventBuffer.HitObjectUsageTransferred += (h, d) => TransferBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h), d);
-             }
+-            }
++                bindComposerUsageEvents();
          }
  
-@@ -138,13 +138,13 @@ private void updateSelectionLifetime(object sender, NotifyCollectionChangedEvent
+         protected override void Update()
+@@ -138,13 +130,13 @@ private void updateSelectionLifetime(object sender, NotifyCollectionChangedEvent
              if (e.NewItems != null)
              {
                  foreach (HitObject newSelection in e.NewItems)
@@ -2231,7 +912,7 @@ index e8de1eaad9..00fa30c86e 100644
              }
          }
  
-@@ -152,14 +152,14 @@ protected override void OnBlueprintSelected(SelectionBlueprint<HitObject> bluepr
+@@ -152,14 +144,14 @@ protected override void OnBlueprintSelected(SelectionBlueprint<HitObject> bluepr
          {
              base.OnBlueprintSelected(blueprint);
  
@@ -2249,41 +930,19 @@ index e8de1eaad9..00fa30c86e 100644
  
          protected override void Dispose(bool isDisposing)
 diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
-index 4c6fff9217..bde03f105b 100644
+index 4c6fff9217..0bba84f217 100644
 --- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
 +++ b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
-@@ -41,6 +41,7 @@ internal partial class TimelineBlueprintContainer : EditorBlueprintContainer
-         private SelectionBlueprint<HitObject> placementBlueprint;
- 
-         private bool hitObjectDragged;
-+        private readonly bool gimmickMode;
- 
-         /// <remarks>
-         /// Positional input must be received outside the container's bounds,
-@@ -48,9 +49,11 @@ internal partial class TimelineBlueprintContainer : EditorBlueprintContainer
-         /// </remarks>
-         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => timeline.ReceivePositionalInputAt(screenSpacePos);
- 
--        public TimelineBlueprintContainer(HitObjectComposer composer)
-+        public TimelineBlueprintContainer(HitObjectComposer composer, bool gimmickMode = false)
-             : base(composer)
-         {
-+            this.gimmickMode = gimmickMode;
-+
-             RelativeSizeAxes = Axes.Both;
-             Anchor = Anchor.Centre;
-             Origin = Anchor.Centre;
-@@ -144,7 +147,8 @@ protected override void Update()
+@@ -144,7 +144,7 @@ protected override void Update()
  
              base.Update();
  
 -            updateSamplePointContractedState();
-+            if (!gimmickMode)
-+                updateSamplePointContractedState();
++            if (!gimmickMode) updateSamplePointContractedState();
              updateStacking();
          }
  
-@@ -259,7 +263,7 @@ private void updateStacking()
+@@ -259,7 +259,7 @@ private void updateStacking()
  
          protected override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
          {
@@ -2293,235 +952,47 @@ index 4c6fff9217..bde03f105b 100644
                  OnDragHandled = e => hitObjectDragged = e != null,
              };
 diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
-index 9f02800993..292be7b5cb 100644
+index 9f02800993..a4a17d9e1f 100644
 --- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
 +++ b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
-@@ -51,9 +51,10 @@ public partial class TimelineHitObjectBlueprint : SelectionBlueprint<HitObject>
-         private readonly Border border;
- 
-         private readonly Container colouredComponents;
--        private readonly Container sampleComponents;
-+        private readonly Container? sampleComponents;
-         private readonly OsuSpriteText comboIndexText;
--        private readonly SamplePointPiece samplePointPiece;
-+        private readonly SamplePointPiece? samplePointPiece;
-+        private readonly GimmickPointPiece? gimmickPointPiece;
-         private readonly DifficultyPointPiece? difficultyPointPiece;
- 
-         [Resolved]
-@@ -62,7 +63,7 @@ public partial class TimelineHitObjectBlueprint : SelectionBlueprint<HitObject>
-         [Resolved]
-         private OverlayColourProvider colourProvider { get; set; } = null!;
- 
--        public TimelineHitObjectBlueprint(HitObject item)
-+        public TimelineHitObjectBlueprint(HitObject item, bool gimmickMode = false)
-             : base(item)
-         {
-             Anchor = Anchor.CentreLeft;
-@@ -106,18 +107,34 @@ public TimelineHitObjectBlueprint(HitObject item)
-                         },
-                     }
-                 },
--                samplePointPiece = new SamplePointPiece(Item)
-+            });
-+
-+            if (gimmickMode)
-+            {
-+                AddInternal(gimmickPointPiece = new GimmickPointPiece(Item)
-                 {
-                     Anchor = Anchor.BottomLeft,
-                     Origin = Anchor.TopCentre,
-                     RelativePositionAxes = Axes.X,
--                    AlternativeColor = Item is IHasRepeats
--                },
--                sampleComponents = new Container
-+                });
-+            }
-+            else
-+            {
-+                AddRangeInternal(new Drawable[]
-                 {
--                    RelativeSizeAxes = Axes.Both,
--                },
--            });
-+                    samplePointPiece = new SamplePointPiece(Item)
-+                    {
-+                        Anchor = Anchor.BottomLeft,
-+                        Origin = Anchor.TopCentre,
-+                        RelativePositionAxes = Axes.X,
-+                        AlternativeColor = Item is IHasRepeats
-+                    },
-+                    sampleComponents = new Container
-+                    {
-+                        RelativeSizeAxes = Axes.Both,
-+                    },
-+                });
-+            }
- 
-             if (item is IHasDuration)
-             {
-@@ -245,21 +262,24 @@ private void updateRepeats(IHasRepeats repeats)
+@@ -245,6 +245,7 @@ private void updateRepeats(IHasRepeats repeats)
                  });
              }
  
--            // Add node sample pieces
--            sampleComponents.Clear();
--
--            for (int i = 0; i < repeats.RepeatCount + 2; i++)
-+            if (sampleComponents != null && samplePointPiece != null)
-             {
--                sampleComponents.Add(new NodeSamplePointPiece(Item, i)
-+                // Add node sample pieces
-+                sampleComponents.Clear();
-+
-+                for (int i = 0; i < repeats.RepeatCount + 2; i++)
-                 {
--                    X = (float)i / (repeats.RepeatCount + 1),
--                    RelativePositionAxes = Axes.X,
--                    Anchor = Anchor.BottomLeft,
--                    Origin = Anchor.TopCentre
--                });
--            }
-+                    sampleComponents.Add(new NodeSamplePointPiece(Item, i)
-+                    {
-+                        X = (float)i / (repeats.RepeatCount + 1),
-+                        RelativePositionAxes = Axes.X,
-+                        Anchor = Anchor.BottomLeft,
-+                        Origin = Anchor.TopCentre
-+                    });
-+                }
++            if (gimmickMode) return;
+             // Add node sample pieces
+             sampleComponents.Clear();
  
--            samplePointPiece.X = 1f / (repeats.RepeatCount + 1) / 2;
-+                samplePointPiece.X = 1f / (repeats.RepeatCount + 1) / 2;
-+            }
-         }
- 
-         protected override bool ShouldBeConsideredForInput(Drawable child) => true;
-@@ -282,7 +302,10 @@ protected override bool ComputeIsMaskedAway(RectangleF maskingBounds)
+@@ -282,7 +283,7 @@ protected override bool ComputeIsMaskedAway(RectangleF maskingBounds)
              // If the component is considered masked away, we'll use children to create an extended quad that encapsulates all parts of this blueprint
              // to ensure it doesn't pop in and out of existence abruptly when scrolling the timeline.
              var rect = RectangleF.Union(ScreenSpaceDrawQuad.AABBFloat, circle.ScreenSpaceDrawQuad.AABBFloat);
 -            rect = RectangleF.Union(rect, samplePointPiece.ScreenSpaceDrawQuad.AABBFloat);
-+            if (samplePointPiece != null)
-+                rect = RectangleF.Union(rect, samplePointPiece.ScreenSpaceDrawQuad.AABBFloat);
-+            else if (gimmickPointPiece is { IsPresent: true })
-+                rect = RectangleF.Union(rect, gimmickPointPiece.ScreenSpaceDrawQuad.AABBFloat);
++            rect = unionPointPieceBounds(rect);
  
              if (difficultyPointPiece != null)
                  rect = RectangleF.Union(rect, difficultyPointPiece.ScreenSpaceDrawQuad.AABBFloat);
 diff --git a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs b/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
-index 00690c617e..56e03def0d 100644
+index 00690c617e..fd3de26e75 100644
 --- a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
 +++ b/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
-@@ -39,18 +39,26 @@ public partial class ComposeScreen : EditorScreenWithTimeline, IGameplaySettings
-         private HitObjectComposer composer;
- 
-         public ComposeScreen()
--            : base(EditorScreenMode.Compose)
-+            : this(EditorScreenMode.Compose)
-         {
-         }
- 
--        private Ruleset ruleset;
-+        // Patchsu (0012): allow subclassing by GimmicksScreen.
-+        protected ComposeScreen(EditorScreenMode type)
-+            : base(type)
-+        {
-+        }
-+
-+        protected Ruleset Ruleset { get; private set; }
-+
-+        protected virtual HitObjectComposer CreateHitObjectComposer(Ruleset ruleset) => ruleset?.CreateHitObjectComposer();
- 
-         protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
-         {
+@@ -50,7 +50,7 @@ protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnl
              var dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
  
--            ruleset = parent.Get<IBindable<WorkingBeatmap>>().Value.BeatmapInfo.Ruleset.CreateInstance();
+             ruleset = parent.Get<IBindable<WorkingBeatmap>>().Value.BeatmapInfo.Ruleset.CreateInstance();
 -            composer = ruleset?.CreateHitObjectComposer();
-+            Ruleset = parent.Get<IBindable<WorkingBeatmap>>().Value.BeatmapInfo.Ruleset.CreateInstance();
-+            composer = CreateHitObjectComposer(Ruleset);
++            composer = CreateHitObjectComposer(ruleset);
  
              // make the composer available to the timeline and other components in this screen.
              if (composer != null)
-@@ -61,15 +69,15 @@ protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnl
- 
-         protected override Drawable CreateMainContent()
-         {
--            if (ruleset == null || composer == null)
--                return new ScreenWhiteBox.UnderConstructionMessage(ruleset == null ? "This beatmap" : $"{ruleset.Description}'s composer");
-+            if (Ruleset == null || composer == null)
-+                return new ScreenWhiteBox.UnderConstructionMessage(Ruleset == null ? "This beatmap" : $"{Ruleset.Description}'s composer");
- 
-             return wrapSkinnableContent(composer);
-         }
- 
-         protected override Drawable CreateTimelineContent()
-         {
--            if (ruleset == null || composer == null)
-+            if (Ruleset == null || composer == null)
-                 return base.CreateTimelineContent();
- 
-             TimelineBreakDisplay breakDisplay = new TimelineBreakDisplay
-@@ -80,6 +88,32 @@ protected override Drawable CreateTimelineContent()
-                 Height = 0.75f,
-             };
- 
-+            // Patchsu (0012): gimmick sections only on the gimmicks tab's timeline.
-+            if (Type == EditorScreenMode.Gimmicks)
-+            {
-+                TimelineGimmickSectionDisplay gimmickDisplay = new TimelineGimmickSectionDisplay
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    Anchor = Anchor.CentreLeft,
-+                    Origin = Anchor.CentreLeft,
-+                    Height = 0.75f,
-+                };
-+
-+                return wrapSkinnableContent(new Container
-+                {
-+                    RelativeSizeAxes = Axes.Both,
-+                    Children = new[]
-+                    {
-+                        breakDisplay.CreateProxy(),
-+                        // Draw gimmick sections below hitobjects while handling edge drags above them.
-+                        gimmickDisplay.CreateProxy(),
-+                        new TimelineBlueprintContainer(composer, gimmickMode: true),
-+                        breakDisplay,
-+                        gimmickDisplay
-+                    }
-+                });
-+            }
-+
-             return wrapSkinnableContent(new Container
-             {
-                 RelativeSizeAxes = Axes.Both,
-@@ -96,7 +130,7 @@ protected override Drawable CreateTimelineContent()
- 
-         private Drawable wrapSkinnableContent(Drawable content)
-         {
--            Debug.Assert(ruleset != null);
-+            Debug.Assert(Ruleset != null);
- 
-             return new EditorSkinProvidingContainer(EditorBeatmap).WithChild(content);
-         }
 diff --git a/osu.Game/Screens/Edit/Editor.cs b/osu.Game/Screens/Edit/Editor.cs
-index 353585a538..c45a1f78cb 100644
+index 353585a538..3ec8ce0324 100644
 --- a/osu.Game/Screens/Edit/Editor.cs
 +++ b/osu.Game/Screens/Edit/Editor.cs
-@@ -52,6 +52,7 @@
- using osu.Game.Screens.Edit.Compose.Components.Timeline;
- using osu.Game.Screens.Edit.Design;
- using osu.Game.Screens.Edit.GameplayTest;
-+using osu.Game.Screens.Edit.Gimmicks;
- using osu.Game.Screens.Edit.Setup;
- using osu.Game.Screens.Edit.Submission;
- using osu.Game.Screens.Edit.Timing;
-@@ -797,6 +798,11 @@ public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
+@@ -797,6 +797,10 @@ public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
                      screenSwitcher.SelectItem(EditorScreenMode.Verify);
                      return true;
  
-+                // Patchsu (0012): switch to gimmicks editor screen.
 +                case GlobalAction.EditorGimmicksMode:
 +                    screenSwitcher.SelectItem(EditorScreenMode.Gimmicks);
 +                    return true;
@@ -2529,40 +1000,36 @@ index 353585a538..c45a1f78cb 100644
                  case GlobalAction.EditorTestGameplay:
                      bottomBar.TestGameplayButton.TriggerClick();
                      return true;
-@@ -1178,6 +1184,11 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
+@@ -1178,6 +1182,10 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
                          currentScreen = new VerifyScreen();
                          break;
  
-+                    // Patchsu (0012): map gimmicks editor screen.
 +                    case EditorScreenMode.Gimmicks:
-+                        currentScreen = new GimmicksScreen();
++                        currentScreen = new Gimmicks.GimmicksScreen();
 +                        break;
 +
                      default:
                          throw new InvalidOperationException("Editor menu bar switched to an unsupported mode");
                  }
-@@ -1188,6 +1199,8 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
+@@ -1188,6 +1196,7 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
                      {
                          screenContainer.Add(newScreen);
                          newScreen.Show();
-+                        // Patchsu (0012): re-evaluate sample playback once the async-loaded screen is added.
 +                        updateSampleDisabledState();
                      }
                  });
              }
-@@ -1196,6 +1209,11 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
+@@ -1196,6 +1205,9 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
                  if (Mode.Value != EditorScreenMode.Compose)
                      ComposerFocusMode.Value = false;
  
-+                // Patchsu (0012): briefly disable sample playback when switching screens (including Compose <-> Gimmicks)
-+                // so the incoming playfield catches up and binds sample volumes before playing hitsounds.
 +                if (lastScreen != currentScreen)
 +                    samplePlaybackDisabled.Value = true;
 +
                  updateSampleDisabledState();
                  rebindClipboardBindables();
              }
-@@ -1223,6 +1241,7 @@ private void updateSampleDisabledState()
+@@ -1223,6 +1235,7 @@ private void updateSampleDisabledState()
          {
              bool shouldDisableSamples = clock.SeekingOrStopped.Value
                                          || currentScreen is not ComposeScreen
@@ -2570,285 +1037,81 @@ index 353585a538..c45a1f78cb 100644
                                          || editorBeatmap.UpdateInProgress.Value
                                          || dialogOverlay?.CurrentDialog != null;
  
-diff --git a/osu.Game/Screens/Edit/EditorBeatmap.cs b/osu.Game/Screens/Edit/EditorBeatmap.cs
-index 58f1198fdf..1bc9cb75d7 100644
---- a/osu.Game/Screens/Edit/EditorBeatmap.cs
-+++ b/osu.Game/Screens/Edit/EditorBeatmap.cs
-@@ -14,6 +14,7 @@
- using osu.Game.Beatmaps;
- using osu.Game.Beatmaps.ControlPoints;
- using osu.Game.Beatmaps.Formats;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Beatmaps.Legacy;
- using osu.Game.Beatmaps.Timing;
- using osu.Game.Rulesets.Edit;
-@@ -300,6 +301,25 @@ int[] IBeatmap.Bookmarks
-             set => PlayableBeatmap.Bookmarks = value;
-         }
- 
-+        BeatmapGimmicks IBeatmap.Gimmicks
-+        {
-+            get => PlayableBeatmap.Gimmicks;
-+            set => PlayableBeatmap.Gimmicks = value;
-+        }
-+
-+        /// <summary>
-+        /// Patchsu (0012): invoked after the gimmick sections (<see cref="IBeatmap.Gimmicks"/>) were changed, including by undo / redo.
-+        /// Change them inside a change (BeginChange / EndChange), then call <see cref="NotifyGimmicksChanged"/>.
-+        /// </summary>
-+        public event Action GimmicksChanged;
-+
-+        public void NotifyGimmicksChanged() => GimmicksChanged?.Invoke();
-+
-+        /// <summary>
-+        /// Patchsu (0012): the gimmick section being edited (shared by the timeline and the gimmick toolbox), or null.
-+        /// </summary>
-+        public readonly Bindable<GimmickSection> SelectedGimmickSection = new Bindable<GimmickSection>();
-+
-         public readonly BindableList<double> SliderVelocityPresets;
- 
-         double[] IBeatmap.SliderVelocityPresets
 diff --git a/osu.Game/Screens/Edit/EditorScreenMode.cs b/osu.Game/Screens/Edit/EditorScreenMode.cs
-index f787fee1e0..21bd8f60e8 100644
+index f787fee1e0..60a93dfc9e 100644
 --- a/osu.Game/Screens/Edit/EditorScreenMode.cs
 +++ b/osu.Game/Screens/Edit/EditorScreenMode.cs
-@@ -1,6 +1,7 @@
- ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
- // See the LICENCE file in the repository root for full licence text.
- 
-+using System.ComponentModel;
- using osu.Framework.Localisation;
- using osu.Game.Localisation;
- 
-@@ -22,5 +23,9 @@ public enum EditorScreenMode
+@@ -22,5 +22,8 @@ public enum EditorScreenMode
  
          [LocalisableDescription(typeof(EditorStrings), nameof(EditorStrings.VerifyScreen))]
          Verify,
 +
-+        // Patchsu (0012): map gimmicks editor screen.
-+        [Description("gimmicks")]
++        [System.ComponentModel.Description("gimmicks")]
 +        Gimmicks,
      }
  }
 diff --git a/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs b/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
-index 06f2279ce0..c1566753c2 100644
+index 06f2279ce0..6b944da91a 100644
 --- a/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
 +++ b/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
-@@ -48,9 +48,41 @@ public void Patch(byte[] currentState, byte[] newState)
+@@ -48,6 +48,7 @@ public void Patch(byte[] currentState, byte[] newState)
              processBreaks(() => newBeatmap ??= readBeatmap(newState));
              processBookmarks(() => newBeatmap ??= readBeatmap(newState));
              processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
-+            processGimmicks(currentState, newState, () => newBeatmap ??= readBeatmap(newState));
++            Beatmaps.Gimmicks.BeatmapGimmicks.PatchEditorBeatmap(editorBeatmap, currentState, newState, readString, () => newBeatmap ??= readBeatmap(newState));
              editorBeatmap.EndChange();
          }
  
-+        // Patchsu (0012): gimmick sections are written last, so a change shows as a different tail of the file.
-+        private void processGimmicks(byte[] currentState, byte[] newState, Func<IBeatmap> getNewBeatmap)
-+        {
-+            if (gimmicksTail(currentState) == gimmicksTail(newState))
-+                return;
-+
-+            var newBeatmap = getNewBeatmap();
-+            ((IBeatmap)editorBeatmap).Gimmicks = newBeatmap.Gimmicks;
-+
-+            int count = Math.Min(editorBeatmap.HitObjects.Count, newBeatmap.HitObjects.Count);
-+            for (int i = 0; i < count; i++)
-+            {
-+                var oldObj = editorBeatmap.HitObjects[i];
-+                var newGimmick = newBeatmap.HitObjects[i].Gimmick?.Clone();
-+                if (oldObj.Gimmick != null || newGimmick != null)
-+                {
-+                    oldObj.Gimmick = newGimmick;
-+                    editorBeatmap.Update(oldObj);
-+                }
-+            }
-+
-+            editorBeatmap.NotifyGimmicksChanged();
-+
-+            string gimmicksTail(byte[] state)
-+            {
-+                string text = readString(state);
-+                int index = text.IndexOf("[Gimmicks]", StringComparison.Ordinal);
-+                return index < 0 ? string.Empty : text[index..];
-+            }
-+        }
-+
-         private void processTimingPoints(Func<IBeatmap> getNewBeatmap)
-         {
-             ControlPointInfo newControlPoints = EditorBeatmap.ConvertControlPoints(getNewBeatmap().ControlPointInfo);
-diff --git a/osu.Game/Screens/Play/HUD/ModDisplay.cs b/osu.Game/Screens/Play/HUD/ModDisplay.cs
-index 986bc525cc..f70e983288 100644
---- a/osu.Game/Screens/Play/HUD/ModDisplay.cs
-+++ b/osu.Game/Screens/Play/HUD/ModDisplay.cs
-@@ -148,6 +148,23 @@ protected override void OnHoverLost(HoverLostEvent e)
-             contract();
-             base.OnHoverLost(e);
-         }
-+
-+        /// <summary>
-+        /// Patchsu (0012): pulses icons for mods that are about to activate or deactivate in an upcoming gimmick section.
-+        /// Pass null to restore all icons to full opacity.
-+        /// </summary>
-+        internal void SetTransitioningMods(IReadOnlySet<Mod>? transitioningMods)
-+        {
-+            foreach (var icon in iconsContainer)
-+            {
-+                icon.ClearTransforms(targetMember: nameof(Alpha));
-+
-+                if (transitioningMods != null && icon.Mod is Mod mod && transitioningMods.Contains(mod))
-+                    icon.FadeTo(0.45f).Then().FadeTo(0.95f, 450, Easing.InOutSine).Then().FadeTo(0.45f, 450, Easing.InOutSine).Loop();
-+                else
-+                    icon.FadeTo(1, 150, Easing.OutQuint);
-+            }
-+        }
-     }
- 
-     public enum ExpansionMode
 diff --git a/osu.Game/Screens/Play/HUDOverlay.cs b/osu.Game/Screens/Play/HUDOverlay.cs
-index 7da996c208..ff991a079a 100644
+index 7da996c208..8cf4b54fb2 100644
 --- a/osu.Game/Screens/Play/HUDOverlay.cs
 +++ b/osu.Game/Screens/Play/HUDOverlay.cs
-@@ -13,6 +13,7 @@
- using osu.Framework.Graphics.Primitives;
- using osu.Framework.Input.Bindings;
- using osu.Framework.Input.Events;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Configuration;
- using osu.Game.Input;
- using osu.Game.Input.Bindings;
-@@ -52,6 +53,12 @@ protected override bool ShouldBeConsideredForInput(Drawable child)
-         public readonly ModDisplay ModDisplay;
-         public readonly HoldForMenuButton HoldToQuit;
- 
-+        /// <summary>
-+        /// Patchsu (0012): top-left active gimmick indicator and mod-change display driver, or null if the beatmap has no gimmicks.
-+        /// </summary>
-+        [CanBeNull]
-+        public readonly GameplayGimmickDisplay GimmickDisplay;
-+
-         [Cached]
-         private readonly ClicksPerSecondController clicksPerSecondController;
- 
-@@ -68,6 +75,8 @@ protected override bool ShouldBeConsideredForInput(Drawable child)
- 
-         private readonly IReadOnlyList<Mod> mods;
-         private readonly PlayerConfiguration configuration;
-+        [CanBeNull]
-+        private readonly GimmickGameplayTimeline gimmickTimeline;
- 
-         /// <summary>
-         /// Whether the elements that can optionally be hidden should be visible.
-@@ -107,11 +116,12 @@ protected override bool ShouldBeConsideredForInput(Drawable child)
-         /// </summary>
-         internal readonly Drawable PlayfieldSkinLayer;
- 
--        public HUDOverlay([CanBeNull] DrawableRuleset drawableRuleset, IReadOnlyList<Mod> mods, PlayerConfiguration configuration)
-+        public HUDOverlay([CanBeNull] DrawableRuleset drawableRuleset, IReadOnlyList<Mod> mods, PlayerConfiguration configuration, [CanBeNull] GimmickGameplayTimeline gimmickTimeline = null)
-         {
-             this.drawableRuleset = drawableRuleset;
-             this.mods = mods;
-             this.configuration = configuration;
-+            this.gimmickTimeline = gimmickTimeline;
- 
-             RelativeSizeAxes = Axes.Both;
- 
-@@ -181,6 +191,19 @@ public HUDOverlay([CanBeNull] DrawableRuleset drawableRuleset, IReadOnlyList<Mod
-                 hideTargets.Add(rulesetComponents);
- 
-             hideTargets.Add(TopLeftElements);
-+
-+            if (gimmickTimeline != null)
-+            {
-+                GimmickDisplay = new GameplayGimmickDisplay(gimmickTimeline, ModDisplay, replayLoaded)
-+                {
-+                    Anchor = Anchor.TopLeft,
-+                    Origin = Anchor.TopLeft,
-+                    Margin = new MarginPadding { Left = 14, Top = 10 },
-+                };
-+
-+                Add(GimmickDisplay);
-+                hideTargets.Add(GimmickDisplay);
-+            }
-         }
- 
-         [BackgroundDependencyLoader(true)]
-@@ -227,20 +250,25 @@ protected override void LoadComplete()
+@@ -227,18 +227,20 @@ protected override void LoadComplete()
              {
                  if (e.NewValue)
                  {
 -                    ModDisplay.FadeIn(1000, FADE_EASING);
-+                    if (gimmickTimeline?.HasModChanges != true)
-+                        ModDisplay.FadeIn(1000, FADE_EASING);
++                    if (!hasGimmickModChanges) ModDisplay.FadeIn(1000, FADE_EASING);
                      InputCountController.Margin = new MarginPadding(10) { Bottom = 30 };
                  }
                  else
                  {
 -                    ModDisplay.Delay(2000).FadeOut(200);
-+                    if (gimmickTimeline?.HasModChanges != true)
-+                        ModDisplay.Delay(2000).FadeOut(200);
++                    if (!hasGimmickModChanges) ModDisplay.Delay(2000).FadeOut(200);
                      InputCountController.Margin = new MarginPadding(10);
                  }
  
                  updateVisibility();
              }, true);
  
--            ModDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
--            Scheduler.AddDelayed(() => ModDisplay.ExpansionMode = ExpansionMode.ExpandOnHover, 1200);
-+            if (gimmickTimeline?.HasModChanges != true)
-+            {
-+                ModDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
-+                Scheduler.AddDelayed(() => ModDisplay.ExpansionMode = ExpansionMode.ExpandOnHover, 1200);
-+            }
++            if (hasGimmickModChanges) return;
++
+             ModDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
+             Scheduler.AddDelayed(() => ModDisplay.ExpansionMode = ExpansionMode.ExpandOnHover, 1200);
          }
- 
-         protected override void Update()
-@@ -258,6 +286,7 @@ protected override void Update()
-             }
- 
-             float? lowestTopScreenSpaceLeft = null;
-+            float? lowestTopScreenSpaceLeftNoLeaderboard = null;
-             float? lowestTopScreenSpaceRight = null;
- 
-             Vector2? highestBottomScreenSpace = null;
-@@ -277,6 +306,14 @@ protected override void Update()
+@@ -277,6 +279,8 @@ protected override void Update()
              else
                  TopLeftElements.Y = 0;
  
-+            if (GimmickDisplay != null)
-+            {
-+                if (lowestTopScreenSpaceLeftNoLeaderboard.HasValue && DrawHeight - GimmickDisplay.DrawHeight > 0)
-+                    GimmickDisplay.Y = Math.Clamp(ToLocalSpace(new Vector2(0, lowestTopScreenSpaceLeftNoLeaderboard.Value)).Y, 0, DrawHeight - GimmickDisplay.DrawHeight);
-+                else
-+                    GimmickDisplay.Y = 0;
-+            }
++            updateGimmickDisplayPosition();
 +
              if (highestBottomScreenSpace.HasValue && DrawHeight - BottomRightElements.DrawHeight > 0)
                  BottomRightElements.Y = -Math.Clamp(DrawHeight - ToLocalSpace(highestBottomScreenSpace.Value).Y, 0, DrawHeight - BottomRightElements.DrawHeight);
              else
-@@ -318,6 +355,10 @@ void processDrawable(ISerialisableDrawable element)
+@@ -318,6 +322,8 @@ void processDrawable(ISerialisableDrawable element)
                      {
                          if (lowestTopScreenSpaceLeft == null || bottom > lowestTopScreenSpaceLeft.Value)
                              lowestTopScreenSpaceLeft = bottom;
 +
-+                        if (element is not DrawableGameplayLeaderboard
-+                            && (lowestTopScreenSpaceLeftNoLeaderboard == null || bottom > lowestTopScreenSpaceLeftNoLeaderboard.Value))
-+                            lowestTopScreenSpaceLeftNoLeaderboard = bottom;
++                        trackLowestTopLeftForGimmicks(element, bottom);
                      }
                  }
                  // and align bottom-right components with the top-edge of the highest bottom-anchored hud element.
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index accf69e1ef..6810e54ae4 100644
+index accf69e1ef..e9c50e80a1 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -20,6 +20,7 @@
- using osu.Framework.Threading;
- using osu.Game.Audio;
- using osu.Game.Beatmaps;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Configuration;
- using osu.Game.Database;
- using osu.Game.Extensions;
-@@ -283,7 +284,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -283,7 +283,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              if (game != null)
                  gameActive.BindTo(game.IsActive);
  
@@ -2857,7 +1120,7 @@ index accf69e1ef..6810e54ae4 100644
              dependencies.CacheAs(DrawableRuleset);
  
              if (DrawableRuleset is IDrawableScrollingRuleset scrollingRuleset)
-@@ -452,13 +453,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -452,13 +452,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              // this is required for mods that apply transforms to these processors.
              ScoreProcessor.OnLoadComplete += _ =>
              {
@@ -2873,7 +1136,7 @@ index accf69e1ef..6810e54ae4 100644
                      mod.ApplyToHealthProcessor(HealthProcessor);
              };
  
-@@ -514,7 +515,7 @@ private Drawable createOverlayComponents()
+@@ -514,7 +514,7 @@ private Drawable createOverlayComponents()
                  Children = new[]
                  {
                      DimmableStoryboard.OverlayLayerContainer.CreateProxy(),
@@ -2882,45 +1145,20 @@ index accf69e1ef..6810e54ae4 100644
                      {
                          HoldToQuit =
                          {
-@@ -614,6 +615,13 @@ private void updatePauseOnFocusLostState()
-             }
-         }
- 
-+        /// <summary>
-+        /// Patchsu (0012): the selected mods plus the mods the beatmap's gimmick sections force (see <see cref="Ruleset.ApplyGimmickMods"/>).
-+        /// Only for building the playable beatmap and drawable ruleset; scores keep the selected mods.
-+        /// </summary>
-+        private Mod[] gimmickMods;
-+        private GimmickGameplayTimeline gimmickTimeline;
-+
-         private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cancellationToken)
-         {
-             IBeatmap playable;
-@@ -631,7 +639,9 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
+@@ -631,7 +631,7 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
  
                  try
                  {
 -                    playable = Beatmap.Value.GetPlayableBeatmap(ruleset.RulesetInfo, gameplayMods, cancellationToken);
-+                    gimmickMods = ruleset.ApplyGimmickMods(Beatmap.Value.Beatmap, gameplayMods);
-+                    playable = Beatmap.Value.GetPlayableBeatmap(ruleset.RulesetInfo, gimmickMods, cancellationToken);
-+                    gimmickTimeline = ruleset.CreateGimmickTimeline(Beatmap.Value.Beatmap, playable, gameplayMods);
++                    playable = loadPlayableBeatmapWithGimmicks(gameplayMods, cancellationToken);
                  }
                  catch (BeatmapInvalidForRulesetException)
                  {
-@@ -1201,6 +1211,16 @@ public override void OnEntering(ScreenTransitionEvent e)
+@@ -1200,6 +1200,7 @@ public override void OnEntering(ScreenTransitionEvent e)
+ 
              HUDOverlay.IsPlaying.BindTo(localUserPlaying);
              ShowingOverlayComponents.BindTo(HUDOverlay.ShowHud);
++            applyGimmickTrackAdjustments();
  
-+            // Patchsu (0012): apply gimmick-only track adjustments (e.g. per-section speed mods) without duplicating selected mods.
-+            if (gimmickMods != null)
-+            {
-+                foreach (var mod in gimmickMods)
-+                {
-+                    if (mod is IApplicableToTrack trackMod && !GameplayState.Mods.Contains(mod))
-+                        trackMod.ApplyToTrack(GameplayClockContainer.AdjustmentsFromMods);
-+                }
-+            }
-+
              DimmableStoryboard.IsBreakTime.BindTo(breakTracker.IsBreakTime);
  
-             storyboardReplacesBackground.Value = GameplayState.Storyboard.ReplacesBackground && GameplayState.Storyboard.HasDrawable;

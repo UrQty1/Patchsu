@@ -76,10 +76,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
             refreshing = true;
 
             var difficulty = editorBeatmap.Difficulty;
-            csBox.PlaceholderText = formatNumber(difficulty.CircleSize, string.Empty);
-            arBox.PlaceholderText = formatNumber(difficulty.ApproachRate, string.Empty);
-            odBox.PlaceholderText = formatNumber(difficulty.OverallDifficulty, string.Empty);
-            hpLossBox.PlaceholderText = "unchanged";
+            csBox.SetPlaceholderText(formatNumber(difficulty.CircleSize, string.Empty));
+            arBox.SetPlaceholderText(formatNumber(difficulty.ApproachRate, string.Empty));
+            odBox.SetPlaceholderText(formatNumber(difficulty.OverallDifficulty, string.Empty));
+            hpLossBox.SetPlaceholderText("unchanged");
 
             decoyCheck.Current.Disabled = false;
 
@@ -170,7 +170,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 if (mixed)
                 {
                     box.Current.Value = string.Empty;
-                    box.PlaceholderText = "mixed";
+                    box.SetPlaceholderText("mixed");
                 }
                 else
                 {

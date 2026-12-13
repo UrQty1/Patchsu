@@ -7,7 +7,14 @@ using System.Linq;
 using osu.Framework.Bindables;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
+using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
+using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Osu.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Skinning.Default;
 using osu.Game.Utils;
 
 namespace osu.Game.Rulesets.Osu.Mods
@@ -1058,6 +1065,47 @@ namespace osu.Game.Rulesets.Osu.Mods
                     return mod;
                 }
             }
+        }
+
+        public static List<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Func<double, double> rateAt)
+        {
+            var hitObjects = beatmap.HitObjects;
+            var objects = new List<DifficultyHitObject>(hitObjects.Count);
+            HitObject? previous = null;
+            double? cumulativeStartTime = null;
+
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                var current = hitObjects[i];
+                if (current is OsuHitObject { IsDecoy: true })
+                    continue;
+
+                if (previous != null)
+                {
+                    double objRate = rateAt(current.StartTime);
+                    cumulativeStartTime = cumulativeStartTime.HasValue
+                        ? cumulativeStartTime.Value + (current.StartTime - previous.StartTime) / objRate
+                        : previous.StartTime / rateAt(previous.StartTime) + (current.StartTime - previous.StartTime) / objRate;
+
+                    objects.Add(new OsuDifficultyHitObject(current, previous, objRate, objects, objects.Count, cumulativeStartTime));
+                }
+
+                previous = current;
+            }
+
+            return objects;
+        }
+
+        public static void BindTraceableSliderRestore(DrawableHitObject dho, Func<DrawableHitObject, bool> isActive)
+        {
+            if (dho is not DrawableSlider slider)
+                return;
+
+            slider.ApplyCustomUpdateState += (_, _) =>
+            {
+                if (!isActive(slider))
+                    (slider.Body.Drawable as PlaySliderBody)?.RestoreDefaultColours();
+            };
         }
 
         private readonly record struct SpeedStateKey(

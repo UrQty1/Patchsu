@@ -742,17 +742,17 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (part != GimmickSettingsPart.Difficulty)
                 return;
 
-            csBox.PlaceholderText = formatNumber(difficulty.CircleSize, string.Empty);
-            arBox.PlaceholderText = formatNumber(difficulty.ApproachRate, string.Empty);
-            odBox.PlaceholderText = formatNumber(difficulty.OverallDifficulty, string.Empty);
-            hpDrainBox.PlaceholderText = formatNumber(difficulty.DrainRate, string.Empty);
-            tickRateBox.PlaceholderText = formatNumber((float)difficulty.SliderTickRate, string.Empty);
+            csBox.SetPlaceholderText(formatNumber(difficulty.CircleSize, string.Empty));
+            arBox.SetPlaceholderText(formatNumber(difficulty.ApproachRate, string.Empty));
+            odBox.SetPlaceholderText(formatNumber(difficulty.OverallDifficulty, string.Empty));
+            hpDrainBox.SetPlaceholderText(formatNumber(difficulty.DrainRate, string.Empty));
+            tickRateBox.SetPlaceholderText(formatNumber((float)difficulty.SliderTickRate, string.Empty));
         }
 
         private void updateMissPlaceholder(GimmickSection? section)
         {
             float drainRate = section != null && !float.IsNaN(section.DrainRate) ? section.DrainRate : editorBeatmap.Difficulty.DrainRate;
-            missBox.PlaceholderText = defaultText(IBeatmapDifficultyInfo.DifficultyRange(drainRate, -0.03, -0.125, -0.2));
+            missBox.SetPlaceholderText(defaultText(IBeatmapDifficultyInfo.DifficultyRange(drainRate, -0.03, -0.125, -0.2)));
         }
 
         private static string defaultText(double hpChange) => $"{formatNumber((float)(hpChange * 100), "%", true)} (default)";

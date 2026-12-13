@@ -13,6 +13,7 @@ using osu.Game.Overlays;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Screens.Edit.Compose;
+using osu.Game.Screens.Edit.Compose.Components.Timeline;
 using osuTK;
 
 namespace osu.Game.Screens.Edit.Gimmicks
@@ -131,6 +132,42 @@ namespace osu.Game.Screens.Edit.Gimmicks
             }
 
             return base.CreateMainContent();
+        }
+
+        protected override Drawable CreateTimelineContent()
+        {
+            if (Ruleset == null || Composer == null)
+                return base.CreateTimelineContent();
+
+            var breakDisplay = new TimelineBreakDisplay
+            {
+                RelativeSizeAxes = Axes.Both,
+                Anchor = Anchor.CentreLeft,
+                Origin = Anchor.CentreLeft,
+                Height = 0.75f,
+            };
+
+            var gimmickDisplay = new TimelineGimmickSectionDisplay
+            {
+                RelativeSizeAxes = Axes.Both,
+                Anchor = Anchor.CentreLeft,
+                Origin = Anchor.CentreLeft,
+                Height = 0.75f,
+            };
+
+            return WrapSkinnableContent(new Container
+            {
+                RelativeSizeAxes = Axes.Both,
+                Children = new Drawable[]
+                {
+                    breakDisplay.CreateProxy(),
+                    // Draw gimmick sections below hitobjects while handling edge drags above them.
+                    gimmickDisplay.CreateProxy(),
+                    new TimelineBlueprintContainer(Composer, gimmickMode: true),
+                    breakDisplay,
+                    gimmickDisplay,
+                }
+            });
         }
 
         protected override void PopOut()

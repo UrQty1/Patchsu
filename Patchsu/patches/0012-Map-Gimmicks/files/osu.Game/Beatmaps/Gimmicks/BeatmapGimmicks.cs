@@ -3,6 +3,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Screens.Edit;
 using osu.Game.Utils;
 
 namespace osu.Game.Beatmaps.Gimmicks
@@ -112,5 +116,83 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public static double Probe(double start, double end)
             => start == double.MinValue ? end - 1 : end == double.MaxValue ? start + 1 : (start + end) / 2;
+
+        public static bool IsVisibilityActive(Func<double, bool>? activeAt, DrawableHitObject drawable)
+        {
+            if (activeAt == null)
+                return true;
+
+            while (drawable.ParentHitObject != null)
+                drawable = drawable.ParentHitObject;
+
+            return activeAt(drawable.HitObject.StartTime);
+        }
+
+        public static void ParseLegacyLine(Beatmap beatmap, string line)
+        {
+            if (HitObjectGimmick.TryParse(line, out int objIndex, out var objGimmick))
+            {
+                if (objIndex < beatmap.HitObjects.Count)
+                    beatmap.HitObjects[objIndex].Gimmick = objGimmick;
+            }
+            else if (GimmickSection.Parse(line) is GimmickSection gimmickSection)
+                (beatmap.Gimmicks ??= new BeatmapGimmicks()).Add(gimmickSection);
+        }
+
+        public static void EncodeLegacy(IBeatmap beatmap, TextWriter writer)
+        {
+            bool hasObjectGimmicks = beatmap.HitObjects.Any(h => h.Gimmick is { IsEmpty: false });
+
+            if (beatmap.Gimmicks is not { Sections.Count: > 0 } && !hasObjectGimmicks)
+                return;
+
+            writer.WriteLine();
+            writer.WriteLine("[Gimmicks]");
+
+            if (beatmap.Gimmicks != null)
+            {
+                foreach (var section in beatmap.Gimmicks.Sections)
+                    writer.WriteLine(section.ToLegacyString());
+            }
+
+            if (hasObjectGimmicks)
+            {
+                for (int i = 0; i < beatmap.HitObjects.Count; i++)
+                {
+                    if (beatmap.HitObjects[i].Gimmick is { IsEmpty: false } objGimmick)
+                        writer.WriteLine(objGimmick.ToLegacyString(i));
+                }
+            }
+        }
+
+        public static void PatchEditorBeatmap(EditorBeatmap editorBeatmap, byte[] currentState, byte[] newState, Func<byte[], string> readString, Func<IBeatmap> getNewBeatmap)
+        {
+            if (gimmicksTail(currentState) == gimmicksTail(newState))
+                return;
+
+            var newBeatmap = getNewBeatmap();
+            ((IBeatmap)editorBeatmap).Gimmicks = newBeatmap.Gimmicks;
+
+            int count = Math.Min(editorBeatmap.HitObjects.Count, newBeatmap.HitObjects.Count);
+            for (int i = 0; i < count; i++)
+            {
+                var oldObj = editorBeatmap.HitObjects[i];
+                var newGimmick = newBeatmap.HitObjects[i].Gimmick?.Clone();
+                if (oldObj.Gimmick != null || newGimmick != null)
+                {
+                    oldObj.Gimmick = newGimmick;
+                    editorBeatmap.Update(oldObj);
+                }
+            }
+
+            editorBeatmap.NotifyGimmicksChanged();
+
+            string gimmicksTail(byte[] state)
+            {
+                string text = readString(state);
+                int index = text.IndexOf("[Gimmicks]", StringComparison.Ordinal);
+                return index < 0 ? string.Empty : text[index..];
+            }
+        }
     }
 }
