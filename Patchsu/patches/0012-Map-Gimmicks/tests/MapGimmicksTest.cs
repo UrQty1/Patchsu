@@ -88,6 +88,7 @@ namespace osu.Game.Rulesets.Osu.Tests
                 Id = 3, StartTime = 1000, EndTime = 2500.5, Name = GimmickSection.SanitiseName("a|b // c"),
                 ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true, ForceOneEye = true, ForceClickControl = true, ForceMetronome = true, ForceHitSounder = true,
                 RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true, MetronomeTempoScale = 8, HitSounderBank = "Drum", HitSounderUseNoteSamples = false,
+                SpeedMod = GimmickSpeedMod.DoubleTime, SpeedRate = 1.25f, SpeedInitialRate = 0.8f, SpeedFinalRate = 1.6f, SpeedAdjustPitch = true, MultiplySpeed = true,
                 CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, DrainRate = 8.5f, SliderTickRate = 2, Gradual = true, GradualAt = GradualTarget.Percent(50),
                 HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
                 HPSliders = new SliderRouting { Hits = HitResult.Great },
@@ -115,7 +116,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(empty.ToLegacyString(), Is.EqualTo("0,0,-1,"));
             Assert.That(empty.EnableHP, Is.False);
             Assert.That(empty.HasHealthRules, Is.False);
-            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(46));
+            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(52));
             Assert.That(section.ToLegacyString(), Does.Contain("HPDrain=8.5"));
             Assert.That(section.ToLegacyString(), Does.Contain("GradualAt=50%"));
 
@@ -543,6 +544,61 @@ namespace osu.Game.Rulesets.Osu.Tests
 
         private static bool hitSounderUseNotesOf(Mod mod)
             => ((osu.Framework.Bindables.BindableBool)mod.GetType().GetProperty("UseNoteSamples")!.GetValue(mod)!).Value;
+
+        [Test]
+        public void TestSectionSpeedModsAndInvertAndMultiply()
+        {
+            var beatmap = beatmapWith(
+                new GimmickSection { StartTime = 1000, EndTime = 2000, SpeedMod = GimmickSpeedMod.DoubleTime },
+                new GimmickSection { StartTime = 2500, EndTime = 3500, SpeedMod = GimmickSpeedMod.HalfTime, SpeedRate = 0.6f, SpeedAdjustPitch = true },
+                new GimmickSection { StartTime = 4000, EndTime = 5000, SpeedMod = GimmickSpeedMod.Nightcore, SpeedRate = 1.8f },
+                new GimmickSection { StartTime = 5500, EndTime = 6500, SpeedMod = GimmickSpeedMod.WindUp, SpeedInitialRate = 1.0f, SpeedFinalRate = 1.5f });
+
+            var speed = OsuGimmickMods.Apply(beatmap, Array.Empty<Mod>()).OfType<OsuModSectionSpeed>().Single();
+            speed.ApplyToBeatmap(beatmap);
+
+            // Outside sections -> 1.0x.
+            Assert.That(speed.EvaluateAt(500), Is.EqualTo((1.0, 1.0, false)));
+            // DT default -> tempo 1.5, freq 1.0.
+            Assert.That(speed.EvaluateAt(1500), Is.EqualTo((1.0, 1.5, false)));
+            // HT custom 0.6 with AdjustPitch -> freq 0.6, tempo 1.0.
+            var htState = speed.EvaluateAt(3000);
+            Assert.That(htState.Frequency, Is.EqualTo(0.6).Within(1e-4));
+            Assert.That(htState.Tempo, Is.EqualTo(1.0).Within(1e-4));
+            // NC 1.8 -> constant freq 1.5, tempo 1.2, drum beat active.
+            var ncState = speed.EvaluateAt(4500);
+            Assert.That(ncState.Frequency, Is.EqualTo(1.5).Within(1e-4));
+            Assert.That(ncState.Tempo, Is.EqualTo(1.2).Within(1e-4));
+            Assert.That(ncState.NightcoreBeatActive, Is.True);
+            // WU 1.0 -> 1.5 across 5500..6500: midpoint is 1.25 with pitch adjusted by default.
+            var wuMid = speed.EvaluateAt(6000);
+            Assert.That(wuMid.Frequency, Is.EqualTo(1.25).Within(1e-3));
+            Assert.That(wuMid.Tempo, Is.EqualTo(1.0).Within(1e-3));
+
+            // Override (default) vs Multiply with selected DT 1.5x.
+            var dt = new OsuModDoubleTime();
+            var overrideMap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, SpeedMod = GimmickSpeedMod.HalfTime });
+            var overrideSpeed = OsuGimmickMods.Apply(overrideMap, new Mod[] { dt }).OfType<OsuModSectionSpeed>().Single();
+            Assert.That(overrideSpeed.EffectiveRateAt(500), Is.EqualTo(1.5).Within(1e-4));
+            Assert.That(overrideSpeed.EffectiveRateAt(1500), Is.EqualTo(0.75).Within(1e-4));
+
+            overrideMap.Gimmicks!.Sections[0].MultiplySpeed = true;
+            var mulSpeed = OsuGimmickMods.Apply(overrideMap, new Mod[] { dt }).OfType<OsuModSectionSpeed>().Single();
+            Assert.That(mulSpeed.EffectiveRateAt(1500), Is.EqualTo(1.125).Within(1e-4));
+
+            // Invert removes selected DT (and DT+Invert also removes selected NC + mutes NC drums).
+            var invertDt = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, SpeedMod = GimmickSpeedMod.DoubleTime, RemoveSelectedMods = true });
+            var invDtSpeed = OsuGimmickMods.Apply(invertDt, new Mod[] { new OsuModDoubleTime() }).OfType<OsuModSectionSpeed>().Single();
+            Assert.That(invDtSpeed.EffectiveRateAt(500), Is.EqualTo(1.5).Within(1e-4));
+            Assert.That(invDtSpeed.EffectiveRateAt(1500), Is.EqualTo(1.0).Within(1e-4));
+
+            var invNcSpeed = OsuGimmickMods.Apply(invertDt, new Mod[] { new OsuModNightcore() }).OfType<OsuModSectionSpeed>().Single();
+            Assert.That(invNcSpeed.EvaluateAt(500), Is.EqualTo((1.5, 1.0, true)));
+            Assert.That(invNcSpeed.EvaluateAt(1500), Is.EqualTo((1.0, 1.0, false)));
+
+            // Adaptive Speed blocks forcing speed mods.
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new ModAdaptiveSpeed() }).OfType<OsuModSectionSpeed>(), Is.Empty);
+        }
 
         private static (double, double)[]? activePeriodsOf(Mod mod)
             => (mod.GetType().GetProperty("ActivePeriods")?.GetValue(mod) as System.Collections.Generic.IReadOnlyList<Period>)?.Select(p => (p.Start, p.End)).ToArray();

@@ -45,6 +45,36 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool ForceHitSounder { get; set; }
 
         /// <summary>
+        /// Optional speed mod forced (or inverted) by this section: DT, NC, HT, DC, WU, or WD.
+        /// </summary>
+        public GimmickSpeedMod SpeedMod { get; set; }
+
+        /// <summary>
+        /// Custom speed rate for DT/NC/HT/DC sections, or NaN for the mod's default (1.5x / 0.75x).
+        /// </summary>
+        public float SpeedRate { get; set; } = float.NaN;
+
+        /// <summary>
+        /// Custom initial speed rate for Wind Up / Wind Down sections, or NaN for the mod's default (1.0x).
+        /// </summary>
+        public float SpeedInitialRate { get; set; } = float.NaN;
+
+        /// <summary>
+        /// Custom final speed rate for Wind Up / Wind Down sections, or NaN for the mod's default (1.5x / 0.75x).
+        /// </summary>
+        public float SpeedFinalRate { get; set; } = float.NaN;
+
+        /// <summary>
+        /// Custom AdjustPitch override for DT/HT/WU/WD sections, or null for the mod's default.
+        /// </summary>
+        public bool? SpeedAdjustPitch { get; set; }
+
+        /// <summary>
+        /// When true, multiplies this section's speed on top of the player's selected speed mod instead of overriding it.
+        /// </summary>
+        public bool MultiplySpeed { get; set; }
+
+        /// <summary>
         /// Players who already selected a mod this section forces get it removed here instead.
         /// </summary>
         public bool RemoveSelectedMods { get; set; }
@@ -152,7 +182,23 @@ namespace osu.Game.Beatmaps.Gimmicks
             return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
         }
 
-        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder;
+        /// <summary>
+        /// The time a speed ramp (<see cref="GimmickSpeedMod.WindUp"/>, <see cref="GimmickSpeedMod.WindDown"/>, or <see cref="Gradual"/> speed) reaches its final value.
+        /// </summary>
+        public double SpeedRampEndTime(double mapEnd)
+        {
+            double end = EndTime < 0 ? mapEnd : EndTime;
+            if (end <= StartTime || GradualAt.Value is not float value)
+                return end;
+
+            if (GradualAt.IsDuration)
+                return Math.Clamp(StartTime + value, StartTime, end);
+
+            float pct = Math.Clamp(value, 1, 100);
+            return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
+        }
+
+        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || SpeedMod != GimmickSpeedMod.None;
 
         public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
 
@@ -251,6 +297,17 @@ namespace osu.Game.Beatmaps.Gimmicks
             flag("HS", s => s.ForceHitSounder, (s, v) => s.ForceHitSounder = v),
             ("HSBank", s => string.IsNullOrEmpty(s.HitSounderBank) || s.HitSounderBank == "Auto" ? null : s.HitSounderBank, (s, v) => s.HitSounderBank = parseHitSounderBank(v)),
             ("HSNoteSamples", s => s.HitSounderUseNoteSamples == false ? "0" : null, (s, v) => s.HitSounderUseNoteSamples = v == "0" ? false : v == "1" ? true : null),
+            flag("DT", s => s.SpeedMod == GimmickSpeedMod.DoubleTime, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.DoubleTime; }),
+            flag("NC", s => s.SpeedMod == GimmickSpeedMod.Nightcore, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.Nightcore; }),
+            flag("HT", s => s.SpeedMod == GimmickSpeedMod.HalfTime, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.HalfTime; }),
+            flag("DC", s => s.SpeedMod == GimmickSpeedMod.Daycore, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.Daycore; }),
+            flag("WU", s => s.SpeedMod == GimmickSpeedMod.WindUp, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.WindUp; }),
+            flag("WD", s => s.SpeedMod == GimmickSpeedMod.WindDown, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.WindDown; }),
+            number("SpeedRate", s => s.SpeedRate, (s, v) => s.SpeedRate = v),
+            number("SpeedStart", s => s.SpeedInitialRate, (s, v) => s.SpeedInitialRate = v),
+            number("SpeedEnd", s => s.SpeedFinalRate, (s, v) => s.SpeedFinalRate = v),
+            ("SpeedPitch", s => s.SpeedAdjustPitch is bool p ? (p ? "1" : "0") : null, (s, v) => s.SpeedAdjustPitch = v == "1" ? true : v == "0" ? false : null),
+            flag("SpeedMul", s => s.MultiplySpeed, (s, v) => s.MultiplySpeed = v),
             flag("Invert", s => s.RemoveSelectedMods, (s, v) => s.RemoveSelectedMods = v),
             number("FLSize", s => s.FlashlightSize, (s, v) => s.FlashlightSize = v),
             flag("FLFadeIn", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v),
@@ -306,6 +363,17 @@ namespace osu.Game.Beatmaps.Gimmicks
             => text is "Normal" or "Soft" or "Drum" ? text : null;
 
         #endregion
+    }
+
+    public enum GimmickSpeedMod
+    {
+        None,
+        DoubleTime,
+        Nightcore,
+        HalfTime,
+        Daycore,
+        WindUp,
+        WindDown,
     }
 
     /// <summary>

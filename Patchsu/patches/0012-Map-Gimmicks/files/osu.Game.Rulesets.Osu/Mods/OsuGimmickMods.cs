@@ -58,6 +58,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             applyClickControl(gimmicks, mods, added);
             applyMetronome(gimmicks, mods, added);
             applyHitSounder(gimmicks, mods, added);
+            applySpeed(gimmicks, mods, added, mapEnd);
 
             bool hardRock = mods.Any(m => m is OsuModHardRock);
             Func<double, bool>? hardRockChangedAt = null;
@@ -89,6 +90,22 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             var hiddenAt = visibilityAt(gimmicks, mods).hidden;
             return t => hiddenAt(t) == hidden_full;
+        }
+
+        /// <summary>
+        /// The effective playback rate at each time when gimmick sections modify speed, or null to use the selected mods.
+        /// </summary>
+        public static Func<double, double>? RateAt(IBeatmap beatmap, Mod[] mods)
+        {
+            if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks || !gimmicks.Sections.Any(s => s.SpeedMod != GimmickSpeedMod.None))
+                return null;
+
+            var speedMod = createSectionSpeed(gimmicks, mods, beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0);
+            if (speedMod == null)
+                return null;
+
+            speedMod.ApplyToBeatmap(beatmap);
+            return speedMod.EffectiveRateAt;
         }
 
         private const int hidden_approach_circles = 1;
@@ -491,7 +508,28 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         private static bool isSameFamily(Mod a, Mod b)
             => (a is OsuModHidden or OsuModTraceable && b is OsuModHidden or OsuModTraceable)
-               || (a is InputBlockingMod && b is InputBlockingMod);
+               || (a is InputBlockingMod && b is InputBlockingMod)
+               || ((a is ModRateAdjust or ModTimeRamp) && (b is ModRateAdjust or ModTimeRamp));
+
+        private static void applySpeed(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added, double mapEnd)
+        {
+            if (createSectionSpeed(gimmicks, mods, mapEnd) is OsuModSectionSpeed sectionSpeed)
+                added.Add(sectionSpeed);
+        }
+
+        private static OsuModSectionSpeed? createSectionSpeed(BeatmapGimmicks gimmicks, Mod[] mods, double mapEnd)
+        {
+            if (!gimmicks.Sections.Any(s => s.SpeedMod != GimmickSpeedMod.None))
+                return null;
+
+            var selectedSpeed = mods.FirstOrDefault(m => m is ModRateAdjust or ModTimeRamp);
+
+            // Incompatible non-speed mods (e.g. Adaptive Speed) block forcing speed sections.
+            if (selectedSpeed == null && !canForce(new OsuModDoubleTime(), mods))
+                return null;
+
+            return new OsuModSectionSpeed(gimmicks, selectedSpeed, mapEnd);
+        }
 
         /// <summary>
         /// What the sections containing a time force of a mod: the highest level forced, 0 for nothing, or -1 if they remove the selected mod.
