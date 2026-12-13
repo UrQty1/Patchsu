@@ -517,11 +517,22 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   matching preview in `SuppressHitAnimations`; clicking counts as `Miss`, ignoring fades out safely), per-note `CS`/`AR`/`OD` overrides,
   and `HPLoss` (`-100` to `100` percent of full HP on hit; positive drains, negative heals while respecting section `HPCap`). Builds and
   tests standalone without `0500`.
+- **Editor live preview** (`osu.Game.Rulesets.Osu/Edit/OsuGimmickEditorPreview.cs`, enabled via `HitObjectComposer.PreviewGimmicks = true`
+  in `GimmicksScreen` only; Compose stays unmodded): clones `EditorBeatmap.PlayableBeatmap` hit objects 1-to-1 into a preview `OsuBeatmap`
+  so saving, undo/redo and switching tabs never mutate `EditorBeatmap`. Reuses `OsuGimmickMods.Apply` and `OsuModSectionDifficulty` to
+  preview section mods (HD, No approach, TC, HR vertical flip + CS/AR scaling, FL at `OverlayAlpha = 0.3f` following the invisible autoplay
+  cursor with `FLSize` / `FLFadeIn` / gradual ramps), section difficulty (`CS`, `AR`, `SliderTickRate`, gradual ramps) and per-object
+  `CS` / `AR` / `NoApproach` / `Decoy` live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
+  ruleset. `EditorBlueprintContainer` / `ComposeBlueprintContainer` map between playfield preview objects and real `EditorBeatmap` objects,
+  selection blueprints track the preview object's position/scale while keeping playfield dragging/slider editing disabled on the Gimmicks
+  tab, and editor hit-marker alpha overrides are skipped on objects under HD/TC.
 - Tests: `tests/MapGimmicksTest.cs` (format round trip, lookup/periods, forced/removed mods, HR flip + CS/AR, HD fade, star rating, No miss,
-  count limit + rewind, accuracy, HP values, undo patcher, per-object gimmicks including negative `HPLoss` healing + `HPCap`) and
+  count limit + rewind, accuracy, HP values, undo patcher, per-object gimmicks including negative `HPLoss` healing + `HPCap`),
   `tests/TestSceneGimmickPointPiece.cs` (Compose keeps hitsound markers, Gimmicks tab shows green dots only on modified notes, clicking opens
-  the gimmick settings popover for single/selected notes, decoy red-to-combo-colour approach animation). Test beatmaps built from
-  `HitCircle`s share objects between `GetPlayableBeatmap` calls, so each build uses a new beatmap.
+  the gimmick settings popover for single/selected notes, decoy red-to-combo-colour approach animation), and
+  `tests/TestSceneGimmickEditorPreview.cs` (live section CS/AR/tick rate, per-object CS/AR, gradual CS, HR flip + blueprint selection without
+  mutating `EditorBeatmap`, HD/NoApproach/TC visibility & hit-marker suppression, 30%-dimmed FL schedule, object add/remove). Test beatmaps
+  built from `HitCircle`s share objects between `GetPlayableBeatmap` calls, so each build uses a new beatmap.
 
 ## 0500 · Ritsu mods
 
