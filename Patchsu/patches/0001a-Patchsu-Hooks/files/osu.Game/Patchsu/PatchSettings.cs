@@ -17,9 +17,7 @@ namespace osu.Game.Patchsu
     /// </summary>
     public partial class PatchsuSection : SettingsSection
     {
-        private static readonly Type[] subsection_types = typeof(PatchsuSection).Assembly.GetTypes()
-                                                                                       .Where(t => t.IsSubclassOf(typeof(PatchSettingsSubsection)) && !t.IsAbstract)
-                                                                                       .ToArray();
+        private static Type[] subsection_types => PatchsuAssemblyDiscovery.SettingsSubsectionTypes;
 
         /// <summary>
         /// Whether any applied patch has settings here.
