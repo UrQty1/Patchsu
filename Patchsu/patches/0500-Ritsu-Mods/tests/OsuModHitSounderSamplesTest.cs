@@ -10,6 +10,7 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Tests.Beatmaps;
+using osu.Game.Utils;
 
 namespace osu.Game.Rulesets.Osu.Tests.Mods
 {
@@ -35,6 +36,31 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             Assert.That(sliders.All(s => s.HeadCircle.Samples.Count == 0), "slider heads still have hitsounds");
             Assert.That(sliders.All(s => s.Samples.Count > 0), "slider body samples (ticks, sliding sound) were removed");
             Assert.That(sliders.SelectMany(s => s.NestedHitObjects.OfType<SliderTick>()).All(t => t.Samples.Count > 0), "slider ticks lost their sound");
+        }
+
+        [Test]
+        public void TestActivePeriodsOnlyClearSamplesInPeriod()
+        {
+            var plain = GetBeatmap("diffcalc-test").GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            double midTime = plain.HitObjects[plain.HitObjects.Count / 2].StartTime;
+
+            var mod = new OsuModHitSounder
+            {
+                ActivePeriods = new[] { new Period(midTime, double.MaxValue) },
+            };
+
+            var playable = GetBeatmap("diffcalc-test").GetPlayableBeatmap(new OsuRuleset().RulesetInfo, new Mod[] { mod });
+
+            var before = playable.HitObjects.Where(h => h.StartTime < midTime).ToList();
+            var inside = playable.HitObjects.Where(h => h.StartTime >= midTime).ToList();
+
+            Assert.That(before, Is.Not.Empty);
+            Assert.That(inside, Is.Not.Empty);
+
+            Assert.That(before.OfType<HitCircle>().All(c => c.Samples.Count > 0), "circles outside active period lost their hitsounds");
+            Assert.That(before.OfType<Slider>().All(s => s.HeadCircle.Samples.Count > 0), "slider heads outside active period lost their hitsounds");
+            Assert.That(inside.OfType<HitCircle>().All(c => c.Samples.Count == 0), "circles inside active period still have hitsounds");
+            Assert.That(inside.OfType<Slider>().All(s => s.HeadCircle.Samples.Count == 0), "slider heads inside active period still have hitsounds");
         }
     }
 }

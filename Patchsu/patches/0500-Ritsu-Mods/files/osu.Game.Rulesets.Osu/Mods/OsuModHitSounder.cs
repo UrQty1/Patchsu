@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Ritsu contributors. Licensed under the MIT Licence.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -25,6 +26,7 @@ using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.UI;
 using osu.Game.Skinning;
+using osu.Game.Utils;
 
 namespace osu.Game.Rulesets.Osu.Mods
 {
@@ -61,6 +63,11 @@ namespace osu.Game.Rulesets.Osu.Mods
         [SettingSource("Keep note hitsounds", "Off makes every press sound the same, ignoring what the mapper hitsounded.")]
         public BindableBool UseNoteSamples { get; } = new BindableBool(true);
 
+        /// <summary>
+        /// Patchsu (0012): the gameplay time ranges Hit Sounder applies in (gimmick sections), or null for the whole beatmap.
+        /// </summary>
+        public IReadOnlyList<Period>? ActivePeriods { get; set; }
+
         private const double borrow_window_ms = 200;
 
         private static readonly ISampleInfo[] fallback_normal = { new HitSampleInfo(HitSampleInfo.HIT_NORMAL, HitSampleInfo.BANK_NORMAL) };
@@ -73,7 +80,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         private HitSampleInfo[][] objectSamples = Array.Empty<HitSampleInfo[]>();
 
 #if PATCHSU_REPLAY_MOD_TOGGLES
-        private HitObject[] objectsWithoutSamples = Array.Empty<HitObject>();
+        private HitObject?[] objectsWithoutSamples = Array.Empty<HitObject?>();
 
         // Patchsu (replay mod toggles, built when 0005 is applied): false while the mod is switched off in a replay.
         private bool soundsEnabled = true;
@@ -102,8 +109,9 @@ namespace osu.Game.Rulesets.Osu.Mods
             objectTimes = new double[count];
             objectSamples = new HitSampleInfo[count][];
 #if PATCHSU_REPLAY_MOD_TOGGLES
-            objectsWithoutSamples = new HitObject[count];
+            objectsWithoutSamples = new HitObject?[count];
 #endif
+            var activePeriods = ActivePeriods == null ? null : new PeriodTracker(ActivePeriods);
 
             for (int i = 0; i < count; i++)
             {
@@ -124,6 +132,9 @@ namespace osu.Game.Rulesets.Osu.Mods
                     objectSamples[i] = copy;
                 }
 
+                if (activePeriods != null && !activePeriods.IsInAny(ordered[i].StartTime))
+                    continue;
+
                 // Clear the clicked object's samples so hit notes do not double-trigger alongside key presses.
                 hitObject.Samples = Array.Empty<HitSampleInfo>();
 #if PATCHSU_REPLAY_MOD_TOGGLES
@@ -141,14 +152,18 @@ namespace osu.Game.Rulesets.Osu.Mods
             soundsEnabled = enabled;
 
             for (int i = 0; i < objectsWithoutSamples.Length; i++)
-                objectsWithoutSamples[i].Samples = enabled ? Array.Empty<HitSampleInfo>() : objectSamples[i];
+            {
+                if (objectsWithoutSamples[i] is HitObject hitObject)
+                    hitObject.Samples = enabled ? Array.Empty<HitSampleInfo>() : objectSamples[i];
+            }
         }
 #endif
 
         public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
         {
             var osuRuleset = (DrawableOsuRuleset)drawableRuleset;
-            osuRuleset.KeyBindingInputManager.Add(new HitSoundPlayer(this, drawableRuleset.FrameStableClock, drawableRuleset.Playfield));
+            var activePeriods = ActivePeriods == null ? null : new PeriodTracker(ActivePeriods);
+            osuRuleset.KeyBindingInputManager.Add(new HitSoundPlayer(this, drawableRuleset.FrameStableClock, drawableRuleset.Playfield, activePeriods));
         }
 
         private ISampleInfo[] samplesFor(double time)
@@ -224,17 +239,19 @@ namespace osu.Game.Rulesets.Osu.Mods
             private readonly OsuModHitSounder mod;
             private readonly IFrameStableClock clock;
             private readonly IPooledSampleProvider samplePool;
+            private readonly PeriodTracker? activePeriods;
 
             private const int voices = 8;
 
             private readonly PausableSkinnableSound[] pool = new PausableSkinnableSound[voices];
             private int nextVoice;
 
-            public HitSoundPlayer(OsuModHitSounder mod, IFrameStableClock clock, IPooledSampleProvider samplePool)
+            public HitSoundPlayer(OsuModHitSounder mod, IFrameStableClock clock, IPooledSampleProvider samplePool, PeriodTracker? activePeriods)
             {
                 this.mod = mod;
                 this.clock = clock;
                 this.samplePool = samplePool;
+                this.activePeriods = activePeriods;
             }
 
             // This sits outside the playfield, so hand the sounds the playfield's sample pool like vanilla's GameplaySampleTriggerSource gets.
@@ -274,6 +291,9 @@ namespace osu.Game.Rulesets.Osu.Mods
             private void play()
             {
                 if (clock.IsRewinding)
+                    return;
+
+                if (activePeriods != null && !activePeriods.IsInAny(clock.CurrentTime))
                     return;
 
 #if PATCHSU_REPLAY_MOD_TOGGLES

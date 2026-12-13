@@ -86,8 +86,8 @@ namespace osu.Game.Rulesets.Osu.Tests
             var section = new GimmickSection
             {
                 Id = 3, StartTime = 1000, EndTime = 2500.5, Name = GimmickSection.SanitiseName("a|b // c"),
-                ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true, ForceOneEye = true, ForceClickControl = true, ForceMetronome = true,
-                RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true, MetronomeTempoScale = 8,
+                ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true, ForceOneEye = true, ForceClickControl = true, ForceMetronome = true, ForceHitSounder = true,
+                RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true, MetronomeTempoScale = 8, HitSounderBank = "Drum", HitSounderUseNoteSamples = false,
                 CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, DrainRate = 8.5f, SliderTickRate = 2, Gradual = true, GradualAt = GradualTarget.Percent(50),
                 HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
                 HPSliders = new SliderRouting { Hits = HitResult.Great },
@@ -115,7 +115,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(empty.ToLegacyString(), Is.EqualTo("0,0,-1,"));
             Assert.That(empty.EnableHP, Is.False);
             Assert.That(empty.HasHealthRules, Is.False);
-            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(43));
+            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(46));
             Assert.That(section.ToLegacyString(), Does.Contain("HPDrain=8.5"));
             Assert.That(section.ToLegacyString(), Does.Contain("GradualAt=50%"));
 
@@ -492,6 +492,57 @@ namespace osu.Game.Rulesets.Osu.Tests
 
         private static int tempoScaleOf(Mod mod)
             => ((osu.Framework.Bindables.BindableInt)mod.GetType().GetProperty("TempoScale")!.GetValue(mod)!).Value;
+
+        [Test]
+        public void TestForcedAndRemovedHitSounder()
+        {
+            var ruleset = new OsuRuleset();
+            var hsMod = ruleset.CreateModFromAcronym("HS");
+            var beatmap = beatmapWith(
+                new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHitSounder = true },
+                new GimmickSection { StartTime = 3000, EndTime = 4000, ForceHitSounder = true, HitSounderBank = "Drum", HitSounderUseNoteSamples = false });
+
+            if (hsMod == null)
+            {
+                var inputMods = Array.Empty<Mod>();
+                Assert.That(OsuGimmickMods.Apply(beatmap, inputMods), Is.SameAs(inputMods));
+                return;
+            }
+
+            var added = OsuGimmickMods.Apply(beatmap, Array.Empty<Mod>()).Where(m => m.Acronym == "HS").ToArray();
+            Assert.That(added, Has.Length.EqualTo(2));
+
+            var defaultHs = added.Single(m => hitSounderBankOf(m) == "Auto" && hitSounderUseNotesOf(m));
+            var drumHs = added.Single(m => hitSounderBankOf(m) == "Drum" && !hitSounderUseNotesOf(m));
+            Assert.That(activePeriodsOf(defaultHs), Is.EqualTo(new[] { (1000d, 2000d) }));
+            Assert.That(activePeriodsOf(drumHs), Is.EqualTo(new[] { (3000d, 4000d) }));
+
+            // Selected Hit Sounder gets overridden during the custom-bank section.
+            var selected = ruleset.CreateModFromAcronym("HS")!;
+            var withSelected = OsuGimmickMods.Apply(beatmap, new[] { selected }).Where(m => m.Acronym == "HS").ToArray();
+            Assert.That(withSelected, Has.Length.EqualTo(2));
+            Assert.That(activePeriodsOf(selected), Is.EqualTo(new[] { (double.MinValue, 3000d), (4000d, double.MaxValue) }));
+            Assert.That(activePeriodsOf(withSelected.Single(m => !ReferenceEquals(m, selected))), Is.EqualTo(new[] { (3000d, 4000d) }));
+
+            // Inverted section removes selected Hit Sounder.
+            var removing = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceHitSounder = true, RemoveSelectedMods = true });
+            var selectedRemove = ruleset.CreateModFromAcronym("HS")!;
+            OsuGimmickMods.Apply(removing, new[] { selectedRemove });
+            Assert.That(activePeriodsOf(selectedRemove), Is.EqualTo(new[] { (double.MinValue, 1000d), (2000d, double.MaxValue) }));
+
+            // Incompatible with Autoplay and Relax.
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new OsuModAutoplay() }).Where(m => m.Acronym == "HS"), Is.Empty);
+            Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new OsuModRelax() }).Where(m => m.Acronym == "HS"), Is.Empty);
+        }
+
+        private static string hitSounderBankOf(Mod mod)
+        {
+            object bindable = mod.GetType().GetProperty("Bank")!.GetValue(mod)!;
+            return bindable.GetType().GetProperty("Value")!.GetValue(bindable)!.ToString()!;
+        }
+
+        private static bool hitSounderUseNotesOf(Mod mod)
+            => ((osu.Framework.Bindables.BindableBool)mod.GetType().GetProperty("UseNoteSamples")!.GetValue(mod)!).Value;
 
         private static (double, double)[]? activePeriodsOf(Mod mod)
             => (mod.GetType().GetProperty("ActivePeriods")?.GetValue(mod) as System.Collections.Generic.IReadOnlyList<Period>)?.Select(p => (p.Start, p.End)).ToArray();

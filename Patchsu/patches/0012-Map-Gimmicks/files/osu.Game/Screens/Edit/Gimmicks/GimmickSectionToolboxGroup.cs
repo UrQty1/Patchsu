@@ -68,6 +68,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private bool hasOneEyeMod;
         private bool hasClickControlMod;
         private bool hasMetronomeMod;
+        private bool hasHitSounderMod;
         private Bindable<IReadOnlyList<Mod>>? overlaySelectedMods;
         private Bindable<Visibility>? overlayState;
         private ModSettingChangeTracker? modSettingChangeTracker;
@@ -108,6 +109,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 hasOneEyeMod = ruleset.CreateModFromAcronym("OE") != null;
                 hasClickControlMod = ruleset.CreateModFromAcronym("CC") != null;
                 hasMetronomeMod = ruleset.CreateModFromAcronym("ME") != null;
+                hasHitSounderMod = ruleset.CreateModFromAcronym("HS") != null;
             }
 
             Children = new Drawable[]
@@ -458,6 +460,17 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 mods.Add(me);
             }
 
+            if (section.ForceHitSounder && ruleset.CreateModFromAcronym("HS") is Mod hs)
+            {
+                if (!string.IsNullOrEmpty(section.HitSounderBank))
+                    setEnumSettingValue(hs, "Bank", section.HitSounderBank);
+
+                if (section.HitSounderUseNoteSamples is bool useNotes && getSettingBindable<BindableBool>(hs, "UseNoteSamples") is BindableBool useNoteSamples)
+                    useNoteSamples.Value = useNotes;
+
+                mods.Add(hs);
+            }
+
             return mods;
         }
 
@@ -486,6 +499,14 @@ namespace osu.Game.Screens.Edit.Gimmicks
             int metronomeTempoScale = hasMetronomeMod
                 ? (me != null && getSettingBindable<BindableInt>(me, "TempoScale") is BindableInt meTempo && !meTempo.IsDefault ? meTempo.Value : 0)
                 : section.MetronomeTempoScale;
+            Mod? hs = mods.FirstOrDefault(m => m.Acronym == "HS");
+            bool forceHitSounder = hasHitSounderMod ? hs != null : section.ForceHitSounder;
+            string? hitSounderBank = hasHitSounderMod
+                ? (hs != null && getEnumSettingValue(hs, "Bank") is string bank && bank != "Auto" ? bank : null)
+                : section.HitSounderBank;
+            bool? hitSounderUseNoteSamples = hasHitSounderMod
+                ? (hs != null && getSettingBindable<BindableBool>(hs, "UseNoteSamples") is BindableBool hsNotes && !hsNotes.IsDefault ? hsNotes.Value : null)
+                : section.HitSounderUseNoteSamples;
 
             if (section.ForceHidden == forceHidden
                 && section.HideApproachCircles == hideApproachCircles
@@ -498,7 +519,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 && section.ForceOneEye == forceOneEye
                 && section.ForceClickControl == forceClickControl
                 && section.ForceMetronome == forceMetronome
-                && section.MetronomeTempoScale == metronomeTempoScale)
+                && section.MetronomeTempoScale == metronomeTempoScale
+                && section.ForceHitSounder == forceHitSounder
+                && section.HitSounderBank == hitSounderBank
+                && section.HitSounderUseNoteSamples == hitSounderUseNoteSamples)
                 return;
 
             edit(s =>
@@ -515,6 +539,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceClickControl = forceClickControl;
                 s.ForceMetronome = forceMetronome;
                 s.MetronomeTempoScale = metronomeTempoScale;
+                s.ForceHitSounder = forceHitSounder;
+                s.HitSounderBank = hitSounderBank;
+                s.HitSounderUseNoteSamples = hitSounderUseNoteSamples;
             }, section);
         }
 
@@ -523,6 +550,23 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
         private static T? getSettingBindable<T>(Mod mod, string propertyName) where T : class
             => mod.GetSettingsSourceProperties().FirstOrDefault(p => p.Item2.Name == propertyName).Item2?.GetValue(mod) as T;
+
+        private static string? getEnumSettingValue(Mod mod, string propertyName)
+        {
+            object? bindable = getSettingBindable<object>(mod, propertyName);
+            return bindable?.GetType().GetProperty("Value")?.GetValue(bindable)?.ToString();
+        }
+
+        private static void setEnumSettingValue(Mod mod, string propertyName, string valueName)
+        {
+            object? bindable = getSettingBindable<object>(mod, propertyName);
+            var valueProp = bindable?.GetType().GetProperty("Value");
+            if (valueProp == null || !valueProp.PropertyType.IsEnum)
+                return;
+
+            if (Enum.TryParse(valueProp.PropertyType, valueName, out object? parsed))
+                valueProp.SetValue(bindable, parsed);
+        }
 
         private static bool floatEqual(float a, float b) => (float.IsNaN(a) && float.IsNaN(b)) || a == b;
 
@@ -583,7 +627,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
             bool ForceOneEye,
             bool ForceClickControl,
             bool ForceMetronome,
-            int MetronomeTempoScale)
+            int MetronomeTempoScale,
+            bool ForceHitSounder,
+            string? HitSounderBank,
+            bool? HitSounderUseNoteSamples)
         {
             public static ForcedModsState From(GimmickSection s) => new ForcedModsState(
                 s.ForceHidden,
@@ -597,7 +644,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceOneEye,
                 s.ForceClickControl,
                 s.ForceMetronome,
-                s.MetronomeTempoScale);
+                s.MetronomeTempoScale,
+                s.ForceHitSounder,
+                s.HitSounderBank,
+                s.HitSounderUseNoteSamples);
         }
 
         // the setup screen changing the difficulty reprocesses the beatmap.

@@ -42,6 +42,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool ForceOneEye { get; set; }
         public bool ForceClickControl { get; set; }
         public bool ForceMetronome { get; set; }
+        public bool ForceHitSounder { get; set; }
 
         /// <summary>
         /// Players who already selected a mod this section forces get it removed here instead.
@@ -62,6 +63,16 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// The forced metronome's tempo scale (1, 2, 4, 8, 12 in quarter-beat units; 0 = default 4 / 1x).
         /// </summary>
         public int MetronomeTempoScale { get; set; }
+
+        /// <summary>
+        /// The forced Hit Sounder sample bank ("Normal", "Soft", "Drum"; null or "Auto" = default Auto).
+        /// </summary>
+        public string? HitSounderBank { get; set; }
+
+        /// <summary>
+        /// Whether forced Hit Sounder borrows nearby note samples (null or true = default true).
+        /// </summary>
+        public bool? HitSounderUseNoteSamples { get; set; }
 
         public float CircleSize { get; set; } = float.NaN;
         public float ApproachRate { get; set; } = float.NaN;
@@ -141,7 +152,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
         }
 
-        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome;
+        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder;
 
         public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
 
@@ -237,6 +248,9 @@ namespace osu.Game.Beatmaps.Gimmicks
             flag("CC", s => s.ForceClickControl, (s, v) => s.ForceClickControl = v),
             flag("ME", s => s.ForceMetronome, (s, v) => s.ForceMetronome = v),
             ("METempo", s => s.MetronomeTempoScale is > 0 and not 4 ? s.MetronomeTempoScale.ToString(CultureInfo.InvariantCulture) : null, (s, v) => s.MetronomeTempoScale = parseMetronomeTempo(v)),
+            flag("HS", s => s.ForceHitSounder, (s, v) => s.ForceHitSounder = v),
+            ("HSBank", s => string.IsNullOrEmpty(s.HitSounderBank) || s.HitSounderBank == "Auto" ? null : s.HitSounderBank, (s, v) => s.HitSounderBank = parseHitSounderBank(v)),
+            ("HSNoteSamples", s => s.HitSounderUseNoteSamples == false ? "0" : null, (s, v) => s.HitSounderUseNoteSamples = v == "0" ? false : v == "1" ? true : null),
             flag("Invert", s => s.RemoveSelectedMods, (s, v) => s.RemoveSelectedMods = v),
             number("FLSize", s => s.FlashlightSize, (s, v) => s.FlashlightSize = v),
             flag("FLFadeIn", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v),
@@ -287,6 +301,9 @@ namespace osu.Game.Beatmaps.Gimmicks
 
         private static int parseMetronomeTempo(string? text)
             => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value is 1 or 2 or 8 or 12 ? value : 0;
+
+        private static string? parseHitSounderBank(string? text)
+            => text is "Normal" or "Soft" or "Drum" ? text : null;
 
         #endregion
     }

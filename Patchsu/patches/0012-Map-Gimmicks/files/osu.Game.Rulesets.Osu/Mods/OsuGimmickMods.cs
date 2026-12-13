@@ -33,6 +33,12 @@ namespace osu.Game.Rulesets.Osu.Mods
         private static readonly Action<Mod, IReadOnlyList<Period>?>? set_metronome_periods = createActivePeriodsSetter(metronome_type);
         private static readonly Func<Mod, BindableInt?>? get_metronome_tempo = createPropertyGetter<BindableInt>(metronome_type, "TempoScale");
 
+        private const string hit_sounder_type_name = "osu.Game.Rulesets.Osu.Mods.OsuModHitSounder, osu.Game.Rulesets.Osu";
+        private static readonly Type? hit_sounder_type = Type.GetType(hit_sounder_type_name);
+        private static readonly Action<Mod, IReadOnlyList<Period>?>? set_hit_sounder_periods = createActivePeriodsSetter(hit_sounder_type);
+        private static readonly Func<Mod, object?>? get_hit_sounder_bank_bindable = createPropertyGetter<object>(hit_sounder_type, "Bank");
+        private static readonly Func<Mod, BindableBool?>? get_hit_sounder_use_note_samples = createPropertyGetter<BindableBool>(hit_sounder_type, "UseNoteSamples");
+
         public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
         {
             var gimmicks = beatmap.Gimmicks;
@@ -51,6 +57,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             applyInput(gimmicks, mods, added);
             applyClickControl(gimmicks, mods, added);
             applyMetronome(gimmicks, mods, added);
+            applyHitSounder(gimmicks, mods, added);
 
             bool hardRock = mods.Any(m => m is OsuModHardRock);
             Func<double, bool>? hardRockChangedAt = null;
@@ -385,6 +392,96 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         private static bool isFullMap(List<Period> periods)
             => periods.Count == 1 && periods[0].Start == double.MinValue && periods[0].End == double.MaxValue;
+
+        private readonly record struct HitSounderConfig(string Bank, bool UseNoteSamples);
+
+        private static void applyHitSounder(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added)
+        {
+            if (hit_sounder_type == null || set_hit_sounder_periods == null || get_hit_sounder_bank_bindable == null || get_hit_sounder_use_note_samples == null)
+                return;
+
+            var selected = mods.FirstOrDefault(m => hit_sounder_type.IsInstanceOfType(m));
+            HitSounderConfig? selectedConfig = selected != null
+                ? new HitSounderConfig(getEnumBindableValue(get_hit_sounder_bank_bindable(selected)) ?? "Auto", get_hit_sounder_use_note_samples(selected)?.Value ?? true)
+                : null;
+
+            if (selected == null && !canForce((Mod)Activator.CreateInstance(hit_sounder_type)!, mods))
+                return;
+
+            if (!gimmicks.Sections.Any(s => s.ForceHitSounder && (selected == null || s.RemoveSelectedMods || overridesSelected(s, selectedConfig!.Value))))
+                return;
+
+            HitSounderConfig? configAt(double time)
+            {
+                HitSounderConfig? forcedConfig = null;
+
+                foreach (var section in gimmicks.Sections)
+                {
+                    if (section.StartTime > time)
+                        break;
+
+                    if (!section.ForceHitSounder || !section.Contains(time))
+                        continue;
+
+                    if (selected != null && section.RemoveSelectedMods)
+                        return null;
+
+                    string bank = !string.IsNullOrEmpty(section.HitSounderBank)
+                        ? section.HitSounderBank
+                        : (selectedConfig?.Bank ?? "Auto");
+                    bool useNotes = section.HitSounderUseNoteSamples ?? (selectedConfig?.UseNoteSamples ?? true);
+                    forcedConfig = new HitSounderConfig(bank, useNotes);
+                }
+
+                return forcedConfig ?? selectedConfig;
+            }
+
+            if (selected != null)
+            {
+                var selectedPeriods = gimmicks.GetPeriods(t => configAt(t) == selectedConfig);
+                if (!isFullMap(selectedPeriods))
+                    set_hit_sounder_periods(selected, selectedPeriods);
+            }
+
+            var extraConfigs = new HashSet<HitSounderConfig>();
+
+            foreach (var (start, end) in gimmicks.GetIntervals())
+            {
+                if (configAt(BeatmapGimmicks.Probe(start, end)) is HitSounderConfig cfg && cfg != selectedConfig)
+                    extraConfigs.Add(cfg);
+            }
+
+            foreach (var cfg in extraConfigs)
+            {
+                var periods = gimmicks.GetPeriods(t => configAt(t) == cfg);
+                if (periods.Count == 0)
+                    continue;
+
+                var forced = (Mod)Activator.CreateInstance(hit_sounder_type)!;
+                setEnumBindableValue(get_hit_sounder_bank_bindable(forced), cfg.Bank);
+                if (get_hit_sounder_use_note_samples(forced) is BindableBool useNotes)
+                    useNotes.Value = cfg.UseNoteSamples;
+                set_hit_sounder_periods(forced, periods);
+                added.Add(forced);
+            }
+
+            static bool overridesSelected(GimmickSection s, HitSounderConfig sel)
+                => (!string.IsNullOrEmpty(s.HitSounderBank) && s.HitSounderBank != sel.Bank)
+                   || (s.HitSounderUseNoteSamples is bool u && u != sel.UseNoteSamples);
+        }
+
+        private static string? getEnumBindableValue(object? bindable)
+            => bindable?.GetType().GetProperty("Value")?.GetValue(bindable)?.ToString();
+
+        private static void setEnumBindableValue(object? bindable, string name)
+        {
+            var valueProp = bindable?.GetType().GetProperty("Value");
+            if (valueProp == null || !valueProp.PropertyType.IsEnum)
+                return;
+
+            if (Enum.TryParse(valueProp.PropertyType, name, out object? parsed))
+                valueProp.SetValue(bindable, parsed);
+        }
 
         /// <summary>
         /// Whether a mod (a family of mods) can be forced next to the selected mods.
