@@ -15,7 +15,6 @@ using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Extensions;
 using osu.Game.Graphics;
-using osu.Game.Graphics.Sprites;
 using osuTK;
 using osuTK.Graphics;
 using osuTK.Input;
@@ -24,7 +23,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 {
     /// <summary>
     /// Patchsu (0012): a gimmick section on the compose timeline: a thin strip in its own colour above the objects (stacked for overlapping sections),
-    /// filled and named while selected.
+    /// filled while selected.
     /// </summary>
     public partial class TimelineGimmickSection : CompositeDrawable
     {
@@ -126,7 +125,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 Anchor = Anchor.TopLeft,
                 Origin = Anchor.TopLeft,
                 Colour = colour,
-                LabelTop = (lane + 1) * STRIP_SPACING,
                 OnTimeChanged = updatePositionAndSize,
             });
 
@@ -166,7 +164,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             boxContainer.FadeTo(selected ? 1 : 0, 150, Easing.OutQuint);
             boxContainer.BorderThickness = selected ? 2 : 0;
-            startHandle.ShowLabel = selected;
         }
 
         private partial class Strip : Container, IHasTooltip
@@ -186,28 +183,14 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         public static LocalisableString GimmickSectionTooltip(GimmickSection section) =>
             $"{(string.IsNullOrWhiteSpace(section.Name) ? "Gimmick section" : section.Name)} {section.StartTime.ToEditorFormattedString()} - {(section.EndTime < 0 ? "end" : section.EndTime.ToEditorFormattedString())}";
 
-        private partial class DragHandle : FillFlowContainer
+        private partial class DragHandle : Container
         {
-            public new Anchor Anchor
-            {
-                get => base.Anchor;
-                init => base.Anchor = value;
-            }
-
             public Action? OnTimeChanged { get; init; }
-
-            public float LabelTop { get; init; }
-
-            public bool ShowLabel
-            {
-                set => label?.FadeTo(value ? 1 : 0, 150, Easing.OutQuint);
-            }
 
             private readonly GimmickSection section;
             private readonly bool isStartHandle;
 
             private Container handle = null!;
-            private OsuSpriteText? label;
             private (double min, double max)? allowedDragRange;
             private bool dragInProgress;
 
@@ -231,13 +214,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             {
                 AutoSizeAxes = Axes.X;
                 RelativeSizeAxes = Axes.Y;
-                Direction = FillDirection.Horizontal;
-                Spacing = new Vector2(5);
 
                 Child = handle = new Container
                 {
-                    Anchor = Anchor,
-                    Origin = Anchor,
                     RelativeSizeAxes = Axes.Y,
                     CornerRadius = 4,
                     Masking = true,
@@ -247,19 +226,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                         Colour = Colour4.White,
                     },
                 };
-
-                if (isStartHandle)
-                {
-                    Add(label = new OsuSpriteText
-                    {
-                        BypassAutoSizeAxes = Axes.X,
-                        Anchor = Anchor,
-                        Origin = Anchor,
-                        Text = string.IsNullOrWhiteSpace(section.Name) ? "Gimmick" : section.Name,
-                        Margin = new MarginPadding { Top = LabelTop },
-                        Alpha = 0,
-                    });
-                }
             }
 
             protected override void LoadComplete()
