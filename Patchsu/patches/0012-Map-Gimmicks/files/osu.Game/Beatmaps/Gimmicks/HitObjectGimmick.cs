@@ -8,6 +8,16 @@ using System.Text;
 namespace osu.Game.Beatmaps.Gimmicks
 {
     /// <summary>
+    /// Patchsu (0012): per-object required click button (K1/M1 vs K2/M2).
+    /// </summary>
+    public enum HitObjectRequiredKey
+    {
+        None = 0,
+        Left = 1,
+        Right = 2,
+    }
+
+    /// <summary>
     /// Patchsu (0012): per-hit-object gimmick overrides attached to a <see cref="Rulesets.Objects.HitObject"/>.
     /// Stored in the .osu file's <c>[Gimmicks]</c> section as <c>O,Index,Key=Value|Flag|...</c>.
     /// </summary>
@@ -23,6 +33,12 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public bool IsDecoy { get; set; }
 
+        /// <summary>
+        /// Restricts clicking this hit circle or slider head to Left (K1/M1) or Right (K2/M2); pressing the other button counts as a miss.
+        /// Mutually exclusive with <see cref="IsDecoy"/>.
+        /// </summary>
+        public HitObjectRequiredKey RequiredKey { get; set; }
+
         public float CircleSize { get; set; } = float.NaN;
         public float ApproachRate { get; set; } = float.NaN;
         public float OverallDifficulty { get; set; } = float.NaN;
@@ -32,7 +48,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public float HPLoss { get; set; } = float.NaN;
 
-        public bool IsEmpty => !HideApproachCircle && !IsDecoy
+        public bool IsEmpty => !HideApproachCircle && !IsDecoy && RequiredKey == HitObjectRequiredKey.None
                                && float.IsNaN(CircleSize) && float.IsNaN(ApproachRate)
                                && float.IsNaN(OverallDifficulty) && float.IsNaN(HPLoss);
 
@@ -42,6 +58,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         {
             HideApproachCircle = HideApproachCircle,
             IsDecoy = IsDecoy,
+            RequiredKey = RequiredKey,
             CircleSize = CircleSize,
             ApproachRate = ApproachRate,
             OverallDifficulty = OverallDifficulty,
@@ -78,6 +95,10 @@ namespace osu.Game.Beatmaps.Gimmicks
                         parsed.IsDecoy = value == null || value == "1";
                         break;
 
+                    case "Key":
+                        parsed.RequiredKey = parseRequiredKey(value);
+                        break;
+
                     case "CS":
                         parsed.CircleSize = GimmickSection.ParseNumber(value);
                         break;
@@ -96,12 +117,22 @@ namespace osu.Game.Beatmaps.Gimmicks
                 }
             }
 
+            if (parsed.IsDecoy)
+                parsed.RequiredKey = HitObjectRequiredKey.None;
+
             if (parsed.IsEmpty)
                 return false;
 
             gimmick = parsed;
             return true;
         }
+
+        private static HitObjectRequiredKey parseRequiredKey(string? value) => value switch
+        {
+            "Left" or "1" => HitObjectRequiredKey.Left,
+            "Right" or "2" => HitObjectRequiredKey.Right,
+            _ => HitObjectRequiredKey.None,
+        };
 
         public string ToLegacyString(int index)
         {
@@ -110,6 +141,7 @@ namespace osu.Game.Beatmaps.Gimmicks
 
             if (HideApproachCircle) append("NoApproach", string.Empty);
             if (IsDecoy) append("Decoy", string.Empty);
+            else if (RequiredKey != HitObjectRequiredKey.None) append("Key", RequiredKey == HitObjectRequiredKey.Left ? "Left" : "Right");
             if (!float.IsNaN(CircleSize)) append("CS", CircleSize.ToString(CultureInfo.InvariantCulture));
             if (!float.IsNaN(ApproachRate)) append("AR", ApproachRate.ToString(CultureInfo.InvariantCulture));
             if (!float.IsNaN(OverallDifficulty)) append("OD", OverallDifficulty.ToString(CultureInfo.InvariantCulture));

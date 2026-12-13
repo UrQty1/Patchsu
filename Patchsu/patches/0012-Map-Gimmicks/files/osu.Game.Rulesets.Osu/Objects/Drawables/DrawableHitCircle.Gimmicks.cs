@@ -3,6 +3,8 @@
 
 using osu.Framework.Graphics;
 using osu.Framework.Utils;
+using osu.Game.Beatmaps.Gimmicks;
+using osu.Game.Rulesets.Osu.Judgements;
 using osu.Game.Rulesets.Scoring;
 using osuTK.Graphics;
 
@@ -13,6 +15,47 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         private static readonly Color4 decoy_red = new Color4(235, 55, 55, 255);
 
         public override bool DisplayResult => HitObject.Gimmick?.IsDecoy == true ? Result?.Type == HitResult.Miss : base.DisplayResult;
+
+        internal HitObjectRequiredKey GetRequiredKey()
+        {
+            if (HitObject?.Gimmick is { } selfGimmick)
+            {
+                if (selfGimmick.IsDecoy)
+                    return HitObjectRequiredKey.None;
+
+                if (selfGimmick.RequiredKey != HitObjectRequiredKey.None)
+                    return selfGimmick.RequiredKey;
+            }
+
+            if (ParentHitObject?.HitObject.Gimmick is { IsDecoy: false } parentGimmick)
+                return parentGimmick.RequiredKey;
+
+            return HitObjectRequiredKey.None;
+        }
+
+        private bool applyWrongRequiredKeyMiss()
+        {
+            var requiredKey = GetRequiredKey();
+            if (requiredKey == HitObjectRequiredKey.None)
+                return false;
+
+            if (HitArea.LastPressedAction is not OsuAction pressed)
+                return false;
+
+            bool matches = (requiredKey == HitObjectRequiredKey.Left && pressed == OsuAction.LeftButton)
+                           || (requiredKey == HitObjectRequiredKey.Right && pressed == OsuAction.RightButton);
+
+            if (matches)
+                return false;
+
+            ApplyResult((r, position) =>
+            {
+                var circleResult = (OsuHitCircleJudgementResult)r;
+                circleResult.Type = r.Judgement.MinResult;
+                circleResult.CursorPositionAtHit = position;
+            }, computeHitPosition());
+            return true;
+        }
 
         private bool checkDecoyResult(bool userTriggered, double timeOffset)
         {

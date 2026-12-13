@@ -435,6 +435,75 @@ namespace osu.Game.Tests.Visual.Editing
             AddUntilStep("removed circle disappears from preview", () => findDrawableCircle(2500) == null);
         }
 
+        [Test]
+        public void TestRequiredKeyPreviewAndDecoyExclusion()
+        {
+            enterGimmicksMode();
+
+            AddStep("select first circle and set RequiredKey = Left via toolbox", () =>
+            {
+                EditorClock.Seek(900);
+                EditorBeatmap.SelectedHitObjects.Clear();
+                EditorBeatmap.SelectedHitObjects.Add(EditorBeatmap.HitObjects[0]);
+            });
+
+            AddUntilStep("wait for hit object gimmick settings flow", () =>
+                gimmicksScreen()?.ChildrenOfType<HitObjectGimmickSettingsFlow>().Any(f => f.IsLoaded && f.IsPresent) == true);
+
+            AddStep("choose Left in required key dropdown", () =>
+            {
+                var flow = gimmicksScreen()!.ChildrenOfType<HitObjectGimmickSettingsFlow>().Single();
+                var dropdown = flow.ChildrenOfType<osu.Game.Graphics.UserInterfaceV2.FormDropdown<HitObjectRequiredKey?>>().Single();
+                dropdown.Current.Value = HitObjectRequiredKey.Left;
+            });
+
+            AddUntilStep("circle preview shows split approach and circle piece", () =>
+            {
+                var c = findDrawableCircle(1000);
+                if (c == null)
+                    return false;
+
+                bool approachHasSplit = c.ApproachCircle.ChildrenOfType<osu.Framework.Graphics.Sprites.Sprite>().Count(s => s.Alpha > 0.5f) == 2;
+                bool circleHasSplit = c.CirclePiece.ChildrenOfType<osu.Framework.Graphics.Containers.Container>().Any(container => container.Masking && container.Parent?.Alpha > 0.5f);
+                return c.HitObject.Gimmick?.RequiredKey == HitObjectRequiredKey.Left && approachHasSplit && circleHasSplit;
+            });
+
+            AddStep("toggle decoy on same circle", () =>
+            {
+                var flow = gimmicksScreen()!.ChildrenOfType<HitObjectGimmickSettingsFlow>().Single();
+                var decoyCheck = flow.ChildrenOfType<osu.Game.Graphics.UserInterfaceV2.FormCheckBox>().ElementAt(1);
+                decoyCheck.Current.Value = true;
+            });
+
+            AddAssert("enabling decoy clears required key", () =>
+                EditorBeatmap.HitObjects[0].Gimmick?.IsDecoy == true
+                && EditorBeatmap.HitObjects[0].Gimmick?.RequiredKey == HitObjectRequiredKey.None);
+
+            AddStep("set RequiredKey = Right on slider", () =>
+            {
+                EditorClock.Seek(2900);
+                EditorBeatmap.SelectedHitObjects.Clear();
+                EditorBeatmap.SelectedHitObjects.Add(EditorBeatmap.HitObjects[2]);
+            });
+
+            AddStep("choose Right in required key dropdown for slider", () =>
+            {
+                var flow = gimmicksScreen()!.ChildrenOfType<HitObjectGimmickSettingsFlow>().Single();
+                var dropdown = flow.ChildrenOfType<osu.Game.Graphics.UserInterfaceV2.FormDropdown<HitObjectRequiredKey?>>().Single();
+                dropdown.Current.Value = HitObjectRequiredKey.Right;
+            });
+
+            AddUntilStep("slider head preview shows split approach circle", () =>
+            {
+                var s = findDrawableSlider(3000);
+                if (s == null)
+                    return false;
+
+                return s.HitObject.Gimmick?.RequiredKey == HitObjectRequiredKey.Right
+                       && s.HeadCircle.ApproachCircle.ChildrenOfType<osu.Framework.Graphics.Sprites.Sprite>().Count(sp => sp.Alpha > 0.5f) == 2;
+            });
+        }
+
         private GimmicksScreen? gimmicksScreen()
             => Editor.ChildrenOfType<GimmicksScreen>().SingleOrDefault();
 

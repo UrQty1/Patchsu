@@ -511,15 +511,21 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   Delta semantics: positive HP values drain unless Reverse HP; HP start / cap folded into the increase so rewinding restores health; skipped
   while simulating; No drain through `DrainingHealthProcessor.GetNoDrainPeriods`. Fail rules use `FailConditions` (No miss, count limits,
   accuracy checked when the section's last judgement is in), so No Fail skips them like any fail.
-- **Gameplay HUD** (`GimmickGameplayTimeline`, `GameplayGimmickDisplay`, `HUDOverlay`, `ModDisplay`): `Ruleset.CreateGimmickTimeline`
-  (osu!: `OsuGimmickMods.CreateTimeline`) precomputes merged effective mod intervals, mod-change timestamps, and a zero-allocation
-  section-difficulty evaluator (covering static & gradual CS/AR/OD/HP/TickRate and HR/OE, ignoring per-object overrides).
-  `HUDOverlay.GimmickDisplay` sits in the top-left (below top-left skin elements, excluding `DrawableGameplayLeaderboard`) showing
-  `Gimmick:` with live/gradual section difficulty, `HP Rules:` (if any), `Fail Rules:` (if any), and `Ends in:` (real-time countdown).
-  When sections change active mods (forced or inverted, including HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and DT/NC/HT/DC/WU/WD),
-  `GameplayGimmickDisplay` appends active/incoming mods to `HUDOverlay.ModDisplay`, fades it in ~2.5 real seconds before each change
-  (pulsing transitioning icons via `ModDisplay.SetTransitioningMods`), keeps it visible for ~2.5 real seconds after, then fades it out
-  (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`).
+- **Gameplay HUD** (`GimmickGameplayTimeline`, `GameplayGimmickDisplay`, `GimmickModDisplayController`, `HUDOverlay`, `ModDisplay`):
+  `Ruleset.CreateGimmickTimeline` (osu!: `OsuGimmickMods.CreateTimeline`) precomputes merged effective mod intervals, mod-change timestamps,
+  and a zero-allocation section-difficulty evaluator (covering static & gradual CS/AR/OD/HP/TickRate and HR/OE, ignoring per-object overrides).
+  `GameplayGimmickDisplay` is a skinnable `ISerialisableDrawable` in `GlobalSkinnableContainers.MainHUDComponents` (placed by default in
+  top-left of Argon, Triangles, and Legacy skins, draggable/configurable in the Skin Editor with sample preview when editing; hidden and
+  excluded from `TopLeftElements` layout on non-gimmick beatmaps). On gimmick beatmaps it stays persistent: dimmed to 30% opacity when idle
+  (showing the next gimmick title + `Next in: M:SS`, or `Gimmick` + `None` when none remain), and at 100% opacity when active with rows for
+  section name (fallback `Gimmick`), `Mods:` (forced mod acronyms and `-Acronym` for removed selected mods, hidden when none), `Difficulty:`,
+  `HP Rules:`, `Fail Rules:`, and `Ends in: M:SS` (fixed-width digits + 140px min panel width so timer ticks never resize the box) plus a bottom
+  section progress bar.
+  `GimmickModDisplayController` independently drives `HUDOverlay.ModDisplay` around mod changes (forced or inverted, including
+  HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and DT/NC/HT/DC/WU/WD): fades in 2.5 real seconds before each change, waits 500ms, then incrementally slides
+  incoming mod icons in via `ModDisplay.TransitionMods` (with smooth `LayoutDuration`/`AutoSizeDuration` reflow and no `Clear()` wipe) and
+  blinks incoming/outgoing icons until activation, slides deactivated icons out at the change timestamp, holds for 2.5 real seconds, then fades
+  out (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`).
 - **Editor** (`GimmickSectionToolboxGroup`, last group of the osu! right toolbox): section dropdown, Add here / Remove, name, start/end
   (+ "at current time"), force toggles, "Remove them if selected", HP rules / accuracy / count limit groups. Every edit is one undo step
   (`BeginChange`/`EndChange` + `EditorBeatmap.NotifyGimmicksChanged()`); undo/redo re-reads the section text in
@@ -534,7 +540,13 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
 - **Per-object gimmicks** (`HitObjectGimmick`, stored in `[Gimmicks]` as `O,Index,Key=Value|…`): `HideApproachCircle` (`NoApproach`),
   `IsDecoy` (`Decoy`, circles only; normal circle appearance that holds red for the first 15% of `TimePreempt` then smoothly eases into
   its real combo colour over 95% of `TimePreempt` with `Easing.InOutSine` via `AccentColour` transforms in `DrawableHitCircle`, with
-  matching preview in `SuppressHitAnimations`; clicking counts as `Miss`, ignoring fades out safely), per-note `CS`/`AR`/`OD` overrides,
+  matching preview in `SuppressHitAnimations`; clicking counts as `Miss`, ignoring fades out safely), `RequiredKey` (`Key=Left` / `Key=Right`,
+  circles and slider heads only, mutually exclusive with `IsDecoy`; restricts clicking to `OsuAction.LeftButton` (K1/M1) or
+  `OsuAction.RightButton` (K2/M2) and turns wrong-key presses into `r.Judgement.MinResult` while leaving slider body tracking unaffected;
+  renders a vertical 50/50 split with green on the allowed side and red on the miss side across Argon, Triangles and Legacy hit circles,
+  slider heads and approach circles via `RequiredKeyVisuals` / `SplitTextureSprite` without splitting combo numbers or overlays; Autoplay
+  and Relax press the required key, and `InputBlockingMod` (Alternate/SingleTap) allows the note's mapped key without breaking the mod's
+  `LastAcceptedAction`), per-note `CS`/`AR`/`OD` overrides,
   and `HPLoss` (`-100` to `100` percent of full HP on hit; positive drains, negative heals while respecting section `HPCap`). Builds and
   tests standalone without `0500`.
 - **Editor live preview** (`osu.Game.Rulesets.Osu/Edit/OsuGimmickEditorPreview.cs`, enabled via `HitObjectComposer.PreviewGimmicks = true`
@@ -542,7 +554,7 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   so saving, undo/redo and switching tabs never mutate `EditorBeatmap`. Reuses `OsuGimmickMods.Apply` and `OsuModSectionDifficulty` to
   preview section mods (HD, No approach, TC, HR vertical flip + CS/AR scaling, FL at `OverlayAlpha = 0.3f` following the invisible autoplay
   cursor with `FLSize` / `FLFadeIn` / gradual ramps), section difficulty (`CS`, `AR`, `SliderTickRate`, gradual ramps) and per-object
-  `CS` / `AR` / `NoApproach` / `Decoy` live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
+  `CS` / `AR` / `NoApproach` / `Decoy` / `RequiredKey` live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
   ruleset. `EditorBlueprintContainer` / `ComposeBlueprintContainer` map between playfield preview objects and real `EditorBeatmap` objects,
   selection blueprints track the preview object's position/scale while keeping playfield dragging/slider editing disabled on the Gimmicks
   tab, and editor hit-marker alpha overrides are skipped on objects under HD/TC.
@@ -551,9 +563,13 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `tests/TestSceneGimmickPointPiece.cs` (Compose keeps hitsound markers, Gimmicks tab shows green dots only on modified notes, clicking opens
   the gimmick settings popover for single/selected notes, decoy red-to-combo-colour approach animation), and
   `tests/TestSceneGimmickEditorPreview.cs` (live section CS/AR/tick rate, per-object CS/AR, gradual CS, HR flip + blueprint selection without
-  mutating `EditorBeatmap`, HD/NoApproach/TC visibility & hit-marker suppression, 30%-dimmed FL schedule, object add/remove), and
-  `tests/TestSceneGameplayGimmickDisplay.cs` (top-left difficulty/HP/fail/Ends-in readout, live gradual ramps, per-object isolation,
-  2.5s real-time pre/post `ModDisplay` lead-in/linger, invert/speed mods, overlapping sections). Test beatmaps
+  mutating `EditorBeatmap`, HD/NoApproach/TC visibility & hit-marker suppression, 30%-dimmed FL schedule, object add/remove, `RequiredKey`
+  split preview and mutual exclusion with `Decoy`),
+  `tests/TestSceneRequiredKeyGimmick.cs` (circle & slider head hit/miss by key, Classic slider head `LargeTickMiss`, early wrong-key press
+  safety, Autoplay, Relax, Alternate, SingleTap), and
+  `tests/TestSceneGameplayGimmickDisplay.cs` (skinnable registration/roundtrip, 30% idle next-gimmick state, fixed width across timer ticks,
+  `Mods:`/difficulty/HP/fail/Ends-in readout, live gradual ramps, per-object isolation, 500ms-delayed `ModDisplay` slide-in/blink/slide-out,
+  0-mod transitions, invert/speed mods, overlapping sections). Test beatmaps
   built from `HitCircle`s share objects between `GetPlayableBeatmap` calls, so each build uses a new beatmap.
 
 ## 0500 · Ritsu mods

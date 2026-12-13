@@ -1195,6 +1195,77 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestHitObjectRequiredKeyRoundTripAndDecoyExclusion()
+        {
+            var beatmap = decode(string.Empty);
+            beatmap.HitObjects[0].Gimmick = new HitObjectGimmick { RequiredKey = HitObjectRequiredKey.Left };
+
+            string encodedLeft = encode(beatmap);
+            Assert.That(encodedLeft, Does.Contain("O,0,Key=Left"));
+
+            var decodedLeft = decode(encodedLeft[encodedLeft.IndexOf("[Gimmicks]", StringComparison.Ordinal)..]);
+            Assert.That(decodedLeft.HitObjects[0].Gimmick?.RequiredKey, Is.EqualTo(HitObjectRequiredKey.Left));
+
+            beatmap.HitObjects[0].Gimmick = new HitObjectGimmick { RequiredKey = HitObjectRequiredKey.Right };
+            string encodedRight = encode(beatmap);
+            Assert.That(encodedRight, Does.Contain("O,0,Key=Right"));
+
+            var decodedRight = decode(encodedRight[encodedRight.IndexOf("[Gimmicks]", StringComparison.Ordinal)..]);
+            Assert.That(decodedRight.HitObjects[0].Gimmick?.RequiredKey, Is.EqualTo(HitObjectRequiredKey.Right));
+
+            // Decoy and RequiredKey are mutually exclusive: Decoy wins on parse and encode.
+            var decodedConflict = decode("[Gimmicks]\nO,0,Decoy|Key=Left\n");
+            Assert.That(decodedConflict.HitObjects[0].Gimmick?.IsDecoy, Is.True);
+            Assert.That(decodedConflict.HitObjects[0].Gimmick?.RequiredKey, Is.EqualTo(HitObjectRequiredKey.None));
+
+            beatmap.HitObjects[0].Gimmick = new HitObjectGimmick { IsDecoy = true, RequiredKey = HitObjectRequiredKey.Right };
+            string encodedConflict = encode(beatmap);
+            Assert.That(encodedConflict, Does.Contain("O,0,Decoy"));
+            Assert.That(encodedConflict, Does.Not.Contain("Key=Right"));
+        }
+
+        [Test]
+        public void TestAutoplayGeneratesRequiredKeyFrames()
+        {
+            var beatmap = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+                Difficulty = { CircleSize = 5, ApproachRate = 5, OverallDifficulty = 5 },
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(100, 100), Gimmick = new HitObjectGimmick { RequiredKey = HitObjectRequiredKey.Right } });
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1040, Position = new Vector2(150, 100), Gimmick = new HitObjectGimmick { RequiredKey = HitObjectRequiredKey.Right } });
+            beatmap.HitObjects.Add(new HitCircle { StartTime = 1080, Position = new Vector2(200, 100), Gimmick = new HitObjectGimmick { RequiredKey = HitObjectRequiredKey.Left } });
+            beatmap.HitObjects.Add(new Slider
+            {
+                StartTime = 1300,
+                Position = new Vector2(250, 100),
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(100, 0) }),
+                Gimmick = new HitObjectGimmick { RequiredKey = HitObjectRequiredKey.Right },
+            });
+
+            foreach (var obj in beatmap.HitObjects)
+                obj.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
+
+            var replay = new osu.Game.Rulesets.Osu.Replays.OsuAutoGenerator(beatmap, Array.Empty<Mod>()).Generate();
+            var frames = replay.Frames.Cast<osu.Game.Rulesets.Osu.Replays.OsuReplayFrame>().ToList();
+
+            var at1000 = frames.First(f => Math.Abs(f.Time - 1000) < 0.01);
+            var at1040 = frames.First(f => Math.Abs(f.Time - 1040) < 0.01);
+            var at1080 = frames.First(f => Math.Abs(f.Time - 1080) < 0.01);
+            var at1300 = frames.First(f => Math.Abs(f.Time - 1300) < 0.01);
+
+            Assert.That(at1000.Actions, Is.EqualTo(new[] { OsuAction.RightButton }));
+            Assert.That(at1040.Actions, Is.EqualTo(new[] { OsuAction.RightButton }));
+            Assert.That(at1080.Actions, Is.EqualTo(new[] { OsuAction.LeftButton }));
+            Assert.That(at1300.Actions, Is.EqualTo(new[] { OsuAction.RightButton }));
+
+            // Rapid consecutive Right -> Right inserts a key-up frame between 1000 and 1040 so the second note gets a fresh press.
+            Assert.That(frames.Any(f => f.Time > 1000 && f.Time < 1040 && f.Actions.Count == 0), Is.True);
+        }
+
+        [Test]
         public void TestHitObjectNegativeHPLossRoundTripAndSectionCap()
         {
             var beatmap = decode(string.Empty);

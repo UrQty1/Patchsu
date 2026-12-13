@@ -30,6 +30,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private readonly List<Action<IReadOnlyList<HitObject>>> refreshActions = new List<Action<IReadOnlyList<HitObject>>>();
 
         private FormCheckBox decoyCheck = null!;
+        private RequiredKeyDropdown requiredKeyDropdown = null!;
         private FormTextBox csBox = null!;
         private FormTextBox arBox = null!;
         private FormTextBox odBox = null!;
@@ -57,8 +58,13 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 decoyCheck = check("Turn into a decoy", g => g?.IsDecoy == true, (obj, g, v) =>
                 {
                     if (isCircle(obj))
+                    {
                         g.IsDecoy = v;
+                        if (v)
+                            g.RequiredKey = HitObjectRequiredKey.None;
+                    }
                 }, "Starts red and turns into its combo colour on approach. Clicking causes a miss; ignoring is safe. Circles only.", circlesOnly: true),
+                requiredKeyDropdown = createRequiredKeyDropdown(),
                 csBox = number("Circle size", g => g?.CircleSize ?? float.NaN, (g, v) => g.CircleSize = clamp(v, 0, 11), string.Empty),
                 arBox = number("Approach rate", g => g?.ApproachRate ?? float.NaN, (g, v) => g.ApproachRate = clamp(v, -10, 11), string.Empty),
                 odBox = number("Overall difficulty", g => g?.OverallDifficulty ?? float.NaN, (g, v) => g.OverallDifficulty = clamp(v, 0, 11), string.Empty),
@@ -82,11 +88,13 @@ namespace osu.Game.Screens.Edit.Gimmicks
             hpLossBox.SetPlaceholderText("unchanged");
 
             decoyCheck.Current.Disabled = false;
+            requiredKeyDropdown.Current.Disabled = false;
 
             foreach (var action in refreshActions)
                 action(targets);
 
             decoyCheck.Current.Disabled = !targets.Any(isCircle);
+            requiredKeyDropdown.Current.Disabled = !targets.Any(supportsRequiredKey);
 
             refreshing = false;
         }
@@ -114,6 +122,71 @@ namespace osu.Game.Screens.Edit.Gimmicks
         }
 
         private static bool isCircle(HitObject hitObject) => hitObject is not IHasDuration;
+
+        private static bool supportsRequiredKey(HitObject hitObject) => hitObject is not IHasDuration || hitObject is IHasPath;
+
+        private RequiredKeyDropdown createRequiredKeyDropdown()
+        {
+            var dropdown = new RequiredKeyDropdown
+            {
+                Caption = "Required key",
+                HintText = "Only allows clicking this circle or slider head with K1/M1 or K2/M2; the other key counts as a miss.",
+                Items = new HitObjectRequiredKey?[] { HitObjectRequiredKey.None, HitObjectRequiredKey.Left, HitObjectRequiredKey.Right },
+            };
+
+            dropdown.Current.BindValueChanged(v =>
+            {
+                if (v.NewValue is not HitObjectRequiredKey key)
+                    return;
+
+                edit((obj, g) =>
+                {
+                    if (!supportsRequiredKey(obj))
+                        return;
+
+                    g.RequiredKey = key;
+                    if (key != HitObjectRequiredKey.None)
+                        g.IsDecoy = false;
+                });
+            });
+
+            refreshActions.Add(targets =>
+            {
+                HitObjectRequiredKey? first = null;
+                bool mixed = false;
+
+                foreach (var obj in targets)
+                {
+                    if (!supportsRequiredKey(obj))
+                        continue;
+
+                    HitObjectRequiredKey current = obj.Gimmick?.RequiredKey ?? HitObjectRequiredKey.None;
+
+                    if (first == null)
+                        first = current;
+                    else if (first.Value != current)
+                    {
+                        mixed = true;
+                        break;
+                    }
+                }
+
+                dropdown.Current.Value = mixed ? null : (first ?? HitObjectRequiredKey.None);
+            });
+
+            return dropdown;
+        }
+
+        private partial class RequiredKeyDropdown : FormDropdown<HitObjectRequiredKey?>
+        {
+            protected override LocalisableString GenerateItemText(HitObjectRequiredKey? item) => item switch
+            {
+                HitObjectRequiredKey.None => "Any",
+                HitObjectRequiredKey.Left => "K1 / M1 (Left)",
+                HitObjectRequiredKey.Right => "K2 / M2 (Right)",
+                _ => "Mixed",
+            };
+        }
 
         private static float clamp(float value, float min, float max) => float.IsNaN(value) ? value : Math.Clamp(value, min, max);
 
