@@ -3,6 +3,7 @@
 
 #nullable disable
 
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using osu.Game.Beatmaps;
@@ -20,9 +21,25 @@ namespace osu.Game.Screens.Play
         private Mod[] gimmickMods;
         private GimmickGameplayTimeline gimmickTimeline;
 
+        /// <summary>
+        /// Patchsu (0012): mods checked by <see cref="PlayerLoader"/> for <see cref="IPreparesInPlayerLoader"/> preparations,
+        /// including forced gimmick mods such as per-section Mafham.
+        /// </summary>
+        internal IReadOnlyList<Mod> LoaderPreparationMods => gimmickMods ?? GameplayState?.Mods;
+
         private IBeatmap loadPlayableBeatmapWithGimmicks(Mod[] gameplayMods, CancellationToken cancellationToken)
         {
             gimmickMods = ruleset.ApplyGimmickMods(Beatmap.Value.Beatmap, gameplayMods);
+
+            if (Configuration.PreparedByLoader)
+            {
+                for (int i = 0; i < gimmickMods.Length; i++)
+                {
+                    if (gimmickMods[i] is IPreparesInPlayerLoader prep)
+                        prep.PreparedByLoader = true;
+                }
+            }
+
             var playable = Beatmap.Value.GetPlayableBeatmap(ruleset.RulesetInfo, gimmickMods, cancellationToken);
             gimmickTimeline = ruleset.CreateGimmickTimeline(Beatmap.Value.Beatmap, playable, gameplayMods);
             return playable;

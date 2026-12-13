@@ -24,29 +24,34 @@ index ced184299b..1ad2b10f88 100644
              // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
              AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
-index 99190a0220..dda96c7e1d 100644
+index 99190a0220..5feabbf12b 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
-@@ -18,11 +18,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
+@@ -18,11 +18,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
      public class Reading : HarmonicSkill
      {
          private readonly bool hasHiddenMod;
 +        private readonly Func<double, bool>? hiddenAt;
++        private readonly Func<double, bool>? mafhamAt;
  
 -        public Reading(Mod[] mods)
-+        public Reading(Mod[] mods, Func<double, bool>? hiddenAt = null)
++        public Reading(Mod[] mods, Func<double, bool>? hiddenAt = null, Func<double, bool>? mafhamAt = null)
              : base(mods)
          {
              hasHiddenMod = mods.OfType<OsuModHidden>().Any(m => !m.OnlyFadeApproachCircles.Value);
 +            this.hiddenAt = hiddenAt;
++            this.mafhamAt = mafhamAt;
          }
  
          private double currentStrain;
-@@ -55,7 +57,7 @@ protected override double ObjectDifficultyOf(DifficultyHitObject current)
+@@ -55,7 +59,10 @@ protected override double ObjectDifficultyOf(DifficultyHitObject current)
  
          private double calculateAdjustedDifficulty(DifficultyHitObject current)
          {
 -            double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hasHiddenMod);
++            if (mafhamAt?.Invoke(current.BaseObject.StartTime) == true)
++                return 0;
++
 +            double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hiddenAt?.Invoke(current.BaseObject.StartTime) ?? hasHiddenMod);
  
              if (Mods.Any(m => m is OsuModTouchDevice))
@@ -866,3 +871,16 @@ index accf69e1ef..e9c50e80a1 100644
  
              DimmableStoryboard.IsBreakTime.BindTo(breakTracker.IsBreakTime);
  
+diff --git a/osu.Game/Screens/Play/PlayerLoader.cs b/osu.Game/Screens/Play/PlayerLoader.cs
+index a4321403dd..276334f0c5 100644
+--- a/osu.Game/Screens/Play/PlayerLoader.cs
++++ b/osu.Game/Screens/Play/PlayerLoader.cs
+@@ -600,7 +600,7 @@ private void startPreparations(Player player)
+             clearPreparations();
+ 
+             int generation = preparationGeneration;
+-            var mods = player.LoadedBeatmapSuccessfully ? player.GameplayState?.Mods : null;
++            var mods = player.LoadedBeatmapSuccessfully ? player.LoaderPreparationMods : null;
+ 
+             if (mods != null)
+             {

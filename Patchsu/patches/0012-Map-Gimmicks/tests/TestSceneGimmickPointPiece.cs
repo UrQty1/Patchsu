@@ -2,6 +2,7 @@
 
 using System.Linq;
 using NUnit.Framework;
+using osu.Framework.Graphics;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
@@ -242,10 +243,12 @@ namespace osu.Game.Tests.Visual.Editing
                 if (drawable == null)
                     return false;
 
-                var c = drawable.AccentColour.Value;
-                return System.MathF.Abs(c.R - normalColour.R) < 0.05f
-                       && System.MathF.Abs(c.G - normalColour.G) < 0.05f
-                       && System.MathF.Abs(c.B - normalColour.B) < 0.05f;
+                // Interpolation.ValueAt blends Color4 in linear RGB, where the 95% fade is ~96% done at 98% of preempt.
+                var c = ((Colour4)drawable.AccentColour.Value).ToLinear();
+                var target = ((Colour4)normalColour).ToLinear();
+                return System.MathF.Abs(c.R - target.R) < 0.05f
+                       && System.MathF.Abs(c.G - target.G) < 0.05f
+                       && System.MathF.Abs(c.B - target.B) < 0.05f;
             });
         }
 

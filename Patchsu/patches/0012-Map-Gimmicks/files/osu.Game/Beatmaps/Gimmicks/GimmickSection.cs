@@ -43,6 +43,16 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool ForceClickControl { get; set; }
         public bool ForceMetronome { get; set; }
         public bool ForceHitSounder { get; set; }
+        public bool ForceMafham { get; set; }
+
+        /// <summary>
+        /// The forced Mafham mod's not-active object brightness (0.1-1, NaN = default 1).
+        /// </summary>
+        public float MafhamFarBrightness { get; set; } = float.NaN;
+
+        public bool MafhamFirstApproach { get; set; }
+        public bool MafhamAfterBreakApproach { get; set; }
+        public bool MafhamAfterPauseApproach { get; set; }
 
         /// <summary>
         /// Optional speed mod forced (or inverted) by this section: DT, NC, HT, DC, WU, or WD.
@@ -198,7 +208,12 @@ namespace osu.Game.Beatmaps.Gimmicks
             return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
         }
 
-        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || SpeedMod != GimmickSpeedMod.None;
+        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || ForceMafham || SpeedMod != GimmickSpeedMod.None;
+
+        /// <summary>
+        /// Whether this section forces any mod that supports <see cref="RemoveSelectedMods"/> (Mafham does not).
+        /// </summary>
+        public bool ForcesInvertibleMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || SpeedMod != GimmickSpeedMod.None;
 
         public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
 
@@ -297,6 +312,11 @@ namespace osu.Game.Beatmaps.Gimmicks
             flag("HS", s => s.ForceHitSounder, (s, v) => s.ForceHitSounder = v),
             ("HSBank", s => string.IsNullOrEmpty(s.HitSounderBank) || s.HitSounderBank == "Auto" ? null : s.HitSounderBank, (s, v) => s.HitSounderBank = parseHitSounderBank(v)),
             ("HSNoteSamples", s => s.HitSounderUseNoteSamples == false ? "0" : null, (s, v) => s.HitSounderUseNoteSamples = v == "0" ? false : v == "1" ? true : null),
+            flag("MH", s => s.ForceMafham, (s, v) => s.ForceMafham = v),
+            number("MHBrightness", s => s.MafhamFarBrightness, (s, v) => s.MafhamFarBrightness = float.IsNaN(v) ? float.NaN : Math.Clamp(v, 0.1f, 1f)),
+            flag("MHFirstApproach", s => s.MafhamFirstApproach, (s, v) => s.MafhamFirstApproach = v),
+            flag("MHBreakApproach", s => s.MafhamAfterBreakApproach, (s, v) => s.MafhamAfterBreakApproach = v),
+            flag("MHPauseApproach", s => s.MafhamAfterPauseApproach, (s, v) => s.MafhamAfterPauseApproach = v),
             flag("DT", s => s.SpeedMod == GimmickSpeedMod.DoubleTime, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.DoubleTime; }),
             flag("NC", s => s.SpeedMod == GimmickSpeedMod.Nightcore, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.Nightcore; }),
             flag("HT", s => s.SpeedMod == GimmickSpeedMod.HalfTime, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.HalfTime; }),

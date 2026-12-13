@@ -1219,6 +1219,145 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(processor.Health.Value, Is.EqualTo(0.8).Within(0.001));
         }
 
+        [Test]
+        public void TestMafhamSectionSerializationRoundTrip()
+        {
+            var section = new GimmickSection
+            {
+                Id = 7,
+                StartTime = 5000,
+                EndTime = 15000,
+                ForceMafham = true,
+                MafhamFarBrightness = 0.5f,
+                MafhamFirstApproach = true,
+                MafhamAfterBreakApproach = true,
+                MafhamAfterPauseApproach = true,
+            };
+
+            Assert.That(section.ForcesMods, Is.True);
+            Assert.That(section.ForcesInvertibleMods, Is.False);
+
+            var beatmap = decode(string.Empty);
+            beatmap.Gimmicks = gimmicks(section);
+
+            string encoded = encode(beatmap);
+            Assert.That(encoded, Does.Contain("MH|MHBrightness=0.5|MHFirstApproach|MHBreakApproach|MHPauseApproach"));
+
+            var decoded = decode(encoded[encoded.IndexOf("[Gimmicks]", StringComparison.Ordinal)..]).Gimmicks!.Sections.Single();
+            Assert.That(decoded.ForceMafham, Is.True);
+            Assert.That(decoded.MafhamFarBrightness, Is.EqualTo(0.5f));
+            Assert.That(decoded.MafhamFirstApproach, Is.True);
+            Assert.That(decoded.MafhamAfterBreakApproach, Is.True);
+            Assert.That(decoded.MafhamAfterPauseApproach, Is.True);
+        }
+
+        [Test]
+        public void TestForcedMafhamSectionsAndPrecedence()
+        {
+            var ruleset = new OsuRuleset();
+            var mhMod = ruleset.CreateModFromAcronym("MH");
+
+            var mhSection = new GimmickSection
+            {
+                StartTime = 2000,
+                EndTime = 4000,
+                ForceMafham = true,
+                MafhamFarBrightness = 0.45f,
+                MafhamFirstApproach = true,
+            };
+            var hdSection = new GimmickSection
+            {
+                StartTime = 1000,
+                EndTime = 3000,
+                ForceHidden = true,
+            };
+
+            var map = beatmapWith(hdSection, mhSection);
+
+            if (mhMod == null)
+            {
+                // Without 0502 installed, Mafham is ignored and Hidden still applies everywhere in its section.
+                var modsWithout502 = OsuGimmickMods.Apply(map, Array.Empty<Mod>());
+                Assert.That(modsWithout502.Any(m => m.Acronym == "MH"), Is.False);
+                Assert.That(OsuGimmickMods.MafhamAt(map, Array.Empty<Mod>()), Is.Null);
+                return;
+            }
+
+            Assert.That(GimmickModSelectOverlay.IsSupportedMod(mhMod), Is.True);
+
+            var applied = OsuGimmickMods.Apply(map, Array.Empty<Mod>());
+            var forcedMh = applied.Single(m => m.Acronym == "MH");
+            Assert.That(activePeriodsOf(forcedMh), Is.EqualTo(new[] { (2000d, 4000d) }));
+
+            // Mafham suppresses forced Hidden during the [2000, 3000] overlap, while Hidden stays active in [1000, 2000].
+            var hiddenAt = OsuGimmickMods.HiddenAt(map, Array.Empty<Mod>())!;
+            Assert.That(hiddenAt(1500), Is.True);
+            Assert.That(hiddenAt(2500), Is.False);
+
+            var mafhamAt = OsuGimmickMods.MafhamAt(map, Array.Empty<Mod>())!;
+            Assert.That(mafhamAt(1500), Is.False);
+            Assert.That(mafhamAt(2500), Is.True);
+            Assert.That(mafhamAt(3500), Is.True);
+
+            // Incompatible player-selected mod (Hidden) blocks forcing Mafham.
+            var withSelectedHd = OsuGimmickMods.Apply(beatmapWith(mhSection), new Mod[] { new OsuModHidden() });
+            Assert.That(withSelectedHd.Any(m => m.Acronym == "MH"), Is.False);
+
+            // Player-selected Mafham is left untouched (no Invert support).
+            var invertMh = new GimmickSection { StartTime = 2000, EndTime = 4000, ForceMafham = true, RemoveSelectedMods = true };
+            var selectedMh = ruleset.CreateModFromAcronym("MH")!;
+            var withSelectedMh = OsuGimmickMods.Apply(beatmapWith(invertMh), new[] { selectedMh });
+            Assert.That(withSelectedMh, Has.Length.EqualTo(1));
+            Assert.That(withSelectedMh[0], Is.SameAs(selectedMh));
+            Assert.That(activePeriodsOf(selectedMh), Is.Null);
+
+            // Gameplay timeline exposes MH during [2000, 4000] and suppresses forced HD during [2000, 3000].
+            var timeline = OsuGimmickMods.CreateTimeline(map, map, Array.Empty<Mod>())!;
+            var modsAt1500 = timeline.ModIntervals[timeline.GetModIntervalIndexAt(1500)].Mods;
+            var modsAt2500 = timeline.ModIntervals[timeline.GetModIntervalIndexAt(2500)].Mods;
+            Assert.That(modsAt1500.Any(m => m.Acronym == "HD"), Is.True);
+            Assert.That(modsAt1500.Any(m => m.Acronym == "MH"), Is.False);
+            Assert.That(modsAt2500.Any(m => m.Acronym == "HD"), Is.False);
+            Assert.That(modsAt2500.Any(m => m.Acronym == "MH"), Is.True);
+        }
+
+        [Test]
+        public void TestMafhamSectionZerosReadingDifficulty()
+        {
+            var ruleset = new OsuRuleset();
+            if (ruleset.CreateModFromAcronym("MH") == null)
+                return;
+
+            Beatmap<OsuHitObject> buildMap(BeatmapGimmicks? bg)
+            {
+                var bm = new Beatmap<OsuHitObject>
+                {
+                    BeatmapInfo = { Ruleset = ruleset.RulesetInfo, Difficulty = { ApproachRate = 7, CircleSize = 4, OverallDifficulty = 8 } },
+                    Gimmicks = bg,
+                };
+                bm.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 300 });
+
+                for (int i = 0; i < 40; i++)
+                    bm.HitObjects.Add(new HitCircle { StartTime = 1000 + i * 150, Position = new Vector2(100 + (i % 5) * 70, 120 + (i / 5 % 3) * 60) });
+
+                return bm;
+            }
+
+            double readingOf(BeatmapGimmicks? bg)
+            {
+                var calc = new OsuGimmickDifficultyCalculator(ruleset.RulesetInfo, new TestWorkingBeatmap(buildMap(bg)));
+                return ((OsuDifficultyAttributes)calc.Calculate()).ReadingDifficulty;
+            }
+
+            double normalReading = readingOf(null);
+            double fullSectionReading = readingOf(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, ForceMafham = true }));
+            double partialSectionReading = readingOf(gimmicks(new GimmickSection { StartTime = 1000, EndTime = 4000, ForceMafham = true }));
+
+            Assert.That(normalReading, Is.GreaterThan(0));
+            Assert.That(fullSectionReading, Is.EqualTo(0));
+            Assert.That(partialSectionReading, Is.LessThan(normalReading));
+        }
+
         #endregion
 
         private static TestWorkingBeatmap createSliderWorking(BeatmapGimmicks? beatmapGimmicks)

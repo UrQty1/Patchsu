@@ -46,6 +46,14 @@ namespace osu.Game.Rulesets.Osu.Mods
         private static readonly Func<Mod, object?>? get_hit_sounder_bank_bindable = createPropertyGetter<object>(hit_sounder_type, "Bank");
         private static readonly Func<Mod, BindableBool?>? get_hit_sounder_use_note_samples = createPropertyGetter<BindableBool>(hit_sounder_type, "UseNoteSamples");
 
+        private const string mafham_type_name = "osu.Game.Rulesets.Osu.Mods.OsuModMafham, osu.Game.Rulesets.Osu";
+        private static readonly Type? mafham_type = Type.GetType(mafham_type_name);
+        private static readonly Action<Mod, IReadOnlyList<Period>, IReadOnlyList<float>, IReadOnlyList<bool>, IReadOnlyList<bool>, IReadOnlyList<bool>>? set_mafham_section_configs = createMafhamConfigsSetter(mafham_type);
+        private static readonly Func<Mod, BindableFloat?>? get_mafham_brightness = createPropertyGetter<BindableFloat>(mafham_type, "FarObjectBrightness");
+        private static readonly Func<Mod, BindableBool?>? get_mafham_first_approach = createPropertyGetter<BindableBool>(mafham_type, "FirstObjectApproachCircle");
+        private static readonly Func<Mod, BindableBool?>? get_mafham_break_approach = createPropertyGetter<BindableBool>(mafham_type, "AfterBreakApproachCircle");
+        private static readonly Func<Mod, BindableBool?>? get_mafham_pause_approach = createPropertyGetter<BindableBool>(mafham_type, "AfterPauseApproachCircle");
+
         public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
         {
             var gimmicks = beatmap.Gimmicks;
@@ -59,12 +67,16 @@ namespace osu.Game.Rulesets.Osu.Mods
             var added = new List<Mod>();
             double mapEnd = beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0;
 
-            applyVisibility(gimmicks, mods, added);
+            var mafhamConfigAt = createMafhamConfigAt(gimmicks, mods);
+            Func<double, bool>? mafhamAt = mafhamConfigAt != null ? t => mafhamConfigAt(t).HasValue : null;
+
+            applyVisibility(gimmicks, mods, added, mafhamAt);
             applyFlashlight(gimmicks, mods, added, mapEnd);
             applyInput(gimmicks, mods, added);
             applyClickControl(gimmicks, mods, added);
             applyMetronome(gimmicks, mods, added);
             applyHitSounder(gimmicks, mods, added);
+            applyMafham(gimmicks, mafhamConfigAt, added);
             applySpeed(gimmicks, mods, added, mapEnd);
 
             bool hardRock = mods.Any(m => m is OsuModHardRock);
@@ -79,7 +91,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (one_eye_type != null
                 && gimmicks.Sections.Any(s => s.ForceOneEye && (!oneEye || s.RemoveSelectedMods))
                 && (oneEye || canForce((Mod)Activator.CreateInstance(one_eye_type)!, mods)))
-                oneEyeChangedAt = t => (levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEye), oneEye ? 1 : 0) > 0) != oneEye;
+                oneEyeChangedAt = t => mafhamAt?.Invoke(t) != true && (levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEye), oneEye ? 1 : 0) > 0) != oneEye;
 
             if (hardRockChangedAt != null || oneEyeChangedAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
                 added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd, oneEyeChangedAt, oneEye, one_eye_type));
@@ -95,8 +107,22 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks || !gimmicks.Sections.Any(changesVisibility))
                 return null;
 
-            var hiddenAt = visibilityAt(gimmicks, mods).hidden;
+            var mafhamConfigAt = createMafhamConfigAt(gimmicks, mods);
+            Func<double, bool>? mafhamAt = mafhamConfigAt != null ? t => mafhamConfigAt(t).HasValue : null;
+            var hiddenAt = visibilityAt(gimmicks, mods, mafhamAt).hidden;
             return t => hiddenAt(t) == hidden_full;
+        }
+
+        /// <summary>
+        /// Whether each object is inside a forced Mafham gimmick section (reading difficulty is zeroed for those objects), or null if none apply.
+        /// </summary>
+        public static Func<double, bool>? MafhamAt(IBeatmap beatmap, Mod[] mods)
+        {
+            if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks)
+                return null;
+
+            var configAt = createMafhamConfigAt(gimmicks, mods);
+            return configAt != null ? t => configAt(t).HasValue : null;
         }
 
         /// <summary>
@@ -120,12 +146,12 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         private static bool changesVisibility(GimmickSection s) => s.ForceHidden || s.HideApproachCircles || s.ForceTraceable;
 
-        private static void applyVisibility(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added)
+        private static void applyVisibility(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added, Func<double, bool>? mafhamAt = null)
         {
             if (!gimmicks.Sections.Any(changesVisibility))
                 return;
 
-            var (hiddenAt, traceableAt) = visibilityAt(gimmicks, mods);
+            var (hiddenAt, traceableAt) = visibilityAt(gimmicks, mods, mafhamAt);
 
             // one Hidden per level, the selected one keeps its own.
             var selectedHidden = mods.OfType<OsuModHidden>().FirstOrDefault();
@@ -157,7 +183,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// The Hidden level (0, <see cref="hidden_approach_circles"/>, <see cref="hidden_full"/>) and whether Traceable applies at each time.
         /// The two can't both apply: a forced one wins over a selected one, forced Hidden over forced Traceable.
         /// </summary>
-        private static (Func<double, int> hidden, Func<double, bool> traceable) visibilityAt(BeatmapGimmicks gimmicks, Mod[] mods)
+        private static (Func<double, int> hidden, Func<double, bool> traceable) visibilityAt(BeatmapGimmicks gimmicks, Mod[] mods, Func<double, bool>? mafhamAt = null)
         {
             var selectedHidden = mods.OfType<OsuModHidden>().FirstOrDefault();
             int hiddenSelected = selectedHidden == null ? 0 : selectedHidden.OnlyFadeApproachCircles.Value ? hidden_approach_circles : hidden_full;
@@ -173,6 +199,9 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             int hidden(double t)
             {
+                if (mafhamAt?.Invoke(t) == true)
+                    return 0;
+
                 int forced = forcedAt(gimmicks, t, hiddenLevel, selectedHidden != null);
                 int level = levelWith(forced, hiddenSelected);
 
@@ -182,6 +211,9 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             bool traceable(double t)
             {
+                if (mafhamAt?.Invoke(t) == true)
+                    return false;
+
                 if (levelWith(forcedAt(gimmicks, t, traceableLevel, traceableSelected), traceableSelected ? 1 : 0) == 0)
                     return false;
 
@@ -347,6 +379,111 @@ namespace osu.Game.Rulesets.Osu.Mods
                 return null;
 
             return mod => getter.Invoke(mod, null) as T;
+        }
+
+        private static Action<Mod, IReadOnlyList<Period>, IReadOnlyList<float>, IReadOnlyList<bool>, IReadOnlyList<bool>, IReadOnlyList<bool>>? createMafhamConfigsSetter(Type? modType)
+        {
+            var method = modType?.GetMethod("SetSectionConfigs", new[]
+            {
+                typeof(IReadOnlyList<Period>),
+                typeof(IReadOnlyList<float>),
+                typeof(IReadOnlyList<bool>),
+                typeof(IReadOnlyList<bool>),
+                typeof(IReadOnlyList<bool>),
+            });
+
+            if (method == null)
+                return null;
+
+            return (mod, periods, brightness, firstApproach, breakApproach, pauseApproach)
+                => method.Invoke(mod, new object[] { periods, brightness, firstApproach, breakApproach, pauseApproach });
+        }
+
+        private readonly record struct MafhamConfig(int BrightnessHundredths, bool FirstApproach, bool AfterBreakApproach, bool AfterPauseApproach)
+        {
+            public float Brightness => BrightnessHundredths / 100f;
+
+            public static MafhamConfig FromSection(GimmickSection s)
+            {
+                float b = float.IsNaN(s.MafhamFarBrightness) ? 1f : Math.Clamp(s.MafhamFarBrightness, 0.1f, 1f);
+                return new MafhamConfig((int)MathF.Round(b * 100f), s.MafhamFirstApproach, s.MafhamAfterBreakApproach, s.MafhamAfterPauseApproach);
+            }
+        }
+
+        private static Func<double, MafhamConfig?>? createMafhamConfigAt(BeatmapGimmicks gimmicks, Mod[] mods)
+        {
+            if (mafham_type == null || set_mafham_section_configs == null)
+                return null;
+
+            if (!gimmicks.Sections.Any(s => s.ForceMafham))
+                return null;
+
+            // Player-selected Mafham already covers the full map (Invert is not supported for Mafham).
+            if (mods.Any(m => mafham_type.IsInstanceOfType(m)))
+                return null;
+
+            if (!canForce((Mod)Activator.CreateInstance(mafham_type)!, mods))
+                return null;
+
+            return time =>
+            {
+                MafhamConfig? forcedConfig = null;
+
+                foreach (var section in gimmicks.Sections)
+                {
+                    if (section.StartTime > time)
+                        break;
+
+                    if (!section.ForceMafham || !section.Contains(time))
+                        continue;
+
+                    forcedConfig = MafhamConfig.FromSection(section);
+                }
+
+                return forcedConfig;
+            };
+        }
+
+        private static void applyMafham(BeatmapGimmicks gimmicks, Func<double, MafhamConfig?>? configAt, List<Mod> added)
+        {
+            if (configAt == null || mafham_type == null || set_mafham_section_configs == null)
+                return;
+
+            var periods = new List<Period>();
+            var brightness = new List<float>();
+            var firstApproach = new List<bool>();
+            var breakApproach = new List<bool>();
+            var pauseApproach = new List<bool>();
+            MafhamConfig? lastCfg = null;
+
+            foreach (var (start, end) in gimmicks.GetIntervals())
+            {
+                if (configAt(BeatmapGimmicks.Probe(start, end)) is not MafhamConfig cfg)
+                {
+                    lastCfg = null;
+                    continue;
+                }
+
+                if (lastCfg.HasValue && lastCfg.Value == cfg && periods.Count > 0 && periods[^1].End == start)
+                {
+                    periods[^1] = new Period(periods[^1].Start, end);
+                    continue;
+                }
+
+                periods.Add(new Period(start, end));
+                brightness.Add(cfg.Brightness);
+                firstApproach.Add(cfg.FirstApproach);
+                breakApproach.Add(cfg.AfterBreakApproach);
+                pauseApproach.Add(cfg.AfterPauseApproach);
+                lastCfg = cfg;
+            }
+
+            if (periods.Count == 0)
+                return;
+
+            var forced = (Mod)Activator.CreateInstance(mafham_type)!;
+            set_mafham_section_configs(forced, periods, brightness, firstApproach, breakApproach, pauseApproach);
+            added.Add(forced);
         }
 
         private static void applyMetronome(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added)
@@ -602,7 +739,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             double mapEnd = beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0;
             double lastObjectEndTime = playableBeatmap.HitObjects.Count > 0 ? playableBeatmap.GetLastObjectTime() : mapEnd;
 
-            var (hiddenAt, traceableAt) = visibilityAt(gimmicks, selectedMods);
+            var mafhamConfigAt = createMafhamConfigAt(gimmicks, selectedMods);
+            Func<double, bool>? mafhamAt = mafhamConfigAt != null ? t => mafhamConfigAt(t).HasValue : null;
+
+            var (hiddenAt, traceableAt) = visibilityAt(gimmicks, selectedMods, mafhamAt);
 
             var selectedHidden = selectedMods.OfType<OsuModHidden>().FirstOrDefault();
             int selectedHiddenLevel = selectedHidden == null ? 0 : selectedHidden.OnlyFadeApproachCircles.Value ? hidden_approach_circles : hidden_full;
@@ -638,7 +778,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             bool oneEyeSelected = one_eye_type != null && selectedMods.Any(m => one_eye_type.IsInstanceOfType(m));
             bool canApplyOneEye = one_eye_type != null && (oneEyeSelected || canForce((Mod)Activator.CreateInstance(one_eye_type)!, selectedMods));
             Func<double, bool> oneEyeAt = canApplyOneEye
-                ? t => levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEyeSelected), oneEyeSelected ? 1 : 0) > 0
+                ? t => mafhamAt?.Invoke(t) != true && levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEyeSelected), oneEyeSelected ? 1 : 0) > 0
                 : _ => oneEyeSelected;
 
             var selectedClickControl = click_control_type != null ? selectedMods.FirstOrDefault(m => click_control_type.IsInstanceOfType(m)) : null;
@@ -759,6 +899,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             Mod? forcedClickControl = null;
             Dictionary<int, Mod>? forcedMetronomes = null;
             Dictionary<HitSounderConfig, Mod>? forcedHitSounders = null;
+            Dictionary<MafhamConfig, Mod>? forcedMafhams = null;
             Dictionary<SpeedStateKey, Mod>? forcedSpeedMods = null;
 
             var intervals = new List<GimmickGameplayTimeline.ModInterval>();
@@ -778,6 +919,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                     clickControlAt(probe),
                     metronomeScaleAt(probe),
                     hitSounderConfigAt(probe),
+                    mafhamConfigAt?.Invoke(probe),
                     speedStateAt(probe));
 
                 if (lastKey.HasValue && lastKey.Value.Equals(key))
@@ -902,6 +1044,27 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                     effective.Add(hs);
                     forced.Add(hs);
+                }
+
+                if (key.Mafham is MafhamConfig mhCfg && mafham_type != null)
+                {
+                    forcedMafhams ??= new Dictionary<MafhamConfig, Mod>();
+                    if (!forcedMafhams.TryGetValue(mhCfg, out var mh))
+                    {
+                        mh = (Mod)Activator.CreateInstance(mafham_type)!;
+                        if (get_mafham_brightness?.Invoke(mh) is BindableFloat brightness)
+                            brightness.Value = mhCfg.Brightness;
+                        if (get_mafham_first_approach?.Invoke(mh) is BindableBool firstApproach)
+                            firstApproach.Value = mhCfg.FirstApproach;
+                        if (get_mafham_break_approach?.Invoke(mh) is BindableBool breakApproach)
+                            breakApproach.Value = mhCfg.AfterBreakApproach;
+                        if (get_mafham_pause_approach?.Invoke(mh) is BindableBool pauseApproach)
+                            pauseApproach.Value = mhCfg.AfterPauseApproach;
+                        forcedMafhams[mhCfg] = mh;
+                    }
+
+                    effective.Add(mh);
+                    forced.Add(mh);
                 }
 
                 if (key.Speed.ForcedKind != GimmickSpeedMod.None)
@@ -1125,6 +1288,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             bool ClickControl,
             int MetronomeScale,
             HitSounderConfig? HitSounder,
+            MafhamConfig? Mafham,
             SpeedStateKey Speed);
     }
 }

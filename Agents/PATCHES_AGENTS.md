@@ -496,16 +496,17 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   Hard Rock and optional One Eye (`OE`, when `0500` is present) are applied per object in `OsuModSectionDifficulty` (System mod `GSD`):
   flips affected objects and re-applies defaults with section CS/AR/OD/tick rate, HR, and OE (applied last) before post-processing, and
   gives HR/section HP drain via `OsuHealthProcessor.DrainRateAt`.
-  Optional Patchsu mods (`OE`, `ME` with `METempo`, `HS` with `HSBank`/`HSNoteSamples` from `0500`; `CC` from `0502`) are resolved dynamically
+  Optional Patchsu mods (`OE`, `ME` with `METempo`, `HS` with `HSBank`/`HSNoteSamples` from `0500`; `CC`, `MH` with `MHBrightness`/`MHFirstApproach`/`MHBreakApproach`/`MHPauseApproach` from `0502`) are resolved dynamically
   by type name at runtime: when absent they default to no effect in gameplay and stay hidden in `GimmickModSelectOverlay`, while `GimmickSection`
   and `GimmickSectionToolboxGroup` preserve their flags/settings in `[Gimmicks]` on load/save.
+  Mafham (`MH`) is forced per section (no `Invert` support; `ForcesInvertibleMods` hides the Invert checkbox when only `MH` is forced), fades in right at `section.StartTime`, suppresses overlapping forced `HD`/`TC`/`OE`, prebakes via `PlayerLoader` (`Player.LoaderPreparationMods` exposes `gimmickMods` and marks `IPreparesInPlayerLoader.PreparedByLoader`), and zeros per-object `Reading` difficulty inside Mafham sections (`OsuGimmickMods.MafhamAt`).
   Speed mods (`DT`, `NC`, `HT`, `DC`, `WU`, `WD` with `SpeedRate`, `SpeedStart`, `SpeedEnd`, `SpeedPitch`, `Gradual`/`GradualAt`, and
   optional `SpeedMul` multiply toggle; override by default) run through `OsuModSectionSpeed` (System mod `GSS`): modulates delta `Frequency`
   and `Tempo` on `AdjustmentsFromMods` without mutating `ScoreInfo.Mods`, clamps multiplied rates to `[0.25, 4.0]`, adds a period-gated
   `GimmickNightcoreBeatContainer` for forced NC (or mutes a selected NC's drum beat when inverted/overridden without editing `ModNightcore.cs`),
   and feeds per-object `clockRate` + monotonic cumulative `DifficultyHitObject.StartTime` into `OsuDifficultyCalculator`.
 - **Flashlight** fades in/out with absolute-time transforms (200 ms) on the flashlight drawable, no per-frame work, seek safe.
-- **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`); forced FL gives no FL difficulty (stays the selected mods').
+- **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`), forced Mafham zeros per-object reading difficulty (`OsuGimmickMods.MafhamAt`); forced FL gives no FL difficulty (stays the selected mods').
 - **HP / fail rules**: `OsuRuleset.CreateHealthProcessor` is always `OsuGimmickHealthProcessor` (does nothing extra without HP rules).
   Delta semantics: positive HP values drain unless Reverse HP; HP start / cap folded into the increase so rewinding restores health; skipped
   while simulating; No drain through `DrainingHealthProcessor.GetNoDrainPeriods`. Fail rules use `FailConditions` (No miss, count limits,
@@ -515,7 +516,7 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   section-difficulty evaluator (covering static & gradual CS/AR/OD/HP/TickRate and HR/OE, ignoring per-object overrides).
   `HUDOverlay.GimmickDisplay` sits in the top-left (below top-left skin elements, excluding `DrawableGameplayLeaderboard`) showing
   `Gimmick:` with live/gradual section difficulty, `HP Rules:` (if any), `Fail Rules:` (if any), and `Ends in:` (real-time countdown).
-  When sections change active mods (forced or inverted, including HD/TC/HR/FL/SG/AL/OE/CC/ME/HS and DT/NC/HT/DC/WU/WD),
+  When sections change active mods (forced or inverted, including HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and DT/NC/HT/DC/WU/WD),
   `GameplayGimmickDisplay` appends active/incoming mods to `HUDOverlay.ModDisplay`, fades it in ~2.5 real seconds before each change
   (pulsing transitioning icons via `ModDisplay.SetTransitioningMods`), keeps it visible for ~2.5 real seconds after, then fades it out
   (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`).
@@ -659,7 +660,7 @@ Two mods from McOsu, osu! ruleset only. Mod select shows a green "from McOsu" pl
   clicking its icon fades those objects to 10% (each fades in when it becomes playable). Doesn't combine with mods that
   animate or move objects or need approach circles (Hidden, Traceable, Approach Different, Freeze Frame, Transform, Wiggle,
   Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye via optional type lookup when `0500` is applied),
-  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures).
+  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures). Exposes `ActivePeriods` (`IReadOnlyList<Period>?`) and `SetSectionConfigs(...)` for per-section gimmick gating in `0012`: spawns one `MafhamLayer` per period appearing right at `period.Start`, scopes `DimUntilHittable`/approach circles/kiai flash/`FollowPointLifetimeEntry` disabling to active periods, prebakes all pending layers sequentially in `MafhamLoaderPrebaker`, and stores up to 16 same-beatmap entries in `PictureCache` so multi-section maps keep all periods cached.
 - **Click Control** (CC, Difficulty Increase), McOsu's "Jigsaw 1": a click that doesn't hit anything counts as a miss. It breaks
   combo, lowers accuracy and health and can fail Sudden Death / Perfect. There's no limit (more misses than objects is possible),
   but the map's max combo stays the same. Clicks before the first object, after the last one, in breaks and in gaps over 5 s don't

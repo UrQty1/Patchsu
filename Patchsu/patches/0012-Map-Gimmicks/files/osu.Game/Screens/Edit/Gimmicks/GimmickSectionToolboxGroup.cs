@@ -70,6 +70,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private bool hasClickControlMod;
         private bool hasMetronomeMod;
         private bool hasHitSounderMod;
+        private bool hasMafhamMod;
         private Bindable<IReadOnlyList<Mod>>? overlaySelectedMods;
         private Bindable<Visibility>? overlayState;
         private ModSettingChangeTracker? modSettingChangeTracker;
@@ -111,6 +112,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 hasClickControlMod = ruleset.CreateModFromAcronym("CC") != null;
                 hasMetronomeMod = ruleset.CreateModFromAcronym("ME") != null;
                 hasHitSounderMod = ruleset.CreateModFromAcronym("HS") != null;
+                hasMafhamMod = ruleset.CreateModFromAcronym("MH") != null;
             }
 
             Children = new Drawable[]
@@ -334,7 +336,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 noForcedModsText.Alpha = mods.Count == 0 ? 1 : 0;
             }
 
-            invertForcedMods.Alpha = section.ForcesMods ? 1 : 0;
+            invertForcedMods.Alpha = section.ForcesInvertibleMods ? 1 : 0;
             flashlightFadeIn.Alpha = section.ForceFlashlight ? 1 : 0;
             multiplySpeed.Alpha = section.SpeedMod != GimmickSpeedMod.None ? 1 : 0;
         }
@@ -381,8 +383,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (syncingOverlay || modSelectOverlay == null)
                 return;
 
-            // Coalesce continuous slider ticks (Flashlight size, speed sliders) into a single undoable edit; flush on overlay close or mod toggle.
-            if (mod is ModFlashlight or ModRateAdjust or ModTimeRamp)
+            // Coalesce continuous slider ticks (Flashlight size, speed sliders, Mafham brightness) into a single undoable edit; flush on overlay close or mod toggle.
+            if (mod is ModFlashlight or ModRateAdjust or ModTimeRamp || mod.Acronym == "MH")
             {
                 pendingSettingsTarget = selected.Value;
                 debouncedSettingsWrite?.Cancel();
@@ -475,6 +477,23 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 mods.Add(hs);
             }
 
+            if (section.ForceMafham && ruleset.CreateModFromAcronym("MH") is Mod mh)
+            {
+                if (!float.IsNaN(section.MafhamFarBrightness) && getSettingBindable<BindableFloat>(mh, "FarObjectBrightness") is BindableFloat brightness)
+                    brightness.Value = section.MafhamFarBrightness;
+
+                if (section.MafhamFirstApproach && getSettingBindable<BindableBool>(mh, "FirstObjectApproachCircle") is BindableBool firstApproach)
+                    firstApproach.Value = true;
+
+                if (section.MafhamAfterBreakApproach && getSettingBindable<BindableBool>(mh, "AfterBreakApproachCircle") is BindableBool breakApproach)
+                    breakApproach.Value = true;
+
+                if (section.MafhamAfterPauseApproach && getSettingBindable<BindableBool>(mh, "AfterPauseApproachCircle") is BindableBool pauseApproach)
+                    pauseApproach.Value = true;
+
+                mods.Add(mh);
+            }
+
             string? speedAcronym = section.SpeedMod switch
             {
                 GimmickSpeedMod.DoubleTime => "DT",
@@ -548,6 +567,20 @@ namespace osu.Game.Screens.Edit.Gimmicks
             bool? hitSounderUseNoteSamples = hasHitSounderMod
                 ? (hs != null && getSettingBindable<BindableBool>(hs, "UseNoteSamples") is BindableBool hsNotes && !hsNotes.IsDefault ? hsNotes.Value : null)
                 : section.HitSounderUseNoteSamples;
+            Mod? mh = mods.FirstOrDefault(m => m.Acronym == "MH");
+            bool forceMafham = hasMafhamMod ? mh != null : section.ForceMafham;
+            float mafhamFarBrightness = hasMafhamMod
+                ? (mh != null && getSettingBindable<BindableFloat>(mh, "FarObjectBrightness") is BindableFloat mhBright && !mhBright.IsDefault ? MathF.Round(mhBright.Value, 3) : float.NaN)
+                : section.MafhamFarBrightness;
+            bool mafhamFirstApproach = hasMafhamMod
+                ? (mh != null && getSettingBindable<BindableBool>(mh, "FirstObjectApproachCircle") is BindableBool mhFirst && mhFirst.Value)
+                : section.MafhamFirstApproach;
+            bool mafhamAfterBreakApproach = hasMafhamMod
+                ? (mh != null && getSettingBindable<BindableBool>(mh, "AfterBreakApproachCircle") is BindableBool mhBreak && mhBreak.Value)
+                : section.MafhamAfterBreakApproach;
+            bool mafhamAfterPauseApproach = hasMafhamMod
+                ? (mh != null && getSettingBindable<BindableBool>(mh, "AfterPauseApproachCircle") is BindableBool mhPause && mhPause.Value)
+                : section.MafhamAfterPauseApproach;
             Mod? speedModObj = mods.FirstOrDefault(m => m.Acronym is "DT" or "NC" or "HT" or "DC" or "WU" or "WD");
             GimmickSpeedMod speedMod = speedModObj?.Acronym switch
             {
@@ -584,6 +617,11 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 && section.ForceHitSounder == forceHitSounder
                 && section.HitSounderBank == hitSounderBank
                 && section.HitSounderUseNoteSamples == hitSounderUseNoteSamples
+                && section.ForceMafham == forceMafham
+                && floatEqual(section.MafhamFarBrightness, mafhamFarBrightness)
+                && section.MafhamFirstApproach == mafhamFirstApproach
+                && section.MafhamAfterBreakApproach == mafhamAfterBreakApproach
+                && section.MafhamAfterPauseApproach == mafhamAfterPauseApproach
                 && section.SpeedMod == speedMod
                 && floatEqual(section.SpeedRate, speedRate)
                 && floatEqual(section.SpeedInitialRate, speedInitialRate)
@@ -608,6 +646,11 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceHitSounder = forceHitSounder;
                 s.HitSounderBank = hitSounderBank;
                 s.HitSounderUseNoteSamples = hitSounderUseNoteSamples;
+                s.ForceMafham = forceMafham;
+                s.MafhamFarBrightness = mafhamFarBrightness;
+                s.MafhamFirstApproach = mafhamFirstApproach;
+                s.MafhamAfterBreakApproach = mafhamAfterBreakApproach;
+                s.MafhamAfterPauseApproach = mafhamAfterPauseApproach;
                 s.SpeedMod = speedMod;
                 s.SpeedRate = speedRate;
                 s.SpeedInitialRate = speedInitialRate;
@@ -702,6 +745,11 @@ namespace osu.Game.Screens.Edit.Gimmicks
             bool ForceHitSounder,
             string? HitSounderBank,
             bool? HitSounderUseNoteSamples,
+            bool ForceMafham,
+            float MafhamFarBrightness,
+            bool MafhamFirstApproach,
+            bool MafhamAfterBreakApproach,
+            bool MafhamAfterPauseApproach,
             GimmickSpeedMod SpeedMod,
             float SpeedRate,
             float SpeedInitialRate,
@@ -724,6 +772,11 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceHitSounder,
                 s.HitSounderBank,
                 s.HitSounderUseNoteSamples,
+                s.ForceMafham,
+                s.MafhamFarBrightness,
+                s.MafhamFirstApproach,
+                s.MafhamAfterBreakApproach,
+                s.MafhamAfterPauseApproach,
                 s.SpeedMod,
                 s.SpeedRate,
                 s.SpeedInitialRate,

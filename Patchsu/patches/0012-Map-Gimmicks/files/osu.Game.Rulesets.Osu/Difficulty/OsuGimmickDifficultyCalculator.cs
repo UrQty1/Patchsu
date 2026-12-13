@@ -37,13 +37,16 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         {
             var skills = base.CreateSkills(beatmap, mods);
 
-            if (OsuGimmickMods.HiddenAt(beatmap, mods) is { } hiddenAt)
+            var hiddenAt = OsuGimmickMods.HiddenAt(beatmap, mods);
+            var mafhamAt = OsuGimmickMods.MafhamAt(beatmap, mods);
+
+            if (hiddenAt != null || mafhamAt != null)
             {
                 for (int i = 0; i < skills.Length; i++)
                 {
                     if (skills[i] is Reading)
                     {
-                        skills[i] = new Reading(mods, hiddenAt);
+                        skills[i] = new Reading(mods, hiddenAt, mafhamAt);
                         break;
                     }
                 }
