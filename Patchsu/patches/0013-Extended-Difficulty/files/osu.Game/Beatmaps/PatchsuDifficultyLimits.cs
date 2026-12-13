@@ -18,39 +18,52 @@ namespace osu.Game.Beatmaps
         public const float VANILLA_MAX = 10f;
 
         /// <summary>
-        /// Maximum Circle Size keeping circle radius strictly positive (linear formula crosses 0 at CS 12.14).
+        /// Circle Size limits keeping circle radius strictly positive (linear formula crosses 0 at CS 12.14; -10 is ~198 px diameter).
         /// </summary>
-        public const float MIN_CIRCLE_SIZE = 0f;
+        public const float MIN_CIRCLE_SIZE = -10f;
         public const float MAX_CIRCLE_SIZE = 12.0f;
 
         /// <summary>
-        /// Maximum Approach Rate keeping preempt time strictly positive (linear formula hits 0 ms at AR 13.0; 12.9 = 15 ms).
+        /// Approach Rate limits keeping preempt time strictly positive (linear formula hits 0 ms at AR 13.0; 12.9 = 15 ms, -20 = 4200 ms).
         /// </summary>
-        public const float MIN_APPROACH_RATE = -10f;
+        public const float MIN_APPROACH_RATE = -20f;
         public const float MAX_APPROACH_RATE = 12.9f;
 
         /// <summary>
-        /// Maximum HP Drain Rate (passive drain caps at 14.0; single-miss drain reaches full health bar at 63.3).
+        /// HP Drain Rate limits (-1.6 reaches 0 miss drain; passive drain caps at 14.0; single-miss drain reaches 100% HP at 63.3).
         /// </summary>
-        public const float MIN_DRAIN_RATE = 0f;
+        public const float MIN_DRAIN_RATE = -1.6f;
         public const float MAX_DRAIN_RATE = 63.3f;
 
         /// <summary>
-        /// Beatmap / editor / mod-clamped Overall Difficulty maxima per ruleset.
-        /// Extreme OD above these limits is allowed only in Difficulty Adjust.
+        /// Beatmap / editor / mod-clamped Overall Difficulty bounds per ruleset.
+        /// Extreme OD outside these limits is allowed only in Difficulty Adjust.
         /// </summary>
-        public const float MIN_OVERALL_DIFFICULTY = 0f;
+        public const float MIN_OSU_OVERALL_DIFFICULTY = -7.4f;
+        public const float MIN_TAIKO_OVERALL_DIFFICULTY = -7.4f;
+        public const float MIN_CATCH_OVERALL_DIFFICULTY = MIN_APPROACH_RATE;
+        public const float MIN_MANIA_OVERALL_DIFFICULTY = -15f;
         public const float MAX_OSU_OVERALL_DIFFICULTY = 13.1f;
         public const float MAX_TAIKO_OVERALL_DIFFICULTY = 16.3f;
         public const float MAX_CATCH_OVERALL_DIFFICULTY = MAX_APPROACH_RATE;
         public const float MAX_MANIA_OVERALL_DIFFICULTY = 21.3f;
 
         /// <summary>
-        /// Difficulty Adjust "Extreme Limits" Overall Difficulty maxima per ruleset (lowest hittable judgement stays &gt; 0 ms).
+        /// Difficulty Adjust "Extreme Limits" Overall Difficulty bounds per ruleset (lowest hittable judgement stays &gt; 0 ms).
         /// </summary>
+        public const float MIN_DA_OVERALL_DIFFICULTY = -20f;
         public const float MAX_DA_OSU_OVERALL_DIFFICULTY = 19.9f;
         public const float MAX_DA_TAIKO_OVERALL_DIFFICULTY = 18.1f;
         public const float MAX_DA_MANIA_OVERALL_DIFFICULTY = 50.3f;
+
+        public static float MinBeatmapOverallDifficultyForRuleset(int rulesetOnlineId) => rulesetOnlineId switch
+        {
+            0 => MIN_OSU_OVERALL_DIFFICULTY,
+            1 => MIN_TAIKO_OVERALL_DIFFICULTY,
+            2 => MIN_CATCH_OVERALL_DIFFICULTY,
+            3 => MIN_MANIA_OVERALL_DIFFICULTY,
+            _ => MIN_OSU_OVERALL_DIFFICULTY,
+        };
 
         public static float MaxBeatmapOverallDifficultyForRuleset(int rulesetOnlineId) => rulesetOnlineId switch
         {

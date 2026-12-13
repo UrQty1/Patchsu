@@ -4,12 +4,12 @@ Needs 0001a (applies to osu!lazer 8cb6e6e68d + 0001 + 0001a). Also applies toget
 
 Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear formulas intact:
 - Difficulty Adjust ("Extreme Limits" toggle alongside "Extended Limits"):
-  - Circle Size (osu!, catch): 0 to 12.0 (linear radius hits 0 at 12.14).
-  - Approach Rate (osu!, catch): -10 to 12.9 (linear preempt hits 0 ms at 13.0; 12.9 = 15 ms).
-  - HP Drain (all rulesets): 0 to 63.3 (passive drain caps at 14.0; single-miss drain reaches 100% HP at 63.3).
-  - Overall Difficulty (Difficulty Adjust only): up to 19.9 in osu!std (50 window hits 0.5 ms), 18.1 in taiko, 50.3 in mania.
+  - Circle Size (osu!, catch): -10 to 12.0 (linear radius hits 0 at 12.14).
+  - Approach Rate (osu!, catch): -20 to 12.9 (linear preempt hits 0 ms at 13.0; 12.9 = 15 ms, -20 = 4200 ms).
+  - HP Drain (all rulesets): -1.6 to 63.3 (-1.6 reaches 0 miss drain; passive drain caps at 14.0; single-miss drain reaches 100% HP at 63.3).
+  - Overall Difficulty (Difficulty Adjust only): -20 to 19.9 in osu!std (50 window hits 0.5 ms), -20 to 18.1 in taiko, -20 to 50.3 in mania.
 - Beatmaps and Editor ("Extended limits" checkbox in Difficulty setup):
-  - Beatmap / editor / mod clamp keeps osu!std OD capped at 13.1 (taiko 16.3, catch 12.9, mania 21.3), CS at 12.0, AR at -10..12.9, HP at 63.3.
+  - Beatmap / editor / mod clamp keeps osu!std OD in -7.4..13.1 (taiko -7.4..16.3, catch -20..12.9, mania -15..21.3), CS in -10..12.0, AR in -20..12.9, HP in -1.6..63.3.
   - Standard [Difficulty] in .osu files stays clamped to 0-10 (or mania key count) for vanilla osu!lazer compatibility.
   - Out-of-range values are appended in a Patchsu-only [PatchsuDifficulty] section; normal 0-10 beatmaps are untouched and keep their exact hash.
 - Safety clamps:
@@ -55,7 +55,7 @@ index 826395da69..7a659f73ca 100644
              // In 2B beatmaps, it is possible that a normal Fruit is placed in the middle of a JuiceStream.
              foreach (var hitObject in CatchBeatmap.GetPalpableObjects(beatmap.HitObjects))
 diff --git a/osu.Game.Rulesets.Catch/Edit/Setup/CatchDifficultySection.cs b/osu.Game.Rulesets.Catch/Edit/Setup/CatchDifficultySection.cs
-index a6f8a93f93..71626dc0e3 100644
+index a6f8a93f93..41d3e892fb 100644
 --- a/osu.Game.Rulesets.Catch/Edit/Setup/CatchDifficultySection.cs
 +++ b/osu.Game.Rulesets.Catch/Edit/Setup/CatchDifficultySection.cs
 @@ -21,12 +21,15 @@ public partial class CatchDifficultySection : SetupSection
@@ -74,20 +74,24 @@ index a6f8a93f93..71626dc0e3 100644
              Children = new Drawable[]
              {
                  circleSizeSlider = new FormSliderBar<float>
-@@ -37,7 +40,7 @@ private void load()
+@@ -36,8 +39,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.CircleSize)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_CIRCLE_SIZE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10,
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -51,7 +54,7 @@ private void load()
+@@ -50,8 +53,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.DrainRate)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10,
                          Precision = 0.1f,
                      },
@@ -114,7 +118,7 @@ index a6f8a93f93..71626dc0e3 100644
                  baseVelocitySlider = new FormSliderBar<double>
                  {
                      Caption = EditorSetupStrings.BaseVelocity,
-@@ -108,6 +117,15 @@ private void load()
+@@ -108,6 +117,17 @@ private void load()
  
              foreach (var item in Children.OfType<FormSliderBar<double>>())
                  item.Current.ValueChanged += _ => updateValues();
@@ -122,7 +126,9 @@ index a6f8a93f93..71626dc0e3 100644
 +            extendedLimits.Current.BindValueChanged(e =>
 +            {
 +                bool extended = e.NewValue;
++                ((BindableNumber<float>)circleSizeSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_CIRCLE_SIZE : 0;
 +                ((BindableNumber<float>)circleSizeSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10;
++                ((BindableNumber<float>)healthDrainSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0;
 +                ((BindableNumber<float>)healthDrainSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10;
 +                ((BindableNumber<float>)approachRateSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_APPROACH_RATE : 0;
 +                ((BindableNumber<float>)approachRateSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_APPROACH_RATE : 10;
@@ -131,18 +137,19 @@ index a6f8a93f93..71626dc0e3 100644
  
          private void updateValues()
 diff --git a/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs b/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs
-index e0705e4bbb..c7a92b3508 100644
+index e0705e4bbb..bf606fb0f3 100644
 --- a/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs
 +++ b/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs
-@@ -21,6 +21,7 @@ public class CatchModDifficultyAdjust : ModDifficultyAdjust, IApplicableToBeatma
+@@ -21,6 +21,8 @@ public class CatchModDifficultyAdjust : ModDifficultyAdjust, IApplicableToBeatma
              MinValue = 0,
              MaxValue = 10,
              ExtendedMaxValue = 11,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_CIRCLE_SIZE,
 +            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_CIRCLE_SIZE,
              ReadCurrentFromDifficulty = diff => diff.CircleSize,
          };
  
-@@ -31,6 +32,8 @@ public class CatchModDifficultyAdjust : ModDifficultyAdjust, IApplicableToBeatma
+@@ -31,6 +33,8 @@ public class CatchModDifficultyAdjust : ModDifficultyAdjust, IApplicableToBeatma
              MinValue = 0,
              MaxValue = 10,
              ExtendedMaxValue = 11,
@@ -188,7 +195,7 @@ index 1d9868ee39..345e840e74 100644
  
          public void UpdateComboInformation(IHasComboInformation? lastObj)
 diff --git a/osu.Game.Rulesets.Mania/Edit/Setup/ManiaDifficultySection.cs b/osu.Game.Rulesets.Mania/Edit/Setup/ManiaDifficultySection.cs
-index fe5c437e40..87efdda731 100644
+index fe5c437e40..06475a6b8f 100644
 --- a/osu.Game.Rulesets.Mania/Edit/Setup/ManiaDifficultySection.cs
 +++ b/osu.Game.Rulesets.Mania/Edit/Setup/ManiaDifficultySection.cs
 @@ -27,6 +27,7 @@ public partial class ManiaDifficultySection : SetupSection
@@ -209,20 +216,24 @@ index fe5c437e40..87efdda731 100644
              Children = new Drawable[]
              {
                  keyCountSlider = new FormSliderBar<int>
-@@ -74,7 +78,7 @@ private void load()
+@@ -73,8 +77,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.DrainRate)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10,
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -88,12 +92,18 @@ private void load()
+@@ -87,13 +91,19 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.OverallDifficulty)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_MANIA_OVERALL_DIFFICULTY : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_MANIA_OVERALL_DIFFICULTY : 10,
                          Precision = 0.1f,
                      },
@@ -238,7 +249,7 @@ index fe5c437e40..87efdda731 100644
                  baseVelocitySlider = new FormSliderBar<double>
                  {
                      Caption = EditorSetupStrings.BaseVelocity,
-@@ -140,6 +150,13 @@ private void load()
+@@ -140,6 +150,15 @@ private void load()
              overallDifficultySlider.Current.BindValueChanged(_ => updateValues());
              baseVelocitySlider.Current.BindValueChanged(_ => updateValues());
              tickRateSlider.Current.BindValueChanged(_ => updateValues());
@@ -246,7 +257,9 @@ index fe5c437e40..87efdda731 100644
 +            extendedLimits.Current.BindValueChanged(e =>
 +            {
 +                bool extended = e.NewValue;
++                ((BindableNumber<float>)healthDrainSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0;
 +                ((BindableNumber<float>)healthDrainSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10;
++                ((BindableNumber<float>)overallDifficultySlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_MANIA_OVERALL_DIFFICULTY : 0;
 +                ((BindableNumber<float>)overallDifficultySlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_MANIA_OVERALL_DIFFICULTY : 10;
 +            });
          }
@@ -266,7 +279,7 @@ index 79c3150fce..9717cde13c 100644
                                                )).ToArray()
              };
 diff --git a/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs b/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs
-index ce70fdf73a..3265405198 100644
+index ce70fdf73a..1b160de389 100644
 --- a/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs
 +++ b/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs
 @@ -1,6 +1,7 @@
@@ -282,7 +295,7 @@ index ce70fdf73a..3265405198 100644
              ExtendedMaxValue = 15,
              ExtendedMinValue = -15,
 +            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DA_MANIA_OVERALL_DIFFICULTY,
-+            ExtremeMinValue = -15,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_DA_OVERALL_DIFFICULTY,
              ReadCurrentFromDifficulty = diff => diff.OverallDifficulty,
          };
      }
@@ -410,7 +423,7 @@ index ced184299b..88a66b4cce 100644
              var lastDifficultyObject = Previous() as OsuDifficultyHitObject;
              var lastLastDifficultyObject = Previous(1) as OsuDifficultyHitObject;
 diff --git a/osu.Game.Rulesets.Osu/Edit/Setup/OsuDifficultySection.cs b/osu.Game.Rulesets.Osu/Edit/Setup/OsuDifficultySection.cs
-index 49bf815eb8..3aa6a6557b 100644
+index 49bf815eb8..76b5693e90 100644
 --- a/osu.Game.Rulesets.Osu/Edit/Setup/OsuDifficultySection.cs
 +++ b/osu.Game.Rulesets.Osu/Edit/Setup/OsuDifficultySection.cs
 @@ -24,12 +24,15 @@ public partial class OsuDifficultySection : SetupSection
@@ -429,20 +442,24 @@ index 49bf815eb8..3aa6a6557b 100644
              Children = new Drawable[]
              {
                  circleSizeSlider = new FormSliderBar<float>
-@@ -40,7 +43,7 @@ private void load()
+@@ -39,8 +42,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.CircleSize)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_CIRCLE_SIZE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10,
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -54,7 +57,7 @@ private void load()
+@@ -53,8 +56,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.DrainRate)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10,
                          Precision = 0.1f,
                      },
@@ -458,11 +475,13 @@ index 49bf815eb8..3aa6a6557b 100644
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -82,12 +85,18 @@ private void load()
+@@ -81,13 +84,19 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.OverallDifficulty)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_OSU_OVERALL_DIFFICULTY : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_OSU_OVERALL_DIFFICULTY : 10,
                          Precision = 0.1f,
                      },
@@ -478,7 +497,7 @@ index 49bf815eb8..3aa6a6557b 100644
                  baseVelocitySlider = new FormSliderBar<double>
                  {
                      Caption = EditorSetupStrings.BaseVelocity,
-@@ -140,6 +149,16 @@ private void load()
+@@ -140,6 +149,19 @@ private void load()
  
              foreach (var item in Children.OfType<FormSliderBar<double>>())
                  item.Current.ValueChanged += _ => updateValues();
@@ -486,28 +505,32 @@ index 49bf815eb8..3aa6a6557b 100644
 +            extendedLimits.Current.BindValueChanged(e =>
 +            {
 +                bool extended = e.NewValue;
++                ((BindableNumber<float>)circleSizeSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_CIRCLE_SIZE : 0;
 +                ((BindableNumber<float>)circleSizeSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10;
++                ((BindableNumber<float>)healthDrainSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0;
 +                ((BindableNumber<float>)healthDrainSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10;
 +                ((BindableNumber<float>)approachRateSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_APPROACH_RATE : 0;
 +                ((BindableNumber<float>)approachRateSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_APPROACH_RATE : 10;
++                ((BindableNumber<float>)overallDifficultySlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_OSU_OVERALL_DIFFICULTY : 0;
 +                ((BindableNumber<float>)overallDifficultySlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_OSU_OVERALL_DIFFICULTY : 10;
 +            });
          }
  
          private void updateValues()
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs b/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs
-index 65ab6001c9..aeb15c4f8a 100644
+index 65ab6001c9..d144359fbb 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs
-@@ -25,6 +25,7 @@ public partial class OsuModDifficultyAdjust : ModDifficultyAdjust
+@@ -25,6 +25,8 @@ public partial class OsuModDifficultyAdjust : ModDifficultyAdjust
              MinValue = 0,
              MaxValue = 10,
              ExtendedMaxValue = 11,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_CIRCLE_SIZE,
 +            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_CIRCLE_SIZE,
              ReadCurrentFromDifficulty = diff => diff.CircleSize,
          };
  
-@@ -36,6 +37,8 @@ public partial class OsuModDifficultyAdjust : ModDifficultyAdjust
+@@ -36,6 +38,8 @@ public partial class OsuModDifficultyAdjust : ModDifficultyAdjust
              MaxValue = 10,
              ExtendedMinValue = -10,
              ExtendedMaxValue = 11,
@@ -516,7 +539,7 @@ index 65ab6001c9..aeb15c4f8a 100644
              ReadCurrentFromDifficulty = diff => diff.ApproachRate,
          };
  
-@@ -93,7 +96,7 @@ private partial class ApproachRateSettingsControl : DifficultyAdjustSettingsCont
+@@ -93,7 +97,7 @@ private partial class ApproachRateSettingsControl : DifficultyAdjustSettingsCont
              public partial class ApproachRateSlider : RoundedSliderBar<float>
              {
                  public override LocalisableString TooltipText =>
@@ -594,7 +617,7 @@ index 5bf46611d0..9771fd1b8e 100644
              if (rhythmData.SameRhythmGroupedHitObjects?.FirstHitObject == hitObject) // Difficulty for SameRhythmGroupedHitObjects
              {
 diff --git a/osu.Game.Rulesets.Taiko/Edit/Setup/TaikoDifficultySection.cs b/osu.Game.Rulesets.Taiko/Edit/Setup/TaikoDifficultySection.cs
-index 7f7da92688..566026993e 100644
+index 7f7da92688..eafe7d0156 100644
 --- a/osu.Game.Rulesets.Taiko/Edit/Setup/TaikoDifficultySection.cs
 +++ b/osu.Game.Rulesets.Taiko/Edit/Setup/TaikoDifficultySection.cs
 @@ -20,12 +20,16 @@ public partial class TaikoDifficultySection : SetupSection
@@ -614,20 +637,24 @@ index 7f7da92688..566026993e 100644
              Children = new Drawable[]
              {
                  healthDrainSlider = new FormSliderBar<float>
-@@ -36,7 +40,7 @@ private void load()
+@@ -35,8 +39,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.DrainRate)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10,
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -50,12 +54,18 @@ private void load()
+@@ -49,13 +53,19 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.OverallDifficulty)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_TAIKO_OVERALL_DIFFICULTY : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_TAIKO_OVERALL_DIFFICULTY : 10,
                          Precision = 0.1f,
                      },
@@ -643,7 +670,7 @@ index 7f7da92688..566026993e 100644
                  baseVelocitySlider = new FormSliderBar<double>
                  {
                      Caption = EditorSetupStrings.BaseVelocity,
-@@ -93,6 +103,13 @@ private void load()
+@@ -93,6 +103,15 @@ private void load()
  
              foreach (var item in Children.OfType<FormSliderBar<double>>())
                  item.Current.ValueChanged += _ => updateValues();
@@ -651,17 +678,19 @@ index 7f7da92688..566026993e 100644
 +            extendedLimits.Current.BindValueChanged(e =>
 +            {
 +                bool extended = e.NewValue;
++                ((BindableNumber<float>)healthDrainSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0;
 +                ((BindableNumber<float>)healthDrainSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10;
++                ((BindableNumber<float>)overallDifficultySlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_TAIKO_OVERALL_DIFFICULTY : 0;
 +                ((BindableNumber<float>)overallDifficultySlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_TAIKO_OVERALL_DIFFICULTY : 10;
 +            });
          }
  
          private void updateValues()
 diff --git a/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs b/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs
-index 87d7aabf86..a7ebaa019e 100644
+index 87d7aabf86..f70b661af5 100644
 --- a/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs
 +++ b/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs
-@@ -12,6 +12,16 @@ namespace osu.Game.Rulesets.Taiko.Mods
+@@ -12,6 +12,17 @@ namespace osu.Game.Rulesets.Taiko.Mods
  {
      public class TaikoModDifficultyAdjust : ModDifficultyAdjust
      {
@@ -671,6 +700,7 @@ index 87d7aabf86..a7ebaa019e 100644
 +            MinValue = 0,
 +            MaxValue = 10,
 +            ExtendedMaxValue = 11,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_DA_OVERALL_DIFFICULTY,
 +            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DA_TAIKO_OVERALL_DIFFICULTY,
 +            ReadCurrentFromDifficulty = diff => diff.OverallDifficulty,
 +        };
@@ -705,7 +735,7 @@ index bc9f1c5f25..01e8fdaa55 100644
                                                ))
                                                .Append(new RulesetBeatmapAttribute.AdditionalMetric(TaikoRulesetStrings.HitsPerSecondRequiredToClearSwells, LocalisableString.Interpolate($@"{TaikoBeatmapConverter.RequiredSwellHitsPerSecond(modAdjustedDifficulty.OverallDifficulty):0.#}")))
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
-index c851a83412..e1f69dadc7 100644
+index c851a83412..c04fe1496b 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 @@ -87,6 +87,7 @@ protected override void ParseStreamInto(LineBufferedReader stream, bool isPrimar
@@ -734,13 +764,13 @@ index c851a83412..e1f69dadc7 100644
 -            difficulty.CircleSize = beatmap.BeatmapInfo.Ruleset.OnlineID != 3
 -                ? Math.Clamp(difficulty.CircleSize, 0, 10)
 +            difficulty.CircleSize = rulesetId != 3
-+                ? Math.Clamp(difficulty.CircleSize, 0, hasPatchsuCircleSize ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10)
++                ? Math.Clamp(difficulty.CircleSize, hasPatchsuCircleSize ? PatchsuDifficultyLimits.MIN_CIRCLE_SIZE : 0, hasPatchsuCircleSize ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10)
                  : Math.Clamp(difficulty.CircleSize, 1, MAX_MANIA_KEY_COUNT);
  
 -            difficulty.OverallDifficulty = Math.Clamp(difficulty.OverallDifficulty, 0, 10);
 -            difficulty.ApproachRate = Math.Clamp(difficulty.ApproachRate, 0, 10);
 +            difficulty.OverallDifficulty = hasPatchsuOverallDifficulty
-+                ? Math.Clamp(difficulty.OverallDifficulty, PatchsuDifficultyLimits.MIN_OVERALL_DIFFICULTY, PatchsuDifficultyLimits.MaxBeatmapOverallDifficultyForRuleset(rulesetId))
++                ? Math.Clamp(difficulty.OverallDifficulty, PatchsuDifficultyLimits.MinBeatmapOverallDifficultyForRuleset(rulesetId), PatchsuDifficultyLimits.MaxBeatmapOverallDifficultyForRuleset(rulesetId))
 +                : Math.Clamp(difficulty.OverallDifficulty, 0, 10);
 +
 +            difficulty.ApproachRate = hasPatchsuApproachRate
@@ -808,7 +838,7 @@ index c851a83412..e1f69dadc7 100644
          private void addControlPoint(double time, ControlPoint point, bool timingChange)
          {
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
-index a8b8329128..2e54ecfe6c 100644
+index a8b8329128..bdfa732484 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
 @@ -149,15 +149,42 @@ private void handleMetadata(TextWriter writer)
@@ -854,7 +884,7 @@ index a8b8329128..2e54ecfe6c 100644
 +            if (PatchsuDifficultyLimits.IsCircleSizeExtended(diff.CircleSize, onlineRulesetID))
 +                writer.WriteLine(FormattableString.Invariant($"CircleSize: {Math.Clamp(diff.CircleSize, PatchsuDifficultyLimits.MIN_CIRCLE_SIZE, PatchsuDifficultyLimits.MAX_CIRCLE_SIZE)}"));
 +            if (PatchsuDifficultyLimits.IsOverallDifficultyExtended(diff.OverallDifficulty))
-+                writer.WriteLine(FormattableString.Invariant($"OverallDifficulty: {Math.Clamp(diff.OverallDifficulty, PatchsuDifficultyLimits.MIN_OVERALL_DIFFICULTY, PatchsuDifficultyLimits.MaxBeatmapOverallDifficultyForRuleset(onlineRulesetID))}"));
++                writer.WriteLine(FormattableString.Invariant($"OverallDifficulty: {Math.Clamp(diff.OverallDifficulty, PatchsuDifficultyLimits.MinBeatmapOverallDifficultyForRuleset(onlineRulesetID), PatchsuDifficultyLimits.MaxBeatmapOverallDifficultyForRuleset(onlineRulesetID))}"));
 +            if (PatchsuDifficultyLimits.IsApproachRateExtended(diff.ApproachRate))
 +                writer.WriteLine(FormattableString.Invariant($"ApproachRate: {Math.Clamp(diff.ApproachRate, PatchsuDifficultyLimits.MIN_APPROACH_RATE, PatchsuDifficultyLimits.MAX_APPROACH_RATE)}"));
          }
@@ -998,21 +1028,23 @@ index 099806d320..dd7f6bdbaa 100644
  
          protected override Bindable<float?> CreateInstance() => new DifficultyBindable();
 diff --git a/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs b/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs
-index bc73f4ca4d..98c112d9e0 100644
+index bc73f4ca4d..26d8700a5c 100644
 --- a/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs
 +++ b/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs
-@@ -42,6 +42,7 @@ public abstract class ModDifficultyAdjust : Mod, IApplicableToDifficulty
+@@ -42,6 +42,8 @@ public abstract class ModDifficultyAdjust : Mod, IApplicableToDifficulty
              MinValue = 0,
              MaxValue = 10,
              ExtendedMaxValue = 11,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_DRAIN_RATE,
 +            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DRAIN_RATE,
              ReadCurrentFromDifficulty = diff => diff.DrainRate,
          };
  
-@@ -52,18 +53,25 @@ public abstract class ModDifficultyAdjust : Mod, IApplicableToDifficulty
+@@ -52,18 +54,26 @@ public abstract class ModDifficultyAdjust : Mod, IApplicableToDifficulty
              MinValue = 0,
              MaxValue = 10,
              ExtendedMaxValue = 11,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_DA_OVERALL_DIFFICULTY,
 +            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DA_OSU_OVERALL_DIFFICULTY,
              ReadCurrentFromDifficulty = diff => diff.OverallDifficulty,
          };
@@ -1049,10 +1081,10 @@ index 713bfe0623..49048f6800 100644
      }
  }
 diff --git a/osu.Game/Screens/Edit/Setup/DifficultySection.cs b/osu.Game/Screens/Edit/Setup/DifficultySection.cs
-index d0fc9cc3e1..37b7c3195c 100644
+index d0fc9cc3e1..c8ccfdb473 100644
 --- a/osu.Game/Screens/Edit/Setup/DifficultySection.cs
 +++ b/osu.Game/Screens/Edit/Setup/DifficultySection.cs
-@@ -21,12 +21,17 @@ public partial class DifficultySection : SetupSection
+@@ -21,12 +21,18 @@ public partial class DifficultySection : SetupSection
          private FormSliderBar<float> overallDifficultySlider { get; set; } = null!;
          private FormSliderBar<double> baseVelocitySlider { get; set; } = null!;
          private FormSliderBar<double> tickRateSlider { get; set; } = null!;
@@ -1065,30 +1097,35 @@ index d0fc9cc3e1..37b7c3195c 100644
          {
 +            int rulesetId = Beatmap.BeatmapInfo.Ruleset.OnlineID;
 +            bool hasExtended = PatchsuDifficultyLimits.HasExtendedDifficulty(Beatmap.Difficulty, rulesetId);
++            float minOd = PatchsuDifficultyLimits.MinBeatmapOverallDifficultyForRuleset(rulesetId);
 +            float maxOd = PatchsuDifficultyLimits.MaxBeatmapOverallDifficultyForRuleset(rulesetId);
 +
              Children = new Drawable[]
              {
                  circleSizeSlider = new FormSliderBar<float>
-@@ -37,7 +42,7 @@ private void load()
+@@ -36,8 +42,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.CircleSize)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_CIRCLE_SIZE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10,
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -51,7 +56,7 @@ private void load()
+@@ -50,8 +56,8 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.DrainRate)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0,
 +                        MaxValue = hasExtended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10,
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -64,8 +69,8 @@ private void load()
+@@ -64,8 +70,8 @@ private void load()
                      Current = new BindableFloat(Beatmap.Difficulty.ApproachRate)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
@@ -1099,11 +1136,13 @@ index d0fc9cc3e1..37b7c3195c 100644
                          Precision = 0.1f,
                      },
                      TransferValueOnCommit = true,
-@@ -79,12 +84,18 @@ private void load()
+@@ -78,13 +84,19 @@ private void load()
+                     Current = new BindableFloat(Beatmap.Difficulty.OverallDifficulty)
                      {
                          Default = BeatmapDifficulty.DEFAULT_DIFFICULTY,
-                         MinValue = 0,
+-                        MinValue = 0,
 -                        MaxValue = 10,
++                        MinValue = hasExtended ? minOd : 0,
 +                        MaxValue = hasExtended ? maxOd : 10,
                          Precision = 0.1f,
                      },
@@ -1119,7 +1158,7 @@ index d0fc9cc3e1..37b7c3195c 100644
                  baseVelocitySlider = new FormSliderBar<double>
                  {
                      Caption = EditorSetupStrings.BaseVelocity,
-@@ -121,6 +132,16 @@ private void load()
+@@ -121,6 +133,19 @@ private void load()
  
              foreach (var item in Children.OfType<FormSliderBar<double>>())
                  item.Current.ValueChanged += _ => updateValues();
@@ -1127,10 +1166,13 @@ index d0fc9cc3e1..37b7c3195c 100644
 +            extendedLimits.Current.BindValueChanged(e =>
 +            {
 +                bool extended = e.NewValue;
++                ((BindableNumber<float>)circleSizeSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_CIRCLE_SIZE : 0;
 +                ((BindableNumber<float>)circleSizeSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_CIRCLE_SIZE : 10;
++                ((BindableNumber<float>)healthDrainSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_DRAIN_RATE : 0;
 +                ((BindableNumber<float>)healthDrainSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_DRAIN_RATE : 10;
 +                ((BindableNumber<float>)approachRateSlider.Current).MinValue = extended ? PatchsuDifficultyLimits.MIN_APPROACH_RATE : 0;
 +                ((BindableNumber<float>)approachRateSlider.Current).MaxValue = extended ? PatchsuDifficultyLimits.MAX_APPROACH_RATE : 10;
++                ((BindableNumber<float>)overallDifficultySlider.Current).MinValue = extended ? minOd : 0;
 +                ((BindableNumber<float>)overallDifficultySlider.Current).MaxValue = extended ? maxOd : 10;
 +            });
          }

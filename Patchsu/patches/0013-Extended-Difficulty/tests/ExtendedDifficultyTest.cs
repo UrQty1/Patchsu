@@ -209,6 +209,46 @@ namespace osu.Game.Tests.Beatmaps
 
             var maniaDa = new ManiaModDifficultyAdjust { ExtremeLimits = { Value = true }, OverallDifficulty = { Value = 99f } };
             Assert.That(maniaDa.OverallDifficulty.Value, Is.EqualTo(50.3f));
+
+            // Negative extreme DA floors.
+            var osuNeg = new OsuModDifficultyAdjust
+            {
+                ExtremeLimits = { Value = true },
+                CircleSize = { Value = -99f },
+                ApproachRate = { Value = -99f },
+                OverallDifficulty = { Value = -99f },
+                DrainRate = { Value = -99f },
+            };
+            Assert.That(osuNeg.CircleSize.Value, Is.EqualTo(-10f));
+            Assert.That(osuNeg.ApproachRate.Value, Is.EqualTo(-20f));
+            Assert.That(osuNeg.OverallDifficulty.Value, Is.EqualTo(-20f));
+            Assert.That(osuNeg.DrainRate.Value, Is.EqualTo(-1.6f));
+        }
+
+        [Test]
+        public void TestNegativeBeatmapRoundTripAndEditorOdFloor()
+        {
+            var beatmap = createSampleOsuBeatmap(new BeatmapDifficulty
+            {
+                DrainRate = -1.6f,
+                CircleSize = -10f,
+                OverallDifficulty = -20f, // clamped to -7.4 in [PatchsuDifficulty]
+                ApproachRate = -20f,
+            });
+
+            string encoded = encodeBeatmap(beatmap);
+
+            // Standard [Difficulty] stays clamped to 0 for vanilla compatibility.
+            Assert.That(encoded, Does.Contain("HPDrainRate: 0"));
+            Assert.That(encoded, Does.Contain("CircleSize: 0"));
+            Assert.That(encoded, Does.Contain("[PatchsuDifficulty]"));
+
+            var decoded = decodeBeatmap(encoded);
+
+            Assert.That(decoded.Difficulty.DrainRate, Is.EqualTo(-1.6f).Within(0.001f));
+            Assert.That(decoded.Difficulty.CircleSize, Is.EqualTo(-10f).Within(0.001f));
+            Assert.That(decoded.Difficulty.OverallDifficulty, Is.EqualTo(-7.4f).Within(0.001f));
+            Assert.That(decoded.Difficulty.ApproachRate, Is.EqualTo(-20f).Within(0.001f));
         }
 
         [Test]

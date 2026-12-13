@@ -483,12 +483,12 @@ Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear f
 
 - `osu.Game/Beatmaps/PatchsuDifficultyLimits.cs` holds the linear ceilings and helpers, and `Directory.Build.props` defines `PATCHSU_EXTENDED_DIFFICULTY` so other optional patches (such as `0012-Map-Gimmicks`) can adopt these limits inside `#if PATCHSU_EXTENDED_DIFFICULTY` without depending on `0013`.
 - Difficulty Adjust (`DifficultyBindable.ExtremeLimits` / `ExtremeMinValue` / `ExtremeMaxValue`, `ModDifficultyAdjust.ExtremeLimits` toggle next to `ExtendedLimits`):
-  - CS (osu!, catch): `0..12.0` (linear radius hits 0 at `12.14`).
-  - AR (osu!, catch): `-10..12.9` (linear preempt hits 0 ms at `13.0`; `12.9` = 15 ms, shown in `ApproachRateSlider.TooltipText`).
-  - HP (all rulesets): `0..63.3` (passive drain caps at `14.0`; miss penalty hits `-1.0` at `63.3`).
-  - Extreme OD (Difficulty Adjust only): osu!std `19.9` (50 window hits 0.5 ms), taiko `18.1`, mania `50.3`.
+  - CS (osu!, catch): `-10..12.0` (linear radius hits 0 at `12.14`).
+  - AR (osu!, catch): `-20..12.9` (linear preempt hits 0 ms at `13.0`; `12.9` = 15 ms, `-20` = 4200 ms, shown in `ApproachRateSlider.TooltipText`).
+  - HP (all rulesets): `-1.6..63.3` (`-1.6` reaches 0 miss drain; passive drain caps at `14.0`; miss penalty hits `-1.0` at `63.3`).
+  - Extreme OD (Difficulty Adjust only): osu!std `-20..19.9` (`-20` = `399.5 ms` MEH vs `400 ms` MISS; `19.9` = `0.5 ms` MEH), taiko `-20..18.1`, mania `-20..50.3`.
 - Beatmaps and editor (`*DifficultySection.cs`, `LegacyDecoder`, `LegacyBeatmapDecoder`, `LegacyBeatmapEncoder`):
-  - Beatmap / editor / mod clamp keeps osu!std OD capped at `13.1` (taiko `16.3`, catch `12.9`, mania `21.3`), CS `12.0`, AR `-10..12.9`, HP `63.3`.
+  - Beatmap / editor / mod clamp keeps osu!std OD in `-7.4..13.1` (taiko `-7.4..16.3`, catch `-20..12.9`, mania `-15..21.3`), CS `-10..12.0`, AR `-20..12.9`, HP `-1.6..63.3`.
   - Editor Difficulty setup adds an `"Extended limits"` `FormCheckBox` (auto-checked when opening an extended map so values aren't truncated).
   - `[Difficulty]` stays clamped to `0..10` (or mania key count `1..18`) for vanilla osu!lazer compatibility; out-of-range stats are written to `[PatchsuDifficulty]` right after `[Difficulty]`. Normal `0..10` maps omit `[PatchsuDifficulty]` and stay byte-identical.
   - `Section.PatchsuDifficulty` is inserted right after `Section.Difficulty` (avoiding collisions with `0012`'s `Section.Gimmicks`).
