@@ -35,6 +35,7 @@ Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods 
 | 0009 | No Fail disable | 0002 | |
 | 0010 | Collection folders | 0001a | |
 | 0011 | Practice mode | 0001a | osu!std section looping, live preview, map creation on based setting with .osz, isolated Practice scores with custom score system |
+| 0013 | Extended difficulty | 0001a | linear difficulty ceilings past 10/11 in Difficulty Adjust, editor, `[PatchsuDifficulty]` maps, with HR/SR safety clamps |
 | 0500 | Ritsu mods | 0001a | mods ported from Ritsu custom client |
 | 0501 | Random V2 | 0001a | standalone RandomV2 mod (`0.7x` multiplier), Modosu-derived parts are GPL-3.0 |
 | 0502 | McOsu mods | 0001a | osu! ruleset only |
@@ -475,6 +476,25 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   "SECTION"/"TOTAL" labels, Wireframe opacity + Show label settings). In gameplay without Practice the content is hidden (alpha 0) and
   `Update()` does nothing; shown with zeros outside gameplay, in the skin editor's list (resolves `SkinEditor`) and while `SkinEditorOverlay`
   is open. Groups sort by name, so "Practice" comes after 0004's "Pause reduction patch" (0004's test no longer requires being last).
+
+## 0013 · Extended difficulty
+
+Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear formulas intact (needs `0001a`, standalone, no `0002` dependency).
+
+- `osu.Game/Beatmaps/PatchsuDifficultyLimits.cs` holds the linear ceilings and helpers, and `Directory.Build.props` defines `PATCHSU_EXTENDED_DIFFICULTY` so other optional patches (such as `0012-Map-Gimmicks`) can adopt these limits inside `#if PATCHSU_EXTENDED_DIFFICULTY` without depending on `0013`.
+- Difficulty Adjust (`DifficultyBindable.ExtremeLimits` / `ExtremeMinValue` / `ExtremeMaxValue`, `ModDifficultyAdjust.ExtremeLimits` toggle next to `ExtendedLimits`):
+  - CS (osu!, catch): `0..12.0` (linear radius hits 0 at `12.14`).
+  - AR (osu!, catch): `-10..12.9` (linear preempt hits 0 ms at `13.0`; `12.9` = 15 ms, shown in `ApproachRateSlider.TooltipText`).
+  - HP (all rulesets): `0..63.3` (passive drain caps at `14.0`; miss penalty hits `-1.0` at `63.3`).
+  - Extreme OD (Difficulty Adjust only): osu!std `19.9` (50 window hits 0.5 ms), taiko `18.1`, mania `50.3`.
+- Beatmaps and editor (`*DifficultySection.cs`, `LegacyDecoder`, `LegacyBeatmapDecoder`, `LegacyBeatmapEncoder`):
+  - Beatmap / editor / mod clamp keeps osu!std OD capped at `13.2` (taiko `16.3`, catch `12.9`, mania `21.3`), CS `12.0`, AR `-10..12.9`, HP `63.3`.
+  - Editor Difficulty setup adds an `"Extended limits"` `FormCheckBox` (auto-checked when opening an extended map so values aren't truncated).
+  - `[Difficulty]` stays clamped to `0..10` (or mania key count `1..18`) for vanilla osu!lazer compatibility; out-of-range stats are written to `[PatchsuDifficulty]` right after `[Difficulty]`. Normal `0..10` maps omit `[PatchsuDifficulty]` and stay byte-identical.
+  - `Section.PatchsuDifficulty` is inserted right after `Section.Difficulty` (avoiding collisions with `0012`'s `Section.Gimmicks`).
+- Safety clamps:
+  - `ModHardRock` and ruleset subclasses use `PatchsuDifficultyLimits.ApplyHardRock`: normal `<= 10` maps stay 100% vanilla (capped at `10`), negative AR stays unchanged, and `> 10` values are preserved clamped to the safe beatmap ceiling instead of lowered to `10` or multiplied past zero.
+  - `OsuHitObject`, `CatchHitObject`, `CatchDifficultyCalculator`, `OsuDifficultyHitObject`, `SpeedEvaluator`, `RhythmEvaluator` (osu! and taiko), `OsuPerformanceCalculator`, `BarHitErrorMeter`, `LegacyBarHitErrorMeter`, and ruleset attribute tooltips guard against `<= 0` radius, preempt, and hit windows (tooltips show `"Impossible"` instead of negative `±-` ms).
 
 ## 0500 · Ritsu mods
 
