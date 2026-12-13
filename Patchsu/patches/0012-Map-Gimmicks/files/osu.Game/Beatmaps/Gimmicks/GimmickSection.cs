@@ -67,9 +67,9 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool Gradual { get; set; }
 
         /// <summary>
-        /// Percent of a <see cref="Gradual"/> section's duration at which the target value is reached (1-100, NaN = 100%).
+        /// When a <see cref="Gradual"/> section reaches its target value: a percent of its duration (1-100%) or a duration from its start (e.g. 20s, 500ms). Unset = 100%.
         /// </summary>
-        public float GradualAt { get; set; } = float.NaN;
+        public GradualTarget GradualAt { get; set; }
 
         // changes in percent of full HP, positive gives HP.
         public float HP300 { get; set; } = float.NaN;
@@ -123,10 +123,13 @@ namespace osu.Game.Beatmaps.Gimmicks
         public double GradualEndTime(double mapEnd)
         {
             double end = EndTime < 0 ? mapEnd : EndTime;
-            if (!Gradual || end <= StartTime || float.IsNaN(GradualAt))
+            if (!Gradual || end <= StartTime || GradualAt.Value is not float value)
                 return end;
 
-            float pct = Math.Clamp(GradualAt, 1, 100);
+            if (GradualAt.IsDuration)
+                return Math.Clamp(StartTime + value, StartTime, end);
+
+            float pct = Math.Clamp(value, 1, 100);
             return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
         }
 
@@ -231,7 +234,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             number("HPDrain", s => s.DrainRate, (s, v) => s.DrainRate = v),
             number("TickRate", s => s.SliderTickRate, (s, v) => s.SliderTickRate = v),
             flag("Gradual", s => s.Gradual, (s, v) => s.Gradual = v),
-            number("GradualAt", s => s.GradualAt, (s, v) => s.GradualAt = v),
+            ("GradualAt", s => s.GradualAt.ToString(), (s, v) => s.GradualAt = GradualTarget.Parse(v)),
             number("HP300", s => s.HP300, (s, v) => s.HP300 = v),
             number("HP100", s => s.HP100, (s, v) => s.HP100 = v),
             number("HP50", s => s.HP50, (s, v) => s.HP50 = v),
@@ -271,6 +274,65 @@ namespace osu.Game.Beatmaps.Gimmicks
             => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value) ? value : float.NaN;
 
         #endregion
+    }
+
+    /// <summary>
+    /// When a <see cref="GimmickSection.Gradual"/> section reaches its target value: a percent of its duration (1-100%), or a duration from its start in ms. Unset by default (100%).
+    /// </summary>
+    public struct GradualTarget
+    {
+        public float? Value;
+        public bool IsDuration;
+
+        public GradualTarget(float value, bool isDuration)
+        {
+            IsDuration = isDuration;
+
+            if (!float.IsFinite(value))
+            {
+                Value = null;
+                return;
+            }
+
+            Value = isDuration
+                ? (value >= 0 ? value : null)
+                : Math.Clamp(value, 1, 100);
+        }
+
+        public static GradualTarget Percent(float percent) => new GradualTarget(percent, false);
+        public static GradualTarget DurationMs(float ms) => new GradualTarget(ms, true);
+
+        public static GradualTarget Parse(string? text)
+        {
+            text = text?.Trim() ?? string.Empty;
+            if (text.Length == 0)
+                return default;
+
+            if (text.EndsWith("ms", StringComparison.OrdinalIgnoreCase))
+                return new GradualTarget(GimmickSection.ParseNumber(text[..^2].Trim()), true);
+
+            if (text.EndsWith("s", StringComparison.OrdinalIgnoreCase))
+                return new GradualTarget(GimmickSection.ParseNumber(text[..^1].Trim()) * 1000f, true);
+
+            if (text.EndsWith('%'))
+                text = text[..^1].Trim();
+
+            return new GradualTarget(GimmickSection.ParseNumber(text), false);
+        }
+
+        public override string? ToString()
+        {
+            if (Value is not float value)
+                return null;
+
+            if (!IsDuration)
+                return MathF.Round(value, 3).ToString(CultureInfo.InvariantCulture) + "%";
+
+            if (value == 0 || value >= 1000)
+                return MathF.Round(value / 1000f, 3).ToString(CultureInfo.InvariantCulture) + "s";
+
+            return MathF.Round(value, 3).ToString(CultureInfo.InvariantCulture) + "ms";
+        }
     }
 
     /// <summary>

@@ -50,7 +50,8 @@ namespace osu.Game.Rulesets.Osu.Tests
             var second = sections[1];
             Assert.That(second.EndTime, Is.EqualTo(-1));
             Assert.That(second.EnableHP && second.ForceHardRock && second.Gradual, Is.True);
-            Assert.That(second.GradualAt, Is.EqualTo(50f));
+            Assert.That(second.GradualAt.Value, Is.EqualTo(50f));
+            Assert.That(second.GradualAt.IsDuration, Is.False);
             Assert.That(second.HP300, Is.EqualTo(-5f));
             Assert.That(second.HPStart, Is.EqualTo(50f));
             Assert.That(second.Max100s.Value, Is.EqualTo(40f));
@@ -86,7 +87,7 @@ namespace osu.Game.Rulesets.Osu.Tests
                 Id = 3, StartTime = 1000, EndTime = 2500.5, Name = GimmickSection.SanitiseName("a|b // c"),
                 ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true,
                 RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true,
-                CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, DrainRate = 8.5f, SliderTickRate = 2, Gradual = true, GradualAt = 50,
+                CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, DrainRate = 8.5f, SliderTickRate = 2, Gradual = true, GradualAt = GradualTarget.Percent(50),
                 HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
                 HPSliders = new SliderRouting { Hits = HitResult.Great },
                 NoMiss = true, NoSliderBreak = true, EnableAccuracy = true, SectionAccuracy = 95, PlayAccuracy = 90.5f,
@@ -103,7 +104,8 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(decoded.ToLegacyString(), Is.EqualTo(section.ToLegacyString()));
             Assert.That(decoded.Name, Is.EqualTo("ab / c"));
             Assert.That(decoded.DrainRate, Is.EqualTo(8.5f));
-            Assert.That(decoded.GradualAt, Is.EqualTo(50f));
+            Assert.That(decoded.GradualAt.Value, Is.EqualTo(50f));
+            Assert.That(decoded.GradualAt.IsDuration, Is.False);
             Assert.That(decoded.EnableHP, Is.True);
             Assert.That(decoded.Max50s.Value, Is.EqualTo(0f), "a limit of 0 is kept");
 
@@ -114,7 +116,20 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(empty.HasHealthRules, Is.False);
             Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(39));
             Assert.That(section.ToLegacyString(), Does.Contain("HPDrain=8.5"));
-            Assert.That(section.ToLegacyString(), Does.Contain("GradualAt=50"));
+            Assert.That(section.ToLegacyString(), Does.Contain("GradualAt=50%"));
+
+            // duration GradualAt round-trips cleanly in s and ms.
+            var durationSec = new GimmickSection { Gradual = true, GradualAt = GradualTarget.Parse("20s") };
+            Assert.That(durationSec.ToLegacyString(), Does.Contain("GradualAt=20s"));
+            var decodedDur = GimmickSection.Parse(durationSec.ToLegacyString())!;
+            Assert.That(decodedDur.GradualAt.IsDuration, Is.True);
+            Assert.That(decodedDur.GradualAt.Value, Is.EqualTo(20000f));
+
+            var durationMs = new GimmickSection { Gradual = true, GradualAt = GradualTarget.Parse("500ms") };
+            Assert.That(durationMs.ToLegacyString(), Does.Contain("GradualAt=500ms"));
+            var decodedMs = GimmickSection.Parse(durationMs.ToLegacyString())!;
+            Assert.That(decodedMs.GradualAt.IsDuration, Is.True);
+            Assert.That(decodedMs.GradualAt.Value, Is.EqualTo(500f));
         }
 
         [Test]
@@ -162,7 +177,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         {
             var g = gimmicks(
                 new GimmickSection { StartTime = 1000, EndTime = 2000, CircleSize = 6 },
-                new GimmickSection { StartTime = 2000, EndTime = 4000, CircleSize = 8, Gradual = true, GradualAt = 50 });
+                new GimmickSection { StartTime = 2000, EndTime = 4000, CircleSize = 8, Gradual = true, GradualAt = GradualTarget.Percent(50) });
 
             Assert.That(g.ValueAt(s => s.CircleSize, 2000, 4, 10000), Is.EqualTo(6));
             Assert.That(g.ValueAt(s => s.CircleSize, 2500, 4, 10000), Is.EqualTo(7));
@@ -172,10 +187,20 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(g.ValueAt(s => s.CircleSize, 4500, 4, 10000), Is.EqualTo(4));
 
             // open-ended section uses map end for the ramp duration.
-            var open = gimmicks(new GimmickSection { StartTime = 1000, EndTime = -1, CircleSize = 8, Gradual = true, GradualAt = 50 });
+            var open = gimmicks(new GimmickSection { StartTime = 1000, EndTime = -1, CircleSize = 8, Gradual = true, GradualAt = GradualTarget.Percent(50) });
             Assert.That(open.ValueAt(s => s.CircleSize, 1500, 4, 3000), Is.EqualTo(6));
             Assert.That(open.ValueAt(s => s.CircleSize, 2000, 4, 3000), Is.EqualTo(8));
             Assert.That(open.ValueAt(s => s.CircleSize, 2500, 4, 3000), Is.EqualTo(8));
+
+            // duration from section start (s and ms), clamped to section end.
+            var dur = gimmicks(new GimmickSection { StartTime = 2000, EndTime = 6000, CircleSize = 8, Gradual = true, GradualAt = GradualTarget.Parse("1s") });
+            Assert.That(dur.ValueAt(s => s.CircleSize, 2500, 4, 10000), Is.EqualTo(6));
+            Assert.That(dur.ValueAt(s => s.CircleSize, 3000, 4, 10000), Is.EqualTo(8));
+            Assert.That(dur.ValueAt(s => s.CircleSize, 5000, 4, 10000), Is.EqualTo(8));
+
+            var clamped = gimmicks(new GimmickSection { StartTime = 2000, EndTime = 4000, CircleSize = 8, Gradual = true, GradualAt = GradualTarget.Parse("20s") });
+            Assert.That(clamped.ValueAt(s => s.CircleSize, 3000, 4, 10000), Is.EqualTo(6), "duration past section end clamps to section end");
+            Assert.That(clamped.ValueAt(s => s.CircleSize, 4000, 4, 10000), Is.EqualTo(8));
         }
 
         #endregion
@@ -315,14 +340,14 @@ namespace osu.Game.Rulesets.Osu.Tests
             }));
 
             // a 50% gradual section ramps over the first half, holds the second half, then resets at section end.
-            var halfRamp = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true, GradualAt = 50 });
+            var halfRamp = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true, GradualAt = GradualTarget.Percent(50) });
             Assert.That(OsuGimmickMods.Apply(halfRamp, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single().SizeChanges, Is.EqualTo(new[]
             {
                 (1000d, 0.5f, 500d), (2000d, 1f, 200d)
             }));
 
             // open-ended 50% gradual section ramps over half the remaining map (1000..3500 -> 1250 ms) and holds.
-            var openHalfRamp = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = -1, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true, GradualAt = 50 });
+            var openHalfRamp = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = -1, ForceFlashlight = true, FlashlightSize = 0.5f, Gradual = true, GradualAt = GradualTarget.Percent(50) });
             Assert.That(OsuGimmickMods.Apply(openHalfRamp, Array.Empty<Mod>()).OfType<OsuModFlashlight>().Single().SizeChanges, Is.EqualTo(new[]
             {
                 (1000d, 0.5f, 1250d)

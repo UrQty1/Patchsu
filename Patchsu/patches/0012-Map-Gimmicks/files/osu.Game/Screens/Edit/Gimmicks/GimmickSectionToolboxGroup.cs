@@ -169,8 +169,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
                             tickRateBox = number("Slider tick rate", s => s.SliderTickRate, (s, v) => s.SliderTickRate = clamp(v, 0.1f, 8), default, string.Empty),
                             check("Change gradually", s => s.Gradual, (s, v) => s.Gradual = v,
                                 "Difficulty and flashlight size go from the values before the section to these by its end."),
-                            gradualAtBox = percent("Full value at", s => s.GradualAt, (s, v) => s.GradualAt = clamp(v, 1, 100), "100%",
-                                "Percent of the section where the gradual change reaches its full value."),
+                            gradualAtBox = gradualTarget("Full value at", s => s.GradualAt, (s, v) => s.GradualAt = v,
+                                "When the gradual change reaches its full value (e.g. 40%, 20s, 500ms)."),
                         },
                         GimmickSettingsPart.HP => new Drawable[]
                         {
@@ -639,6 +639,15 @@ namespace osu.Game.Screens.Edit.Gimmicks
             var box = new FormTextBox { Caption = caption, HintText = hint, PlaceholderText = placeholder };
             box.OnCommit += (_, _) => edit(s => set(s, parseNumber(box.Current.Value, suffix)));
             refreshActions.Add(s => box.Current.Value = formatNumber(get(s), suffix, signed));
+            return box;
+        }
+
+        // a percent of the section (40%), or a duration from its start (20s, 500ms). Empty is 100%.
+        private FormTextBox gradualTarget(LocalisableString caption, Func<GimmickSection, GradualTarget> get, Action<GimmickSection, GradualTarget> set, LocalisableString hint = default)
+        {
+            var box = new FormTextBox { Caption = caption, HintText = hint, PlaceholderText = "100%" };
+            box.OnCommit += (_, _) => edit(s => set(s, GradualTarget.Parse(box.Current.Value)));
+            refreshActions.Add(s => box.Current.Value = get(s).ToString() ?? string.Empty);
             return box;
         }
 
