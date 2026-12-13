@@ -58,11 +58,283 @@ index 99190a0220..25b3a127e4 100644
  
              if (Mods.Any(m => m is OsuModTouchDevice))
                  difficulty = DiffUtils.Pow(difficulty, 0.89);
+diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
+index fd2bbe9916..ef2b7a466c 100644
+--- a/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
++++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/HitCircles/HitCircleSelectionBlueprint.cs
+@@ -20,6 +20,10 @@ public partial class HitCircleSelectionBlueprint : OsuSelectionBlueprint<HitCirc
+         protected readonly HitCirclePiece CirclePiece;
+         private readonly HitCircleOverlapMarker marker;
+         private readonly Bindable<bool> showHitMarkers = new Bindable<bool>();
++        private bool wasSuppressingHitAnimations;
++
++        [Resolved]
++        private OsuHitObjectComposer? composer { get; set; }
+ 
+         public HitCircleSelectionBlueprint(HitCircle circle)
+             : base(circle)
+@@ -52,11 +56,26 @@ protected override void Update()
+         {
+             base.Update();
+ 
+-            CirclePiece.UpdateFrom(HitObject);
+-            marker.UpdateFrom(HitObject);
++            var displayObject = DrawableObject?.HitObject as HitCircle ?? HitObject;
++            CirclePiece.UpdateFrom(displayObject);
++
++            bool suppressHitAnimations = showHitMarkers.Value && composer?.IsVisibilityModActiveAt(HitObject.StartTime) != true;
++            marker.Alpha = suppressHitAnimations ? 1 : 0;
++
++            if (suppressHitAnimations)
++            {
++                marker.UpdateFrom(displayObject);
++                DrawableObject?.SuppressHitAnimations();
++            }
++            else if (wasSuppressingHitAnimations && DrawableObject != null)
++            {
++                if (DrawableObject.Result?.IsHit == true)
++                    DrawableObject.RestoreHitAnimations();
++                else
++                    DrawableObject.RefreshStateTransforms();
++            }
+ 
+-            if (showHitMarkers.Value)
+-                DrawableObject.SuppressHitAnimations();
++            wasSuppressingHitAnimations = suppressHitAnimations;
+         }
+ 
+         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => DrawableObject.HitArea.ReceivePositionalInputAt(screenSpacePos);
+diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
+index 9c2998466a..04b574d0ec 100644
+--- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
++++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderCircleOverlay.cs
+@@ -14,6 +14,21 @@ public partial class SliderCircleOverlay : CompositeDrawable
+     {
+         public SliderEndDragMarker? EndDragMarker { get; }
+ 
++        public bool ShowOverlapMarker { get; set; } = true;
++
++        public bool ShowEndDragMarker
++        {
++            get => showEndDragMarker;
++            set
++            {
++                showEndDragMarker = value;
++                if (endDragMarkerContainer != null)
++                    endDragMarkerContainer.Alpha = value ? 1 : 0;
++            }
++        }
++
++        private bool showEndDragMarker = true;
++
+         public RectangleF VisibleQuad
+         {
+             get
+@@ -66,7 +81,13 @@ protected override void Update()
+                 slider.RepeatCount % 2 == 0 ? slider.TailCircle : slider.LastRepeat!;
+ 
+             CirclePiece.UpdateFrom(circle);
+-            marker?.UpdateFrom(circle);
++
++            if (marker != null)
++            {
++                marker.Alpha = ShowOverlapMarker ? 1 : 0;
++                if (ShowOverlapMarker)
++                    marker.UpdateFrom(circle);
++            }
+ 
+             if (endDragMarkerContainer != null)
+             {
+@@ -86,7 +107,8 @@ public override void Hide()
+         public override void Show()
+         {
+             CirclePiece.Show();
+-            endDragMarkerContainer?.Show();
++            if (showEndDragMarker)
++                endDragMarkerContainer?.Show();
+         }
+     }
+ }
+diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
+index b46dd44ce5..c13b39547f 100644
+--- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
++++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Sliders/SliderSelectionBlueprint.cs
+@@ -55,6 +55,12 @@ public partial class SliderSelectionBlueprint : OsuSelectionBlueprint<Slider>
+         [Resolved]
+         private BindableBeatDivisor? beatDivisor { get; set; }
+ 
++        [Resolved]
++        private OsuHitObjectComposer? composer { get; set; }
++
++        private Slider displaySlider => DrawableObject?.HitObject as Slider ?? HitObject;
++        private bool wasSuppressingHitAnimations;
++
+         private PathControlPoint? placementControlPoint;
+ 
+         public override Quad SelectionQuad
+@@ -94,19 +100,28 @@ public SliderSelectionBlueprint(Slider slider)
+         [BackgroundDependencyLoader]
+         private void load(OsuConfigManager config)
+         {
++            var previewTarget = displaySlider;
++
+             InternalChildren = new Drawable[]
+             {
+                 BodyPiece = new SliderBodyPiece(),
+-                HeadOverlay = CreateCircleOverlay(HitObject, SliderPosition.Start),
+-                TailOverlay = CreateCircleOverlay(HitObject, SliderPosition.End),
++                HeadOverlay = CreateCircleOverlay(previewTarget, SliderPosition.Start),
++                TailOverlay = CreateCircleOverlay(previewTarget, SliderPosition.End),
+             };
+ 
+             // tail will always have a non-null end drag marker.
+             Debug.Assert(TailOverlay.EndDragMarker != null);
+ 
+-            TailOverlay.EndDragMarker.StartDrag += startAdjustingLength;
+-            TailOverlay.EndDragMarker.Drag += adjustLength;
+-            TailOverlay.EndDragMarker.EndDrag += endAdjustLength;
++            if (composer?.PreviewGimmicks == true)
++            {
++                TailOverlay.ShowEndDragMarker = false;
++            }
++            else
++            {
++                TailOverlay.EndDragMarker.StartDrag += startAdjustingLength;
++                TailOverlay.EndDragMarker.Drag += adjustLength;
++                TailOverlay.EndDragMarker.EndDrag += endAdjustLength;
++            }
+ 
+             config.BindWith(OsuSetting.EditorShowHitMarkers, showHitMarkers);
+         }
+@@ -121,7 +136,7 @@ protected override void LoadComplete()
+             pathVersion.BindTo(HitObject.Path.Version);
+             pathVersion.BindValueChanged(_ => editorBeatmap?.Update(HitObject));
+ 
+-            BodyPiece.UpdateFrom(HitObject);
++            BodyPiece.UpdateFrom(displaySlider);
+ 
+             if (editorBeatmap != null)
+                 selectedObjects.BindTo(editorBeatmap.SelectedHitObjects);
+@@ -152,11 +167,25 @@ protected override void Update()
+         {
+             base.Update();
+ 
+-            if (IsSelected)
+-                BodyPiece.UpdateFrom(HitObject);
++            if (IsSelected || composer?.PreviewGimmicks == true)
++                BodyPiece.UpdateFrom(displaySlider);
++
++            bool suppressHitAnimations = showHitMarkers.Value && composer?.IsVisibilityModActiveAt(HitObject.StartTime) != true;
++            HeadOverlay.ShowOverlapMarker = suppressHitAnimations;
++
++            if (suppressHitAnimations)
++            {
++                DrawableObject?.SuppressHitAnimations();
++            }
++            else if (wasSuppressingHitAnimations && DrawableObject != null)
++            {
++                if (DrawableObject.Result?.IsHit == true)
++                    DrawableObject.RestoreHitAnimations();
++                else
++                    DrawableObject.RefreshStateTransforms();
++            }
+ 
+-            if (showHitMarkers.Value)
+-                DrawableObject.SuppressHitAnimations();
++            wasSuppressingHitAnimations = suppressHitAnimations;
+         }
+ 
+         protected override bool OnHover(HoverEvent e)
+@@ -191,7 +220,7 @@ protected override void OnDeselected()
+         private void updateVisualDefinition()
+         {
+             // To reduce overhead of drawing these blueprints, only add extra detail when only this slider is selected.
+-            if (IsSelected && selectedObjects.Count < 2)
++            if (composer?.PreviewGimmicks != true && IsSelected && selectedObjects.Count < 2)
+             {
+                 if (ControlPointVisualiser == null)
+                 {
+@@ -220,7 +249,7 @@ protected override bool OnMouseDown(MouseDownEvent e)
+                 case MouseButton.Left:
+ 
+                     // If there's more than two objects selected, ctrl+click should deselect
+-                    if (e.ControlPressed && IsSelected && selectedObjects.Count < 2)
++                    if (composer?.PreviewGimmicks != true && e.ControlPressed && IsSelected && selectedObjects.Count < 2)
+                     {
+                         changeHandler?.BeginChange();
+                         placementControlPoint = addControlPoint(e.MousePosition);
+diff --git a/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs b/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs
+index b273292f8a..740f991f32 100644
+--- a/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs
++++ b/osu.Game.Rulesets.Osu/Edit/Blueprints/Spinners/SpinnerSelectionBlueprint.cs
+@@ -21,7 +21,7 @@ protected override void Update()
+         {
+             base.Update();
+ 
+-            piece.UpdateFrom(HitObject);
++            piece.UpdateFrom(DrawableObject?.HitObject as Spinner ?? HitObject);
+         }
+ 
+         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => piece.ReceivePositionalInputAt(screenSpacePos);
+diff --git a/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs b/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
+index 9d82046c23..88a8e885a2 100644
+--- a/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
++++ b/osu.Game.Rulesets.Osu/Edit/OsuBlueprintContainer.cs
+@@ -56,6 +56,10 @@ private void load(OsuConfigManager config)
+ 
+         protected override bool TryMoveBlueprints(DragEvent e, IList<(SelectionBlueprint<HitObject> blueprint, Vector2[] originalSnapPositions)> blueprints)
+         {
++            // Patchsu (0012): keep the gimmicks preview playfield select-only so dragging flipped/scaled objects does not move real geometry.
++            if (Composer.PreviewGimmicks)
++                return false;
++
+             Vector2 distanceTravelled = e.ScreenSpaceMousePosition - e.ScreenSpaceMouseDownPosition;
+ 
+             for (int i = 0; i < blueprints.Count; i++)
 diff --git a/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs b/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
-index d4f8a60f92..02e732aa65 100644
+index d4f8a60f92..8d60bbfaf7 100644
 --- a/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
 +++ b/osu.Game.Rulesets.Osu/Edit/OsuHitObjectComposer.cs
-@@ -93,7 +93,6 @@ protected override IEnumerable<Drawable> CreateTernaryButtons()
+@@ -44,8 +44,38 @@ public OsuHitObjectComposer(Ruleset ruleset)
+         {
+         }
+ 
++        private OsuGimmickEditorPreview gimmickPreview;
++
+         public override Bindable<TernaryState> SelectionNewComboState { get; } = new Bindable<TernaryState>();
+ 
++        protected override IBeatmap CreatePlayfieldBeatmap()
++        {
++            if (PreviewGimmicks)
++            {
++                gimmickPreview ??= new OsuGimmickEditorPreview(EditorBeatmap, Ruleset);
++                return gimmickPreview.PreviewBeatmap;
++            }
++
++            return base.CreatePlayfieldBeatmap();
++        }
++
++        protected override IReadOnlyList<Mod> CreatePlayfieldMods()
++        {
++            if (PreviewGimmicks && gimmickPreview != null)
++                return gimmickPreview.PreviewMods;
++
++            return base.CreatePlayfieldMods();
++        }
++
++        public override HitObject MapBeatmapToPlayfieldObject(HitObject beatmapObject)
++            => gimmickPreview?.MapBeatmapToPlayfieldObject(beatmapObject) ?? beatmapObject;
++
++        public override HitObject MapPlayfieldToBeatmapObject(HitObject playfieldObject)
++            => gimmickPreview?.MapPlayfieldToBeatmapObject(playfieldObject) ?? playfieldObject;
++
++        internal bool IsVisibilityModActiveAt(double time)
++            => gimmickPreview?.IsVisibilityModActiveAt(time) == true;
++
+         protected override DrawableRuleset<OsuHitObject> CreateDrawableRuleset(Ruleset ruleset, IBeatmap beatmap, IReadOnlyList<Mod> mods)
+             => new DrawableOsuEditorRuleset(ruleset, beatmap, mods);
+ 
+@@ -93,7 +123,6 @@ protected override IEnumerable<Drawable> CreateTernaryButtons()
          private void load()
          {
              AddInternal(DistanceSnapProvider);
@@ -70,7 +342,7 @@ index d4f8a60f92..02e732aa65 100644
  
              // Give a bit of breathing room around the playfield content.
              PlayfieldContentContainer.Padding = new MarginPadding(10);
-@@ -115,27 +114,32 @@ private void load()
+@@ -115,27 +144,32 @@ private void load()
              // we may be entering the screen with a selection already active
              updateDistanceSnapGrid();
  
@@ -84,15 +356,15 @@ index d4f8a60f92..02e732aa65 100644
 -            RightToolbox.AddRange(new Drawable[]
 -                {
 -                    new OsuContextMenuContainer
-+                RightToolbox.AddRange(new Drawable[]
-                     {
+-                    {
 -                        RelativeSizeAxes = Axes.X,
 -                        AutoSizeAxes = Axes.Y,
 -                        Child = sliderVelocityToolboxGroup,
 -                    },
 -                    OsuGridToolboxGroup,
 -                    new TransformToolboxGroup
--                    {
++                RightToolbox.AddRange(new Drawable[]
+                     {
 -                        RotationHandler = BlueprintContainer.SelectionHandler.RotationHandler,
 -                        ScaleHandler = (OsuSelectionScaleHandler)BlueprintContainer.SelectionHandler.ScaleHandler,
 -                        GridToolbox = OsuGridToolboxGroup,
@@ -122,7 +394,7 @@ index d4f8a60f92..02e732aa65 100644
          }
  
          private void updatePositionSnapGrid(ValueChangedEvent<PositionSnapGridType> obj)
-@@ -285,7 +289,8 @@ public SnapResult TrySnapToDistanceGrid(Vector2 screenSpacePosition, double? fix
+@@ -285,7 +319,8 @@ public SnapResult TrySnapToDistanceGrid(Vector2 screenSpacePosition, double? fix
          [CanBeNull]
          public SnapResult TrySnapToPositionGrid(Vector2 screenSpacePosition, double? fallbackTime = null)
          {
@@ -132,7 +404,7 @@ index d4f8a60f92..02e732aa65 100644
                  return null;
  
              Vector2 pos = positionSnapGrid.GetSnappedPosition(positionSnapGrid.ToLocalSpace(screenSpacePosition));
-@@ -419,6 +424,10 @@ protected override void OnKeyUp(KeyUpEvent e)
+@@ -419,6 +454,10 @@ protected override void OnKeyUp(KeyUpEvent e)
  
          private void handleToggleViaKey(KeyboardEvent key)
          {
@@ -143,6 +415,25 @@ index d4f8a60f92..02e732aa65 100644
              bool shiftPressed = key.ShiftPressed;
  
              if (shiftPressed != gridSnapMomentary)
+@@ -498,5 +537,18 @@ private OsuDistanceSnapGrid createGrid(Func<HitObject, bool> sourceSelector, int
+ 
+             return new OsuDistanceSnapGrid((OsuHitObject)sourceObject, (OsuHitObject)targetObject, sliderVelocitySource);
+         }
++
++        protected override void LoadComplete()
++        {
++            base.LoadComplete();
++
++            gimmickPreview?.Attach(DrawableRuleset, action => Scheduler.AddOnce(action), RegeneratePlayfieldAutoplay);
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            gimmickPreview?.Dispose();
++            base.Dispose(isDisposing);
++        }
+     }
+ }
 diff --git a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs b/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
 index 1952a7081d..835a438d30 100644
 --- a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
@@ -202,8 +493,152 @@ index 0e3f972d41..856ca07a62 100644
          }
  
          public void ApplyToDrawableHitObject(DrawableHitObject obj)
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs b/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
+index 2d9a8a3c1b..0b75cddca6 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModFlashlight.cs
+@@ -2,6 +2,7 @@
+ // See the LICENCE file in the repository root for full licence text.
+ 
+ using System;
++using System.Collections.Generic;
+ using System.Linq;
+ using osu.Framework.Bindables;
+ using osu.Framework.Graphics;
+@@ -13,6 +14,10 @@
+ using osu.Game.Rulesets.Objects.Drawables;
+ using osu.Game.Rulesets.Osu.Objects;
+ using osu.Game.Rulesets.Osu.Objects.Drawables;
++using osu.Game.Rulesets.Osu.Replays;
++using osu.Game.Rulesets.Osu.UI;
++using osu.Game.Rulesets.UI;
++using osu.Game.Utils;
+ using osuTK;
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+@@ -43,8 +48,26 @@ public partial class OsuModFlashlight : ModFlashlight<OsuHitObject>, IApplicable
+         public override float DefaultFlashlightSize => 125;
+ 
+         private OsuFlashlight flashlight = null!;
++        private DrawableRuleset<OsuHitObject>? previewDrawableRuleset;
+ 
+-        protected override Flashlight CreateFlashlight() => flashlight = new OsuFlashlight(this);
++        public override void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
++        {
++            previewDrawableRuleset = EditorPreviewMode ? drawableRuleset : null;
++            base.ApplyToDrawableRuleset(drawableRuleset);
++        }
++
++        protected override Flashlight CreateFlashlight() => flashlight = new OsuFlashlight(this, previewDrawableRuleset);
++
++        /// <summary>
++        /// Patchsu (0012): updates the flashlight's gimmick schedule in place (used by the gimmick editor preview).
++        /// </summary>
++        public void UpdateGimmickSchedule(IReadOnlyList<(Period Period, double FadeIn)>? activePeriods,
++                                          IReadOnlyList<(double Time, float Multiplier, double Duration)>? sizeChanges)
++        {
++            ActivePeriods = activePeriods;
++            SizeChanges = sizeChanges;
++            flashlight?.UpdateGimmickSchedule(activePeriods, sizeChanges);
++        }
+ 
+         public void ApplyToDrawableHitObject(DrawableHitObject drawable)
+         {
+@@ -55,13 +78,16 @@ public void ApplyToDrawableHitObject(DrawableHitObject drawable)
+         private partial class OsuFlashlight : Flashlight, IRequireHighFrequencyMousePosition
+         {
+             private readonly double followDelay;
++            private readonly DrawableRuleset<OsuHitObject>? previewDrawableRuleset;
+ 
+             private DrawableSlider? activeSlider;
++            private bool hasPreviewPosition;
+ 
+-            public OsuFlashlight(OsuModFlashlight modFlashlight)
++            public OsuFlashlight(OsuModFlashlight modFlashlight, DrawableRuleset<OsuHitObject>? previewDrawableRuleset = null)
+                 : base(modFlashlight)
+             {
+                 followDelay = modFlashlight.FollowDelay.Value;
++                this.previewDrawableRuleset = previewDrawableRuleset;
+ 
+                 FlashlightSize = new Vector2(0, GetSize());
+                 FlashlightSmoothness = 1.4f;
+@@ -86,8 +112,74 @@ public void OnSliderUpdate(DrawableSlider e)
+                 FlashlightDim = activeSlider != null && activeSlider.IsInUse && Time.Current >= activeSlider.HitObject.StartTime && activeSlider.Tracking.Value ? 0.8f : 0.0f;
+             }
+ 
++            protected override void Update()
++            {
++                base.Update();
++
++                if (!EditorPreviewMode || previewDrawableRuleset == null || Alpha <= 0)
++                    return;
++
++                if (activeSlider != null && (!activeSlider.IsInUse || Time.Current < activeSlider.HitObject.StartTime || Time.Current > activeSlider.HitObject.EndTime))
++                {
++                    activeSlider = null;
++                    FlashlightDim = 0;
++                }
++
++                Vector2 playfieldPosition = sampleAutoplayCursorPosition(Time.Current);
++                Vector2 destination = ToLocalSpace(previewDrawableRuleset.Playfield.GamefieldToScreenSpace(playfieldPosition));
++
++                double elapsed = Math.Abs(Clock.ElapsedFrameTime);
++
++                if (!hasPreviewPosition || elapsed == 0 || elapsed > followDelay)
++                {
++                    FlashlightPosition = destination;
++                    hasPreviewPosition = true;
++                }
++                else
++                {
++                    FlashlightPosition = Interpolation.ValueAt(elapsed, FlashlightPosition, destination, 0, followDelay, Easing.Out);
++                }
++            }
++
++            private Vector2 sampleAutoplayCursorPosition(double time)
++            {
++                var frames = previewDrawableRuleset?.ReplayScore?.Replay.Frames;
++                if (frames == null || frames.Count == 0)
++                    return OsuPlayfield.BASE_SIZE / 2;
++
++                if (time <= frames[0].Time)
++                    return ((OsuReplayFrame)frames[0]).Position;
++
++                int last = frames.Count - 1;
++                if (time >= frames[last].Time)
++                    return ((OsuReplayFrame)frames[last]).Position;
++
++                int lo = 0;
++                int hi = last;
++
++                while (lo + 1 < hi)
++                {
++                    int mid = lo + ((hi - lo) >> 1);
++                    if (frames[mid].Time <= time)
++                        lo = mid;
++                    else
++                        hi = mid;
++                }
++
++                var start = (OsuReplayFrame)frames[lo];
++                var end = (OsuReplayFrame)frames[hi];
++
++                if (end.Time <= start.Time)
++                    return end.Position;
++
++                return Interpolation.ValueAt(time, start.Position, end.Position, start.Time, end.Time);
++            }
++
+             protected override bool OnMouseMove(MouseMoveEvent e)
+             {
++                if (EditorPreviewMode)
++                    return false;
++
+                 var position = FlashlightPosition;
+                 var destination = e.MousePosition;
+ 
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
-index d3ac5ce50c..a1b62e97e0 100644
+index d3ac5ce50c..f5961a16f3 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
 @@ -36,7 +36,7 @@ public override void ApplyToBeatmap(IBeatmap beatmap)
@@ -215,6 +650,19 @@ index d3ac5ce50c..a1b62e97e0 100644
                  applyFadeInAdjustment(obj);
  
              static void applyFadeInAdjustment(OsuHitObject osuObject)
+@@ -79,7 +79,11 @@ private void applyHiddenState(DrawableHitObject drawableObject, bool increaseVis
+                 }
+                 else if (drawableObject is DrawableSpinner spinner)
+                 {
+-                    spinner.Body.OnSkinChanged += () => hideSpinnerApproachCircle(spinner);
++                    spinner.Body.OnSkinChanged += () =>
++                    {
++                        if (IsActive(spinner))
++                            hideSpinnerApproachCircle(spinner);
++                    };
+                     hideSpinnerApproachCircle(spinner);
+                 }
+             }
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs b/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
 index f48d04dc9e..555098ff5a 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
@@ -728,10 +1176,54 @@ index b228255dca..c4238c54a6 100644
                  return false;
  
              if (action == GlobalAction.EditorIncreaseDistanceSpacing)
+diff --git a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs b/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
+index cb8fecaa07..3fa8b09472 100644
+--- a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
++++ b/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
+@@ -52,12 +52,19 @@ private void load()
+ 
+         private readonly Cached autoplayRegenerated = new Cached();
+ 
++        private bool ownsBeatmapHitObjects;
++
+         protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+-            beatmap.HitObjectAdded += hitObjectAdded;
+-            beatmap.HitObjectRemoved += hitObjectRemoved;
++            ownsBeatmapHitObjects = ReferenceEquals(drawableRuleset.Beatmap, beatmap.PlayableBeatmap);
++
++            if (ownsBeatmapHitObjects)
++            {
++                beatmap.HitObjectAdded += hitObjectAdded;
++                beatmap.HitObjectRemoved += hitObjectRemoved;
++            }
+ 
+             if (changeHandler != null)
+             {
+@@ -72,6 +79,8 @@ protected override void LoadComplete()
+             Scheduler.AddOnce(regenerateAutoplay);
+         }
+ 
++        internal void RegenerateAutoplay() => Scheduler.AddOnce(regenerateAutoplay);
++
+         protected override void Update()
+         {
+             base.Update();
 diff --git a/osu.Game/Rulesets/Edit/HitObjectComposer.cs b/osu.Game/Rulesets/Edit/HitObjectComposer.cs
-index ea6da0f655..32ed213eaa 100644
+index ea6da0f655..46a5711bf7 100644
 --- a/osu.Game/Rulesets/Edit/HitObjectComposer.cs
 +++ b/osu.Game/Rulesets/Edit/HitObjectComposer.cs
+@@ -118,7 +118,7 @@ private void load(OsuConfigManager config, Editor? editor)
+ 
+             try
+             {
+-                DrawableRuleset = CreateDrawableRuleset(Ruleset, EditorBeatmap.PlayableBeatmap, Ruleset.GetAutoplayMod()?.Yield().ToArray() ?? []);
++                DrawableRuleset = CreateDrawableRuleset(Ruleset, CreatePlayfieldBeatmap(), CreatePlayfieldMods());
+                 drawableRulesetWrapper = new DrawableEditorRulesetWrapper<TObject>(DrawableRuleset)
+                 {
+                     Clock = EditorClock,
 @@ -167,75 +167,78 @@ private void load(OsuConfigManager config, Editor? editor)
                                  Colour = colourProvider.Background5,
                                  RelativeSizeAxes = Axes.Both,
@@ -796,10 +1288,7 @@ index ea6da0f655..32ed213eaa 100644
 +                                                    new Container
                                                      {
 -                                                        new ExpandableSpriteText
-+                                                        RelativeSizeAxes = Axes.X,
-+                                                        AutoSizeAxes = Axes.Y,
-+                                                        Children = new Drawable[]
-                                                         {
+-                                                        {
 -                                                            Text = "Normal",
 -                                                            AlwaysPresent = true,
 -                                                            AllowMultiline = false,
@@ -810,7 +1299,10 @@ index ea6da0f655..32ed213eaa 100644
 -                                                            Font = OsuFont.GetFont(weight: FontWeight.Regular, size: 17),
 -                                                        },
 -                                                        new ExpandableSpriteText
--                                                        {
++                                                        RelativeSizeAxes = Axes.X,
++                                                        AutoSizeAxes = Axes.Y,
++                                                        Children = new Drawable[]
+                                                         {
 -                                                            Text = "Addition",
 -                                                            AlwaysPresent = true,
 -                                                            AllowMultiline = false,
@@ -957,7 +1449,29 @@ index ea6da0f655..32ed213eaa 100644
  
              composerFocusMode.BindValueChanged(_ =>
              {
-@@ -422,9 +439,30 @@ private void hitObjectUpdated(HitObject _)
+@@ -401,6 +418,21 @@ protected override void Update()
+         protected virtual DrawableRuleset<TObject> CreateDrawableRuleset(Ruleset ruleset, IBeatmap beatmap, IReadOnlyList<Mod> mods)
+             => (DrawableRuleset<TObject>)ruleset.CreateDrawableRulesetWith(beatmap, mods);
+ 
++        /// <summary>
++        /// Patchsu (0012): beatmap passed to <see cref="CreateDrawableRuleset"/> (override to supply a preview clone).
++        /// </summary>
++        protected virtual IBeatmap CreatePlayfieldBeatmap() => EditorBeatmap.PlayableBeatmap;
++
++        /// <summary>
++        /// Patchsu (0012): mods passed to <see cref="CreateDrawableRuleset"/> (override to attach preview mods).
++        /// </summary>
++        protected virtual IReadOnlyList<Mod> CreatePlayfieldMods() => Ruleset.GetAutoplayMod()?.Yield().ToArray() ?? [];
++
++        /// <summary>
++        /// Patchsu (0012): schedules autoplay replay regeneration on the playfield wrapper after preview beatmap changes.
++        /// </summary>
++        protected void RegeneratePlayfieldAutoplay() => drawableRulesetWrapper?.RegenerateAutoplay();
++
+         #region Tool selection logic
+ 
+         private void selectionChanged(object? sender, NotifyCollectionChangedEventArgs changedArgs)
+@@ -422,9 +454,30 @@ private void hitObjectUpdated(HitObject _)
              Scheduler.AddOnce(UpdateTernaryStates);
          }
  
@@ -971,8 +1485,7 @@ index ea6da0f655..32ed213eaa 100644
 +                    BlueprintContainer.CurrentTool = new SelectTool();
 +                return;
 +            }
- 
--        public void SetLastTool() => (lastTool ?? toolboxCollection.Items.First()).Select();
++
 +            toolboxCollection.Items.First().Select();
 +        }
 +
@@ -984,13 +1497,14 @@ index ea6da0f655..32ed213eaa 100644
 +                SetSelectTool();
 +                return;
 +            }
-+
+ 
+-        public void SetLastTool() => (lastTool ?? toolboxCollection.Items.First()).Select();
 +            (lastTool ?? toolboxCollection.Items.First()).Select();
 +        }
  
          private void toolSelected(CompositionTool tool)
          {
-@@ -528,6 +566,11 @@ public abstract partial class HitObjectComposer : CompositeDrawable
+@@ -528,6 +581,26 @@ public abstract partial class HitObjectComposer : CompositeDrawable
          public const float TOOLBOX_CONTRACTED_SIZE_LEFT = 60;
          public const float TOOLBOX_CONTRACTED_SIZE_RIGHT = 120;
  
@@ -999,11 +1513,26 @@ index ea6da0f655..32ed213eaa 100644
 +        public Func<Drawable>? CreateRightSidebar { get; set; }
 +        protected bool UseCustomSidebars => CreateLeftSidebar != null || CreateRightSidebar != null;
 +
++        /// <summary>
++        /// Patchsu (0012): when true, the composer previews gimmick section mods, section difficulty and per-object overrides on the playfield.
++        /// </summary>
++        public bool PreviewGimmicks { get; set; }
++
++        /// <summary>
++        /// Patchsu (0012): maps an <see cref="EditorBeatmap"/> hit object to the hit object displayed by <see cref="Playfield"/>.
++        /// </summary>
++        public virtual HitObject MapBeatmapToPlayfieldObject(HitObject beatmapObject) => beatmapObject;
++
++        /// <summary>
++        /// Patchsu (0012): maps a hit object displayed by <see cref="Playfield"/> back to the corresponding <see cref="EditorBeatmap"/> hit object.
++        /// </summary>
++        public virtual HitObject MapPlayfieldToBeatmapObject(HitObject playfieldObject) => playfieldObject;
++
          public readonly Ruleset Ruleset;
  
          protected HitObjectComposer(Ruleset ruleset)
 diff --git a/osu.Game/Rulesets/Mods/ModFlashlight.cs b/osu.Game/Rulesets/Mods/ModFlashlight.cs
-index bebeedbd55..b1bb1026eb 100644
+index bebeedbd55..7710766136 100644
 --- a/osu.Game/Rulesets/Mods/ModFlashlight.cs
 +++ b/osu.Game/Rulesets/Mods/ModFlashlight.cs
 @@ -2,6 +2,7 @@
@@ -1022,7 +1551,7 @@ index bebeedbd55..b1bb1026eb 100644
  using osuTK;
  using osuTK.Graphics;
  
-@@ -43,6 +45,18 @@ public abstract class ModFlashlight : Mod
+@@ -43,6 +45,28 @@ public abstract class ModFlashlight : Mod
          [SettingSource("Change size based on combo", "Decrease the flashlight size as combo increases.")]
          public abstract BindableBool ComboBasedSize { get; }
  
@@ -1038,29 +1567,83 @@ index bebeedbd55..b1bb1026eb 100644
 +        /// </summary>
 +        public IReadOnlyList<(double Time, float Multiplier, double Duration)>? SizeChanges { get; set; }
 +
++        /// <summary>
++        /// Patchsu (0012): opacity multiplier for the flashlight overlay (used by the gimmick editor preview).
++        /// </summary>
++        public float OverlayAlpha { get; set; } = 1;
++
++        /// <summary>
++        /// Patchsu (0012): whether the flashlight is running inside the gimmick editor preview, allowing dynamic schedule updates.
++        /// </summary>
++        public bool EditorPreviewMode { get; set; }
++
          /// <summary>
          /// The default size of the flashlight in ruleset-appropriate dimensions.
          /// <see cref="SizeMultiplier"/> and <see cref="ComboBasedSize"/> will apply their adjustments on top of this size.
-@@ -128,8 +142,15 @@ protected Flashlight(ModFlashlight modFlashlight)
+@@ -128,8 +152,20 @@ protected Flashlight(ModFlashlight modFlashlight)
                  DefaultFlashlightSize = modFlashlight.DefaultFlashlightSize;
                  sizeMultiplier = modFlashlight.SizeMultiplier.Value;
                  comboBasedSize = modFlashlight.ComboBasedSize.Value;
++                EditorPreviewMode = modFlashlight.EditorPreviewMode;
++                overlayAlpha = modFlashlight.OverlayAlpha;
 +                activePeriods = modFlashlight.ActivePeriods;
 +                sizeChanges = modFlashlight.SizeChanges;
              }
  
-+            private readonly IReadOnlyList<(Period Period, double FadeIn)>? activePeriods;
-+            private readonly IReadOnlyList<(double Time, float Multiplier, double Duration)>? sizeChanges;
++            protected readonly bool EditorPreviewMode;
++            private readonly float overlayAlpha;
++
++            private IReadOnlyList<(Period Period, double FadeIn)>? activePeriods;
++            private IReadOnlyList<(double Time, float Multiplier, double Duration)>? sizeChanges;
 +
 +            private const double active_period_fade_duration = 200;
 +
              [BackgroundDependencyLoader]
              private void load(ShaderManager shaderManager)
              {
-@@ -162,6 +183,42 @@ protected override void LoadComplete()
+@@ -160,11 +196,81 @@ protected override void LoadComplete()
+                     });
+                 }
  
-                 UpdateFlashlightSize(GetSize());
+-                UpdateFlashlightSize(GetSize());
++                if (overlayAlpha != 1)
++                    Colour = new Color4(0, 0, 0, overlayAlpha);
++
++                if (EditorPreviewMode)
++                    FlashlightSize = new Vector2(0, GetSize());
++                else
++                    UpdateFlashlightSize(GetSize());
++
++                applyGimmickSchedule();
  
+                 PlayfieldDrawInfoTracker.OnDrawInfoInvalidate += () => Invalidate(Invalidation.DrawNode);
+             }
+ 
++            public void UpdateGimmickSchedule(IReadOnlyList<(Period Period, double FadeIn)>? newActivePeriods,
++                                              IReadOnlyList<(double Time, float Multiplier, double Duration)>? newSizeChanges)
++            {
++                activePeriods = newActivePeriods;
++                sizeChanges = newSizeChanges;
++
++                if (IsLoaded)
++                    applyGimmickSchedule();
++            }
++
++            private void applyGimmickSchedule()
++            {
++                if (EditorPreviewMode)
++                {
++                    ClearTransforms(false, nameof(Alpha));
++                    ClearTransforms(false, nameof(sizeScale));
++                    sizeScale = 1;
++
++                    if (activePeriods == null || activePeriods.Count == 0)
++                    {
++                        Alpha = 0;
++                        return;
++                    }
++                }
++
 +                if (activePeriods != null)
 +                {
 +                    // fully shown when the period starts, faded out right after it ends. Fades are shortened to half the gap between periods, so they never overlap.
@@ -1096,11 +1679,12 @@ index bebeedbd55..b1bb1026eb 100644
 +                            this.TransformTo(nameof(sizeScale), multiplier, duration);
 +                    }
 +                }
++            }
 +
-                 PlayfieldDrawInfoTracker.OnDrawInfoInvalidate += () => Invalidate(Invalidation.DrawNode);
-             }
+             protected abstract void UpdateFlashlightSize(float size);
  
-@@ -225,6 +282,21 @@ protected Vector2 FlashlightSize
+             protected abstract string FragmentShader { get; }
+@@ -225,6 +331,21 @@ protected Vector2 FlashlightSize
                  }
              }
  
@@ -1122,7 +1706,7 @@ index bebeedbd55..b1bb1026eb 100644
              private float flashlightDim;
  
              public float FlashlightDim
-@@ -282,7 +354,7 @@ public override void ApplyState()
+@@ -282,7 +403,7 @@ public override void ApplyState()
  
                      // scale the flashlight based on the playfield to match gameplay components scale.
                      Vector2 drawInfoScale = Source.playfieldDrawInfo.Matrix.ExtractScale().Xy;
@@ -1493,6 +2077,84 @@ index 568137cce1..ff5dad67c2 100644
                  new KiaiPart
                  {
                      Anchor = Anchor.Centre,
+diff --git a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
+index bde98aa3aa..1529a5856e 100644
+--- a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
++++ b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
+@@ -87,7 +87,8 @@ protected override void TransferBlueprintFor(HitObject hitObject, DrawableHitObj
+             base.TransferBlueprintFor(hitObject, drawableObject);
+ 
+             var blueprint = (HitObjectSelectionBlueprint)GetBlueprintFor(hitObject);
+-            blueprint.DrawableObject = drawableObject;
++            if (blueprint != null)
++                blueprint.DrawableObject = drawableObject;
+         }
+ 
+         #region Placement
+@@ -152,7 +153,8 @@ protected override bool OnMouseMove(MouseMoveEvent e)
+ 
+         protected sealed override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
+         {
+-            var drawable = Composer.HitObjects.FirstOrDefault(d => d.HitObject == item);
++            var playfieldItem = Composer.MapBeatmapToPlayfieldObject(item);
++            var drawable = Composer.HitObjects.FirstOrDefault(d => d.HitObject == playfieldItem);
+ 
+             if (drawable == null)
+                 return null;
+diff --git a/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
+index e8de1eaad9..00fa30c86e 100644
+--- a/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
++++ b/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
+@@ -54,12 +54,12 @@ protected override void LoadComplete()
+             if (Composer != null)
+             {
+                 foreach (var obj in Composer.HitObjects)
+-                    AddBlueprintFor(obj.HitObject);
++                    AddBlueprintFor(Composer.MapPlayfieldToBeatmapObject(obj.HitObject));
+ 
+                 usageEventBuffer = new HitObjectUsageEventBuffer(Composer.Playfield);
+-                usageEventBuffer.HitObjectUsageBegan += AddBlueprintFor;
+-                usageEventBuffer.HitObjectUsageFinished += RemoveBlueprintFor;
+-                usageEventBuffer.HitObjectUsageTransferred += TransferBlueprintFor;
++                usageEventBuffer.HitObjectUsageBegan += h => AddBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h));
++                usageEventBuffer.HitObjectUsageFinished += h => RemoveBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h));
++                usageEventBuffer.HitObjectUsageTransferred += (h, d) => TransferBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h), d);
+             }
+         }
+ 
+@@ -138,13 +138,13 @@ private void updateSelectionLifetime(object sender, NotifyCollectionChangedEvent
+             if (e.NewItems != null)
+             {
+                 foreach (HitObject newSelection in e.NewItems)
+-                    Composer.Playfield.SetKeepAlive(newSelection, true);
++                    Composer.Playfield.SetKeepAlive(Composer.MapBeatmapToPlayfieldObject(newSelection), true);
+             }
+ 
+             if (e.OldItems != null)
+             {
+                 foreach (HitObject oldSelection in e.OldItems)
+-                    Composer.Playfield.SetKeepAlive(oldSelection, false);
++                    Composer.Playfield.SetKeepAlive(Composer.MapBeatmapToPlayfieldObject(oldSelection), false);
+             }
+         }
+ 
+@@ -152,14 +152,14 @@ protected override void OnBlueprintSelected(SelectionBlueprint<HitObject> bluepr
+         {
+             base.OnBlueprintSelected(blueprint);
+ 
+-            Composer.Playfield.SetKeepAlive(blueprint.Item, true);
++            Composer.Playfield.SetKeepAlive(Composer.MapBeatmapToPlayfieldObject(blueprint.Item), true);
+         }
+ 
+         protected override void OnBlueprintDeselected(SelectionBlueprint<HitObject> blueprint)
+         {
+             base.OnBlueprintDeselected(blueprint);
+ 
+-            Composer.Playfield.SetKeepAlive(blueprint.Item, false);
++            Composer.Playfield.SetKeepAlive(Composer.MapBeatmapToPlayfieldObject(blueprint.Item), false);
+         }
+ 
+         protected override void Dispose(bool isDisposing)
 diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
 index 4c6fff9217..bde03f105b 100644
 --- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs

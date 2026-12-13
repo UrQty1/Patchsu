@@ -66,14 +66,16 @@ namespace osu.Game.Rulesets.Osu.Mods
         private static bool changesObjectDifficulty(GimmickSection s)
             => !float.IsNaN(s.CircleSize) || !float.IsNaN(s.ApproachRate) || !float.IsNaN(s.OverallDifficulty) || !float.IsNaN(s.SliderTickRate);
 
-        public void ApplyToHitObject(HitObject hitObject)
+        public void ApplyToHitObject(HitObject hitObject) => ApplyToHitObjectIfModified(hitObject);
+
+        internal bool ApplyToHitObjectIfModified(HitObject hitObject)
         {
             double time = hitObject.StartTime;
             bool hardRockChanged = hardRockChangedAt?.Invoke(time) == true;
             var objGimmick = hitObject.Gimmick;
 
             if (!hardRockChanged && objGimmick is not { ChangesDifficulty: true } && !gimmicks.Sections.Any(s => changesObjectDifficulty(s) && s.Contains(time)))
-                return;
+                return false;
 
             var osuObject = (OsuHitObject)hitObject;
 
@@ -91,6 +93,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             applyMods(difficulty, hardRockSelected != hardRockChanged);
             osuObject.ApplyDefaults(beatmap.ControlPointInfo, difficulty);
+            return true;
 
             float objectOrSection(float objValue, Func<GimmickSection, float> sectionValue, float baseValue, float min, float max)
                 => !float.IsNaN(objValue) ? Math.Clamp(objValue, min, max) : valueAt(sectionValue, baseValue, min, max);

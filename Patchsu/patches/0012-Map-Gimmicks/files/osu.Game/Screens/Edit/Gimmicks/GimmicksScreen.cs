@@ -67,6 +67,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (composer == null)
                 return null;
 
+            composer.PreviewGimmicks = true;
+
             composer.CreateLeftSidebar = () => new FillFlowContainer
             {
                 RelativeSizeAxes = Axes.X,
