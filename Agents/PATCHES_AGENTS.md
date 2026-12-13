@@ -488,12 +488,22 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `OtherValues` and `[BeatmapHitObjectGimmicks]` lines are written back unchanged (`HitObjectLines`, not used yet). `RemoveSelectedMods`
   is our own key. `BeatmapConverter` copies `Gimmicks`, `EditorBeatmap` passes it through to the playable beatmap.
 - **Mods**: `Ruleset.ApplyGimmickMods(beatmap, mods)` (osu!: `OsuGimmickMods.Apply`) is used only by `Player` for `GetPlayableBeatmap`,
-  `CreateDrawableRulesetWith` and the `IApplicableToHealthProcessor` loop, and by `DifficultyCalculator.preProcess` for the beatmap build.
+  `CreateDrawableRulesetWith`, the `IApplicableToScoreProcessor` / `IApplicableToHealthProcessor` loops, and gimmick-only `IApplicableToTrack`
+  mods in `OnEntering`, and by `DifficultyCalculator.preProcess` for the beatmap build.
   Scores, HUD, `GameplayState.Mods` keep the selected mods. A section forces a mod on players without it, or removes it from players who
-  have it when `RemoveSelectedMods` is on. Selected HD/FL instances are changed in place (`OsuModHidden.ActiveAt`,
-  `ModFlashlight.ActivePeriods`) so Classic / 0005 replay toggles keep working; forced ones are new instances (forced FL has fixed size).
-  Hard Rock is `OsuModSectionHardRock` (System mod `SHR`): flips affected objects and re-applies defaults with HR CS/AR/OD (or without HR
-  for removal) before post-processing, and gives HR miss HP via `OsuHealthProcessor.DrainRateAt`.
+  have it when `RemoveSelectedMods` is on. Selected HD/FL/SG/AL/CC/ME/HS instances are changed in place (`ActiveAt` / `ActivePeriods`) so
+  Classic / 0005 replay toggles keep working; forced ones are new instances (forced FL has fixed size).
+  Hard Rock and optional One Eye (`OE`, when `0500` is present) are applied per object in `OsuModSectionDifficulty` (System mod `GSD`):
+  flips affected objects and re-applies defaults with section CS/AR/OD/tick rate, HR, and OE (applied last) before post-processing, and
+  gives HR/section HP drain via `OsuHealthProcessor.DrainRateAt`.
+  Optional Patchsu mods (`OE`, `ME` with `METempo`, `HS` with `HSBank`/`HSNoteSamples` from `0500`; `CC` from `0502`) are resolved dynamically
+  by type name at runtime: when absent they default to no effect in gameplay and stay hidden in `GimmickModSelectOverlay`, while `GimmickSection`
+  and `GimmickSectionToolboxGroup` preserve their flags/settings in `[Gimmicks]` on load/save.
+  Speed mods (`DT`, `NC`, `HT`, `DC`, `WU`, `WD` with `SpeedRate`, `SpeedStart`, `SpeedEnd`, `SpeedPitch`, `Gradual`/`GradualAt`, and
+  optional `SpeedMul` multiply toggle; override by default) run through `OsuModSectionSpeed` (System mod `GSS`): modulates delta `Frequency`
+  and `Tempo` on `AdjustmentsFromMods` without mutating `ScoreInfo.Mods`, clamps multiplied rates to `[0.25, 4.0]`, adds a period-gated
+  `GimmickNightcoreBeatContainer` for forced NC (or mutes a selected NC's drum beat when inverted/overridden without editing `ModNightcore.cs`),
+  and feeds per-object `clockRate` + monotonic cumulative `DifficultyHitObject.StartTime` into `OsuDifficultyCalculator`.
 - **Flashlight** fades in/out with absolute-time transforms (200 ms) on the flashlight drawable, no per-frame work, seek safe.
 - **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`); forced FL gives no FL difficulty (stays the selected mods').
 - **HP / fail rules**: `OsuRuleset.CreateHealthProcessor` is always `OsuGimmickHealthProcessor` (does nothing extra without HP rules).
@@ -551,7 +561,7 @@ Patchsu additions: No Sliding length threshold, and scores saved with an unresol
 resolve to the real mod, as do old acronyms of renamed mods (DCY, HST, HFR, RDV2, RSL, SOT). Own mod icons for Decoy Circles, Miss Challenge and No Sliding (`ritsu-*.png`). Not ported: Directional Flicks, Spacing Adjust replay panel. `0500` looks up `OsuModRandomV2` (`0501`) and `OsuModMafham` (`0502`) dynamically via `OsuModBeatmapVariant.OptionalTypes` so `0500` builds cleanly with or without `0501`/`0502`/`0005`. Compatibility (2026-12-04 pass): `OsuModBeatmapVariant` only excludes `CircleGeneration` and `TargetPractice` (they replace the map) plus the order-dependent variant pairs in `conflicting_variant_pairs`; Mirror, Random, Spacing Adjust/Overtime, Random V2 and No Sliding are allowed with every variant. Order is fixed through `IAppliesAfterMods` (0001a): variants apply after `NoSliding` (same stage), `DecoyCircles` after `OsuModRandom` / `SpacingAdjust` / `SpacingOvertime` / `OsuModRandomV2`, `HitSounder` after `CircleGeneration` / `TargetPractice` (their new circles get key-press hitsounds too). `LegacyHitPolicy` (Classic note lock) skips `DrawableDecoyCircle` like `StartTimeOrderedHitPolicy`, so `DecoyCircles` + Classic is allowed. Still excluded: `DecoyCircles` + Relax / Traceable / Mafham, `CircleGeneration` + `StrictTracking` (kickslider tails are not `StrictTrackingDrawableSliderTail`, `.First()` throws), `NoSliding` + Target Practice, `MissChallenge` + Perfect / Sudden Death / Target Practice, `HitSounder` + Autoplay (Cinema) / Relax, `SpacingAdjust` + `SpacingOvertime`, both + `OsuModRandomV2`. `CircleGeneration` + Hard Rock and Pitch Adjust + Adaptive Speed are allowed now. Kept compatible by earlier maintainer decision (`ModCompatibilitySyncTest`): Circle Generation with Target Practice / Random / Random V2 / No Sliding / Mirror / Spacing Adjust/Overtime / Hit Sounder, Spacing Adjust/Overtime + Target Practice, Random V2 + Random, Mafham + Target Practice.
 The Modosu-derived files are **GPL-3.0** (`LICENCE-Modosu.txt` is added by the patch).
 
-Also includes **Hit Sounder** (HS, osu!) and **Pitch Adjust** (PA, all rulesets), with their own mod icons (`ritsu-*.png`, embedded in osu.Game). Hit Sounder plays hitsounds on key presses and takes them off what you click: `HitCircle.Samples` and, for sliders, `Slider.HeadCircle.Samples` (the head plays `NodeSamples[0]`, so clearing `Slider.Samples` would not mute it). `Slider.Samples` is kept so slider ticks and the sliding sound still play; repeats and slider ends keep their own hitsounds. Its `HitSoundPlayer` sits in `KeyBindingInputManager` (outside the playfield), so it caches the playfield as `IPooledSampleProvider` to reuse pooled samples instead of creating one per press.
+Also includes **Hit Sounder** (HS, osu!) and **Pitch Adjust** (PA, all rulesets), with their own mod icons (`ritsu-*.png`, embedded in osu.Game). Hit Sounder plays hitsounds on key presses and takes them off what you click: `HitCircle.Samples` and, for sliders, `Slider.HeadCircle.Samples` (the head plays `NodeSamples[0]`, so clearing `Slider.Samples` would not mute it). `Slider.Samples` is kept so slider ticks and the sliding sound still play; repeats and slider ends keep their own hitsounds. Its `HitSoundPlayer` sits in `KeyBindingInputManager` (outside the playfield), so it caches the playfield as `IPooledSampleProvider` to reuse pooled samples instead of creating one per press. Both `OsuModMetronome` and `OsuModHitSounder` expose an optional `IReadOnlyList<Period>? ActivePeriods` property (using vanilla `osu.Game.Utils.Period`, so `0500` builds with or without `0012`) to support per-section gimmick gating.
 
 **Streamline** (`OsuModHalfStream`, SL) cuts runs of 1/4, 1/6, or 1/8 circles (at least `max(7, burst + skips + 1)` notes, using proportional step tolerance `min(step * 0.12, clamp(step * 0.1, 3, 10))` and per-interval midpoint timing point lookup so integer-rounded timestamps and mid-stream redlines including BPM rescaling do not split runs; trailing sliders stay attached) into
 groups: "Burst size" notes kept, then "Beat skips" notes removed, repeating. Burst size 0-16, 0 = Auto (default): the map's
@@ -642,4 +652,5 @@ Two mods from McOsu, osu! ruleset only. Mod select shows a green "from McOsu" pl
 - **Click Control** (CC, Difficulty Increase), McOsu's "Jigsaw 1": a click that doesn't hit anything counts as a miss. It breaks
   combo, lowers accuracy and health and can fail Sudden Death / Perfect. There's no limit (more misses than objects is possible),
   but the map's max combo stays the same. Clicks before the first object, after the last one, in breaks and in gaps over 5 s don't
-  count, and a spinner takes your first click. Doesn't combine with Relax, Alternate and Single Tap.
+  count, and a spinner takes your first click. Doesn't combine with Relax, Alternate and Single Tap. Exposes an optional
+  `IReadOnlyList<Period>? ActivePeriods` property (vanilla `osu.Game.Utils.Period`) for per-section gimmick gating in `0012`.
