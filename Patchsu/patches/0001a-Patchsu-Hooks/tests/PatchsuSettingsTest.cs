@@ -1,6 +1,7 @@
 // Patchsu 0001 local test (not part of the patch): PatchsuSettings.json, the "osu-local" → "patchsu-osu" rename and taking over game.ini values.
 // Copy into osu.Game.Tests/NonVisual and run `dotnet test --filter PatchsuSettingsTest`.
 
+using System;
 using System.IO;
 using NUnit.Framework;
 using osu.Framework.Platform;
@@ -14,10 +15,16 @@ namespace osu.Game.Tests.NonVisual
     {
         private const string file = PatchsuSettings.DIRECTORY + "/PatchsuSettings.json";
 
+        [TearDown]
+        public void TearDown() => PatchsuSettings.Load(null!);
+
+        private static TemporaryNativeStorage createTempStorage(string name) =>
+            new TemporaryNativeStorage($"{name}-{Guid.NewGuid():N}");
+
         [Test]
         public void TestOldFolderIsRenamed()
         {
-            using var storage = new TemporaryNativeStorage(nameof(TestOldFolderIsRenamed));
+            using var storage = createTempStorage(nameof(TestOldFolderIsRenamed));
             write(storage, "osu-local/profiles.json", "{}");
 
             PatchsuSettings.Load(storage).Flush();
@@ -30,7 +37,7 @@ namespace osu.Game.Tests.NonVisual
         [Test]
         public void TestNewFolderIsNotReplaced()
         {
-            using var storage = new TemporaryNativeStorage(nameof(TestNewFolderIsNotReplaced));
+            using var storage = createTempStorage(nameof(TestNewFolderIsNotReplaced));
             write(storage, "osu-local/profiles.json", "old");
             write(storage, PatchsuSettings.DIRECTORY + "/profiles.json", "new");
 
@@ -43,7 +50,7 @@ namespace osu.Game.Tests.NonVisual
         [Test]
         public void TestGameIniTakenOverOnce()
         {
-            using var storage = new TemporaryNativeStorage(nameof(TestGameIniTakenOverOnce));
+            using var storage = createTempStorage(nameof(TestGameIniTakenOverOnce));
             write(storage, "game.ini", "SongSelectSortingReversed = True\nSongSelectPerformanceGroupInterval = 250\n");
 
             var settings = PatchsuSettings.Load(storage);
@@ -66,7 +73,7 @@ namespace osu.Game.Tests.NonVisual
         [Test]
         public void TestOnlyChangedValuesAreWritten()
         {
-            using var storage = new TemporaryNativeStorage(nameof(TestOnlyChangedValuesAreWritten));
+            using var storage = createTempStorage(nameof(TestOnlyChangedValuesAreWritten));
             var settings = PatchsuSettings.Load(storage);
 
             var a = settings.GetBindable("Test", "Value", 5);
@@ -85,7 +92,7 @@ namespace osu.Game.Tests.NonVisual
         [Test]
         public void TestWholeValues()
         {
-            using var storage = new TemporaryNativeStorage(nameof(TestWholeValues));
+            using var storage = createTempStorage(nameof(TestWholeValues));
             var settings = PatchsuSettings.Load(storage);
 
             Assert.That(settings.Get<Options>("Test", "Options"), Is.Null);
@@ -100,7 +107,7 @@ namespace osu.Game.Tests.NonVisual
         [Test]
         public void TestBrokenFileIsKept()
         {
-            using var storage = new TemporaryNativeStorage(nameof(TestBrokenFileIsKept));
+            using var storage = createTempStorage(nameof(TestBrokenFileIsKept));
             write(storage, file, "{ not json");
 
             var settings = PatchsuSettings.Load(storage);
