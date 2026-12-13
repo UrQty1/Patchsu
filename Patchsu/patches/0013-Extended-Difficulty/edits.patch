@@ -1,0 +1,291 @@
+Patchsu patch 13 (optional): extended linear difficulty limits.
+
+Needs 0001a (applies to osu!lazer 8cb6e6e68d + 0001 + 0001a). Also applies together with every other patch.
+
+Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear formulas intact:
+- Difficulty Adjust ("Extreme Limits" toggle alongside "Extended Limits"):
+  - Circle Size (osu!, catch): 0 to 12.0 (linear radius hits 0 at 12.14).
+  - Approach Rate (osu!, catch): -10 to 12.9 (linear preempt hits 0 ms at 13.0; 12.9 = 15 ms).
+  - HP Drain (all rulesets): 0 to 63.3 (passive drain caps at 14.0; single-miss drain reaches 100% HP at 63.3).
+  - Overall Difficulty (Difficulty Adjust only): up to 19.9 in osu!std (50 window hits 0.5 ms), 18.1 in taiko, 50.3 in mania.
+- Beatmaps and Editor ("Extended limits" checkbox in Difficulty setup):
+  - Beatmap / editor / mod clamp keeps osu!std OD capped at 13.2 (taiko 16.3, catch 12.9, mania 21.3), CS at 12.0, AR at -10..12.9, HP at 63.3.
+  - Standard [Difficulty] in .osu files stays clamped to 0-10 (or mania key count) for vanilla osu!lazer compatibility.
+  - Out-of-range values are appended in a Patchsu-only [PatchsuDifficulty] section; normal 0-10 beatmaps are untouched and keep their exact hash.
+- Safety clamps:
+  - Hard Rock leaves normal <= 10 maps 100% vanilla (capped at 10), leaves negative AR unchanged, and preserves > 10 values clamped to the safe beatmap max instead of dropping them to 10 or multiplying past zero.
+  - Hit objects, hit error meters, ruleset tooltips, and star rating / PP calculators guard against <= 0 radius, preempt, and hit windows so extreme Difficulty Adjust OD never produces NaN or negative UI bars.
+
+How it works (for later patches):
+- Directory.Build.props defines PATCHSU_EXTENDED_DIFFICULTY so other optional patches (such as 0012 Map Gimmicks) can adopt the limits in osu.Game/Beatmaps/PatchsuDifficultyLimits.cs inside #if PATCHSU_EXTENDED_DIFFICULTY without depending on 0013.
+- DifficultyBindable adds ExtremeLimits / ExtremeMinValue / ExtremeMaxValue alongside ExtendedLimits; APIMod deserialisation preserves extreme values regardless of property order.
+- LegacyDecoder adds Section.PatchsuDifficulty right after Section.Difficulty (not at the end of the enum, avoiding collisions with 0012's Section.Gimmicks).
+diff --git a/Directory.Build.props b/Directory.Build.props
+index 1e2f52d415..e1dfb32c66 100644
+--- a/Directory.Build.props
++++ b/Directory.Build.props
+@@ -59,4 +59,8 @@
+     <Copyright>Copyright (c) 2025 ppy Pty Ltd</Copyright>
+     <PackageTags>osu game</PackageTags>
+   </PropertyGroup>
++  <PropertyGroup Label="Patchsu0013">
++    <!-- Patchsu 0013 (extended difficulty): lets optional patches such as 0012 adopt PatchsuDifficultyLimits via #if PATCHSU_EXTENDED_DIFFICULTY. -->
++    <DefineConstants>$(DefineConstants);PATCHSU_EXTENDED_DIFFICULTY</DefineConstants>
++  </PropertyGroup>
+ </Project>
+diff --git a/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs b/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs
+index e0705e4bbb..c7a92b3508 100644
+--- a/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs
++++ b/osu.Game.Rulesets.Catch/Mods/CatchModDifficultyAdjust.cs
+@@ -21,6 +21,7 @@ public class CatchModDifficultyAdjust : ModDifficultyAdjust, IApplicableToBeatma
+             MinValue = 0,
+             MaxValue = 10,
+             ExtendedMaxValue = 11,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_CIRCLE_SIZE,
+             ReadCurrentFromDifficulty = diff => diff.CircleSize,
+         };
+ 
+@@ -31,6 +32,8 @@ public class CatchModDifficultyAdjust : ModDifficultyAdjust, IApplicableToBeatma
+             MinValue = 0,
+             MaxValue = 10,
+             ExtendedMaxValue = 11,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_APPROACH_RATE,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_APPROACH_RATE,
+             ReadCurrentFromDifficulty = diff => diff.ApproachRate,
+         };
+ 
+diff --git a/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs b/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs
+index ce70fdf73a..3265405198 100644
+--- a/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs
++++ b/osu.Game.Rulesets.Mania/Mods/ManiaModDifficultyAdjust.cs
+@@ -1,6 +1,7 @@
+ // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+ // See the LICENCE file in the repository root for full licence text.
+ 
++using osu.Game.Beatmaps;
+ using osu.Game.Rulesets.Mods;
+ 
+ namespace osu.Game.Rulesets.Mania.Mods
+@@ -15,6 +16,8 @@ public class ManiaModDifficultyAdjust : ModDifficultyAdjust
+             // Use larger extended limits for mania to include OD values that occur with EZ or HR enabled
+             ExtendedMaxValue = 15,
+             ExtendedMinValue = -15,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DA_MANIA_OVERALL_DIFFICULTY,
++            ExtremeMinValue = -15,
+             ReadCurrentFromDifficulty = diff => diff.OverallDifficulty,
+         };
+     }
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs b/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs
+index 65ab6001c9..aeb15c4f8a 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModDifficultyAdjust.cs
+@@ -25,6 +25,7 @@ public partial class OsuModDifficultyAdjust : ModDifficultyAdjust
+             MinValue = 0,
+             MaxValue = 10,
+             ExtendedMaxValue = 11,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_CIRCLE_SIZE,
+             ReadCurrentFromDifficulty = diff => diff.CircleSize,
+         };
+ 
+@@ -36,6 +37,8 @@ public partial class OsuModDifficultyAdjust : ModDifficultyAdjust
+             MaxValue = 10,
+             ExtendedMinValue = -10,
+             ExtendedMaxValue = 11,
++            ExtremeMinValue = PatchsuDifficultyLimits.MIN_APPROACH_RATE,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_APPROACH_RATE,
+             ReadCurrentFromDifficulty = diff => diff.ApproachRate,
+         };
+ 
+@@ -93,7 +96,7 @@ private partial class ApproachRateSettingsControl : DifficultyAdjustSettingsCont
+             public partial class ApproachRateSlider : RoundedSliderBar<float>
+             {
+                 public override LocalisableString TooltipText =>
+-                    (Current as BindableNumber<float>)?.MinValue < 0
++                    (Current as BindableNumber<float>) is { } num && (num.MinValue < 0 || num.MaxValue > 10)
+                         ? $"{base.TooltipText} ({getPreemptTime(Current.Value):0} ms)"
+                         : base.TooltipText;
+ 
+diff --git a/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs b/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs
+index 87d7aabf86..a7ebaa019e 100644
+--- a/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs
++++ b/osu.Game.Rulesets.Taiko/Mods/TaikoModDifficultyAdjust.cs
+@@ -12,6 +12,16 @@ namespace osu.Game.Rulesets.Taiko.Mods
+ {
+     public class TaikoModDifficultyAdjust : ModDifficultyAdjust
+     {
++        public override DifficultyBindable OverallDifficulty { get; } = new DifficultyBindable
++        {
++            Precision = 0.1f,
++            MinValue = 0,
++            MaxValue = 10,
++            ExtendedMaxValue = 11,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DA_TAIKO_OVERALL_DIFFICULTY,
++            ReadCurrentFromDifficulty = diff => diff.OverallDifficulty,
++        };
++
+         [SettingSource("Scroll Speed", "Adjust a beatmap's set scroll speed", LAST_SETTING_ORDER + 1, SettingControlType = typeof(DifficultyAdjustSettingsControl))]
+         public DifficultyBindable ScrollSpeed { get; } = new DifficultyBindable
+         {
+diff --git a/osu.Game/Rulesets/Mods/DifficultyBindable.cs b/osu.Game/Rulesets/Mods/DifficultyBindable.cs
+index 099806d320..dd7f6bdbaa 100644
+--- a/osu.Game/Rulesets/Mods/DifficultyBindable.cs
++++ b/osu.Game/Rulesets/Mods/DifficultyBindable.cs
+@@ -14,6 +14,11 @@ public class DifficultyBindable : Bindable<float?>
+         /// </summary>
+         public readonly BindableBool ExtendedLimits = new BindableBool();
+ 
++        /// <summary>
++        /// Patchsu (0013): whether extreme linear engine limits should be applied to this bindable.
++        /// </summary>
++        public readonly BindableBool ExtremeLimits = new BindableBool();
++
+         /// <summary>
+         /// An internal numeric bindable to hold and propagate min/max/precision.
+         /// The value of this bindable should not be set.
+@@ -100,6 +105,42 @@ public float? ExtendedMaxValue
+             }
+         }
+ 
++        private float? extremeMinValue;
++
++        /// <summary>
++        /// Patchsu (0013): the minimum value to be used when extreme limits are applied.
++        /// </summary>
++        public float? ExtremeMinValue
++        {
++            get => extremeMinValue;
++            set
++            {
++                if (value == extremeMinValue)
++                    return;
++
++                extremeMinValue = value;
++                updateExtents();
++            }
++        }
++
++        private float? extremeMaxValue;
++
++        /// <summary>
++        /// Patchsu (0013): the maximum value to be used when extreme limits are applied.
++        /// </summary>
++        public float? ExtremeMaxValue
++        {
++            get => extremeMaxValue;
++            set
++            {
++                if (value == extremeMaxValue)
++                    return;
++
++                extremeMaxValue = value;
++                updateExtents();
++            }
++        }
++
+         public DifficultyBindable()
+             : this(null)
+         {
+@@ -109,6 +150,7 @@ public DifficultyBindable(float? defaultValue = null)
+             : base(defaultValue)
+         {
+             ExtendedLimits.BindValueChanged(_ => updateExtents());
++            ExtremeLimits.BindValueChanged(_ => updateExtents());
+         }
+ 
+         public override float? Value
+@@ -119,8 +161,11 @@ public override float? Value
+                 // Ensure that in the case serialisation runs in the wrong order (and limit extensions aren't applied yet) the deserialised value is still propagated.
+                 if (value != null)
+                 {
+-                    CurrentNumber.MinValue = Math.Clamp(MathF.Min(CurrentNumber.MinValue, value.Value), ExtendedMinValue ?? MinValue, MinValue);
+-                    CurrentNumber.MaxValue = Math.Clamp(MathF.Max(CurrentNumber.MaxValue, value.Value), MaxValue, ExtendedMaxValue ?? MaxValue);
++                    float lowestAllowed = MathF.Min(ExtendedMinValue ?? MinValue, ExtremeMinValue ?? ExtendedMinValue ?? MinValue);
++                    float highestAllowed = MathF.Max(ExtendedMaxValue ?? MaxValue, ExtremeMaxValue ?? ExtendedMaxValue ?? MaxValue);
++
++                    CurrentNumber.MinValue = Math.Clamp(MathF.Min(CurrentNumber.MinValue, value.Value), lowestAllowed, MinValue);
++                    CurrentNumber.MaxValue = Math.Clamp(MathF.Max(CurrentNumber.MaxValue, value.Value), MaxValue, highestAllowed);
+ 
+                     base.Value = Math.Clamp(value.Value, CurrentNumber.MinValue, CurrentNumber.MaxValue);
+                 }
+@@ -131,6 +176,13 @@ public override float? Value
+ 
+         private void updateExtents()
+         {
++            if (ExtremeLimits.Value)
++            {
++                CurrentNumber.MinValue = extremeMinValue ?? extendedMinValue ?? minValue;
++                CurrentNumber.MaxValue = extremeMaxValue ?? extendedMaxValue ?? maxValue;
++                return;
++            }
++
+             CurrentNumber.MinValue = ExtendedLimits.Value && extendedMinValue != null ? extendedMinValue.Value : minValue;
+             CurrentNumber.MaxValue = ExtendedLimits.Value && extendedMaxValue != null ? extendedMaxValue.Value : maxValue;
+         }
+@@ -147,8 +199,10 @@ public override void CopyTo(Bindable<float?> them)
+             // the following max value copies are only safe as long as these values are effectively constants.
+             otherDifficultyBindable.MaxValue = maxValue;
+             otherDifficultyBindable.ExtendedMaxValue = extendedMaxValue;
++            otherDifficultyBindable.ExtremeMaxValue = extremeMaxValue;
+             otherDifficultyBindable.MinValue = minValue;
+             otherDifficultyBindable.ExtendedMinValue = extendedMinValue;
++            otherDifficultyBindable.ExtremeMinValue = extremeMinValue;
+         }
+ 
+         public override void BindTo(Bindable<float?> them)
+@@ -160,8 +214,9 @@ public override void BindTo(Bindable<float?> them)
+             // not doing so may cause the value of CurrentNumber to be truncated to 10.
+             otherDifficultyBindable.CopyTo(this);
+ 
+-            // set up mutual binding for ExtendedLimits to correctly set the upper bound of CurrentNumber.
++            // set up mutual binding for ExtendedLimits and ExtremeLimits to correctly set the upper bound of CurrentNumber.
+             ExtendedLimits.BindTarget = otherDifficultyBindable.ExtendedLimits;
++            ExtremeLimits.BindTarget = otherDifficultyBindable.ExtremeLimits;
+ 
+             // set up mutual binding for CurrentNumber. this must happen after all of the above.
+             CurrentNumber.BindTarget = otherDifficultyBindable.CurrentNumber;
+@@ -180,6 +235,7 @@ public override void UnbindFrom(IUnbindable them)
+ 
+             CurrentNumber.UnbindFrom(otherDifficultyBindable.CurrentNumber);
+             ExtendedLimits.UnbindFrom(otherDifficultyBindable.ExtendedLimits);
++            ExtremeLimits.UnbindFrom(otherDifficultyBindable.ExtremeLimits);
+         }
+ 
+         protected override Bindable<float?> CreateInstance() => new DifficultyBindable();
+diff --git a/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs b/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs
+index bc73f4ca4d..98c112d9e0 100644
+--- a/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs
++++ b/osu.Game/Rulesets/Mods/ModDifficultyAdjust.cs
+@@ -42,6 +42,7 @@ public abstract class ModDifficultyAdjust : Mod, IApplicableToDifficulty
+             MinValue = 0,
+             MaxValue = 10,
+             ExtendedMaxValue = 11,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DRAIN_RATE,
+             ReadCurrentFromDifficulty = diff => diff.DrainRate,
+         };
+ 
+@@ -52,18 +53,25 @@ public abstract class ModDifficultyAdjust : Mod, IApplicableToDifficulty
+             MinValue = 0,
+             MaxValue = 10,
+             ExtendedMaxValue = 11,
++            ExtremeMaxValue = PatchsuDifficultyLimits.MAX_DA_OSU_OVERALL_DIFFICULTY,
+             ReadCurrentFromDifficulty = diff => diff.OverallDifficulty,
+         };
+ 
+         [SettingSource("Extended Limits", "Adjust difficulty beyond sane limits.")]
+         public BindableBool ExtendedLimits { get; } = new BindableBool();
+ 
++        [SettingSource("Extreme Limits", "Push difficulty up to the linear engine limits.")]
++        public BindableBool ExtremeLimits { get; } = new BindableBool();
++
+         protected ModDifficultyAdjust()
+         {
+             foreach (var (_, property) in this.GetOrderedSettingsSourceProperties())
+             {
+                 if (property.GetValue(this) is DifficultyBindable diffAdjustBindable)
++                {
+                     diffAdjustBindable.ExtendedLimits.BindTo(ExtendedLimits);
++                    diffAdjustBindable.ExtremeLimits.BindTo(ExtremeLimits);
++                }
+             }
+         }
+ 

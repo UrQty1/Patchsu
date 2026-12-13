@@ -131,6 +131,15 @@
       "description": "In-game beatmap practice + UBER creator + song mixer"
     },
     {
+      "id": "0013",
+      "dir": "0013-Extended-Difficulty",
+      "name": "Extended Difficulty",
+      "needs": [
+        "0001a"
+      ],
+      "description": "Push difficulty limits past 10/11 (linear caps) in Difficulty Adjust, editor and [PatchsuDifficulty] maps, with Extreme OD in Difficulty Adjust and HR/SR safety clamps."
+    },
+    {
       "id": "0500",
       "dir": "0500-Ritsu-Mods",
       "name": "Ritsu mods",
