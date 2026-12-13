@@ -17,6 +17,7 @@ using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Replays;
 using osu.Game.Rulesets.Replays;
 using osu.Game.Rulesets.Scoring;
+using osu.Game.Utils;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Tests.Mods
@@ -133,6 +134,33 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             ReplayFrames = frames(press(500, 0), press(1100, empty_space), press(1500, empty_space), press(3500, 1)),
             PassCondition = () => completed && extraMisses == 1 && statistic(HitResult.Great) == 2,
         });
+
+        [Test]
+        public void TestActivePeriodsRestrictClicks() => CreateModTest(new ModTestData
+        {
+            Mod = new PeriodClickControl(new[] { new Period(1000, 1600) }),
+            Autoplay = false,
+            CreateBeatmap = () => circles(500, 1000, 1500, 2000),
+            ReplayFrames = frames(
+                press(500, 0),
+                press(750, empty_space),  // outside active period -> ignored
+                press(1000, 1),
+                press(1250, empty_space), // inside active period -> miss
+                press(1500, 2),
+                press(1750, empty_space), // outside active period -> ignored
+                press(2000, 3)),
+            PassCondition = () => completed && extraMisses == 1 && statistic(HitResult.Miss) == 1 && statistic(HitResult.Great) == 4,
+        });
+
+        private sealed partial class PeriodClickControl : OsuModClickControl
+        {
+            public PeriodClickControl(IReadOnlyList<Period>? periods)
+            {
+                ActivePeriods = periods;
+            }
+
+            public override Mod DeepClone() => new PeriodClickControl(ActivePeriods);
+        }
 
         [Test]
         public void TestAutoplayHasNoExtraMisses() => CreateModTest(new ModTestData

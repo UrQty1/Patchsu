@@ -7,6 +7,7 @@ using System.Linq;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Utils;
 
 namespace osu.Game.Rulesets.Osu.Mods
 {
@@ -21,6 +22,10 @@ namespace osu.Game.Rulesets.Osu.Mods
     {
         private const string one_eye_type_name = "osu.Game.Rulesets.Osu.Mods.OsuModOneEye, osu.Game.Rulesets.Osu";
         private static readonly Type? one_eye_type = Type.GetType(one_eye_type_name);
+
+        private const string click_control_type_name = "osu.Game.Rulesets.Osu.Mods.OsuModClickControl, osu.Game.Rulesets.Osu";
+        private static readonly Type? click_control_type = Type.GetType(click_control_type_name);
+        private static readonly Action<Mod, IReadOnlyList<Period>?>? set_click_control_periods = createActivePeriodsSetter(click_control_type);
 
         public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
         {
@@ -38,6 +43,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             applyVisibility(gimmicks, mods, added);
             applyFlashlight(gimmicks, mods, added, mapEnd);
             applyInput(gimmicks, mods, added);
+            applyClickControl(gimmicks, mods, added);
 
             bool hardRock = mods.Any(m => m is OsuModHardRock);
             Func<double, bool>? hardRockChangedAt = null;
@@ -259,6 +265,41 @@ namespace osu.Game.Rulesets.Osu.Mods
                 OsuModSingleTap => 1,
                 _ => 0
             };
+        }
+
+        private static void applyClickControl(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added)
+        {
+            if (click_control_type == null || set_click_control_periods == null)
+                return;
+
+            var selected = mods.FirstOrDefault(m => click_control_type.IsInstanceOfType(m));
+
+            if (!gimmicks.Sections.Any(s => s.ForceClickControl && (selected == null ? canForce((Mod)Activator.CreateInstance(click_control_type)!, mods) : s.RemoveSelectedMods)))
+                return;
+
+            var periods = gimmicks.GetPeriods(t => levelWith(forcedAt(gimmicks, t, s => s.ForceClickControl ? 1 : 0, selected != null), selected != null ? 1 : 0) > 0);
+
+            if (selected != null)
+            {
+                set_click_control_periods(selected, periods);
+                return;
+            }
+
+            if (periods.Count > 0)
+            {
+                var forced = (Mod)Activator.CreateInstance(click_control_type)!;
+                set_click_control_periods(forced, periods);
+                added.Add(forced);
+            }
+        }
+
+        private static Action<Mod, IReadOnlyList<Period>?>? createActivePeriodsSetter(Type? modType)
+        {
+            var setter = modType?.GetProperty("ActivePeriods", typeof(IReadOnlyList<Period>))?.GetSetMethod();
+            if (setter == null)
+                return null;
+
+            return (mod, periods) => setter.Invoke(mod, new object?[] { periods });
         }
 
         /// <summary>

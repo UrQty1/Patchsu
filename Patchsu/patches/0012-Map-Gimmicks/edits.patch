@@ -2584,7 +2584,7 @@ index 06f2279ce0..c1566753c2 100644
          {
              ControlPointInfo newControlPoints = EditorBeatmap.ConvertControlPoints(getNewBeatmap().ControlPointInfo);
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index accf69e1ef..5a692f6def 100644
+index accf69e1ef..069d867f9e 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -283,7 +283,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
@@ -2596,7 +2596,14 @@ index accf69e1ef..5a692f6def 100644
              dependencies.CacheAs(DrawableRuleset);
  
              if (DrawableRuleset is IDrawableScrollingRuleset scrollingRuleset)
-@@ -458,7 +458,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -452,13 +452,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+             // this is required for mods that apply transforms to these processors.
+             ScoreProcessor.OnLoadComplete += _ =>
+             {
+-                foreach (var mod in gameplayMods.OfType<IApplicableToScoreProcessor>())
++                foreach (var mod in gimmickMods.OfType<IApplicableToScoreProcessor>())
+                     mod.ApplyToScoreProcessor(ScoreProcessor);
+             };
  
              HealthProcessor.OnLoadComplete += _ =>
              {

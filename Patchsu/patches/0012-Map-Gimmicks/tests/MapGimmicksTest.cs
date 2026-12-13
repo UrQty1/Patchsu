@@ -22,6 +22,7 @@ using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Screens.Edit;
 using osu.Game.Tests.Beatmaps;
+using osu.Game.Utils;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Tests
@@ -85,7 +86,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             var section = new GimmickSection
             {
                 Id = 3, StartTime = 1000, EndTime = 2500.5, Name = GimmickSection.SanitiseName("a|b // c"),
-                ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true, ForceOneEye = true,
+                ForceHidden = true, HideApproachCircles = true, ForceTraceable = true, ForceHardRock = true, ForceFlashlight = true, ForceSingleTap = true, ForceAlternate = true, ForceOneEye = true, ForceClickControl = true,
                 RemoveSelectedMods = true, FlashlightSize = 0.5f, FlashlightFadeIn = true,
                 CircleSize = 7, ApproachRate = -2, OverallDifficulty = 9.5f, DrainRate = 8.5f, SliderTickRate = 2, Gradual = true, GradualAt = GradualTarget.Percent(50),
                 HP300 = 1, HP100 = -2, HP50 = -3, HPMiss = -20, OffBeatHP = -5, OffBeatWindow = 25, HPStart = 50, HPCap = 80, NoDrain = true,
@@ -114,7 +115,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(empty.ToLegacyString(), Is.EqualTo("0,0,-1,"));
             Assert.That(empty.EnableHP, Is.False);
             Assert.That(empty.HasHealthRules, Is.False);
-            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(40));
+            Assert.That(section.ToLegacyString().Split('|'), Has.Length.EqualTo(41));
             Assert.That(section.ToLegacyString(), Does.Contain("HPDrain=8.5"));
             Assert.That(section.ToLegacyString(), Does.Contain("GradualAt=50%"));
 
@@ -414,6 +415,45 @@ namespace osu.Game.Rulesets.Osu.Tests
             if (ruleset.CreateModFromAcronym("MH") is Mod mafham)
                 Assert.That(OsuGimmickMods.Apply(beatmapWith(forcing.Sections[0]), new[] { mafham }).OfType<OsuModSectionDifficulty>(), Is.Empty);
         }
+
+        [Test]
+        public void TestForcedAndRemovedClickControl()
+        {
+            var ruleset = new OsuRuleset();
+            var ccMod = ruleset.CreateModFromAcronym("CC");
+            var forcing = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceClickControl = true });
+
+            if (ccMod == null)
+            {
+                var inputMods = Array.Empty<Mod>();
+                Assert.That(OsuGimmickMods.Apply(forcing, inputMods), Is.SameAs(inputMods));
+                return;
+            }
+
+            var added = OsuGimmickMods.Apply(forcing, Array.Empty<Mod>());
+            var forced = added.Single(m => m.Acronym == "CC");
+            Assert.That(activePeriodsOf(forced), Is.EqualTo(new[] { (1000d, 2000d) }));
+
+            // Already selected and not inverted: stays active for the whole map.
+            var selected = ruleset.CreateModFromAcronym("CC")!;
+            var kept = OsuGimmickMods.Apply(forcing, new[] { selected });
+            Assert.That(kept, Has.Length.EqualTo(1));
+            Assert.That(activePeriodsOf(selected), Is.Null);
+
+            // Inverted when player already selected Click Control.
+            forcing.Gimmicks!.Sections[0].RemoveSelectedMods = true;
+            OsuGimmickMods.Apply(forcing, new[] { selected });
+            Assert.That(activePeriodsOf(selected), Is.EqualTo(new[] { (double.MinValue, 1000d), (2000d, double.MaxValue) }));
+
+            // Incompatible with Alternate, Single Tap, and Relax.
+            forcing.Gimmicks.Sections[0].RemoveSelectedMods = false;
+            Assert.That(OsuGimmickMods.Apply(forcing, new Mod[] { new OsuModAlternate() }).Where(m => m.Acronym == "CC"), Is.Empty);
+            Assert.That(OsuGimmickMods.Apply(forcing, new Mod[] { new OsuModSingleTap() }).Where(m => m.Acronym == "CC"), Is.Empty);
+            Assert.That(OsuGimmickMods.Apply(forcing, new Mod[] { new OsuModRelax() }).Where(m => m.Acronym == "CC"), Is.Empty);
+        }
+
+        private static (double, double)[]? activePeriodsOf(Mod mod)
+            => (mod.GetType().GetProperty("ActivePeriods")?.GetValue(mod) as System.Collections.Generic.IReadOnlyList<Period>)?.Select(p => (p.Start, p.End)).ToArray();
 
         #endregion
 
