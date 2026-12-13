@@ -21,6 +21,7 @@ using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Screens.Edit;
+using osu.Game.Screens.Edit.Gimmicks;
 using osu.Game.Tests.Beatmaps;
 using osu.Game.Utils;
 using osuTK;
@@ -598,6 +599,56 @@ namespace osu.Game.Rulesets.Osu.Tests
 
             // Adaptive Speed blocks forcing speed mods.
             Assert.That(OsuGimmickMods.Apply(beatmap, new Mod[] { new ModAdaptiveSpeed() }).OfType<OsuModSectionSpeed>(), Is.Empty);
+        }
+
+        [Test]
+        public void TestSectionSpeedGradualDaycoreWindDownAndClamp()
+        {
+            // Gradual DT reaching 1.5x at 50% of 1000..3000 -> 1.25x at 1500, 1.5x at 2000+.
+            var gradualMap = beatmapWith(new GimmickSection
+            {
+                StartTime = 1000,
+                EndTime = 3000,
+                SpeedMod = GimmickSpeedMod.DoubleTime,
+                Gradual = true,
+                GradualAt = GradualTarget.Percent(50),
+            });
+            var gradualSpeed = OsuGimmickMods.Apply(gradualMap, Array.Empty<Mod>()).OfType<OsuModSectionSpeed>().Single();
+            gradualSpeed.ApplyToBeatmap(gradualMap);
+            Assert.That(gradualSpeed.EffectiveRateAt(1000), Is.EqualTo(1.0).Within(1e-4));
+            Assert.That(gradualSpeed.EffectiveRateAt(1500), Is.EqualTo(1.25).Within(1e-4));
+            Assert.That(gradualSpeed.EffectiveRateAt(2000), Is.EqualTo(1.5).Within(1e-4));
+            Assert.That(gradualSpeed.EffectiveRateAt(2500), Is.EqualTo(1.5).Within(1e-4));
+
+            // Daycore keeps 0.75 pitch; WindDown ramps 1.2 -> 0.6 over first 1s (GradualAt=1s).
+            var dcWdMap = beatmapWith(
+                new GimmickSection { StartTime = 0, EndTime = 1000, SpeedMod = GimmickSpeedMod.Daycore, SpeedRate = 0.6f },
+                new GimmickSection { StartTime = 2000, EndTime = 6000, SpeedMod = GimmickSpeedMod.WindDown, SpeedInitialRate = 1.2f, SpeedFinalRate = 0.6f, GradualAt = GradualTarget.DurationMs(1000) });
+            var dcWd = OsuGimmickMods.Apply(dcWdMap, Array.Empty<Mod>()).OfType<OsuModSectionSpeed>().Single();
+            dcWd.ApplyToBeatmap(dcWdMap);
+            var dcState = dcWd.EvaluateAt(500);
+            Assert.That(dcState.Frequency, Is.EqualTo(0.75).Within(1e-4));
+            Assert.That(dcState.Tempo, Is.EqualTo(0.8).Within(1e-4));
+            Assert.That(dcState.NightcoreBeatActive, Is.False);
+            Assert.That(dcWd.EffectiveRateAt(2500), Is.EqualTo(0.9).Within(1e-3));
+            Assert.That(dcWd.EffectiveRateAt(3000), Is.EqualTo(0.6).Within(1e-3));
+            Assert.That(dcWd.EffectiveRateAt(5000), Is.EqualTo(0.6).Within(1e-3));
+
+            // Multiply mode clamps at [0.25, 4.0].
+            var dt2 = new OsuModDoubleTime { SpeedChange = { Value = 2.0 } };
+            var htHalf = new OsuModHalfTime { SpeedChange = { Value = 0.5 } };
+            var clampHighMap = beatmapWith(new GimmickSection { StartTime = 0, EndTime = 2000, SpeedMod = GimmickSpeedMod.DoubleTime, SpeedRate = 3.0f, MultiplySpeed = true });
+            var clampHigh = OsuGimmickMods.Apply(clampHighMap, new Mod[] { dt2 }).OfType<OsuModSectionSpeed>().Single();
+            Assert.That(clampHigh.EffectiveRateAt(1000), Is.EqualTo(OsuModSectionSpeed.MAX_RATE).Within(1e-4));
+
+            var clampLowMap = beatmapWith(new GimmickSection { StartTime = 0, EndTime = 2000, SpeedMod = GimmickSpeedMod.HalfTime, SpeedRate = 0.4f, MultiplySpeed = true });
+            var clampLow = OsuGimmickMods.Apply(clampLowMap, new Mod[] { htHalf }).OfType<OsuModSectionSpeed>().Single();
+            Assert.That(clampLow.EffectiveRateAt(1000), Is.EqualTo(OsuModSectionSpeed.MIN_RATE).Within(1e-4));
+
+            // Supported overlay acronyms include Wave 1 + Wave 2 mods.
+            var ruleset = new OsuRuleset();
+            foreach (string acronym in new[] { "HD", "TC", "HR", "FL", "SG", "AL", "DT", "NC", "HT", "DC", "WU", "WD" })
+                Assert.That(GimmickModSelectOverlay.IsSupportedMod(ruleset.CreateModFromAcronym(acronym)!), Is.True, acronym);
         }
 
         private static (double, double)[]? activePeriodsOf(Mod mod)

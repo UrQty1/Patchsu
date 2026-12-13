@@ -54,6 +54,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private OsuSpriteText noForcedModsText = null!;
         private FormCheckBox invertForcedMods = null!;
         private FormCheckBox flashlightFadeIn = null!;
+        private FormCheckBox multiplySpeed = null!;
         private FormTextBox gradualAtBox = null!;
         private FillFlowContainer accuracySettings = null!;
         private FillFlowContainer countSettings = null!;
@@ -169,6 +170,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
                                 "If a player enters a map with mod from Force Mods beforehand, it will remove it from them instead"),
                             flashlightFadeIn = check("Fade in over the section", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v,
                                 "Forced flashlight fades in over the whole section."),
+                            multiplySpeed = check("Multiply with player speed", s => s.MultiplySpeed, (s, v) => s.MultiplySpeed = v,
+                                "Multiply this section's speed on top of the player's selected speed mod instead of overriding it."),
                         },
                         GimmickSettingsPart.Difficulty => new Drawable[]
                         {
@@ -333,6 +336,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
             invertForcedMods.Alpha = section.ForcesMods ? 1 : 0;
             flashlightFadeIn.Alpha = section.ForceFlashlight ? 1 : 0;
+            multiplySpeed.Alpha = section.SpeedMod != GimmickSpeedMod.None ? 1 : 0;
         }
 
         private void openForceMods()
@@ -377,8 +381,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (syncingOverlay || modSelectOverlay == null)
                 return;
 
-            // Coalesce Flashlight size slider ticks into a single undoable edit; flush on overlay close or mod toggle.
-            if (mod is ModFlashlight)
+            // Coalesce continuous slider ticks (Flashlight size, speed sliders) into a single undoable edit; flush on overlay close or mod toggle.
+            if (mod is ModFlashlight or ModRateAdjust or ModTimeRamp)
             {
                 pendingSettingsTarget = selected.Value;
                 debouncedSettingsWrite?.Cancel();
@@ -471,6 +475,43 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 mods.Add(hs);
             }
 
+            string? speedAcronym = section.SpeedMod switch
+            {
+                GimmickSpeedMod.DoubleTime => "DT",
+                GimmickSpeedMod.Nightcore => "NC",
+                GimmickSpeedMod.HalfTime => "HT",
+                GimmickSpeedMod.Daycore => "DC",
+                GimmickSpeedMod.WindUp => "WU",
+                GimmickSpeedMod.WindDown => "WD",
+                _ => null,
+            };
+
+            if (speedAcronym != null && ruleset.CreateModFromAcronym(speedAcronym) is Mod speedMod)
+            {
+                if (speedMod is ModRateAdjust rateAdjust && !float.IsNaN(section.SpeedRate))
+                    rateAdjust.SpeedChange.Value = section.SpeedRate;
+
+                if (speedMod is ModTimeRamp timeRamp)
+                {
+                    // Apply both rates twice so WindUp/WindDown min/max coupling never leaves the first rate nudged.
+                    if (!float.IsNaN(section.SpeedFinalRate))
+                        timeRamp.FinalRate.Value = section.SpeedFinalRate;
+                    if (!float.IsNaN(section.SpeedInitialRate))
+                        timeRamp.InitialRate.Value = section.SpeedInitialRate;
+                    if (!float.IsNaN(section.SpeedFinalRate))
+                        timeRamp.FinalRate.Value = section.SpeedFinalRate;
+
+                    if (section.SpeedAdjustPitch is bool rampPitch)
+                        timeRamp.AdjustPitch.Value = rampPitch;
+                }
+                else if (section.SpeedAdjustPitch is bool ratePitch && getSettingBindable<BindableBool>(speedMod, "AdjustPitch") is BindableBool adjustPitch)
+                {
+                    adjustPitch.Value = ratePitch;
+                }
+
+                mods.Add(speedMod);
+            }
+
             return mods;
         }
 
@@ -507,6 +548,26 @@ namespace osu.Game.Screens.Edit.Gimmicks
             bool? hitSounderUseNoteSamples = hasHitSounderMod
                 ? (hs != null && getSettingBindable<BindableBool>(hs, "UseNoteSamples") is BindableBool hsNotes && !hsNotes.IsDefault ? hsNotes.Value : null)
                 : section.HitSounderUseNoteSamples;
+            Mod? speedModObj = mods.FirstOrDefault(m => m.Acronym is "DT" or "NC" or "HT" or "DC" or "WU" or "WD");
+            GimmickSpeedMod speedMod = speedModObj?.Acronym switch
+            {
+                "DT" => GimmickSpeedMod.DoubleTime,
+                "NC" => GimmickSpeedMod.Nightcore,
+                "HT" => GimmickSpeedMod.HalfTime,
+                "DC" => GimmickSpeedMod.Daycore,
+                "WU" => GimmickSpeedMod.WindUp,
+                "WD" => GimmickSpeedMod.WindDown,
+                _ => GimmickSpeedMod.None,
+            };
+            float speedRate = speedModObj is ModRateAdjust ra && !ra.SpeedChange.IsDefault ? MathF.Round((float)ra.SpeedChange.Value, 3) : float.NaN;
+            float speedInitialRate = speedModObj is ModTimeRamp trInit && !trInit.InitialRate.IsDefault ? MathF.Round((float)trInit.InitialRate.Value, 3) : float.NaN;
+            float speedFinalRate = speedModObj is ModTimeRamp trFinal && !trFinal.FinalRate.IsDefault ? MathF.Round((float)trFinal.FinalRate.Value, 3) : float.NaN;
+            bool? speedAdjustPitch = speedModObj switch
+            {
+                ModTimeRamp tr when !tr.AdjustPitch.IsDefault => tr.AdjustPitch.Value,
+                Mod m when getSettingBindable<BindableBool>(m, "AdjustPitch") is BindableBool ap && !ap.IsDefault => ap.Value,
+                _ => null,
+            };
 
             if (section.ForceHidden == forceHidden
                 && section.HideApproachCircles == hideApproachCircles
@@ -522,7 +583,12 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 && section.MetronomeTempoScale == metronomeTempoScale
                 && section.ForceHitSounder == forceHitSounder
                 && section.HitSounderBank == hitSounderBank
-                && section.HitSounderUseNoteSamples == hitSounderUseNoteSamples)
+                && section.HitSounderUseNoteSamples == hitSounderUseNoteSamples
+                && section.SpeedMod == speedMod
+                && floatEqual(section.SpeedRate, speedRate)
+                && floatEqual(section.SpeedInitialRate, speedInitialRate)
+                && floatEqual(section.SpeedFinalRate, speedFinalRate)
+                && section.SpeedAdjustPitch == speedAdjustPitch)
                 return;
 
             edit(s =>
@@ -542,6 +608,11 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.ForceHitSounder = forceHitSounder;
                 s.HitSounderBank = hitSounderBank;
                 s.HitSounderUseNoteSamples = hitSounderUseNoteSamples;
+                s.SpeedMod = speedMod;
+                s.SpeedRate = speedRate;
+                s.SpeedInitialRate = speedInitialRate;
+                s.SpeedFinalRate = speedFinalRate;
+                s.SpeedAdjustPitch = speedAdjustPitch;
             }, section);
         }
 
@@ -630,7 +701,12 @@ namespace osu.Game.Screens.Edit.Gimmicks
             int MetronomeTempoScale,
             bool ForceHitSounder,
             string? HitSounderBank,
-            bool? HitSounderUseNoteSamples)
+            bool? HitSounderUseNoteSamples,
+            GimmickSpeedMod SpeedMod,
+            float SpeedRate,
+            float SpeedInitialRate,
+            float SpeedFinalRate,
+            bool? SpeedAdjustPitch)
         {
             public static ForcedModsState From(GimmickSection s) => new ForcedModsState(
                 s.ForceHidden,
@@ -647,7 +723,12 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 s.MetronomeTempoScale,
                 s.ForceHitSounder,
                 s.HitSounderBank,
-                s.HitSounderUseNoteSamples);
+                s.HitSounderUseNoteSamples,
+                s.SpeedMod,
+                s.SpeedRate,
+                s.SpeedInitialRate,
+                s.SpeedFinalRate,
+                s.SpeedAdjustPitch);
         }
 
         // the setup screen changing the difficulty reprocesses the beatmap.

@@ -3,9 +3,10 @@ Patchsu patch 12 (optional): Map gimmicks.
 Needs 0001a (applies to osu!lazer 8cb6e6e68d + 0001 + 0001a). Also applies together with every other patch.
 
 Editor sections (osu! ruleset) that force mods on parts of a map (Hidden, hidden approach circles, Traceable, Hard Rock,
-Flashlight with its size, Single Tap, Alternate), or remove them when the player already has them, set circle size / approach
-rate / overall difficulty / slider tick rate (optionally gradual), plus per-section HP and fail rules. Inspired by DeltaLazer,
-stored in the .osu file in an own [Gimmicks] section.
+Flashlight with its size, Single Tap, Alternate, speed mods DT/NC/HT/DC/WU/WD with optional multiply mode, plus optional
+Patchsu mods One Eye, Click Control, Metronome and Hit Sounder when 0500/0502 are present), or remove them when the player
+already has them, set circle size / approach rate / overall difficulty / slider tick rate (optionally gradual), plus
+per-section HP and fail rules. Inspired by DeltaLazer, stored in the .osu file in an own [Gimmicks] section.
 
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 index 5cb08112c9..c3794aca3c 100644
