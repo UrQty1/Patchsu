@@ -8,10 +8,38 @@ rate / overall difficulty / slider tick rate (optionally gradual), plus per-sect
 stored in the .osu file in an own [Gimmicks] section.
 
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-index 5cb08112c9..861e88c28d 100644
+index 5cb08112c9..c3794aca3c 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-@@ -180,7 +180,7 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
+@@ -155,6 +155,8 @@ protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(I
+             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
+ 
+             double clockRate = ModUtils.CalculateRateWithMods(mods);
++            var rateAt = OsuGimmickMods.RateAt(beatmap, mods);
++            double? cumulativeStartTime = null;
+ 
+             // The first jump is formed by the first two hitobjects of the map.
+             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
+@@ -166,7 +168,17 @@ protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(I
+                 if (current is OsuHitObject { IsDecoy: true })
+                     continue;
+                 if (previous != null)
+-                    objects.Add(new OsuDifficultyHitObject(current, previous, clockRate, objects, objects.Count));
++                {
++                    double objRate = rateAt?.Invoke(current.StartTime) ?? clockRate;
++                    if (rateAt != null)
++                    {
++                        cumulativeStartTime = cumulativeStartTime.HasValue
++                            ? cumulativeStartTime.Value + (current.StartTime - previous.StartTime) / objRate
++                            : previous.StartTime / rateAt(previous.StartTime) + (current.StartTime - previous.StartTime) / objRate;
++                    }
++
++                    objects.Add(new OsuDifficultyHitObject(current, previous, objRate, objects, objects.Count, cumulativeStartTime));
++                }
+                 previous = current;
+             }
+ 
+@@ -180,7 +192,7 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
                  new Aim(mods, true),
                  new Aim(mods, false),
                  new Speed(mods),
@@ -20,7 +48,7 @@ index 5cb08112c9..861e88c28d 100644
              };
  
              if (mods.Any(h => h is OsuModFlashlight))
-@@ -189,6 +189,8 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
+@@ -189,6 +201,8 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
              return skills.ToArray();
          }
  
@@ -29,6 +57,21 @@ index 5cb08112c9..861e88c28d 100644
          protected override Mod[] DifficultyAdjustmentMods => new Mod[]
          {
              new OsuModTouchDevice(),
+diff --git a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs b/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
+index ced184299b..1ad2b10f88 100644
+--- a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
++++ b/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
+@@ -132,8 +132,8 @@ public class OsuDifficultyHitObject : DifficultyHitObject
+         /// </summary>
+         public double OverallDifficulty => (79.5 - HitWindowGreat / 2) / 6;
+ 
+-        public OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
+-            : base(hitObject, lastObject, clockRate, objects, index)
++        public OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index, double? startTime = null)
++            : base(hitObject, lastObject, clockRate, objects, index, startTime)
+         {
+             // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
+             AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
 index 99190a0220..25b3a127e4 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
@@ -1151,6 +1194,30 @@ index 377960c9f6..397bebccdd 100644
              public double[] SliderVelocityPresets
              {
                  get => baseBeatmap.SliderVelocityPresets;
+diff --git a/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs b/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
+index 8cacf582e5..c446bc78b4 100644
+--- a/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
++++ b/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
+@@ -61,15 +61,16 @@ public class DifficultyHitObject
+         /// <param name="clockRate">The rate at which the gameplay clock is run at.</param>
+         /// <param name="objects">The list of <see cref="DifficultyHitObject"/>s in the current beatmap.</param>
+         /// <param name="index">The index of this <see cref="DifficultyHitObject"/> in <paramref name="objects"/> list.</param>
+-        public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
++        /// <param name="startTime">Optional clock-rate-adjusted start time override (used when playback rate varies over the beatmap).</param>
++        public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index, double? startTime = null)
+         {
+             difficultyHitObjects = objects;
+             Index = index;
+             BaseObject = hitObject;
+             LastObject = lastObject;
+             DeltaTime = (hitObject.StartTime - lastObject.StartTime) / clockRate;
+-            StartTime = hitObject.StartTime / clockRate;
+-            EndTime = hitObject.GetEndTime() / clockRate;
++            StartTime = startTime ?? hitObject.StartTime / clockRate;
++            EndTime = startTime.HasValue ? startTime.Value + (hitObject.GetEndTime() - hitObject.StartTime) / clockRate : hitObject.GetEndTime() / clockRate;
+             ClockRate = clockRate;
+             HitWindowGreat = HitWindow(HitResult.Great);
+         }
 diff --git a/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs b/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
 index b228255dca..c4238c54a6 100644
 --- a/osu.Game/Rulesets/Edit/ComposerDistanceSnapProvider.cs
@@ -2584,7 +2651,7 @@ index 06f2279ce0..c1566753c2 100644
          {
              ControlPointInfo newControlPoints = EditorBeatmap.ConvertControlPoints(getNewBeatmap().ControlPointInfo);
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index accf69e1ef..069d867f9e 100644
+index accf69e1ef..4d9b397251 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -283,7 +283,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
@@ -2635,3 +2702,20 @@ index accf69e1ef..069d867f9e 100644
                  }
                  catch (BeatmapInvalidForRulesetException)
                  {
+@@ -1201,6 +1208,16 @@ public override void OnEntering(ScreenTransitionEvent e)
+             HUDOverlay.IsPlaying.BindTo(localUserPlaying);
+             ShowingOverlayComponents.BindTo(HUDOverlay.ShowHud);
+ 
++            // Patchsu (0012): apply gimmick-only track adjustments (e.g. per-section speed mods) without duplicating selected mods.
++            if (gimmickMods != null)
++            {
++                foreach (var mod in gimmickMods)
++                {
++                    if (mod is IApplicableToTrack trackMod && !GameplayState.Mods.Contains(mod))
++                        trackMod.ApplyToTrack(GameplayClockContainer.AdjustmentsFromMods);
++                }
++            }
++
+             DimmableStoryboard.IsBreakTime.BindTo(breakTracker.IsBreakTime);
+ 
+             storyboardReplacesBackground.Value = GameplayState.Storyboard.ReplacesBackground && GameplayState.Storyboard.HasDrawable;

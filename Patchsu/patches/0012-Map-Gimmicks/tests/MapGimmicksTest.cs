@@ -710,6 +710,28 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(sectionStars, Is.GreaterThan(plainStars));
         }
 
+        [Test]
+        public void TestForcedSpeedAffectsStarRating()
+        {
+            var ruleset = new OsuRuleset();
+            var plain = createWorking(null);
+            var forcedDt = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, SpeedMod = GimmickSpeedMod.DoubleTime }));
+            var forcedHt = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, SpeedMod = GimmickSpeedMod.HalfTime }));
+            var partialDt = createWorking(gimmicks(new GimmickSection { StartTime = 1500, EndTime = 3500, SpeedMod = GimmickSpeedMod.DoubleTime }));
+
+            double plainStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate().StarRating;
+            double dtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate(new Mod[] { new OsuModDoubleTime() }).StarRating;
+            double htStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, plain).Calculate(new Mod[] { new OsuModHalfTime() }).StarRating;
+            double forcedDtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, forcedDt).Calculate().StarRating;
+            double forcedHtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, forcedHt).Calculate().StarRating;
+            double partialDtStars = new OsuDifficultyCalculator(ruleset.RulesetInfo, partialDt).Calculate().StarRating;
+
+            Assert.That(forcedDtStars, Is.EqualTo(dtStars).Within(0.0001));
+            Assert.That(forcedHtStars, Is.EqualTo(htStars).Within(0.0001));
+            Assert.That(partialDtStars, Is.GreaterThan(plainStars));
+            Assert.That(partialDtStars, Is.LessThanOrEqualTo(dtStars + 0.0001));
+        }
+
         #endregion
 
         #region Health and fail rules
