@@ -91,6 +91,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                     new GimmickSectionToolboxGroup(GimmickSettingsPart.Mods, ModSelectOverlay),
                     new GimmickSectionToolboxGroup(GimmickSettingsPart.Difficulty),
                     new GimmickSectionToolboxGroup(GimmickSettingsPart.HP),
+                    new HitObjectGimmickToolboxGroup(),
                     new GimmickSectionToolboxGroup(GimmickSettingsPart.FailRules),
                 },
             };

@@ -802,6 +802,124 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         // one 200 px slider: one tick at tick rate 1.
+        #region Per-object gimmicks
+
+        [Test]
+        public void TestHitObjectGimmickRoundTrip()
+        {
+            var beatmap = decode(string.Empty);
+            beatmap.HitObjects[0].Gimmick = new HitObjectGimmick
+            {
+                HideApproachCircle = true,
+                IsDecoy = true,
+                CircleSize = 7,
+                ApproachRate = 9.5f,
+                OverallDifficulty = 8,
+                HPLoss = 25,
+            };
+
+            string encoded = encode(beatmap);
+            Assert.That(encoded, Does.Contain("[Gimmicks]"));
+            Assert.That(encoded, Does.Contain("O,0,NoApproach|Decoy|CS=7|AR=9.5|OD=8|HPLoss=25"));
+
+            var decoded = decode(encoded[encoded.IndexOf("[Gimmicks]", StringComparison.Ordinal)..]);
+            var g = decoded.HitObjects[0].Gimmick;
+
+            Assert.That(g, Is.Not.Null);
+            Assert.That(g!.HideApproachCircle, Is.True);
+            Assert.That(g.IsDecoy, Is.True);
+            Assert.That(g.CircleSize, Is.EqualTo(7f));
+            Assert.That(g.ApproachRate, Is.EqualTo(9.5f));
+            Assert.That(g.OverallDifficulty, Is.EqualTo(8f));
+            Assert.That(g.HPLoss, Is.EqualTo(25f));
+        }
+
+        [Test]
+        public void TestHitObjectDifficultyOverridesSection()
+        {
+            var working = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = 3000, CircleSize = 6 }));
+            working.Beatmap.HitObjects[1].Gimmick = new HitObjectGimmick { CircleSize = 9, ApproachRate = 10, OverallDifficulty = 8 };
+
+            var mods = OsuGimmickMods.Apply(working.Beatmap, Array.Empty<Mod>());
+            var playable = working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, mods);
+
+            var sectionObj = (OsuHitObject)playable.HitObjects[0];
+            var overriddenObj = (OsuHitObject)playable.HitObjects[1];
+
+            var expectedSection = build(null, new OsuModDifficultyAdjust { CircleSize = { Value = 6 } })[0];
+            var expectedObj = build(null, new OsuModDifficultyAdjust { CircleSize = { Value = 9 }, ApproachRate = { Value = 10 }, OverallDifficulty = { Value = 8 } })[1];
+
+            Assert.That(sectionObj.Scale, Is.EqualTo(expectedSection.Scale).Within(0.001));
+            Assert.That(overriddenObj.Scale, Is.EqualTo(expectedObj.Scale).Within(0.001));
+            Assert.That(overriddenObj.TimePreempt, Is.EqualTo(expectedObj.TimePreempt).Within(0.1));
+            Assert.That(overriddenObj.HitWindows.WindowFor(HitResult.Great), Is.EqualTo(expectedObj.Great).Within(0.1));
+        }
+
+        [Test]
+        public void TestHitObjectDecoyJudgement()
+        {
+            var circle = new HitCircle { StartTime = 1000, Gimmick = new HitObjectGimmick { IsDecoy = true } };
+
+            Assert.That(circle.IsDecoy, Is.True);
+            var judgement = circle.CreateJudgement();
+            Assert.That(judgement.MaxResult, Is.EqualTo(HitResult.IgnoreHit));
+            Assert.That(judgement.MinResult, Is.EqualTo(HitResult.IgnoreMiss));
+            Assert.That(judgement.IsValidResult(HitResult.Miss), Is.True);
+        }
+
+        [Test]
+        public void TestHitObjectHPLossOnHit()
+        {
+            var working = createWorking(null);
+            working.Beatmap.HitObjects[0].Gimmick = new HitObjectGimmick { HPLoss = 25 };
+            working.Beatmap.HitObjects[1].Gimmick = new HitObjectGimmick { IsDecoy = true, HPLoss = 40 };
+            working.Beatmap.HitObjects[2].Gimmick = new HitObjectGimmick { HPLoss = -30 };
+
+            var playable = working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            var processor = new OsuGimmickHealthProcessor(0);
+            processor.ApplyBeatmap(playable);
+            processor.Health.Value = 1;
+
+            // Normal note hit takes away 25% HP.
+            apply(processor, playable.HitObjects[0], HitResult.Great);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.75).Within(0.001));
+
+            // Decoy clicked (Miss) takes away 40% HP.
+            apply(processor, playable.HitObjects[1], HitResult.Miss);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.35).Within(0.001));
+
+            // Negative HP loss heals 30% HP on hit.
+            apply(processor, playable.HitObjects[2], HitResult.Great);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.65).Within(0.001));
+        }
+
+        [Test]
+        public void TestHitObjectNegativeHPLossRoundTripAndSectionCap()
+        {
+            var beatmap = decode(string.Empty);
+            beatmap.HitObjects[0].Gimmick = new HitObjectGimmick { HPLoss = -35 };
+
+            string encoded = encode(beatmap);
+            Assert.That(encoded, Does.Contain("O,0,HPLoss=-35"));
+
+            var decoded = decode(encoded[encoded.IndexOf("[Gimmicks]", StringComparison.Ordinal)..]);
+            Assert.That(decoded.HitObjects[0].Gimmick?.HPLoss, Is.EqualTo(-35f));
+
+            // Respects section HPCap when healing inside an HP section.
+            var working = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = 3000, HPCap = 80 }));
+            working.Beatmap.HitObjects[0].Gimmick = new HitObjectGimmick { HPLoss = -50 };
+
+            var playable = working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            var processor = new OsuGimmickHealthProcessor(0);
+            processor.ApplyBeatmap(playable);
+            processor.Health.Value = 0.5;
+
+            apply(processor, playable.HitObjects[0], HitResult.Great);
+            Assert.That(processor.Health.Value, Is.EqualTo(0.8).Within(0.001));
+        }
+
+        #endregion
+
         private static TestWorkingBeatmap createSliderWorking(BeatmapGimmicks? beatmapGimmicks)
         {
             var beatmap = new Beatmap<OsuHitObject>

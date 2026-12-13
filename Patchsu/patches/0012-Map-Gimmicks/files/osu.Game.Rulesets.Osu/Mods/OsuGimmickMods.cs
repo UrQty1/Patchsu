@@ -22,10 +22,13 @@ namespace osu.Game.Rulesets.Osu.Mods
         public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
         {
             var gimmicks = beatmap.Gimmicks;
+            bool hasObjectDifficulty = beatmap.HitObjects.Any(h => h.Gimmick is { ChangesDifficulty: true });
+            bool hasSectionEffects = gimmicks != null && gimmicks.Sections.Any(s => s.ForcesMods || s.ChangesDifficulty);
 
-            if (gimmicks == null || !gimmicks.Sections.Any(s => s.ForcesMods || s.ChangesDifficulty))
+            if (!hasSectionEffects && !hasObjectDifficulty)
                 return mods;
 
+            gimmicks ??= new BeatmapGimmicks();
             var added = new List<Mod>();
             double mapEnd = beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0;
 
@@ -39,7 +42,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (gimmicks.Sections.Any(s => s.ForceHardRock && (!hardRock || s.RemoveSelectedMods)) && (hardRock || canForce(new OsuModHardRock(), mods)))
                 hardRockChangedAt = t => (levelWith(forcedAt(gimmicks, t, s => s.ForceHardRock ? 1 : 0, hardRock), hardRock ? 1 : 0) > 0) != hardRock;
 
-            if (hardRockChangedAt != null || gimmicks.Sections.Any(s => s.ChangesDifficulty))
+            if (hardRockChangedAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
                 added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd));
 
             return added.Count == 0 ? mods : mods.Concat(added).ToArray();

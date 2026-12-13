@@ -8,10 +8,10 @@ rate / overall difficulty / slider tick rate (optionally gradual), plus per-sect
 stored in the .osu file in an own [Gimmicks] section.
 
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-index c0d2124a3b..da74c8262b 100644
+index 5cb08112c9..861e88c28d 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-@@ -173,7 +173,7 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
+@@ -180,7 +180,7 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
                  new Aim(mods, true),
                  new Aim(mods, false),
                  new Speed(mods),
@@ -20,7 +20,7 @@ index c0d2124a3b..da74c8262b 100644
              };
  
              if (mods.Any(h => h is OsuModFlashlight))
-@@ -182,6 +182,8 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
+@@ -189,6 +189,8 @@ protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
              return skills.ToArray();
          }
  
@@ -251,11 +251,156 @@ index f48d04dc9e..555098ff5a 100644
              ((PlaySliderBody)slider.Body.Drawable).AccentColour = slider.AccentColour.Value.Opacity(0);
              ((PlaySliderBody)slider.Body.Drawable).BorderColour = slider.AccentColour.Value;
          }
+diff --git a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
+index b2e80702d6..f9f765d604 100644
+--- a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
++++ b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
+@@ -134,10 +134,27 @@ protected virtual void UpdatePosition()
+ 
+         public override void Shake() => shakeContainer.Shake();
+ 
++        public override bool DisplayResult => HitObject.Gimmick?.IsDecoy == true ? Result?.Type == HitResult.Miss : base.DisplayResult;
++
+         protected override void CheckForResult(bool userTriggered, double timeOffset)
+         {
+             Debug.Assert(HitObject.HitWindows != null);
+ 
++            if (HitObject.Gimmick?.IsDecoy == true)
++            {
++                if (!userTriggered)
++                {
++                    if (!HitObject.HitWindows.CanBeHit(timeOffset))
++                        ApplyMinResult();
++                    return;
++                }
++
++                var decoyResult = ResultFor(timeOffset);
++                if (decoyResult != HitResult.None)
++                    ApplyResult(static (judgement, _) => judgement.Type = HitResult.Miss, 0);
++                return;
++            }
++
+             if (!userTriggered)
+             {
+                 if (!HitObject.HitWindows.CanBeHit(timeOffset))
+@@ -187,12 +204,49 @@ protected override void CheckForResult(bool userTriggered, double timeOffset)
+         /// <returns>The hit result, or <see cref="HitResult.None"/> if <paramref name="timeOffset"/> doesn't result in a judgement.</returns>
+         protected virtual HitResult ResultFor(double timeOffset) => HitObject.HitWindows.ResultFor(timeOffset);
+ 
++        private static readonly Color4 decoy_red = new Color4(235, 55, 55, 255);
++
++        private Color4 getDecoyColourAt(double time)
++        {
++            Color4 comboColour = GetComboColour();
++            double fadeStart = HitObject.StartTime - HitObject.TimePreempt * 0.85;
++            double fadeEnd = fadeStart + HitObject.TimePreempt * 0.95;
++
++            if (time <= fadeStart)
++                return decoy_red;
++            if (time >= fadeEnd)
++                return comboColour;
++
++            return Interpolation.ValueAt(time, decoy_red, comboColour, fadeStart, fadeEnd, Easing.InOutSine);
++        }
++
+         protected override void UpdateInitialTransforms()
+         {
+             base.UpdateInitialTransforms();
+ 
++            Color4 comboColour = GetComboColour();
++
++            if (HitObject.Gimmick?.IsDecoy == true)
++            {
++                this.TransformBindableTo(AccentColour, decoy_red)
++                    .Then()
++                    .TransformBindableTo(AccentColour, decoy_red, HitObject.TimePreempt * 0.15)
++                    .Then()
++                    .TransformBindableTo(AccentColour, comboColour, HitObject.TimePreempt * 0.95, Easing.InOutSine);
++            }
++            else if (AccentColour.Value != comboColour)
++            {
++                AccentColour.Value = comboColour;
++            }
++
+             CirclePiece.FadeInFromZero(HitObject.TimeFadeIn);
+ 
++            if (HitObject.Gimmick?.HideApproachCircle == true || ParentHitObject?.HitObject.Gimmick?.HideApproachCircle == true)
++            {
++                ApproachCircle.Hide();
++                return;
++            }
++
+             ApproachCircle.FadeTo(0.9f, Math.Min(HitObject.TimeFadeIn * 2, HitObject.TimePreempt));
+             ApproachCircle.ScaleTo(1f, HitObject.TimePreempt);
+             ApproachCircle.Expire(true);
+@@ -210,6 +264,13 @@ protected override void UpdateHitStateTransforms(ArmedState state)
+         {
+             Debug.Assert(HitObject.HitWindows != null);
+ 
++            if (HitObject.Gimmick?.IsDecoy == true && Result?.Type == HitResult.IgnoreMiss)
++            {
++                this.FadeOut(60);
++                Expire();
++                return;
++            }
++
+             // todo: temporary / arbitrary, used for lifetime optimisation.
+             this.Delay(800).FadeOut();
+ 
+@@ -336,7 +397,11 @@ public ProxyableSkinnableDrawable(ISkinComponentLookup lookup, Func<ISkinCompone
+         internal void SuppressHitAnimations()
+         {
+             UpdateState(ArmedState.Idle);
+-            UpdateComboColour();
++
++            if (HitObject.Gimmick?.IsDecoy == true)
++                AccentColour.Value = getDecoyColourAt(Time.Current);
++            else
++                UpdateComboColour();
+ 
+             // This method is called every frame in editor contexts, thus the lack of need for transforms.
+ 
+@@ -352,8 +417,8 @@ internal void SuppressHitAnimations()
+ 
+         internal void RestoreHitAnimations()
+         {
+-            UpdateState(ArmedState.Hit, force: true);
+             UpdateComboColour();
++            UpdateState(ArmedState.Hit, force: true);
+         }
+ 
+         #endregion
+diff --git a/osu.Game.Rulesets.Osu/Objects/HitCircle.cs b/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
+index d652db0fd4..f9a816bb3a 100644
+--- a/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
++++ b/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
+@@ -3,11 +3,20 @@
+ 
+ using osu.Game.Rulesets.Judgements;
+ using osu.Game.Rulesets.Osu.Judgements;
++using osu.Game.Rulesets.Scoring;
+ 
+ namespace osu.Game.Rulesets.Osu.Objects
+ {
+     public class HitCircle : OsuHitObject
+     {
+-        public override Judgement CreateJudgement() => new OsuJudgement();
++        public override bool IsDecoy => Gimmick?.IsDecoy == true;
++
++        public override Judgement CreateJudgement() => IsDecoy ? new DecoyHitCircleJudgement() : new OsuJudgement();
++
++        private class DecoyHitCircleJudgement : OsuJudgement
++        {
++            public override HitResult MaxResult => HitResult.IgnoreHit;
++            public override bool IsValidResult(HitResult result) => result == HitResult.Miss || base.IsValidResult(result);
++        }
+     }
+ }
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 60e4d3f27c..0bbe3a0766 100644
+index 20fb166dce..206e6d2748 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -56,7 +56,12 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
+@@ -57,7 +57,12 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
  
          public override ScoreProcessor CreateScoreProcessor() => new OsuScoreProcessor();
  
@@ -329,7 +474,7 @@ index ef408d5d01..6a71690f67 100644
  
          public int BeatmapVersion { get; set; } = LegacyBeatmapEncoder.FIRST_LAZER_VERSION;
 diff --git a/osu.Game/Beatmaps/BeatmapConverter.cs b/osu.Game/Beatmaps/BeatmapConverter.cs
-index 2857e731ba..9f9b918197 100644
+index 2857e731ba..2b1efc49f3 100644
 --- a/osu.Game/Beatmaps/BeatmapConverter.cs
 +++ b/osu.Game/Beatmaps/BeatmapConverter.cs
 @@ -96,6 +96,7 @@ protected virtual Beatmap<T> ConvertBeatmap(IBeatmap original, CancellationToken
@@ -340,8 +485,20 @@ index 2857e731ba..9f9b918197 100644
              beatmap.SliderVelocityPresets = original.SliderVelocityPresets;
              beatmap.BeatmapVersion = original.BeatmapVersion;
  
+@@ -125,7 +126,11 @@ private List<T> convertHitObjects(IReadOnlyList<HitObject> hitObjects, IBeatmap
+                 foreach (var c in converted)
+                 {
+                     if (c != null)
++                    {
++                        if (obj.Gimmick != null)
++                            c.Gimmick = obj.Gimmick.Clone();
+                         result.Add(c);
++                    }
+                 }
+             }
+ 
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
-index c851a83412..c7f4e1814e 100644
+index c851a83412..e7d2f9d0f2 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 @@ -10,6 +10,7 @@
@@ -352,35 +509,54 @@ index c851a83412..c7f4e1814e 100644
  using osu.Game.Beatmaps.Legacy;
  using osu.Game.Beatmaps.Timing;
  using osu.Game.IO;
-@@ -236,6 +237,11 @@ protected override void ParseLine(Beatmap beatmap, Section section, string line,
+@@ -236,6 +237,16 @@ protected override void ParseLine(Beatmap beatmap, Section section, string line,
                  case Section.HitObjects:
                      handleHitObject(line);
                      return;
 +
 +                case Section.Gimmicks:
-+                    if (GimmickSection.Parse(line) is GimmickSection gimmickSection)
++                    if (HitObjectGimmick.TryParse(line, out int objIndex, out var objGimmick))
++                    {
++                        if (objIndex < beatmap.HitObjects.Count)
++                            beatmap.HitObjects[objIndex].Gimmick = objGimmick;
++                    }
++                    else if (GimmickSection.Parse(line) is GimmickSection gimmickSection)
 +                        (beatmap.Gimmicks ??= new BeatmapGimmicks()).Add(gimmickSection);
 +                    return;
              }
  
              base.ParseLine(beatmap, section, line, isPrimaryStream);
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
-index a8b8329128..2a789b19f2 100644
+index a8b8329128..0cf739b1c4 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
-@@ -79,6 +79,16 @@ public void Encode(TextWriter writer)
+@@ -79,6 +79,30 @@ public void Encode(TextWriter writer)
  
              writer.WriteLine();
              handleHitObjects(writer);
 +
-+            // Patchsu (0012): gimmick sections, last so the editor's undo can find them as the end of the file.
-+            if (beatmap.Gimmicks is { Sections.Count: > 0 } gimmicks)
++            bool hasObjectGimmicks = beatmap.HitObjects.Any(h => h.Gimmick is { IsEmpty: false });
++
++            // Patchsu (0012): gimmick sections and per-object gimmicks, last so the editor's undo can find them as the end of the file.
++            if (beatmap.Gimmicks is { Sections.Count: > 0 } || hasObjectGimmicks)
 +            {
 +                writer.WriteLine();
 +                writer.WriteLine("[Gimmicks]");
 +
-+                foreach (var section in gimmicks.Sections)
-+                    writer.WriteLine(section.ToLegacyString());
++                if (beatmap.Gimmicks != null)
++                {
++                    foreach (var section in beatmap.Gimmicks.Sections)
++                        writer.WriteLine(section.ToLegacyString());
++                }
++
++                if (hasObjectGimmicks)
++                {
++                    for (int i = 0; i < beatmap.HitObjects.Count; i++)
++                    {
++                        if (beatmap.HitObjects[i].Gimmick is { IsEmpty: false } objGimmick)
++                            writer.WriteLine(objGimmick.ToLegacyString(i));
++                    }
++                }
 +            }
          }
  
@@ -991,11 +1167,85 @@ index 2e3619ec63..4c5347a8b4 100644
 +                    return;
 +
                  if (IncreaseFirstObjectVisibility.Value && isObjectEqualToOrNestedIn(o.HitObject, FirstObject))
+diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+index 09d9080c54..876a7d0610 100644
+--- a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
++++ b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+@@ -311,11 +311,11 @@ protected sealed override void OnApply(HitObjectLifetimeEntry entry)
+             // If not loaded, the state update happens in LoadComplete().
+             if (IsLoaded)
+             {
+-                updateStateFromResult();
+-
+                 // Combo colour may have been applied via a bindable flow while no object entry was attached.
+-                // Update here to ensure we're in a good state.
++                // Update here to ensure we're in a good state before transforms run.
+                 UpdateComboColour();
++
++                updateStateFromResult();
+             }
+         }
+ 
+@@ -571,9 +571,10 @@ private void skinChanged()
+                 UpdateState(State.Value, true);
+         }
+ 
+-        protected void UpdateComboColour()
++        protected Color4 GetComboColour()
+         {
+-            if (!(HitObject is IHasComboInformation combo)) return;
++            if (!(HitObject is IHasComboInformation combo))
++                return AccentColour.Value;
+ 
+             Color4 colour = combo.GetComboColour(CurrentSkin);
+ 
+@@ -583,7 +584,14 @@ protected void UpdateComboColour()
+                 colour = Interpolation.ValueAt(Math.Abs(comboColourBrightness.Value), colour, new HSPAColour(colour) { P = 0.6f }.ToColor4(), 0, 1);
+             }
+ 
+-            AccentColour.Value = colour;
++            return colour;
++        }
++
++        protected void UpdateComboColour()
++        {
++            if (!(HitObject is IHasComboInformation)) return;
++
++            AccentColour.Value = GetComboColour();
+         }
+ 
+         /// <summary>
+diff --git a/osu.Game/Rulesets/Objects/HitObject.cs b/osu.Game/Rulesets/Objects/HitObject.cs
+index 61c6c9f46f..3f6ea1c9c0 100644
+--- a/osu.Game/Rulesets/Objects/HitObject.cs
++++ b/osu.Game/Rulesets/Objects/HitObject.cs
+@@ -17,6 +17,7 @@
+ using osu.Game.Audio;
+ using osu.Game.Beatmaps;
+ using osu.Game.Beatmaps.ControlPoints;
++using osu.Game.Beatmaps.Gimmicks;
+ using osu.Game.Rulesets.Judgements;
+ using osu.Game.Rulesets.Objects.Types;
+ using osu.Game.Rulesets.Scoring;
+@@ -85,6 +86,13 @@ public IList<HitSampleInfo> Samples
+         [JsonIgnore]
+         public bool Kiai { get; private set; }
+ 
++        /// <summary>
++        /// Patchsu (0012): optional per-hit-object gimmick overrides.
++        /// </summary>
++        [JsonIgnore]
++        [CanBeNull]
++        public HitObjectGimmick Gimmick { get; set; }
++
+         /// <summary>
+         /// The hit windows for this <see cref="HitObject"/>.
+         /// </summary>
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 00798e50d1..bf06918c22 100644
+index 38ba32fbf3..579f747cd5 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -273,6 +273,18 @@ protected Ruleset()
+@@ -262,6 +262,18 @@ protected Ruleset()
          /// <returns>The health processor.</returns>
          public virtual HealthProcessor CreateHealthProcessor(double drainStartTime) => new DrainingHealthProcessor(drainStartTime);
  
@@ -1243,8 +1493,169 @@ index 568137cce1..ff5dad67c2 100644
                  new KiaiPart
                  {
                      Anchor = Anchor.Centre,
+diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
+index 4c6fff9217..bde03f105b 100644
+--- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
++++ b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineBlueprintContainer.cs
+@@ -41,6 +41,7 @@ internal partial class TimelineBlueprintContainer : EditorBlueprintContainer
+         private SelectionBlueprint<HitObject> placementBlueprint;
+ 
+         private bool hitObjectDragged;
++        private readonly bool gimmickMode;
+ 
+         /// <remarks>
+         /// Positional input must be received outside the container's bounds,
+@@ -48,9 +49,11 @@ internal partial class TimelineBlueprintContainer : EditorBlueprintContainer
+         /// </remarks>
+         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => timeline.ReceivePositionalInputAt(screenSpacePos);
+ 
+-        public TimelineBlueprintContainer(HitObjectComposer composer)
++        public TimelineBlueprintContainer(HitObjectComposer composer, bool gimmickMode = false)
+             : base(composer)
+         {
++            this.gimmickMode = gimmickMode;
++
+             RelativeSizeAxes = Axes.Both;
+             Anchor = Anchor.Centre;
+             Origin = Anchor.Centre;
+@@ -144,7 +147,8 @@ protected override void Update()
+ 
+             base.Update();
+ 
+-            updateSamplePointContractedState();
++            if (!gimmickMode)
++                updateSamplePointContractedState();
+             updateStacking();
+         }
+ 
+@@ -259,7 +263,7 @@ private void updateStacking()
+ 
+         protected override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
+         {
+-            return new TimelineHitObjectBlueprint(item)
++            return new TimelineHitObjectBlueprint(item, gimmickMode)
+             {
+                 OnDragHandled = e => hitObjectDragged = e != null,
+             };
+diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
+index 9f02800993..292be7b5cb 100644
+--- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
++++ b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
+@@ -51,9 +51,10 @@ public partial class TimelineHitObjectBlueprint : SelectionBlueprint<HitObject>
+         private readonly Border border;
+ 
+         private readonly Container colouredComponents;
+-        private readonly Container sampleComponents;
++        private readonly Container? sampleComponents;
+         private readonly OsuSpriteText comboIndexText;
+-        private readonly SamplePointPiece samplePointPiece;
++        private readonly SamplePointPiece? samplePointPiece;
++        private readonly GimmickPointPiece? gimmickPointPiece;
+         private readonly DifficultyPointPiece? difficultyPointPiece;
+ 
+         [Resolved]
+@@ -62,7 +63,7 @@ public partial class TimelineHitObjectBlueprint : SelectionBlueprint<HitObject>
+         [Resolved]
+         private OverlayColourProvider colourProvider { get; set; } = null!;
+ 
+-        public TimelineHitObjectBlueprint(HitObject item)
++        public TimelineHitObjectBlueprint(HitObject item, bool gimmickMode = false)
+             : base(item)
+         {
+             Anchor = Anchor.CentreLeft;
+@@ -106,18 +107,34 @@ public TimelineHitObjectBlueprint(HitObject item)
+                         },
+                     }
+                 },
+-                samplePointPiece = new SamplePointPiece(Item)
++            });
++
++            if (gimmickMode)
++            {
++                AddInternal(gimmickPointPiece = new GimmickPointPiece(Item)
+                 {
+                     Anchor = Anchor.BottomLeft,
+                     Origin = Anchor.TopCentre,
+                     RelativePositionAxes = Axes.X,
+-                    AlternativeColor = Item is IHasRepeats
+-                },
+-                sampleComponents = new Container
++                });
++            }
++            else
++            {
++                AddRangeInternal(new Drawable[]
+                 {
+-                    RelativeSizeAxes = Axes.Both,
+-                },
+-            });
++                    samplePointPiece = new SamplePointPiece(Item)
++                    {
++                        Anchor = Anchor.BottomLeft,
++                        Origin = Anchor.TopCentre,
++                        RelativePositionAxes = Axes.X,
++                        AlternativeColor = Item is IHasRepeats
++                    },
++                    sampleComponents = new Container
++                    {
++                        RelativeSizeAxes = Axes.Both,
++                    },
++                });
++            }
+ 
+             if (item is IHasDuration)
+             {
+@@ -245,21 +262,24 @@ private void updateRepeats(IHasRepeats repeats)
+                 });
+             }
+ 
+-            // Add node sample pieces
+-            sampleComponents.Clear();
+-
+-            for (int i = 0; i < repeats.RepeatCount + 2; i++)
++            if (sampleComponents != null && samplePointPiece != null)
+             {
+-                sampleComponents.Add(new NodeSamplePointPiece(Item, i)
++                // Add node sample pieces
++                sampleComponents.Clear();
++
++                for (int i = 0; i < repeats.RepeatCount + 2; i++)
+                 {
+-                    X = (float)i / (repeats.RepeatCount + 1),
+-                    RelativePositionAxes = Axes.X,
+-                    Anchor = Anchor.BottomLeft,
+-                    Origin = Anchor.TopCentre
+-                });
+-            }
++                    sampleComponents.Add(new NodeSamplePointPiece(Item, i)
++                    {
++                        X = (float)i / (repeats.RepeatCount + 1),
++                        RelativePositionAxes = Axes.X,
++                        Anchor = Anchor.BottomLeft,
++                        Origin = Anchor.TopCentre
++                    });
++                }
+ 
+-            samplePointPiece.X = 1f / (repeats.RepeatCount + 1) / 2;
++                samplePointPiece.X = 1f / (repeats.RepeatCount + 1) / 2;
++            }
+         }
+ 
+         protected override bool ShouldBeConsideredForInput(Drawable child) => true;
+@@ -282,7 +302,10 @@ protected override bool ComputeIsMaskedAway(RectangleF maskingBounds)
+             // If the component is considered masked away, we'll use children to create an extended quad that encapsulates all parts of this blueprint
+             // to ensure it doesn't pop in and out of existence abruptly when scrolling the timeline.
+             var rect = RectangleF.Union(ScreenSpaceDrawQuad.AABBFloat, circle.ScreenSpaceDrawQuad.AABBFloat);
+-            rect = RectangleF.Union(rect, samplePointPiece.ScreenSpaceDrawQuad.AABBFloat);
++            if (samplePointPiece != null)
++                rect = RectangleF.Union(rect, samplePointPiece.ScreenSpaceDrawQuad.AABBFloat);
++            else if (gimmickPointPiece is { IsPresent: true })
++                rect = RectangleF.Union(rect, gimmickPointPiece.ScreenSpaceDrawQuad.AABBFloat);
+ 
+             if (difficultyPointPiece != null)
+                 rect = RectangleF.Union(rect, difficultyPointPiece.ScreenSpaceDrawQuad.AABBFloat);
 diff --git a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs b/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
-index 00690c617e..cfa28a6338 100644
+index 00690c617e..56e03def0d 100644
 --- a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
 +++ b/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
 @@ -39,18 +39,26 @@ public partial class ComposeScreen : EditorScreenWithTimeline, IGameplaySettings
@@ -1320,7 +1731,7 @@ index 00690c617e..cfa28a6338 100644
 +                        breakDisplay.CreateProxy(),
 +                        // Draw gimmick sections below hitobjects while handling edge drags above them.
 +                        gimmickDisplay.CreateProxy(),
-+                        new TimelineBlueprintContainer(composer),
++                        new TimelineBlueprintContainer(composer, gimmickMode: true),
 +                        breakDisplay,
 +                        gimmickDisplay
 +                    }
@@ -1465,10 +1876,10 @@ index f787fee1e0..21bd8f60e8 100644
      }
  }
 diff --git a/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs b/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
-index 06f2279ce0..1c760a16ef 100644
+index 06f2279ce0..c1566753c2 100644
 --- a/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
 +++ b/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
-@@ -48,9 +48,27 @@ public void Patch(byte[] currentState, byte[] newState)
+@@ -48,9 +48,41 @@ public void Patch(byte[] currentState, byte[] newState)
              processBreaks(() => newBeatmap ??= readBeatmap(newState));
              processBookmarks(() => newBeatmap ??= readBeatmap(newState));
              processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
@@ -1482,7 +1893,21 @@ index 06f2279ce0..1c760a16ef 100644
 +            if (gimmicksTail(currentState) == gimmicksTail(newState))
 +                return;
 +
-+            ((IBeatmap)editorBeatmap).Gimmicks = getNewBeatmap().Gimmicks;
++            var newBeatmap = getNewBeatmap();
++            ((IBeatmap)editorBeatmap).Gimmicks = newBeatmap.Gimmicks;
++
++            int count = Math.Min(editorBeatmap.HitObjects.Count, newBeatmap.HitObjects.Count);
++            for (int i = 0; i < count; i++)
++            {
++                var oldObj = editorBeatmap.HitObjects[i];
++                var newGimmick = newBeatmap.HitObjects[i].Gimmick?.Clone();
++                if (oldObj.Gimmick != null || newGimmick != null)
++                {
++                    oldObj.Gimmick = newGimmick;
++                    editorBeatmap.Update(oldObj);
++                }
++            }
++
 +            editorBeatmap.NotifyGimmicksChanged();
 +
 +            string gimmicksTail(byte[] state)

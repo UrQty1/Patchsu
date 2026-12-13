@@ -112,13 +112,25 @@ namespace osu.Game.Rulesets.Osu.Scoring
             // always called, as it keeps track of the combo bonus.
             double increase = base.GetHealthIncreaseFor(result);
 
-            // the drain rate is worked out from the beatmap's own HP values.
-            if (sections.Count == 0 || IsSimulating)
+            if (IsSimulating)
                 return increase;
+
+            double? objectLoss = null;
+
+            if (result.HitObject.Gimmick is { } objGimmick && !float.IsNaN(objGimmick.HPLoss))
+            {
+                bool hit = objGimmick.IsDecoy ? result.Type == HitResult.Miss : result.IsHit;
+                if (hit)
+                    objectLoss = -Math.Clamp(objGimmick.HPLoss, -100, 100) / 100.0;
+            }
+
+            // the drain rate is worked out from the beatmap's own HP values.
+            if (sections.Count == 0)
+                return objectLoss ?? increase;
 
             int index = hpSectionAt(result.HitObject.StartTime);
             if (index < 0)
-                return increase;
+                return objectLoss ?? increase;
 
             var section = sections[index];
 
@@ -131,17 +143,24 @@ namespace osu.Game.Rulesets.Osu.Scoring
 
             health = Math.Min(health, cap);
 
-            float value = route(result, section.HPSliders) switch
+            if (objectLoss is double loss)
             {
-                HitResult.Great => section.HP300,
-                HitResult.Ok => section.HP100,
-                HitResult.Meh => section.HP50,
-                HitResult.Miss => section.HPMiss,
-                _ => float.NaN
-            };
+                increase = loss;
+            }
+            else
+            {
+                float value = route(result, section.HPSliders) switch
+                {
+                    HitResult.Great => section.HP300,
+                    HitResult.Ok => section.HP100,
+                    HitResult.Meh => section.HP50,
+                    HitResult.Miss => section.HPMiss,
+                    _ => float.NaN
+                };
 
-            if (!float.IsNaN(value))
-                increase = value / 100;
+                if (!float.IsNaN(value))
+                    increase = value / 100;
+            }
 
             // hits off by more than the window, on top of the hit's own change.
             if (!float.IsNaN(section.OffBeatHP) && section.OffBeatWindow >= 0 && result.Type is HitResult.Great or HitResult.Ok or HitResult.Meh

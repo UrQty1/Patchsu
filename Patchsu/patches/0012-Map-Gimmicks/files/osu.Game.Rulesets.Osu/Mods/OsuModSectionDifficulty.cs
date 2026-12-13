@@ -70,8 +70,9 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             double time = hitObject.StartTime;
             bool hardRockChanged = hardRockChangedAt?.Invoke(time) == true;
+            var objGimmick = hitObject.Gimmick;
 
-            if (!hardRockChanged && !gimmicks.Sections.Any(s => changesObjectDifficulty(s) && s.Contains(time)))
+            if (!hardRockChanged && objGimmick is not { ChangesDifficulty: true } && !gimmicks.Sections.Any(s => changesObjectDifficulty(s) && s.Contains(time)))
                 return;
 
             var osuObject = (OsuHitObject)hitObject;
@@ -82,14 +83,17 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             var difficulty = unmodifiedDifficulty.Clone();
 
-            // lazer's ranges, extended ones of Difficulty Adjust included.
-            difficulty.CircleSize = valueAt(s => s.CircleSize, difficulty.CircleSize, 0, 11);
-            difficulty.ApproachRate = valueAt(s => s.ApproachRate, difficulty.ApproachRate, -10, 11);
-            difficulty.OverallDifficulty = valueAt(s => s.OverallDifficulty, difficulty.OverallDifficulty, 0, 11);
+            // lazer's ranges, extended ones of Difficulty Adjust included. Per-object values win over section values.
+            difficulty.CircleSize = objectOrSection(objGimmick?.CircleSize ?? float.NaN, s => s.CircleSize, difficulty.CircleSize, 0, 11);
+            difficulty.ApproachRate = objectOrSection(objGimmick?.ApproachRate ?? float.NaN, s => s.ApproachRate, difficulty.ApproachRate, -10, 11);
+            difficulty.OverallDifficulty = objectOrSection(objGimmick?.OverallDifficulty ?? float.NaN, s => s.OverallDifficulty, difficulty.OverallDifficulty, 0, 11);
             difficulty.SliderTickRate = valueAt(s => s.SliderTickRate, (float)difficulty.SliderTickRate, 0.1f, 8);
 
             applyMods(difficulty, hardRockSelected != hardRockChanged);
             osuObject.ApplyDefaults(beatmap.ControlPointInfo, difficulty);
+
+            float objectOrSection(float objValue, Func<GimmickSection, float> sectionValue, float baseValue, float min, float max)
+                => !float.IsNaN(objValue) ? Math.Clamp(objValue, min, max) : valueAt(sectionValue, baseValue, min, max);
 
             float valueAt(Func<GimmickSection, float> value, float baseValue, float min, float max)
                 => Math.Clamp(gimmicks.ValueAt(value, time, baseValue, mapEnd), min, max);

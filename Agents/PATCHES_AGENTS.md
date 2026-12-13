@@ -87,7 +87,7 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   - `ModUtils.CheckCompatibleSet` flags both sides of any `IncompatibleMods` conflict (avoiding duplicate entries in `invalidMods`) so `UserModSelectOverlay`, `SoloSongSelect`, `SkinEditorOverlay`, etc. drop one-way conflicting mods regardless of selection order; `ModUtils.AreIncompatible(first, second)` checks both directions.
   - `ModPresetPanel.Select` and `DifficultyCalculator.CreateDifficultyAdjustmentModCombinations` use `ModUtils.AreIncompatible`.
   - `IncompatibilityDisplayingTooltip.UpdateDisplay` uses `ModUtils.AreIncompatible` (so hovering vanilla mods like `Hidden` shows conflicting patch mods like `Mafham`) and hides unplayable placeholder system mods (`candidate.HasImplementation && (candidate.Type != ModType.System || candidate.UserPlayable)`, hiding `PMR`, `ECH`, `SWG`, `SV2` while keeping `TD`, `AT`, `CN`).
-- Shared mod/beatmap plumbing: reflection-discovered `IPatchsuOsuModProvider` (`osu.Game.Rulesets.Osu/Patchsu/IPatchsuOsuModProvider.cs`, cached once via `GetExportedTypes()`, supports `Order`, `GetModsFor`, and `GetModsInsertedAfter` including `MultiMod` anchors) wired into `OsuRuleset.GetModsFor` so mod patches (`0011`, `0500`, `0501`, `0502`) register mods from `files/` without editing `OsuRuleset.cs`; `SettingSourceAttribute.HideInSettings`; `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty.InApplicationOrder` (also used in `Ruleset.GetAdjustedDisplayDifficulty`).
+- Shared mod/beatmap plumbing: reflection-discovered `IPatchsuOsuModProvider` (`osu.Game.Rulesets.Osu/Patchsu/IPatchsuOsuModProvider.cs`, cached once via `GetExportedTypes()`, supports `Order`, `GetModsFor`, and `GetModsInsertedAfter` including `MultiMod` anchors) wired into `OsuRuleset.GetModsFor` so mod patches (`0011`, `0500`, `0501`, `0502`) register mods from `files/` without editing `OsuRuleset.cs`; `SettingSourceAttribute.HideInSettings`; `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty.InApplicationOrder` (also used in `Ruleset.GetAdjustedDisplayDifficulty`); `OsuHitObject.IsDecoy` (skipped by `OsuDifficultyCalculator`, `OsuAutoGenerator`, `LegacyHitPolicy`, `StartTimeOrderedHitPolicy`) and `Judgement.IsValidResult` (used by `DrawableHitObject.ApplyResult`, allowing decoy judgements to accept `HitResult.Miss` alongside `IgnoreHit`/`IgnoreMiss` without cross-patch coupling between `0012` and `0500`).
 - Shared icons, embedded resources, and game startup hooks: `OsuGameBase` registers `DllResourceStore(typeof(OsuGameBase).Assembly)` once, exposes a thread-safe nested-game stack for `PatchsuDependencies` / `PatchsuCanvasSize`, and runs `IPatchsuGameModule` hooks (`osu.Game/Patchsu/IPatchsuGameModule.cs`, sharing one `PatchsuAssemblyDiscovery` `GetExportedTypes()` scan of `osu.Game` with `PatchsuSection`, used by `0008`). `osu.Game/osu.Game.csproj` embeds `Textures\**\*.png` (excluding `0001`'s `Textures\Patchsu\*.png`). `OsuIcon` is `partial` with `OsuIcon.FromTexture(string path)` (cached via nested `CustomIconCache`, path-normalized, resolved by `OsuIconStore.Get`) so `0003`, `0011`, `0500`, `0501`, `0502` define icons in `files/osu.Game/Graphics/OsuIcon.*.cs`.
 - `IAppliesAfterMods` (`osu.Game/Rulesets/Mods/IAppliesAfterMods.cs`): `WorkingBeatmap.GetPlayableBeatmap` runs the
   `IApplicableAfterBeatmapConversion` and `IApplicableToBeatmap` loops through `IAppliesAfterMods.InApplicationOrder<T>`. A mod with
@@ -504,12 +504,24 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   (+ "at current time"), force toggles, "Remove them if selected", HP rules / accuracy / count limit groups. Every edit is one undo step
   (`BeginChange`/`EndChange` + `EditorBeatmap.NotifyGimmicksChanged()`); undo/redo re-reads the section text in
   `LegacyEditorBeatmapPatcher` only when it changed. `EditorBeatmap.SelectedGimmickSection` is shared by the toolbox and the timelines.
-- **Timelines**: `TimelineGimmickSectionDisplay` / `TimelineGimmickSection` in the compose timeline (like `TimelineBreakDisplay`: only
-  visible sections, low-alpha pink box, drag handles for start/end snapped, click selects and still lets hit object clicks through, no
-  context menu so right-clicking objects inside a section keeps working), `GimmickSectionPart` in the summary timeline (thin pink bar above kiai).
+- **Timelines**: `TimelineGimmickSectionDisplay` / `TimelineGimmickSection` in the gimmicks tab timeline (like `TimelineBreakDisplay`: only
+  visible sections, low-alpha coloured box, drag handles for start/end snapped, click selects and still lets hit object clicks through, no
+  context menu so right-clicking objects inside a section keeps working), `GimmickSectionPart` in the summary timeline (thin bar above kiai).
+  On the gimmicks tab timeline (`TimelineBlueprintContainer(composer, gimmickMode: true)`), `TimelineHitObjectBlueprint` replaces the pink
+  hitsound markers (`SamplePointPiece` / `NodeSamplePointPiece`) with a plain 12x12 green `GimmickPointPiece` dot (`colours.Green1`) shown
+  only under notes with a non-empty `HitObject.Gimmick`. Clicking the dot opens `GimmickPointPiece.GimmickEditPopover`, which shares
+  `HitObjectGimmickSettingsFlow` with `HitObjectGimmickToolboxGroup` to edit that note (or the current selection if the note is selected).
+- **Per-object gimmicks** (`HitObjectGimmick`, stored in `[Gimmicks]` as `O,Index,Key=Value|…`): `HideApproachCircle` (`NoApproach`),
+  `IsDecoy` (`Decoy`, circles only; normal circle appearance that holds red for the first 15% of `TimePreempt` then smoothly eases into
+  its real combo colour over 95% of `TimePreempt` with `Easing.InOutSine` via `AccentColour` transforms in `DrawableHitCircle`, with
+  matching preview in `SuppressHitAnimations`; clicking counts as `Miss`, ignoring fades out safely), per-note `CS`/`AR`/`OD` overrides,
+  and `HPLoss` (`-100` to `100` percent of full HP on hit; positive drains, negative heals while respecting section `HPCap`). Builds and
+  tests standalone without `0500`.
 - Tests: `tests/MapGimmicksTest.cs` (format round trip, lookup/periods, forced/removed mods, HR flip + CS/AR, HD fade, star rating, No miss,
-  count limit + rewind, accuracy, HP values, undo patcher). Test beatmaps built from `HitCircle`s share objects between
-  `GetPlayableBeatmap` calls, so each build uses a new beatmap.
+  count limit + rewind, accuracy, HP values, undo patcher, per-object gimmicks including negative `HPLoss` healing + `HPCap`) and
+  `tests/TestSceneGimmickPointPiece.cs` (Compose keeps hitsound markers, Gimmicks tab shows green dots only on modified notes, clicking opens
+  the gimmick settings popover for single/selected notes, decoy red-to-combo-colour approach animation). Test beatmaps built from
+  `HitCircle`s share objects between `GetPlayableBeatmap` calls, so each build uses a new beatmap.
 
 ## 0500 · Ritsu mods
 

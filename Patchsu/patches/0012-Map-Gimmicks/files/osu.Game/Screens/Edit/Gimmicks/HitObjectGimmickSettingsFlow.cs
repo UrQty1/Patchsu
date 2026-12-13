@@ -1,0 +1,204 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using osu.Framework.Allocation;
+using osu.Framework.Graphics;
+using osu.Framework.Graphics.Containers;
+using osu.Framework.Localisation;
+using osu.Game.Beatmaps.Gimmicks;
+using osu.Game.Graphics.UserInterfaceV2;
+using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Types;
+using osuTK;
+
+namespace osu.Game.Screens.Edit.Gimmicks
+{
+    /// <summary>
+    /// Patchsu (0012): shared controls for editing per-hit-object gimmick overrides, used by both
+    /// <see cref="HitObjectGimmickToolboxGroup"/> and <see cref="Compose.Components.Timeline.GimmickPointPiece"/>.
+    /// </summary>
+    public partial class HitObjectGimmickSettingsFlow : FillFlowContainer
+    {
+        [Resolved]
+        private EditorBeatmap editorBeatmap { get; set; } = null!;
+
+        private readonly Func<IReadOnlyList<HitObject>> getTargets;
+        private readonly List<Action<IReadOnlyList<HitObject>>> refreshActions = new List<Action<IReadOnlyList<HitObject>>>();
+
+        private FormCheckBox decoyCheck = null!;
+        private FormTextBox csBox = null!;
+        private FormTextBox arBox = null!;
+        private FormTextBox odBox = null!;
+        private FormTextBox hpLossBox = null!;
+
+        private bool refreshing;
+
+        public HitObjectGimmickSettingsFlow(Func<IReadOnlyList<HitObject>> getTargets)
+        {
+            this.getTargets = getTargets;
+
+            RelativeSizeAxes = Axes.X;
+            AutoSizeAxes = Axes.Y;
+            Direction = FillDirection.Vertical;
+            Spacing = new Vector2(5);
+        }
+
+        [BackgroundDependencyLoader]
+        private void load()
+        {
+            Children = new Drawable[]
+            {
+                check("Remove approach circle", g => g?.HideApproachCircle == true, (_, g, v) => g.HideApproachCircle = v,
+                    "Hides the approach circle on the selected note(s)."),
+                decoyCheck = check("Turn into a decoy", g => g?.IsDecoy == true, (obj, g, v) =>
+                {
+                    if (isCircle(obj))
+                        g.IsDecoy = v;
+                }, "Starts red and turns into its combo colour on approach. Clicking causes a miss; ignoring is safe. Circles only.", circlesOnly: true),
+                csBox = number("Circle size", g => g?.CircleSize ?? float.NaN, (g, v) => g.CircleSize = clamp(v, 0, 11), string.Empty),
+                arBox = number("Approach rate", g => g?.ApproachRate ?? float.NaN, (g, v) => g.ApproachRate = clamp(v, -10, 11), string.Empty),
+                odBox = number("Overall difficulty", g => g?.OverallDifficulty ?? float.NaN, (g, v) => g.OverallDifficulty = clamp(v, 0, 11), string.Empty),
+                hpLossBox = number("HP loss on hit", g => g?.HPLoss ?? float.NaN, (g, v) => g.HPLoss = clamp(v, -100, 100), "%",
+                    "Percent of full HP taken away when this note is hit (negative values heal)."),
+            };
+        }
+
+        public void Refresh()
+        {
+            var targets = getTargets();
+            if (targets.Count == 0)
+                return;
+
+            refreshing = true;
+
+            var difficulty = editorBeatmap.Difficulty;
+            csBox.PlaceholderText = formatNumber(difficulty.CircleSize, string.Empty);
+            arBox.PlaceholderText = formatNumber(difficulty.ApproachRate, string.Empty);
+            odBox.PlaceholderText = formatNumber(difficulty.OverallDifficulty, string.Empty);
+            hpLossBox.PlaceholderText = "unchanged";
+
+            decoyCheck.Current.Disabled = false;
+
+            foreach (var action in refreshActions)
+                action(targets);
+
+            decoyCheck.Current.Disabled = !targets.Any(isCircle);
+
+            refreshing = false;
+        }
+
+        private void edit(Action<HitObject, HitObjectGimmick> change)
+        {
+            var currentTargets = getTargets();
+            if (refreshing || currentTargets.Count == 0)
+                return;
+
+            var targets = currentTargets.ToArray();
+
+            editorBeatmap.BeginChange();
+
+            foreach (var obj in targets)
+            {
+                var gimmick = obj.Gimmick ?? new HitObjectGimmick();
+                change(obj, gimmick);
+                obj.Gimmick = gimmick.IsEmpty ? null : gimmick;
+                editorBeatmap.Update(obj);
+            }
+
+            editorBeatmap.EndChange();
+            editorBeatmap.NotifyGimmicksChanged();
+        }
+
+        private static bool isCircle(HitObject hitObject) => hitObject is not IHasDuration;
+
+        private static float clamp(float value, float min, float max) => float.IsNaN(value) ? value : Math.Clamp(value, min, max);
+
+        private FormCheckBox check(LocalisableString caption, Func<HitObjectGimmick?, bool> get, Action<HitObject, HitObjectGimmick, bool> set,
+                                   LocalisableString hint = default, bool circlesOnly = false)
+        {
+            var checkBox = new FormCheckBox { Caption = caption, HintText = hint };
+            checkBox.Current.BindValueChanged(v => edit((obj, g) => set(obj, g, v.NewValue)));
+            refreshActions.Add(targets =>
+            {
+                var relevant = circlesOnly ? targets.Where(isCircle) : targets;
+                bool any = false;
+                bool allTrue = true;
+
+                foreach (var obj in relevant)
+                {
+                    any = true;
+                    if (!get(obj.Gimmick))
+                    {
+                        allTrue = false;
+                        break;
+                    }
+                }
+
+                checkBox.Current.Value = any && allTrue;
+            });
+            return checkBox;
+        }
+
+        private FormTextBox number(LocalisableString caption, Func<HitObjectGimmick?, float> get, Action<HitObjectGimmick, float> set,
+                                   string suffix, LocalisableString hint = default)
+        {
+            var box = new FormTextBox { Caption = caption, HintText = hint, TabbableContentContainer = this };
+            box.OnCommit += (_, newText) =>
+            {
+                if (newText)
+                    edit((_, g) => set(g, parseNumber(box.Current.Value, suffix)));
+            };
+            refreshActions.Add(targets =>
+            {
+                float first = get(targets[0].Gimmick);
+                bool mixed = false;
+
+                for (int i = 1; i < targets.Count; i++)
+                {
+                    float current = get(targets[i].Gimmick);
+                    if (!(float.IsNaN(first) && float.IsNaN(current)) && first != current)
+                    {
+                        mixed = true;
+                        break;
+                    }
+                }
+
+                if (mixed)
+                {
+                    box.Current.Value = string.Empty;
+                    box.PlaceholderText = "mixed";
+                }
+                else
+                {
+                    box.Current.Value = formatNumber(first, suffix);
+                }
+            });
+            return box;
+        }
+
+        private static float parseNumber(string text, string suffix)
+        {
+            text = text.Trim();
+            if (suffix.Length > 0 && text.EndsWith(suffix, StringComparison.Ordinal))
+                text = text[..^suffix.Length];
+
+            return GimmickSection.ParseNumber(text.Trim());
+        }
+
+        private static string formatNumber(float value, string suffix)
+        {
+            if (float.IsNaN(value))
+                return string.Empty;
+
+            value = MathF.Round(value, 3);
+            if (value == 0)
+                value = 0;
+
+            return $"{value.ToString(CultureInfo.InvariantCulture)}{suffix}";
+        }
+    }
+}
