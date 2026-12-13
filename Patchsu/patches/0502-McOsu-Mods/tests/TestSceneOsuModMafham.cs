@@ -1315,10 +1315,10 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             });
 
             seekTo(19600);
-            AddAssert("object after section restores DimUntilHittable and approach circle", () =>
+            AddAssert("object after section restores DimUntilHittable and shrinking approach circle", () =>
             {
                 var circle = Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>().Single(d => d.HitObject.StartTime == 20000);
-                return circle.DimUntilHittable && circle.ApproachCircle.Alpha > 0;
+                return circle.DimUntilHittable && circle.ApproachCircle.Alpha > 0 && circle.ApproachCircle.Scale.X > 2.0f;
             });
         }
 

@@ -751,8 +751,8 @@ namespace osu.Game.Rulesets.Osu.Mods
                             applyNormalApproachCircle(circle, state, approachStart);
                         else
                         {
-                            circle.ApproachCircle.ClearTransforms();
-                            circle.ApproachCircle.Alpha = 0;
+                            using (circle.BeginAbsoluteSequence(circle.HitObject.StartTime - circle.HitObject.TimePreempt))
+                                circle.ApproachCircle.Hide();
                         }
                     }
 
@@ -806,8 +806,9 @@ namespace osu.Game.Rulesets.Osu.Mods
                         applyNormalApproachCircle(circle, state, approachStart);
                     else
                     {
-                        circle.ApproachCircle.ClearTransforms();
-                        circle.ApproachCircle.Alpha = 0;
+                        // Hide via transform (like OsuModHidden) so ApproachCircle's ScaleTo(1f) StartValue (4) stays intact for pool reuse after the section.
+                        using (circle.BeginAbsoluteSequence(circle.HitObject.StartTime - circle.HitObject.TimePreempt))
+                            circle.ApproachCircle.Hide();
                     }
                 }
 

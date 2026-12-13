@@ -1299,9 +1299,36 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(mafhamAt(2500), Is.True);
             Assert.That(mafhamAt(3500), Is.True);
 
-            // Incompatible player-selected mod (Hidden) blocks forcing Mafham.
-            var withSelectedHd = OsuGimmickMods.Apply(beatmapWith(mhSection), new Mod[] { new OsuModHidden() });
-            Assert.That(withSelectedHd.Any(m => m.Acronym == "MH"), Is.False);
+            // Player-selected Hidden is overridden (removed) during the Mafham section and stays active outside it.
+            var selectedHd = new OsuModHidden();
+            var mhOnlyMap = beatmapWith(mhSection);
+            var withSelectedHd = OsuGimmickMods.Apply(mhOnlyMap, new Mod[] { selectedHd });
+            Assert.That(withSelectedHd.Any(m => m.Acronym == "MH"), Is.True);
+            Assert.That(selectedHd.ActiveAt, Is.Not.Null);
+            Assert.That(selectedHd.ActiveAt!(1500), Is.True);
+            Assert.That(selectedHd.ActiveAt!(2500), Is.False);
+            Assert.That(selectedHd.ActiveAt!(4500), Is.True);
+
+            var hdOverrideHiddenAt = OsuGimmickMods.HiddenAt(mhOnlyMap, new Mod[] { new OsuModHidden() })!;
+            Assert.That(hdOverrideHiddenAt(1500), Is.True);
+            Assert.That(hdOverrideHiddenAt(2500), Is.False);
+            Assert.That(hdOverrideHiddenAt(4500), Is.True);
+
+            var hdOverrideTimeline = OsuGimmickMods.CreateTimeline(mhOnlyMap, mhOnlyMap, new Mod[] { new OsuModHidden() })!;
+            Assert.That(hdOverrideTimeline.ModIntervals[hdOverrideTimeline.GetModIntervalIndexAt(1500)].Mods.Select(m => m.Acronym), Is.EqualTo(new[] { "HD" }));
+            Assert.That(hdOverrideTimeline.ModIntervals[hdOverrideTimeline.GetModIntervalIndexAt(2500)].Mods.Select(m => m.Acronym), Is.EqualTo(new[] { "MH" }));
+            Assert.That(hdOverrideTimeline.ModIntervals[hdOverrideTimeline.GetModIntervalIndexAt(4500)].Mods.Select(m => m.Acronym), Is.EqualTo(new[] { "HD" }));
+
+            // Player-selected Traceable is also overridden during the Mafham section.
+            var selectedTc = new OsuModTraceable();
+            var withSelectedTc = OsuGimmickMods.Apply(mhOnlyMap, new Mod[] { selectedTc });
+            Assert.That(withSelectedTc.Any(m => m.Acronym == "MH"), Is.True);
+            Assert.That(selectedTc.ActiveAt!(1500), Is.True);
+            Assert.That(selectedTc.ActiveAt!(2500), Is.False);
+
+            // Non-visibility incompatible selected mods (e.g. Strict Tracking) still block forcing Mafham.
+            var withStrictTracking = OsuGimmickMods.Apply(mhOnlyMap, new Mod[] { new OsuModStrictTracking() });
+            Assert.That(withStrictTracking.Any(m => m.Acronym == "MH"), Is.False);
 
             // Player-selected Mafham is left untouched (no Invert support).
             var invertMh = new GimmickSection { StartTime = 2000, EndTime = 4000, ForceMafham = true, RemoveSelectedMods = true };

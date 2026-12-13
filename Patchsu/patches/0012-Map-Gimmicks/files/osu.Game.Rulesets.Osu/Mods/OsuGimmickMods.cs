@@ -89,9 +89,17 @@ namespace osu.Game.Rulesets.Osu.Mods
             Func<double, bool>? oneEyeChangedAt = null;
 
             if (one_eye_type != null
-                && gimmicks.Sections.Any(s => s.ForceOneEye && (!oneEye || s.RemoveSelectedMods))
-                && (oneEye || canForce((Mod)Activator.CreateInstance(one_eye_type)!, mods)))
-                oneEyeChangedAt = t => mafhamAt?.Invoke(t) != true && (levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEye), oneEye ? 1 : 0) > 0) != oneEye;
+                && ((oneEye && mafhamAt != null)
+                    || (gimmicks.Sections.Any(s => s.ForceOneEye && (!oneEye || s.RemoveSelectedMods))
+                        && (oneEye || canForce((Mod)Activator.CreateInstance(one_eye_type)!, mods)))))
+            {
+                oneEyeChangedAt = t =>
+                {
+                    bool active = mafhamAt?.Invoke(t) != true
+                                  && levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEye), oneEye ? 1 : 0) > 0;
+                    return active != oneEye;
+                };
+            }
 
             if (hardRockChangedAt != null || oneEyeChangedAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
                 added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd, oneEyeChangedAt, oneEye, one_eye_type));
@@ -104,11 +112,15 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// </summary>
         public static Func<double, bool>? HiddenAt(IBeatmap beatmap, Mod[] mods)
         {
-            if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks || !gimmicks.Sections.Any(changesVisibility))
+            if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks)
                 return null;
 
             var mafhamConfigAt = createMafhamConfigAt(gimmicks, mods);
             Func<double, bool>? mafhamAt = mafhamConfigAt != null ? t => mafhamConfigAt(t).HasValue : null;
+
+            if (mafhamAt == null && !gimmicks.Sections.Any(changesVisibility))
+                return null;
+
             var hiddenAt = visibilityAt(gimmicks, mods, mafhamAt).hidden;
             return t => hiddenAt(t) == hidden_full;
         }
@@ -148,7 +160,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         private static void applyVisibility(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added, Func<double, bool>? mafhamAt = null)
         {
-            if (!gimmicks.Sections.Any(changesVisibility))
+            if (mafhamAt == null && !gimmicks.Sections.Any(changesVisibility))
                 return;
 
             var (hiddenAt, traceableAt) = visibilityAt(gimmicks, mods, mafhamAt);
@@ -648,12 +660,16 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// Whether a mod (a family of mods) can be forced next to the selected mods.
         /// </summary>
         private static bool canForce(Mod mod, Mod[] selected)
-            => !selected.Any(m => (mod.IncompatibleMods.Any(t => t.IsInstanceOfType(m)) || m.IncompatibleMods.Any(t => t.IsInstanceOfType(mod))) && !isSameFamily(mod, m));
+            => !selected.Any(m => (mod.IncompatibleMods.Any(t => t.IsInstanceOfType(m)) || m.IncompatibleMods.Any(t => t.IsInstanceOfType(mod))) && !canOverrideSelected(mod, m));
 
-        private static bool isSameFamily(Mod a, Mod b)
-            => (a is OsuModHidden or OsuModTraceable && b is OsuModHidden or OsuModTraceable)
-               || (a is InputBlockingMod && b is InputBlockingMod)
-               || ((a is ModRateAdjust or ModTimeRamp) && (b is ModRateAdjust or ModTimeRamp));
+        private static bool isMafham(Mod mod) => mafham_type != null && mafham_type.IsInstanceOfType(mod);
+        private static bool isOneEye(Mod mod) => one_eye_type != null && one_eye_type.IsInstanceOfType(mod);
+
+        private static bool canOverrideSelected(Mod forced, Mod selected)
+            => (forced is OsuModHidden or OsuModTraceable && selected is OsuModHidden or OsuModTraceable)
+               || (isMafham(forced) && (selected is OsuModHidden or OsuModTraceable || isOneEye(selected)))
+               || (forced is InputBlockingMod && selected is InputBlockingMod)
+               || ((forced is ModRateAdjust or ModTimeRamp) && (selected is ModRateAdjust or ModTimeRamp));
 
         private static void applySpeed(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added, double mapEnd)
         {
