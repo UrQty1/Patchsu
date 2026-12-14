@@ -218,6 +218,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "NS" => (mod, activeAt, _) => withSettings(new GimmickNoScope { ActiveAt = activeAt }, mod),
             "BM" => (mod, activeAt, _) => withSettings(new GimmickBloom { ActiveAt = activeAt }, mod),
             "MG" => (mod, activeAt, _) => withSettings(new GimmickMagnetised { ActiveAt = activeAt }, mod),
+            "RP" => (mod, activeAt, _) => withSettings(new GimmickRepel { ActiveAt = activeAt }, mod),
 
             _ => null,
         };
