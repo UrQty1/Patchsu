@@ -222,6 +222,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "DP" => (mod, activeAt, _) => withSettings(new GimmickDepth { ActiveAt = activeAt }, mod),
             "AD" => (mod, activeAt, _) => withSettings(new GimmickApproachDifferent { ActiveAt = activeAt }, mod),
             "FR" => (mod, activeAt, _) => withSettings(new GimmickFreezeFrame { ActiveAt = activeAt }, mod),
+            "SY" => (mod, activeAt, _) => withSettings(new GimmickSynesthesia { ActiveAt = activeAt }, mod),
 
             _ => null,
         };

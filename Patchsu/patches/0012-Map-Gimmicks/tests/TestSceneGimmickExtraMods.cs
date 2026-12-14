@@ -306,6 +306,41 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestSynesthesiaOnlyInSection()
+        {
+            bool colouredInside = true, colouredOutside = false;
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(0, 3000, new OsuModSynesthesia()),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("watch colours", () =>
+            {
+                var timingColour = BindableBeatDivisor.GetColourFor(1, new OsuColour());
+
+                foreach (var d in Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>())
+                {
+                    bool coloured = d.AccentColour.Value == timingColour;
+
+                    if (d.HitObject.StartTime <= 3000)
+                        colouredInside &= coloured;
+                    else
+                        colouredOutside |= coloured;
+                }
+
+                return Player.ScoreProcessor.HasCompleted.Value;
+            });
+
+            AddAssert("timing colours inside", () => colouredInside);
+            AddAssert("combo colours outside", () => !colouredOutside);
+        }
+
+        [Test]
         public void TestNoFailOnlyInSection()
         {
             double failTime = -1;
