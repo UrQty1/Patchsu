@@ -39,6 +39,12 @@ namespace osu.Game.Screens.Play.HUD
         private const float min_panel_width = 140;
         private const float max_line_width = 380;
 
+        /// <summary>
+        /// Real time (ms) the panel keeps showing an ended section before dimming, so small gaps between sections
+        /// (e.g. sections bound to notes) don't make it flicker.
+        /// </summary>
+        private const double idle_hold_duration = 1000;
+
         public bool UsesFixedAnchor { get; set; }
 
         [Resolved]
@@ -325,6 +331,7 @@ namespace osu.Game.Screens.Play.HUD
             string activeName = string.Empty;
             double earliestStart = 0;
             double earliestEnd = double.PositiveInfinity;
+            double lastEndedTime = double.NegativeInfinity;
 
             for (int i = 0; i < sections.Count; i++)
             {
@@ -339,7 +346,10 @@ namespace osu.Game.Screens.Play.HUD
                 }
 
                 if (!s.Contains(time))
+                {
+                    lastEndedTime = Math.Max(lastEndedTime, s.EndTime < 0 ? timeline.LastObjectEndTime : s.EndTime);
                     continue;
+                }
 
                 activeSections.Add(s);
 
@@ -358,6 +368,14 @@ namespace osu.Game.Screens.Play.HUD
                     earliestStart = s.StartTime;
                     earliestEnd = sectionEnd;
                 }
+            }
+
+            // Keep the ended section on screen for a moment; the next section may start right after it.
+            if (activeSections.Count == 0 && displayMode == DisplayMode.Active && time >= lastEndedTime && time - lastEndedTime < idle_hold_duration * rate)
+            {
+                setTimer("Ends in: ", 0);
+                setProgress(1f, animate: false);
+                return;
             }
 
             if (activeSections.Count == 0)

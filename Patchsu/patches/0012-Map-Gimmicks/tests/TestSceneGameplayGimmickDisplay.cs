@@ -43,12 +43,12 @@ namespace osu.Game.Tests.Visual.Gameplay
         private GameplayState gameplayState = TestGameplayState.Create(new OsuRuleset());
 
         [Cached(typeof(IGameplayClock))]
-        private IGameplayClock gameplayClock => clock;
+        private IGameplayClock gameplayClock { get; }
 
         public TestSceneGameplayGimmickDisplay()
         {
             scoreProcessor = gameplayState.ScoreProcessor;
-            clock = new ManualGameplayClock();
+            gameplayClock = clock = new ManualGameplayClock();
         }
 
         [BackgroundDependencyLoader]
@@ -126,6 +126,34 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddAssert("idle panel target alpha is 30% after section", () => hudOverlay.GimmickDisplay!.PanelTargetAlpha, () => Is.EqualTo(GameplayGimmickDisplay.IDLE_ALPHA).Within(0.01f));
             AddAssert("no upcoming section shows Gimmick / None", () => hudOverlay.GimmickDisplay!.SectionNameText == "Gimmick" && hudOverlay.GimmickDisplay.EndsInText == "None");
             AddUntilStep("idle progress bar smoothly resets to 0", () => hudOverlay.GimmickDisplay!.SectionProgress <= 0.001f);
+        }
+
+        [Test]
+        public void TestPanelHoldsThroughSmallGapsBeforeDimming()
+        {
+            var beatmap = createBeatmap(
+                new GimmickSection { Id = 1, Name = "A", StartTime = 10000, EndTime = 12000, ForceHidden = true },
+                new GimmickSection { Id = 2, Name = "B", StartTime = 12300, EndTime = 14000, ForceHidden = true });
+
+            loadHud(beatmap, Array.Empty<Mod>());
+
+            AddStep("seek into first section", () => clock.CurrentTime = 11000);
+            AddUntilStep("panel active on A", () => hudOverlay.GimmickDisplay!.IsPanelActive && hudOverlay.GimmickDisplay.SectionNameText == "A");
+
+            AddStep("seek into the 300ms gap", () => clock.CurrentTime = 12150);
+            AddAssert("panel keeps showing A at full alpha", () => hudOverlay.GimmickDisplay!.IsPanelActive
+                                                                    && hudOverlay.GimmickDisplay.SectionNameText == "A"
+                                                                    && hudOverlay.GimmickDisplay.PanelTargetAlpha == 1f);
+
+            AddStep("seek into second section", () => clock.CurrentTime = 12500);
+            AddUntilStep("panel active on B", () => hudOverlay.GimmickDisplay!.IsPanelActive && hudOverlay.GimmickDisplay.SectionNameText == "B");
+
+            AddStep("seek 0.5s after the last section", () => clock.CurrentTime = 14500);
+            AddAssert("panel still held", () => hudOverlay.GimmickDisplay!.IsPanelActive);
+
+            AddStep("seek 1.2s after the last section", () => clock.CurrentTime = 15200);
+            AddUntilStep("panel dims to idle", () => !hudOverlay.GimmickDisplay!.IsPanelActive);
+            AddAssert("idle alpha", () => hudOverlay.GimmickDisplay!.PanelTargetAlpha, () => Is.EqualTo(GameplayGimmickDisplay.IDLE_ALPHA).Within(0.01f));
         }
 
         [Test]
