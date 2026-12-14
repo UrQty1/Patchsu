@@ -300,10 +300,10 @@ namespace osu.Game.Screens.Play.HUD
             }
 
             if (noMiss)
-                add("No miss");
+                add("miss");
 
             if (noSliderBreak)
-                add("No slider break");
+                add("SB");
 
             for (int i = 0; i < sections.Count; i++)
             {
@@ -312,21 +312,21 @@ namespace osu.Game.Screens.Play.HUD
                 if (s.EnableAccuracy)
                 {
                     if (!float.IsNaN(s.SectionAccuracy))
-                        add($"Sec acc ≥{formatNumber(s.SectionAccuracy)}%");
+                        add($"sec acc <{formatNumber(s.SectionAccuracy)}%");
                     if (!float.IsNaN(s.PlayAccuracy))
-                        add($"Play acc ≥{formatNumber(s.PlayAccuracy)}%");
+                        add($"acc <{formatNumber(s.PlayAccuracy)}%");
                 }
 
                 if (s.EnableCountLimits)
                 {
                     if (s.Max300s.Value.HasValue)
-                        add($"Max {s.Max300s} 300s");
+                        add($">{s.Max300s} 300s");
                     if (s.Max100s.Value.HasValue)
-                        add($"Max {s.Max100s} 100s");
+                        add($">{s.Max100s} 100s");
                     if (s.Max50s.Value.HasValue)
-                        add($"Max {s.Max50s} 50s");
-                    if (s.MaxMisses.Value is float maxMiss)
-                        add($"Max {s.MaxMisses} {(maxMiss == 1 && !s.MaxMisses.IsPercent ? "miss" : "misses")}");
+                        add($">{s.Max50s} 50s");
+                    if (s.MaxMisses.Value.HasValue)
+                        add($">{s.MaxMisses} misses");
                 }
             }
 

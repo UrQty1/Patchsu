@@ -425,7 +425,7 @@ namespace osu.Game.Screens.Play.HUD
                 lastFailSections.AddRange(activeFailSections);
 
                 string? failText = activeFailSections.Count > 0 ? GimmickSectionState.FormatFailRules(builder, activeFailSections) : null;
-                setOptionalLine(failRulesText, failText != null ? "Fail Rules: " + failText : null, ref failRulesVisible, immediate);
+                setOptionalLine(failRulesText, failText != null ? "Fail on: " + failText : null, ref failRulesVisible, immediate);
             }
 
             // 6. Ends in line + bottom section progress bar (tracking earliest ending active section).

@@ -119,7 +119,7 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddAssert("Mods line shows HD, FL", () => hudOverlay.GimmickDisplay!.ModsText, () => Is.EqualTo("Mods: HD, FL"));
             AddAssert("difficulty line shows section stats", () => hudOverlay.GimmickDisplay!.DifficultyText, () => Is.EqualTo("Difficulty: CS7 AR9 OD9 HP9"));
             AddAssert("HP rules line shown", () => hudOverlay.GimmickDisplay!.HPRulesText, () => Is.EqualTo("HP Rules: No drain, Miss: -25%"));
-            AddAssert("Fail rules line shown", () => hudOverlay.GimmickDisplay!.FailRulesText, () => Is.EqualTo("Fail Rules: No miss, Sec acc ≥98%"));
+            AddAssert("Fail rules line shown", () => hudOverlay.GimmickDisplay!.FailRulesText, () => Is.EqualTo("Fail on: miss, sec acc <98%"));
             AddAssert("Ends in shows 10s remaining", () => hudOverlay.GimmickDisplay!.EndsInText, () => Is.EqualTo("Ends in: 0:10"));
             AddAssert("progress bar at 1/3", () => hudOverlay.GimmickDisplay!.SectionProgress, () => Is.EqualTo(1f / 3f).Within(0.01f));
 
@@ -206,7 +206,7 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddUntilStep("mods shown", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: HD, FL"));
             AddAssert("difficulty shown", () => textOf(BeatmapAttribute.GimmickSectionDifficulty), () => Is.EqualTo("Gimmick difficulty: CS7 AR9 OD9 HP9"));
             AddAssert("HP rules shown", () => textOf(BeatmapAttribute.GimmickSectionHPRules), () => Is.EqualTo("Gimmick HP rules: No drain, Miss: -25%"));
-            AddAssert("fail rules shown", () => textOf(BeatmapAttribute.GimmickSectionFailRules), () => Is.EqualTo("Gimmick fail rules: No miss"));
+            AddAssert("fail rules shown", () => textOf(BeatmapAttribute.GimmickSectionFailRules), () => Is.EqualTo("Gimmick fail rules: miss"));
             AddAssert("timer counts to section end", () => textOf(BeatmapAttribute.GimmickSectionTimer), () => Is.EqualTo("Gimmick ends in: 0:10"));
             AddAssert("progress shown", () => textOf(BeatmapAttribute.GimmickSectionProgress), () => Is.EqualTo("Gimmick progress: 33%"));
 
@@ -496,7 +496,7 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddAssert("section name shown on top line", () => hudOverlay.GimmickDisplay!.SectionNameText, () => Is.EqualTo("Chorus"));
             AddAssert("difficulty line shown under section name", () => hudOverlay.GimmickDisplay!.DifficultyText, () => Is.EqualTo("Difficulty: CS6 AR8 OD8 HP5"));
             AddAssert("latest HP section wins", () => hudOverlay.GimmickDisplay!.HPRulesText, () => Is.EqualTo("HP Rules: Cap 50%"));
-            AddAssert("fail rules union both active sections", () => hudOverlay.GimmickDisplay!.FailRulesText, () => Is.EqualTo("Fail Rules: No miss, No slider break, Max 5 100s"));
+            AddAssert("fail rules union both active sections", () => hudOverlay.GimmickDisplay!.FailRulesText, () => Is.EqualTo("Fail on: miss, SB, >5 100s"));
             AddAssert("ends in tracks earliest ending section (6s)", () => hudOverlay.GimmickDisplay!.EndsInText, () => Is.EqualTo("Ends in: 0:06"));
             AddAssert("progress bar tracks earliest ending section (25%)", () => hudOverlay.GimmickDisplay!.SectionProgress, () => Is.EqualTo(0.25f).Within(0.01f));
         }
