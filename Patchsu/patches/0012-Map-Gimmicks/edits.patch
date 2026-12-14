@@ -477,6 +477,21 @@ index 2857e731ba..1a8fe84e41 100644
                  }
              }
  
+diff --git a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+index d1bd3cf3a1..6e28805664 100644
+--- a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
++++ b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+@@ -348,7 +348,9 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+                     }
+                 }
+ 
+-                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset.RulesetInfo, calculationMods, cancellationToken);
++                // Patchsu (0012): build it with the map's gimmick mods (on copies, they set up the selected mods), the same as the difficulty calculator,
++                // which reuses this beatmap.
++                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset.RulesetInfo, ruleset.ApplyGimmickMods(((IWorkingBeatmap)workingBeatmap).Beatmap, calculationMods.Select(m => m.DeepClone()).ToArray()), cancellationToken);
+ 
+                 var difficulty = ruleset.CreateDifficultyCalculator(workingBeatmap).Calculate(calculationMods, cancellationToken);
+                 cancellationToken.ThrowIfCancellationRequested();
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 index c851a83412..29e8f3bf93 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
