@@ -24,6 +24,7 @@ namespace osu.Game.Screens.Play.HUD
     /// Patchsu (0012): skinnable gameplay HUD element displaying the active or upcoming map gimmick section's
     /// mods, difficulty values, HP rules, fail rules and timer.
     /// </summary>
+    [SkinComponentGroup(@"Map Gimmicks")]
     public partial class GameplayGimmickDisplay : CompositeDrawable, ISerialisableDrawable
     {
         public const float IDLE_ALPHA = 0.3f;
