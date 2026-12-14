@@ -15,6 +15,7 @@ using osu.Game.Rulesets.Osu.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Replays;
 using osu.Game.Rulesets.Osu.Tests.Mods;
 using osu.Game.Rulesets.Osu.UI;
+using osu.Game.Rulesets.Osu.UI.Cursor;
 using osu.Game.Rulesets.Replays;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
@@ -194,6 +195,25 @@ namespace osu.Game.Rulesets.Osu.Tests
             AddUntilStep("upright after", () => Player.GameplayClockContainer.CurrentTime > 3800 && container().Rotation == 0 && container().Scale.X == 1);
 
             Drawable container() => Player.DrawableRuleset.PlayfieldAdjustmentContainer;
+        }
+
+        [Test]
+        public void TestNoScopeOnlyInSection()
+        {
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(500, 3500, new OsuModNoScope { HiddenComboCount = { Value = 0 } }),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("cursor hidden in section", () => Player.GameplayClockContainer.CurrentTime is > 1000 and < 3000 && cursor().Alpha < 0.01f);
+            AddUntilStep("cursor back after", () => Player.GameplayClockContainer.CurrentTime > 3800 && cursor().Alpha == 1);
+
+            Drawable cursor() => ((OsuPlayfield)Player.DrawableRuleset.Playfield).Cursor!;
         }
 
         [Test]

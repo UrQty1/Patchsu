@@ -215,6 +215,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "EZ" => (_, activeAt, _) => new GimmickEasy { ActiveAt = activeAt },
             "BL" => (_, _, periods) => new GimmickBlinds { Periods = new GimmickPeriods(periods) },
             "BR" => (mod, _, periods) => withSettings(new GimmickBarrelRoll { Periods = new GimmickPeriods(periods) }, mod),
+            "NS" => (mod, activeAt, _) => withSettings(new GimmickNoScope { ActiveAt = activeAt }, mod),
 
             _ => null,
         };
