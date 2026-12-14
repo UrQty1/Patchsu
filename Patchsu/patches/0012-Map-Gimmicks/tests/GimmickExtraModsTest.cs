@@ -11,6 +11,7 @@ using osu.Game.Online.API;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Tests.Beatmaps;
 using osuTK;
 
@@ -49,6 +50,36 @@ namespace osu.Game.Rulesets.Osu.Tests
 
             var mods = new Mod[] { new OsuModHidden() };
             Assert.That(OsuGimmickMods.Apply(working.Beatmap, mods), Is.SameAs(mods));
+        }
+
+        [Test]
+        public void TestMirrorOnlyInSection()
+        {
+            var mirror = new OsuModMirror { Reflection = { Value = OsuModMirror.MirrorType.Horizontal } };
+            var plain = Build(Stream(), Array.Empty<GimmickSection>());
+            var mirrored = Build(Stream(), new[] { Section(1000, 3000, mirror) });
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                float expected = Inside(plain[i].StartTime) ? OsuPlayfield.BASE_SIZE.X - plain[i].X : plain[i].X;
+                Assert.That(mirrored[i].X, Is.EqualTo(expected).Within(0.01f), $"object at {plain[i].StartTime}");
+            }
+
+            // Hard Rock can't be played with Mirror.
+            var hardRock = Build(Stream(), new[] { Section(1000, 3000, mirror) }, new OsuModHardRock());
+            var hardRockPlain = Build(Stream(), Array.Empty<GimmickSection>(), new OsuModHardRock());
+            Assert.That(hardRock.Select(h => h.Position), Is.EqualTo(hardRockPlain.Select(h => h.Position)));
+
+            // Invert: a selected Mirror is removed in the section.
+            var section = Section(1000, 3000, mirror);
+            section.RemoveSelectedMods = true;
+            var inverted = Build(Stream(), new[] { section }, mirror.DeepClone());
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                float expected = Inside(plain[i].StartTime) ? plain[i].X : OsuPlayfield.BASE_SIZE.X - plain[i].X;
+                Assert.That(inverted[i].X, Is.EqualTo(expected).Within(0.01f), $"inverted object at {plain[i].StartTime}");
+            }
         }
 
         public static GimmickSection Section(double start, double end, params Mod[] mods)

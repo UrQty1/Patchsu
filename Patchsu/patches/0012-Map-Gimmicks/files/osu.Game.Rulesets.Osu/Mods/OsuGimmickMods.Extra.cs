@@ -19,9 +19,10 @@ namespace osu.Game.Rulesets.Osu.Mods
         private static readonly OsuRuleset osu_ruleset = new OsuRuleset();
 
         /// <summary>
-        /// A mod of <see cref="GimmickSection.Mods"/> and where it applies, or the selected mod it replaces (Invert) with its periods.
+        /// A mod of <see cref="GimmickSection.Mods"/> and where it applies, or a copy of the selected mod it replaces (Invert) with where it's kept.
+        /// Section ends belong to sections, so a replaced mod is active where the removing sections (<paramref name="Removed"/>) aren't.
         /// </summary>
-        private readonly record struct ExtraMod(Mod Mod, List<Period> Periods, Mod? Selected);
+        private readonly record struct ExtraMod(Mod Mod, List<Period> Periods, Mod? Selected = null, List<Period>? Removed = null);
 
         private static List<ExtraMod> extraMods(BeatmapGimmicks gimmicks, Mod[] mods)
         {
@@ -52,10 +53,11 @@ namespace osu.Game.Rulesets.Osu.Mods
                     if (!canInvert(acronym))
                         continue;
 
-                    var kept = gimmicks.GetPeriods(t => !sectionsAt(t).Any(i => sections[i].RemoveSelectedMods && sectionMods[i].Any(m => m.Acronym == acronym)));
+                    Func<double, bool> removedAt = t => sectionsAt(t).Any(i => sections[i].RemoveSelectedMods && sectionMods[i].Any(m => m.Acronym == acronym));
+                    var removed = gimmicks.GetPeriods(removedAt);
 
-                    if (!isFullMap(kept))
-                        result.Add(new ExtraMod(selected.DeepClone(), kept, selected));
+                    if (removed.Count > 0)
+                        result.Add(new ExtraMod(selected.DeepClone(), gimmicks.GetPeriods(t => !removedAt(t)), selected, removed));
 
                     continue;
                 }
@@ -68,7 +70,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                     var periods = gimmicks.GetPeriods(t => keyAt(t) == key);
                     if (periods.Count > 0)
-                        result.Add(new ExtraMod(mod, periods, null));
+                        result.Add(new ExtraMod(mod, periods));
                 }
 
                 string? keyAt(double time)
@@ -110,9 +112,20 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             foreach (var extra in extraMods(gimmicks, mods))
             {
-                var tracker = new PeriodTracker(extra.Periods);
+                Func<double, bool> activeAt;
 
-                added.Add(gateOf(extra.Mod.Acronym)!(extra.Mod, t => tracker.IsInAny(t), extra.Periods));
+                if (extra.Removed != null)
+                {
+                    var removed = new PeriodTracker(extra.Removed);
+                    activeAt = t => !removed.IsInAny(t);
+                }
+                else
+                {
+                    var tracker = new PeriodTracker(extra.Periods);
+                    activeAt = t => tracker.IsInAny(t);
+                }
+
+                added.Add(gateOf(extra.Mod.Acronym)!(extra.Mod, activeAt, extra.Periods));
 
                 if (extra.Selected != null)
                     (replaced ??= new List<Mod>()).Add(extra.Selected);
@@ -126,7 +139,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// <summary>
         /// Whether a selected mod can be replaced by one limited to periods. Mods the player applies from its selected mods (e.g. fail overrides) can't.
         /// </summary>
-        private static bool canInvert(string acronym) => false;
+        private static bool canInvert(string acronym) => true;
 
         /// <summary>
         /// Returns <paramref name="mod"/> (or a mod doing the same) limited to <paramref name="periods"/>; <paramref name="activeAt"/> tells whether a time is in them.
@@ -139,6 +152,8 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// </summary>
         private static Gate? gateOf(string acronym) => acronym switch
         {
+            // beatmap changing mods.
+            "MR" => (mod, activeAt, _) => new GimmickSectionMod(mod, activeAt),
             _ => null,
         };
     }

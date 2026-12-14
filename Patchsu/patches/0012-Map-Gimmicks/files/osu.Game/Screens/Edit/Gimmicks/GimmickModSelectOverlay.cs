@@ -31,7 +31,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
         /// </summary>
         public static bool IsExtraMod(string acronym) => extra_mods.Contains(acronym);
 
-        private static readonly HashSet<string> extra_mods = new HashSet<string>();
+        private static readonly HashSet<string> extra_mods = new HashSet<string>
+        {
+            "MR",
+        };
 
         [BackgroundDependencyLoader]
         private void load()
