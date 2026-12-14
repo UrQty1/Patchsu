@@ -153,7 +153,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         private static Gate? gateOf(string acronym) => acronym switch
         {
             // beatmap changing mods.
-            "MR" or "DY" => (mod, activeAt, _) => new GimmickSectionMod(mod, activeAt),
+            "MR" or "DY" or "RS" => (mod, activeAt, _) => new GimmickSectionMod(mod, activeAt),
             _ => null,
         };
     }

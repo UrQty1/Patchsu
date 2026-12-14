@@ -101,6 +101,27 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(whole.Any(d => isDecoy(d) && !Inside(d.StartTime)), "a whole-map Decoy Circles adds decoys outside too");
         }
 
+        [Test]
+        public void TestReversedSlidersOnlyInSection()
+        {
+            TestWorkingBeatmap sliders()
+            {
+                var beatmap = new Beatmap<OsuHitObject> { BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo } };
+                beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+                foreach (double t in new double[] { 0, 2000, 4000 })
+                    beatmap.HitObjects.Add(new Slider { StartTime = t, Position = new Vector2(100, 100), Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(100, 0) }) });
+                return new TestWorkingBeatmap(beatmap);
+            }
+
+            var working = sliders();
+            var sections = new[] { Section(1000, 3000, ritsuMod("RS")) };
+            Assert.That(Build(working, sections).Select(h => h.X), Is.EqualTo(new[] { 100f, 200f, 100f }));
+
+            // the working beatmap's sliders aren't changed (the converter copies them for variants).
+            Assert.That(working.Beatmap.HitObjects.Cast<OsuHitObject>().Select(h => h.X), Is.EqualTo(new[] { 100f, 100f, 100f }));
+            Assert.That(Build(working, sections).Select(h => h.X), Is.EqualTo(new[] { 100f, 200f, 100f }), "second build");
+        }
+
         private static bool isDecoy(OsuHitObject h) => h.GetType().Name == "DecoyCircle";
 
         private static Mod ritsuMod(string acronym)
