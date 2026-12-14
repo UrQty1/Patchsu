@@ -34,6 +34,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private static readonly HashSet<string> extra_mods = new HashSet<string>
         {
             "MR",
+            // 0500 (Ritsu mods), when built in.
+            "DY",
         };
 
         [BackgroundDependencyLoader]

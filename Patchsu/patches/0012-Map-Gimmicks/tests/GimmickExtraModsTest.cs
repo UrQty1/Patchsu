@@ -3,12 +3,15 @@
 using System;
 using System.Linq;
 using Newtonsoft.Json;
+using osu.Framework.Bindables;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Online.API;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
@@ -81,6 +84,34 @@ namespace osu.Game.Rulesets.Osu.Tests
                 Assert.That(inverted[i].X, Is.EqualTo(expected).Within(0.01f), $"inverted object at {plain[i].StartTime}");
             }
         }
+
+        [Test]
+        public void TestDecoysOnlyInSection()
+        {
+            var decoy = ritsuMod("DY");
+            setting<BindableInt>(decoy, "IntervalBeats").Value = 2;
+
+            var result = Build(Stream(1000, 6000), new[] { Section(1000, 3000, decoy) });
+            var decoys = result.Where(isDecoy).ToArray();
+
+            Assert.That(decoys, Is.Not.Empty);
+            Assert.That(decoys.All(d => Inside(d.StartTime)));
+
+            var whole = Build(Stream(1000, 6000), Array.Empty<GimmickSection>(), decoy.DeepClone());
+            Assert.That(whole.Any(d => isDecoy(d) && !Inside(d.StartTime)), "a whole-map Decoy Circles adds decoys outside too");
+        }
+
+        private static bool isDecoy(OsuHitObject h) => h.GetType().Name == "DecoyCircle";
+
+        private static Mod ritsuMod(string acronym)
+        {
+            var mod = OptionalMod(acronym);
+            if (mod == null)
+                Assert.Ignore($"{acronym} needs 0500 (Ritsu mods).");
+            return mod!;
+        }
+
+        private static T setting<T>(Mod mod, string property) => (T)mod.GetType().GetProperty(property)!.GetValue(mod)!;
 
         public static GimmickSection Section(double start, double end, params Mod[] mods)
             => new GimmickSection { StartTime = start, EndTime = end, Mods = JsonConvert.SerializeObject(mods.Select(m => new APIMod(m))) };

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using osu.Framework.Bindables;
 using osu.Framework.Localisation;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
@@ -17,7 +18,7 @@ namespace osu.Game.Rulesets.Osu.Mods
     /// Patchsu (0012): applies a beatmap changing mod of <see cref="GimmickSection.Mods"/> only to the objects starting where it's active.
     /// Each run of those objects is handed to the mod as its own beatmap, so mods looking at the next objects (spacing, streams) only see the section's.
     /// </summary>
-    public class GimmickSectionMod : Mod, IApplicableAfterBeatmapConversion, IApplicableToHitObject, IApplicableToBeatmap, IAppliesAfterMods, IGimmickSectionMod
+    public class GimmickSectionMod : Mod, IApplicableAfterBeatmapConversion, IApplicableToHitObject, IApplicableToBeatmap, IAppliesAfterMods, IBeatmapVariant, IGimmickSectionMod
     {
         public readonly Mod Inner;
 
@@ -36,6 +37,11 @@ namespace osu.Game.Rulesets.Osu.Mods
         public override bool UserPlayable => false;
 
         public override Mod DeepClone() => new GimmickSectionMod(Inner.DeepClone(), activeAt);
+
+        // variants (0500's) need the converter to copy the objects they change.
+        public BindableInt TransformationVersion => (Inner as IBeatmapVariant)?.TransformationVersion ?? new BindableInt(1);
+
+        int IBeatmapVariant.LatestTransformationVersion => (Inner as IBeatmapVariant)?.LatestTransformationVersion ?? 1;
 
         public bool AppliesAfter(Mod other) => Inner is IAppliesAfterMods after && after.AppliesAfter(other is GimmickSectionMod g ? g.Inner : other);
 
