@@ -217,6 +217,25 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestBloomOnlyInSection()
+        {
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(500, 3500, new OsuModBloom { MaxSizeComboCount = { Value = 5 } }),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("cursor bloomed in section", () => Player.GameplayClockContainer.CurrentTime is > 1500 and < 3000 && scale() > 1.5f);
+            AddUntilStep("cursor normal size after", () => Player.GameplayClockContainer.CurrentTime > 3800 && scale() == 1);
+
+            float scale() => ((OsuCursor)((OsuPlayfield)Player.DrawableRuleset.Playfield).Cursor!.ActiveCursor).ModScaleAdjust.Value;
+        }
+
+        [Test]
         public void TestNoFailOnlyInSection()
         {
             double failTime = -1;
