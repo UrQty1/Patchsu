@@ -404,6 +404,39 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestAdaptiveSpeedOnlyInSection()
+        {
+            double insideRate = 0, outsideRate = 0;
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = false,
+                ReplayFrames = new List<ReplayFrame> { new OsuReplayFrame(0, new Vector2(256, 192)) },
+                CreateBeatmap = () => circles(0, 3000, new ModAdaptiveSpeed { InitialRate = { Value = 1.5 } }),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("watch rate", () =>
+            {
+                double time = Player.GameplayClockContainer.CurrentTime;
+                var adjustments = Player.GameplayClockContainer.AdjustmentsFromMods;
+                double rate = adjustments.AggregateFrequency.Value * adjustments.AggregateTempo.Value;
+
+                if (time > 500 && time < 1000)
+                    insideRate = System.Math.Max(insideRate, rate);
+                else if (time > 3500)
+                    outsideRate = System.Math.Max(outsideRate, rate);
+
+                return Player.ScoreProcessor.HasCompleted.Value;
+            });
+
+            AddAssert("faster inside", () => insideRate > 1.4);
+            AddAssert("own speed outside", () => outsideRate, () => Is.EqualTo(1).Within(0.01));
+        }
+
+        [Test]
         public void TestNoFailOnlyInSection()
         {
             double failTime = -1;

@@ -225,6 +225,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "SY" => (mod, activeAt, _) => withSettings(new GimmickSynesthesia { ActiveAt = activeAt }, mod),
             "MU" => (mod, _, periods) => withSettings(new GimmickMuted { Periods = new GimmickPeriods(periods) }, mod),
             "BU" => (_, activeAt, _) => new GimmickBubbles { ActiveAt = activeAt },
+            "AS" => (mod, activeAt, _) => withSettings(new GimmickAdaptiveSpeed { ActiveAt = activeAt }, mod),
 
             _ => null,
         };
