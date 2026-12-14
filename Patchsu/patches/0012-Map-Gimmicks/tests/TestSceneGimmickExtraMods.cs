@@ -236,7 +236,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
-        public void TestMovingModOnlyInSection([Values("MG", "RP")] string acronym)
+        public void TestMovingModOnlyInSection([Values("MG", "RP", "DP")] string acronym)
         {
             bool movedInside = false, movedOutside = false;
             allowFail = false;
