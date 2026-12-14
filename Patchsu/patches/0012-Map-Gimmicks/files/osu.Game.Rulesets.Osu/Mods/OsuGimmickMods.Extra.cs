@@ -159,7 +159,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// <summary>
         /// Whether a selected mod can be replaced by one limited to periods. Mods the player applies from its selected mods (e.g. fail overrides) can't.
         /// </summary>
-        private static bool canInvert(string acronym) => true;
+        private static bool canInvert(string acronym) => acronym is not "NF";
 
         /// <summary>
         /// Returns <paramref name="mod"/> (or a mod doing the same) limited to <paramref name="periods"/>; <paramref name="activeAt"/> tells whether a time is in them.
@@ -184,6 +184,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             // drawable / per-frame mods, through subclasses deciding per object or frame.
             "SO" => (_, activeAt, _) => new GimmickSpunOut { ActiveAt = activeAt },
             "RX" => (_, activeAt, _) => new GimmickRelax { ActiveAt = activeAt },
+            "NF" => (_, activeAt, _) => new GimmickNoFail { ActiveAt = activeAt },
 
             _ => null,
         };

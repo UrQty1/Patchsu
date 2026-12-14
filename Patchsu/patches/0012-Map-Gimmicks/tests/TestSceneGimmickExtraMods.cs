@@ -130,6 +130,41 @@ namespace osu.Game.Rulesets.Osu.Tests
             });
         }
 
+        [Test]
+        public void TestNoFailOnlyInSection()
+        {
+            double failTime = -1;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = false,
+                CreateBeatmap = () =>
+                {
+                    var beatmap = new Beatmap
+                    {
+                        BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+                        Gimmicks = GimmickExtraModsTest.Gimmicks(GimmickExtraModsTest.Section(0, 3500, new OsuModNoFail())),
+                        Difficulty = { DrainRate = 10 },
+                    };
+
+                    for (double t = 500; t <= 6000; t += 250)
+                        beatmap.HitObjects.Add(new HitCircle { StartTime = t, Position = new Vector2(256, 192) });
+
+                    return beatmap;
+                },
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("wait for fail", () =>
+            {
+                if (failTime < 0 && Player.HealthProcessor.HasFailed)
+                    failTime = Player.GameplayClockContainer.CurrentTime;
+                return failTime > 0;
+            });
+            AddAssert("failed after the section", () => failTime > 3500);
+        }
+
         private OsuInputManager? input() => (Player.DrawableRuleset as DrawableOsuRuleset)?.KeyBindingInputManager;
 
         protected override TestPlayer CreateModPlayer(Ruleset ruleset)

@@ -209,8 +209,14 @@ namespace osu.Game.Rulesets.Osu.Scoring
         }
 
         // checked for every judgement, bonus ones included (the last judgement of a section can be one).
+        /// <summary>
+        /// Where forced No Fail (<c>GimmickNoFail</c>) keeps judgements from failing, or null.
+        /// </summary>
+        public Func<double, bool>? NoFailAt { get; set; }
+
         protected override bool CheckDefaultFailCondition(JudgementResult result)
-            => base.CheckDefaultFailCondition(result) || (sections.Count > 0 && !IsSimulating && meetsSectionFailCondition(result));
+            => NoFailAt?.Invoke(result.HitObject.StartTime) != true
+               && (base.CheckDefaultFailCondition(result) || (sections.Count > 0 && !IsSimulating && meetsSectionFailCondition(result)));
 
         private bool meetsSectionFailCondition(JudgementResult result)
         {
