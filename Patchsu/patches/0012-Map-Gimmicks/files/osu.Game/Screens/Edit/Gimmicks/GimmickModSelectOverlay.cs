@@ -35,7 +35,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         {
             "MR",
             // 0500 (Ritsu mods), when built in.
-            "DY", "RS", "SL", "SA",
+            "DY", "RS", "SL", "SA", "SP",
         };
 
         [BackgroundDependencyLoader]

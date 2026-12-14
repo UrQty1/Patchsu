@@ -153,7 +153,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
-        public void TestSpacingOnlyInSections([Values("SA")] string acronym)
+        public void TestSpacingOnlyInSections([Values("SA", "SP")] string acronym)
         {
             var mod = ritsuMod(acronym);
             if (acronym == "SA")
