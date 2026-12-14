@@ -1131,7 +1131,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             public override bool PropagateNonPositionalInputSubTree => false;
 
             [BackgroundDependencyLoader]
-            private void load(IRenderer renderer, ISkinSource skinSource, SkinManager? skins, OsuConfigManager? config, IRulesetConfigCache? rulesetConfigs)
+            private void load(IRenderer renderer, ISkinSource skinSource, SkinManager? skins, OsuConfigManager? config, IRulesetConfigCache? rulesetConfigs, IGameplayClock? gameplayClock)
             {
                 this.renderer = renderer;
                 osuConfig = config;
@@ -1244,6 +1244,23 @@ namespace osu.Game.Rulesets.Osu.Mods
                         if (nextIndex < allObjects.Length)
                             markApproachGroup(nextIndex);
                     }
+                }
+
+                // Gameplay can start after the pictures appear (editor test play from the current time). Objects that are already
+                // drawn normally at that time leave the pictures right away, so keep them out of the (prebaked and cached) pages:
+                // removing them later would drop the pages' pictures and draw them again during gameplay.
+                if (gameplayClock != null && gameplayClock.StartTime > appearTime)
+                {
+                    double startTime = gameplayClock.StartTime;
+
+                    frozen.RemoveAll(h =>
+                    {
+                        if (liveTimes[h] > startTime)
+                            return false;
+
+                        passed.Push((h, startTime));
+                        return true;
+                    });
                 }
 
                 if (frozen.Count == 0)
