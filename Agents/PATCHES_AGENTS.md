@@ -412,6 +412,9 @@ Performance (measured 2026-12-14, 543 real std maps, headless):
 - The cache file is read on first use (filter / calculation thread). Reading it in `For()` took 166 ms on the update thread (4.3 MB file).
 - Live refresh while calculating: every 10 s. Progress: at most every 250 ms. A filter run over 16k maps with PP sort / grouping is ~30 ms (same as Title sort).
 - Saving every 5 s is fine (22 ms on a background thread, ~1% of what calculating allocates).
+- SD and PF are left out of the cache key and the calculation (`changesPerfectPlay`): no star rating or PP code uses them, so they reuse the values
+  without them instead of recalculating every beatmap. Don't extend this to NF (mania PP ×0.75) or SO (osu! PP), and don't cache difficulty attributes
+  to share values between mods: only SO / mania NF would gain, the file would grow ~10×, and lazer has no flag for "doesn't change difficulty".
 
 ## 0008 · Mod compatability
 

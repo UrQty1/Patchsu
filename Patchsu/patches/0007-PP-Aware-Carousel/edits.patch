@@ -16,8 +16,8 @@ Ported from Ritsu's "sort and group beatmaps by perfect-play PP" (Ritsu contribu
           as "Show converts" and sits right under it on the same slanted lines; the "PP max" range takes the rest. Held
           down, it shrinks like "Show converts" and the "PP max" range follows.
 
-- Values follow the selected ruleset and every selected mod (HD, NF etc. too), and re-sort when mods or their
-  settings change. Missing values are calculated one by one in the background; the search bar shows
+- Values follow the selected ruleset and every selected mod (HD, NF etc. too, except SD and PF, which never change a
+  perfect play), and re-sort when mods or their settings change. Missing values are calculated one by one in the background; the search bar shows
   "Calculating PP: x / y" and the list refreshes every 10 seconds. Calculation pauses while song select isn't the
   current screen. Beatmaps still being calculated sort last and aren't hidden by the PP range yet.
 - Values are cached in <data>/patchsu-osu/perfect-pp-cache-v2.json (key: ruleset, difficulty calculator version,

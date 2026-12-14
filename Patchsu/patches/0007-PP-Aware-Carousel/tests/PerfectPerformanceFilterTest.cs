@@ -12,6 +12,8 @@ using NUnit.Framework;
 using osu.Game.Beatmaps;
 using osu.Game.Collections;
 using osu.Game.Graphics.Carousel;
+using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Scoring;
 using osu.Game.Screens.Select;
 using osu.Game.Screens.Select.Filter;
@@ -190,6 +192,16 @@ namespace osu.Game.Tests.Visual.SongSelect
             Assert.That(BeatmapCarouselFilterSorting.CalculateFarmability(100, 50, 2), Is.EqualTo(500).Within(1e-9));
             Assert.That(BeatmapCarouselFilterSorting.CalculateFarmability(100, 0, 2), Is.Null);
             Assert.That(BeatmapCarouselFilterSorting.CalculateFarmability(100, 50, 0), Is.Null);
+        }
+
+        [Test]
+        public void TestModsKeyIgnoresFailConditions()
+        {
+            string hidden = PerfectPerformanceCache.GetModsKey(new Mod[] { new OsuModHidden() });
+
+            Assert.That(PerfectPerformanceCache.GetModsKey(new Mod[] { new OsuModHidden(), new OsuModSuddenDeath() }), Is.EqualTo(hidden));
+            Assert.That(PerfectPerformanceCache.GetModsKey(new Mod[] { new OsuModPerfect(), new OsuModHidden() }), Is.EqualTo(hidden));
+            Assert.That(PerfectPerformanceCache.GetModsKey(new Mod[] { new OsuModHidden(), new OsuModNoFail() }), Is.Not.EqualTo(hidden));
         }
     }
 }

@@ -98,7 +98,13 @@ namespace osu.Game.Screens.Select
         /// e.g. Hidden and No Fail change the PP of a perfect play.
         /// </summary>
         public static string GetModsKey(IEnumerable<Mod>? mods)
-            => JsonConvert.SerializeObject((mods ?? Array.Empty<Mod>()).Where(static m => m is not INoPerformanceMod).Select(m => new APIMod(m)).OrderBy(m => m.Acronym, StringComparer.Ordinal));
+            => JsonConvert.SerializeObject((mods ?? Array.Empty<Mod>()).Where(changesPerfectPlay).Select(m => new APIMod(m)).OrderBy(m => m.Acronym, StringComparer.Ordinal));
+
+        /// <summary>
+        /// Sudden Death and Perfect only fail plays that a perfect play never fails (neither star rating nor PP uses them),
+        /// so they share values with the same mods without them instead of calculating every beatmap again.
+        /// </summary>
+        private static bool changesPerfectPlay(Mod mod) => mod is not (INoPerformanceMod or ModSuddenDeath or ModPerfect);
 
         private readonly Storage gameStorage;
         private readonly Storage storage;
@@ -350,7 +356,7 @@ namespace osu.Game.Screens.Select
                 this.ruleset = ruleset;
 
                 // ordered like BeatmapDifficultyCache orders them, so values are the same as it would give.
-                this.mods = (mods ?? Array.Empty<Mod>()).Where(static m => m is not INoPerformanceMod).OrderBy(m => m.Acronym).Select(m => m.DeepClone()).ToArray();
+                this.mods = (mods ?? Array.Empty<Mod>()).Where(changesPerfectPlay).OrderBy(m => m.Acronym).Select(m => m.DeepClone()).ToArray();
                 modsKey = GetModsKey(this.mods);
             }
 
