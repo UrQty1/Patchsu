@@ -152,6 +152,31 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(stars(true), Is.LessThan(stars(false)));
         }
 
+        [Test]
+        public void TestSpacingOnlyInSections([Values("SA")] string acronym)
+        {
+            var mod = ritsuMod(acronym);
+            if (acronym == "SA")
+                setting<BindableNumber<float>>(mod, "ObjectSpacing").Value = 2;
+
+            // two sections, so the second must not undo the first.
+            var sections = new[] { Section(1000, 1750, mod), Section(2500, 3250, mod) };
+            static bool inEither(double t) => t is >= 1000 and <= 1750 or >= 2500 and <= 3250;
+
+            var plain = Build(Stream(250), Array.Empty<GimmickSection>());
+            var spaced = Build(Stream(250), sections);
+            Assert.That(spaced.Length, Is.EqualTo(plain.Length));
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                if (!inEither(plain[i].StartTime))
+                    Assert.That(spaced[i].Position, Is.EqualTo(plain[i].Position), $"outside object at {plain[i].StartTime}");
+            }
+
+            Assert.That(Enumerable.Range(0, plain.Length).Any(i => plain[i].StartTime is > 1000 and <= 1750 && spaced[i].Position != plain[i].Position), "first section");
+            Assert.That(Enumerable.Range(0, plain.Length).Any(i => plain[i].StartTime is > 2500 and <= 3250 && spaced[i].Position != plain[i].Position), "second section");
+        }
+
         private static bool isDecoy(OsuHitObject h) => h.GetType().Name == "DecoyCircle";
 
         private static Mod ritsuMod(string acronym)
