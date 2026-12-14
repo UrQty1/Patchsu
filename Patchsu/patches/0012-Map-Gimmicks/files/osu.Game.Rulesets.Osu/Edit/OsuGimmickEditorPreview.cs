@@ -43,6 +43,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         private readonly OsuModHidden approachOnlyHidden;
         private readonly OsuModTraceable traceable;
         private readonly PreviewOsuModFlashlight flashlight;
+        private readonly PreviewOsuModBlinds blinds = new PreviewOsuModBlinds();
 
         private Func<double, bool> fullHiddenActiveAt = always_false;
         private Func<double, bool> approachOnlyHiddenActiveAt = always_false;
@@ -94,6 +95,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             mods.Add(approachOnlyHidden);
             mods.Add(traceable);
             mods.Add(flashlight);
+            mods.Add(blinds);
             PreviewMods = mods;
 
             foreach (var hitObject in editorBeatmap.HitObjects)
@@ -278,6 +280,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             processor.PostProcess();
 
             flashlight.UpdateGimmickSchedule(fl?.ActivePeriods, fl?.SizeChanges);
+            blinds.Periods = appliedMods.OfType<GimmickBlinds>().FirstOrDefault()?.Periods;
         }
 
         private static void refreshDrawable(DrawableHitObject dho)
@@ -396,6 +399,34 @@ namespace osu.Game.Rulesets.Osu.Edit
             editorBeatmap.HitObjectUpdated -= onHitObjectUpdated;
             editorBeatmap.HitObjectAdded -= onHitObjectAdded;
             editorBeatmap.HitObjectRemoved -= onHitObjectRemoved;
+        }
+
+        /// <summary>
+        /// Blinds in its sections, at the preview flashlight's 30% and without health (as at full health).
+        /// Added once the preview has objects, which Blinds needs.
+        /// </summary>
+        private class PreviewOsuModBlinds : OsuModBlinds, IApplicableToDrawableRuleset<OsuHitObject>, IUpdatableByPlayfield
+        {
+            public GimmickPeriods? Periods;
+
+            private DrawableRuleset<OsuHitObject>? drawableRuleset;
+            private DrawableOsuBlinds? drawableBlinds;
+
+            void IApplicableToDrawableRuleset<OsuHitObject>.ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
+                => this.drawableRuleset = drawableRuleset;
+
+            public void Update(Playfield playfield)
+            {
+                if (drawableBlinds == null)
+                {
+                    if (Periods == null || drawableRuleset == null || drawableRuleset.Beatmap.HitObjects.Count == 0)
+                        return;
+
+                    drawableRuleset.Overlays.Add(drawableBlinds = new DrawableOsuBlinds(drawableRuleset.Playfield, drawableRuleset.Beatmap));
+                }
+
+                drawableBlinds.Alpha = Periods == null ? 0 : 0.3f * Periods.WeightAt(playfield.Clock.CurrentTime);
+            }
         }
 
         private partial class PreviewOsuModFlashlight : ModFlashlight<OsuHitObject>, IApplicableToDrawableHitObject

@@ -596,7 +596,7 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   in `GimmicksScreen` only; Compose stays unmodded): clones `EditorBeatmap.PlayableBeatmap` hit objects 1-to-1 into a preview `OsuBeatmap`
   so saving, undo/redo and switching tabs never mutate `EditorBeatmap`. Reuses `OsuGimmickMods.Apply` and `OsuModSectionDifficulty` to
   preview section mods (HD, No approach, TC, HR vertical flip + CS/AR scaling, FL at `OverlayAlpha = 0.3f` following the invisible autoplay
-  cursor with `FLSize` / `FLFadeIn` / gradual ramps), section difficulty (`CS`, `AR`, `SliderTickRate`, gradual ramps) and per-object
+  cursor with `FLSize` / `FLFadeIn` / gradual ramps; forced Blinds at 30% too, `PreviewOsuModBlinds` adding its overlay once the preview has objects), section difficulty (`CS`, `AR`, `SliderTickRate`, gradual ramps) and per-object
   `CS` / `AR` / `NoApproach` / `Decoy` / `RequiredKey` (all per-note visuals are gated by `HitObjectComposer.ShowsHitObjectGimmicks`, true only
   for `OsuGimmickHitObjectComposer`, so the Compose tab shows notes like vanilla) live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
   ruleset. `EditorBlueprintContainer` / `ComposeBlueprintContainer` map between playfield preview objects and real `EditorBeatmap` objects,
@@ -611,7 +611,7 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `tests/TestSceneGimmickPointPiece.cs` (Compose keeps hitsound markers, Gimmicks tab shows green dots only on modified notes, clicking opens
   the gimmick settings popover for single/selected notes, decoy red-to-combo-colour approach animation), and
   `tests/TestSceneGimmickEditorPreview.cs` (live section CS/AR/tick rate, per-object CS/AR, gradual CS, HR flip + blueprint selection without
-  mutating `EditorBeatmap`, HD/NoApproach/TC visibility & hit-marker suppression, 30%-dimmed FL schedule, object add/remove, `RequiredKey`
+  mutating `EditorBeatmap`, HD/NoApproach/TC visibility & hit-marker suppression, 30%-dimmed FL schedule and Blinds, object add/remove, `RequiredKey`
   split preview and mutual exclusion with `Decoy`),
   `tests/TestSceneRequiredKeySkins.cs` (split circle + approach circle in every `OsuSkinnableTestScene` skin, plain circles unsplit),
   `tests/TestSceneRequiredKeyGimmick.cs` (circle & slider head hit/miss by key, Classic slider head `LargeTickMiss`, early wrong-key press

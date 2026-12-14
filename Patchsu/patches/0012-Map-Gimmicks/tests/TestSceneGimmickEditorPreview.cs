@@ -2,16 +2,19 @@
 
 using System;
 using System.Linq;
+using Newtonsoft.Json;
 using NUnit.Framework;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
+using osu.Game.Online.API;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles;
+using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
 using osu.Game.Screens.Edit;
@@ -371,6 +374,40 @@ namespace osu.Game.Tests.Visual.Editing
                 var fl = this.ChildrenOfType<ModFlashlight<OsuHitObject>.Flashlight>().SingleOrDefault();
                 return fl != null && fl.Alpha == 0;
             });
+        }
+
+        [Test]
+        public void TestBlindsPreviewIs30PercentDimmed()
+        {
+            enterGimmicksMode();
+
+            AddStep("enable Blinds section and seek inside it", () =>
+            {
+                ((IBeatmap)EditorBeatmap).Gimmicks = gimmicks(new GimmickSection
+                {
+                    Id = 1,
+                    StartTime = 500,
+                    EndTime = 2500,
+                    Mods = JsonConvert.SerializeObject(new[] { new APIMod(new OsuModBlinds()) }),
+                });
+                EditorBeatmap.NotifyGimmicksChanged();
+                EditorClock.Seek(1500);
+            });
+
+            AddUntilStep("blinds show at 30% inside section", () => blinds()?.Alpha is float alpha && MathF.Abs(alpha - 0.3f) < 0.001f);
+
+            AddStep("seek outside Blinds section", () => EditorClock.Seek(3000));
+            AddUntilStep("blinds hidden outside section", () => blinds()?.Alpha == 0);
+
+            AddStep("remove Blinds section and seek back", () =>
+            {
+                ((IBeatmap)EditorBeatmap).Gimmicks = null;
+                EditorBeatmap.NotifyGimmicksChanged();
+                EditorClock.Seek(1500);
+            });
+            AddUntilStep("blinds stay hidden after removal", () => blinds()?.Alpha == 0);
+
+            OsuModBlinds.DrawableOsuBlinds? blinds() => this.ChildrenOfType<OsuModBlinds.DrawableOsuBlinds>().SingleOrDefault();
         }
 
         [Test]
