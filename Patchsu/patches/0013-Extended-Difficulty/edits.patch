@@ -902,6 +902,20 @@ index eebb4e5a8f..904e6bb43a 100644
              Events,
              TimingPoints,
              Colours,
+diff --git a/osu.Game/Graphics/UserInterfaceV2/FormSliderBar.cs b/osu.Game/Graphics/UserInterfaceV2/FormSliderBar.cs
+index a65ae33e29..94d1f83757 100644
+--- a/osu.Game/Graphics/UserInterfaceV2/FormSliderBar.cs
++++ b/osu.Game/Graphics/UserInterfaceV2/FormSliderBar.cs
+@@ -529,6 +529,9 @@ protected override void LoadComplete()
+                 Current.BindDisabledChanged(_ => updateState(), true);
+ 
+                 Current.DefaultChanged += _ => updateDefaultValue();
++                // Patchsu (0013): "Extended limits" changes the range, which moves the default too.
++                CurrentNumber.MinValueChanged += _ => updateDefaultValue();
++                CurrentNumber.MaxValueChanged += _ => updateDefaultValue();
+                 updateDefaultValue();
+ 
+                 FinishTransforms(true);
 diff --git a/osu.Game/Rulesets/Mods/DifficultyBindable.cs b/osu.Game/Rulesets/Mods/DifficultyBindable.cs
 index 099806d320..dd7f6bdbaa 100644
 --- a/osu.Game/Rulesets/Mods/DifficultyBindable.cs

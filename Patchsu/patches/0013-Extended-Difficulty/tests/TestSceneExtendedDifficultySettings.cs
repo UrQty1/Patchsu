@@ -4,12 +4,15 @@
 #nullable disable
 
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Testing;
+using osu.Framework.Utils;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics.UserInterface;
@@ -142,6 +145,20 @@ namespace osu.Game.Tests.Visual.UserInterface
                 && editorBeatmap.Difficulty.DrainRate == 10f
                 && editorBeatmap.Difficulty.ApproachRate == 10f
                 && editorBeatmap.Difficulty.OverallDifficulty == 10f);
+            AddAssert("default ticks follow the 0-10 range", () => defaultTicksMatchRange(section));
+
+            AddStep("check extended limits", () => section.ChildrenOfType<FormCheckBox>().Single().Current.Value = true);
+            AddAssert("default ticks follow the extended range", () => defaultTicksMatchRange(section));
         }
+
+        // FormSliderBar's default tick has to move when "Extended limits" changes the range.
+        private static bool defaultTicksMatchRange(Drawable root) => root.ChildrenOfType<FormSliderBar<float>>().All(slider =>
+        {
+            var number = (BindableNumber<float>)slider.Current;
+            var inner = slider.ChildrenOfType<FormSliderBar<float>.InnerSlider>().Single();
+            var defaultLine = (Drawable)typeof(FormSliderBar<float>.InnerSlider).GetField("defaultLine", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(inner)!;
+
+            return Precision.AlmostEquals(defaultLine.X, (number.Default - number.MinValue) / (number.MaxValue - number.MinValue));
+        });
     }
 }
