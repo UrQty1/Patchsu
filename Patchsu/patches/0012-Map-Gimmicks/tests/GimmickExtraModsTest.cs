@@ -243,6 +243,20 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestFreezeFrameOnlyInSection()
+        {
+            var plain = Build(Stream(), Array.Empty<GimmickSection>());
+            var frozen = Build(Stream(), new[] { Section(1000, 3000, new OsuModFreezeFrame()) });
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                // no new combos: every object shows up with the first one.
+                double expected = Inside(plain[i].StartTime) ? plain[i].TimePreempt + plain[i].StartTime : plain[i].TimePreempt;
+                Assert.That(frozen[i].TimePreempt, Is.EqualTo(expected).Within(0.01), $"preempt at {plain[i].StartTime}");
+            }
+        }
+
+        [Test]
         public void TestEasySectionLowersStarRating()
         {
             var working = Stream(125, 8000);
