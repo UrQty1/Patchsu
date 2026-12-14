@@ -177,6 +177,24 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(Enumerable.Range(0, plain.Length).Any(i => plain[i].StartTime is > 2500 and <= 3250 && spaced[i].Position != plain[i].Position), "second section");
         }
 
+        [Test]
+        public void TestRelaxSectionGivesNoDifficulty()
+        {
+            double stars(params GimmickSection[] sections)
+            {
+                var working = Stream(125, 8000);
+                working.Beatmap.Gimmicks = sections.Length > 0 ? Gimmicks(sections) : null;
+                return new OsuRuleset().CreateDifficultyCalculator(working).Calculate().StarRating;
+            }
+
+            double plain = stars();
+            double relaxHalf = stars(Section(0, 4000, new OsuModRelax()));
+
+            Assert.That(relaxHalf, Is.LessThan(plain));
+            Assert.That(stars(Section(0, 8000, new OsuModRelax())), Is.Zero.Within(0.01), "a section over the whole map leaves nothing");
+            Assert.That(relaxHalf, Is.EqualTo(stars(Section(4000, 8000, new OsuModRelax()))).Within(0.05), "half the stream is about the same either way");
+        }
+
         private static bool isDecoy(OsuHitObject h) => h.GetType().Name == "DecoyCircle";
 
         private static Mod ritsuMod(string acronym)

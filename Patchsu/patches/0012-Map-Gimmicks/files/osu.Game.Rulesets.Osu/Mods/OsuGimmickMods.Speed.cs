@@ -127,7 +127,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             }
         }
 
-        public static List<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Func<double, double> rateAt)
+        /// <summary>
+        /// The difficulty objects with each object's section speed. Objects <paramref name="skipAt"/> holds for (forced Relax / Autopilot) are left out, like decoys.
+        /// </summary>
+        public static List<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Func<double, double> rateAt, Func<double, bool>? skipAt = null)
         {
             var hitObjects = beatmap.HitObjects;
             var objects = new List<DifficultyHitObject>(hitObjects.Count);
@@ -137,7 +140,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             for (int i = 0; i < hitObjects.Count; i++)
             {
                 var current = hitObjects[i];
-                if (current is OsuHitObject { IsDecoy: true })
+                if (current is OsuHitObject { IsDecoy: true } || skipAt?.Invoke(current.StartTime) == true)
                     continue;
 
                 if (previous != null)

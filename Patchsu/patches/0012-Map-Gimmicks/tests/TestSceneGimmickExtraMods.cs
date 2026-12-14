@@ -5,14 +5,19 @@ using System.Linq;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.Online.API.Requests.Responses;
+using osu.Game.Replays;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Replays;
 using osu.Game.Rulesets.Osu.Tests.Mods;
+using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.Replays;
 using osu.Game.Rulesets.Scoring;
+using osu.Game.Scoring;
+using osu.Game.Tests.Visual;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Tests
@@ -21,7 +26,15 @@ namespace osu.Game.Rulesets.Osu.Tests
     {
         protected override bool AllowFail => allowFail;
 
-        private bool allowFail = true;
+        private bool allowFail;
+        private bool legacyReplay;
+
+        [SetUp]
+        public void ResetFlags()
+        {
+            allowFail = true;
+            legacyReplay = false;
+        }
 
         /// <summary>
         /// Circles every 500 ms from 1000 to 6000, with a section from <paramref name="start"/> to <paramref name="end"/> forcing <paramref name="forced"/>.
@@ -67,6 +80,81 @@ namespace osu.Game.Rulesets.Osu.Tests
                                       && Player.ScoreProcessor.Statistics.GetValueOrDefault(HitResult.Great) == 1
                                       && Player.ScoreProcessor.Statistics.GetValueOrDefault(HitResult.Miss) == 1,
             });
+        }
+
+        [Test]
+        public void TestRelaxGivesClicksBackAfterSection()
+        {
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = false,
+                CreateBeatmap = () => circles(500, 3500, new OsuModRelax()),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("clicks blocked in section", () => Player.GameplayClockContainer.CurrentTime is > 1000 and < 3000 && input()?.AllowGameplayInputs == false);
+            AddUntilStep("clicks allowed after", () => Player.GameplayClockContainer.CurrentTime > 4000 && input()?.AllowGameplayInputs == true);
+        }
+
+        [Test]
+        public void TestRelaxHitsOnlyInSection()
+        {
+            legacyReplay = true;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = false,
+                CreateBeatmap = () => new Beatmap
+                {
+                    BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+                    Gimmicks = GimmickExtraModsTest.Gimmicks(GimmickExtraModsTest.Section(500, 1500, new OsuModRelax())),
+                    HitObjects =
+                    {
+                        new HitCircle { StartTime = 1000, Position = new Vector2(100, 100) },
+                        new HitCircle { StartTime = 2000, Position = new Vector2(300, 100) },
+                    },
+                },
+                // an osu!stable replay without presses: Relax clicks the first circle only.
+                ReplayFrames = new List<ReplayFrame>
+                {
+                    new OsuReplayFrame(0, new Vector2(100, 100)),
+                    new OsuReplayFrame(1200, new Vector2(100, 100)),
+                    new OsuReplayFrame(1500, new Vector2(300, 100)),
+                    new OsuReplayFrame(2500, new Vector2(300, 100)),
+                },
+                PassCondition = () => Player.ScoreProcessor.HasCompleted.Value
+                                      && Player.ScoreProcessor.Statistics.GetValueOrDefault(HitResult.Great) == 1
+                                      && Player.ScoreProcessor.Statistics.GetValueOrDefault(HitResult.Miss) == 1,
+            });
+        }
+
+        private OsuInputManager? input() => (Player.DrawableRuleset as DrawableOsuRuleset)?.KeyBindingInputManager;
+
+        protected override TestPlayer CreateModPlayer(Ruleset ruleset)
+            => legacyReplay ? new LegacyReplayPlayer(CurrentTestData, AllowFail) : base.CreateModPlayer(ruleset);
+
+        private partial class LegacyReplayPlayer : ModTestPlayer
+        {
+            private readonly ModTestData data;
+
+            public LegacyReplayPlayer(ModTestData data, bool allowFail)
+                : base(data, allowFail)
+            {
+                this.data = data;
+            }
+
+            protected override void PrepareReplay()
+            {
+                DrawableRuleset?.SetReplayScore(new Score
+                {
+                    Replay = new Replay { Frames = data.ReplayFrames! },
+                    ScoreInfo = new ScoreInfo { User = new APIUser { Username = @"Test" }, IsLegacyScore = true },
+                });
+
+                DrawableRuleset?.SetRecordTarget(Score);
+            }
         }
 
         [Test]

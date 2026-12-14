@@ -55,8 +55,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
-            if (OsuGimmickMods.RateAt(beatmap, mods) is { } rateAt)
-                return OsuGimmickMods.CreateDifficultyHitObjects(beatmap, rateAt);
+            var rateAt = OsuGimmickMods.RateAt(beatmap, mods);
+            var noDifficultyAt = OsuGimmickMods.NoDifficultyAt(beatmap, mods);
+
+            if (rateAt != null || noDifficultyAt != null)
+            {
+                double clockRate = ModUtils.CalculateRateWithMods(mods);
+                return OsuGimmickMods.CreateDifficultyHitObjects(beatmap, rateAt ?? (_ => clockRate), noDifficultyAt);
+            }
 
             return base.CreateDifficultyHitObjects(beatmap, mods);
         }

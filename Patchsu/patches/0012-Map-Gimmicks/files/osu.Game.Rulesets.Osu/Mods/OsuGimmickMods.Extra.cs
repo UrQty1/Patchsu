@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json;
+using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
@@ -134,6 +135,25 @@ namespace osu.Game.Rulesets.Osu.Mods
             return replaced;
         }
 
+        /// <summary>
+        /// Where forced Relax / Autopilot play the objects, so they give no difficulty (and PP), or null.
+        /// </summary>
+        public static Func<double, bool>? NoDifficultyAt(IBeatmap beatmap, Mod[] mods)
+        {
+            if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks || !gimmicks.Sections.Any(s => s.Mods.Length > 0))
+                return null;
+
+            var forced = extraMods(gimmicks, mods).Where(e => e.Selected == null && e.Mod.Acronym is "RX" or "AP").SelectMany(e => e.Periods).ToArray();
+            if (forced.Length == 0)
+                return null;
+
+            // merged, the tracker needs periods that don't overlap.
+            var periods = gimmicks.GetPeriods(t => forced.Any(p => t >= p.Start && t <= p.End));
+
+            var tracker = new PeriodTracker(periods);
+            return t => tracker.IsInAny(t);
+        }
+
         private static bool canGate(string acronym) => gateOf(acronym) != null;
 
         /// <summary>
@@ -163,6 +183,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             // drawable / per-frame mods, through subclasses deciding per object or frame.
             "SO" => (_, activeAt, _) => new GimmickSpunOut { ActiveAt = activeAt },
+            "RX" => (_, activeAt, _) => new GimmickRelax { ActiveAt = activeAt },
 
             _ => null,
         };
