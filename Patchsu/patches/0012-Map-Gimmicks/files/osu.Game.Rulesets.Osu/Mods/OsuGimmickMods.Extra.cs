@@ -217,6 +217,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "BR" => (mod, _, periods) => withSettings(new GimmickBarrelRoll { Periods = new GimmickPeriods(periods) }, mod),
             "NS" => (mod, activeAt, _) => withSettings(new GimmickNoScope { ActiveAt = activeAt }, mod),
             "BM" => (mod, activeAt, _) => withSettings(new GimmickBloom { ActiveAt = activeAt }, mod),
+            "MG" => (mod, activeAt, _) => withSettings(new GimmickMagnetised { ActiveAt = activeAt }, mod),
 
             _ => null,
         };

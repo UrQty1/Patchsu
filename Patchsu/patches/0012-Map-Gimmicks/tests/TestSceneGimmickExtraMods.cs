@@ -236,6 +236,42 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestMovingModOnlyInSection([Values("MG")] string acronym)
+        {
+            bool movedInside = false, movedOutside = false;
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = false,
+                // the cursor away from the circles, which Magnetised and Repel move them by.
+                ReplayFrames = new List<ReplayFrame> { new OsuReplayFrame(0, new Vector2(50, 50)) },
+                CreateBeatmap = () => circles(0, 3000, new OsuRuleset().CreateModFromAcronym(acronym)!),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("watch circles", () =>
+            {
+                foreach (var d in Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>())
+                {
+                    bool moved = Vector2.Distance(d.Position, d.HitObject.StackedPosition) > 1 || Vector2.Distance(d.Scale, Vector2.One) > 0.01f;
+
+                    if (d.HitObject.StartTime <= 3000)
+                        movedInside |= moved;
+                    else
+                        movedOutside |= moved;
+                }
+
+                return Player.ScoreProcessor.HasCompleted.Value;
+            });
+
+            AddAssert("moved inside", () => movedInside);
+            AddAssert("not moved outside", () => !movedOutside);
+            AddAssert("follow points back", () => ((OsuPlayfield)Player.DrawableRuleset.Playfield).FollowPoints.Alpha == 1);
+        }
+
+        [Test]
         public void TestNoFailOnlyInSection()
         {
             double failTime = -1;
