@@ -506,7 +506,15 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `GimmickNightcoreBeatContainer` for forced NC (or mutes a selected NC's drum beat when inverted/overridden without editing `ModNightcore.cs`),
   and feeds per-object `clockRate` + monotonic cumulative `DifficultyHitObject.StartTime` into `OsuDifficultyCalculator`.
 - **Flashlight** fades in/out with absolute-time transforms (200 ms) on the flashlight drawable, no per-frame work, seek safe.
-- **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`), forced Mafham zeros per-object reading difficulty (`OsuGimmickMods.MafhamAt`); forced FL gives no FL difficulty (stays the selected mods').
+- **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`), forced Mafham zeros per-object reading difficulty (`OsuGimmickMods.MafhamAt`);
+  forced FL sections add a `GimmickFlashlight` skill counting only objects inside them (`OsuGimmickMods.FlashlightAt`, replaces any `Flashlight`).
+  `BeatmapDifficultyCache.computeDifficulty` builds its cached playable beatmap with `Ruleset.ApplyGimmickMods` (on cloned mods, as `Apply`
+  sets up selected mods) because the calculator reuses that beatmap; before, song select lost section CS/AR/OD/HR (7.93* vs 10.96*).
+- **PP**: `OsuRuleset.CreatePerformanceCalculator` is `OsuGimmickPerformanceCalculator`. `OsuGimmickDifficultyCalculator.CreateDifficultyAttributes`
+  tags attributes of gimmick maps (`ConditionalWeakTable`, `TryGetTiming`) with a `GimmickTiming` (OD, AR, clock rate) giving the objects' average
+  real-time great window and approach time after each section's speed/difficulty (prefix sums, so timed attributes stay O(1) per object).
+  The PP calculator then judges a reused substitute `ScoreInfo` whose speed/difficulty mods are replaced by a private `GimmickClockRate` mod
+  plus that OD/AR, adding `OsuModFlashlight` when `FlashlightDifficulty` exists. Untagged attributes (maps without gimmicks) take the normal path.
 - **HP / fail rules**: `OsuRuleset.CreateHealthProcessor` is always `OsuGimmickHealthProcessor` (does nothing extra without HP rules).
   Delta semantics: positive HP values drain unless Reverse HP; HP start / cap folded into the increase so rewinding restores health; skipped
   while simulating; No drain through `DrainingHealthProcessor.GetNoDrainPeriods`. Fail rules use `FailConditions` (No miss, count limits,
@@ -514,24 +522,27 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
 - **Gameplay HUD** (`GimmickGameplayTimeline`, `GameplayGimmickDisplay`, `GimmickModDisplayController`, `HUDOverlay`, `ModDisplay`):
   `Ruleset.CreateGimmickTimeline` (osu!: `OsuGimmickMods.CreateTimeline`) precomputes merged effective mod intervals, mod-change timestamps,
   and a zero-allocation section-difficulty evaluator (covering static & gradual CS/AR/OD/HP/TickRate and HR/OE, ignoring per-object overrides).
-  `GameplayGimmickDisplay` is a skinnable `ISerialisableDrawable` in `GlobalSkinnableContainers.MainHUDComponents` (placed by default in
+  `GameplayGimmickDisplay` is a skinnable `ISerialisableDrawable` in `GlobalSkinnableContainers.MainHUDComponents`, listed in its own
+  `[SkinComponentGroup("Map Gimmicks")]` skin editor section (placed by default in
   top-left of Argon, Triangles, and Legacy skins via its `GameplayGimmickDisplay(Vector2 defaultPosition)` ctor, draggable/configurable in the Skin Editor with sample preview when editing; hidden and
   excluded from `TopLeftElements` layout on non-gimmick beatmaps). On gimmick beatmaps it stays persistent: dimmed to 30% opacity when idle
   (showing the next gimmick title + `Next in: M:SS`, or `Gimmick` + `None` when none remain), and at 100% opacity when active with rows for
   section name (fallback `Gimmick`), `Mods:` (forced mod acronyms and `-Acronym` for removed selected mods, hidden when none), `Difficulty:`,
-  `HP Rules:`, `Fail Rules:`, and `Ends in: M:SS` (fixed-width digits + 140px min panel width so timer ticks never resize the box) plus a bottom
+  `HP Rules:`, `Fail on:` (short `GimmickSectionState.FormatFailRules` items: `miss`, `SB`, `sec acc <X%`, `acc <X%`, `>N 100s`, `>N misses`), and `Ends in: M:SS` (fixed-width digits + 140px min panel width so timer ticks never resize the box) plus a bottom
   section progress bar. An ended section stays shown at full opacity for 1 real second (`GimmickSectionState.HOLD_DURATION`) before
   dimming, so small gaps between sections bound to notes don't flicker. `GimmickSectionState` holds the section lookup and value formatters,
   shared with `BeatmapAttributeText.Gimmicks.cs` (hooked by one guarded `case … when isGimmickAttribute(…)` per switch, placed away from the
   0003/0004/0011 cases so the strict full-stack apply keeps working), which adds Attribute values `GimmickSectionMods`/`Difficulty`/`HPRules`/`FailRules`/`Timer`/
-  `Progress` (fixed 1006–1011, declared after `Creator`; `Length = 9` keeps upstream numbers): same texts without the panel prefixes, timer
+  `Progress`/`Name` (fixed 1006–1012, declared after `Creator`; `Length = 9` keeps upstream numbers; `GimmickSectionName` is the active section's name,
+  or the next one's while idle): same texts without the panel prefixes, timer
   label `Gimmick ends in` / `Next gimmick in`, empty without gimmicks; polls via `OnUpdate +=` (no `Update` override, 0004/0011 own those
   names) and calls `updateText()` only when a shown value changes.
   `GimmickModDisplayController` independently drives `HUDOverlay.ModDisplay` around mod changes (forced or inverted, including
   HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and DT/NC/HT/DC/WU/WD): fades in 2.5 real seconds before each change, waits 500ms, then incrementally slides
   incoming mod icons in via `ModDisplay.TransitionMods` (with smooth `LayoutDuration`/`AutoSizeDuration` reflow and no `Clear()` wipe) and
   blinks incoming/outgoing icons until activation, slides deactivated icons out at the change timestamp, holds for 2.5 real seconds, then fades
-  out (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`). It reads
+  out (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`). Expanded while shown in play and contracted
+  only once faded out (`FadeOut(…).OnComplete`), always expanded while watching, so icons never visibly squeeze together after a change. It reads
   `GimmickGameplayTimeline.DisplayModIntervals` / `DisplayModChangeTimes` (not the raw intervals): mod on-periods shorter than
   `MIN_DISPLAY_DURATION` (1s) are extended up to 1s and gaps under 1s between periods of the same mod are bridged (unless another variant of
   that acronym is in between), then remaining intervals under 1s merge into the next one, so tiny sections don't make icons jitter.
@@ -539,6 +550,8 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   (+ "at current time"), force toggles, "Remove them if selected", HP rules / accuracy / count limit groups. Every edit is one undo step
   (`BeginChange`/`EndChange` + `EditorBeatmap.NotifyGimmicksChanged()`); undo/redo re-reads the section text in
   `LegacyEditorBeatmapPatcher` only when it changed. `EditorBeatmap.SelectedGimmickSection` is shared by the toolbox and the timelines.
+  `GimmickSectionListToolboxGroup` summarises each section with every forced mod (HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and the speed mod) and
+  difficulty values.
 - **Timelines**: `TimelineGimmickSectionDisplay` / `TimelineGimmickSection` in the gimmicks tab timeline (like `TimelineBreakDisplay`: only
   visible sections, low-alpha coloured box, drag handles for start/end snapped, click selects and still lets hit object clicks through, no
   context menu so right-clicking objects inside a section keeps working), `GimmickSectionPart` in the summary timeline (thin bar above kiai).
@@ -569,9 +582,13 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   for `OsuGimmickHitObjectComposer`, so the Compose tab shows notes like vanilla) live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
   ruleset. `EditorBlueprintContainer` / `ComposeBlueprintContainer` map between playfield preview objects and real `EditorBeatmap` objects,
   selection blueprints track the preview object's position/scale while keeping playfield dragging/slider editing disabled on the Gimmicks
-  tab, and editor hit-marker alpha overrides are skipped on objects under HD/TC.
+  tab, and editor hit-marker alpha overrides are skipped on objects under HD/TC. Both osu! gimmick blueprints use
+  `GimmickHitCircleOverlapMarker` (upstream `HitCircleOverlapMarker` logic plus a ring split into K1/K2 halves via
+  `RequiredKeyVisuals.GetHalfColours`), so the post-hit ring of required-key notes keeps the split instead of the combo colour.
 - Tests: `tests/MapGimmicksTest.cs` (format round trip, lookup/periods, forced/removed mods, HR flip + CS/AR, HD fade, star rating, No miss,
-  count limit + rewind, accuracy, HP values, undo patcher, per-object gimmicks including negative `HPLoss` healing + `HPCap`),
+  count limit + rewind, accuracy, HP values, undo patcher, per-object gimmicks including negative `HPLoss` healing + `HPCap`, forced FL/DT
+  PP equal to selecting FL/DT, no timing for maps without gimmicks), `tests/TestSceneGimmickDifficultyCache.cs` (headless: song select
+  star rating through `BeatmapDifficultyCache` equals the calculator's on a CS 9 section map),
   `tests/TestSceneGimmickPointPiece.cs` (Compose keeps hitsound markers, Gimmicks tab shows green dots only on modified notes, clicking opens
   the gimmick settings popover for single/selected notes, decoy red-to-combo-colour approach animation), and
   `tests/TestSceneGimmickEditorPreview.cs` (live section CS/AR/tick rate, per-object CS/AR, gradual CS, HR flip + blueprint selection without
