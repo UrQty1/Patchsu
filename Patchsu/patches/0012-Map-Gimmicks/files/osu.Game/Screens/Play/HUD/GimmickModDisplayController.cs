@@ -158,6 +158,8 @@ namespace osu.Game.Screens.Play.HUD
                     modDisplay.FadeIn(immediate ? 0 : mod_fade_duration, HUDOverlay.FADE_EASING);
                 }
 
+                // Always visible while watching, so it stays expanded instead of squeezing together after every change.
+                modDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
                 hasInitialModSync = true;
                 return;
             }
@@ -171,9 +173,16 @@ namespace osu.Game.Screens.Play.HUD
                 modDisplay.ClearTransforms();
 
                 if (shouldShow)
+                {
+                    modDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
                     modDisplay.FadeIn(immediate ? 0 : mod_fade_duration, HUDOverlay.FADE_EASING);
+                }
                 else
-                    modDisplay.FadeOut(immediate ? 0 : mod_fade_duration, HUDOverlay.FADE_EASING);
+                {
+                    // Contract only once it's hidden, so the icons never visibly squeeze together.
+                    modDisplay.FadeOut(immediate ? 0 : mod_fade_duration, HUDOverlay.FADE_EASING)
+                              .OnComplete(_ => modDisplay.ExpansionMode = ExpansionMode.ExpandOnHover);
+                }
             }
 
             hasInitialModSync = true;
