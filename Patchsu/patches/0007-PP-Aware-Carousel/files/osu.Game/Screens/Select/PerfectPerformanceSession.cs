@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Logging;
@@ -37,6 +38,11 @@ namespace osu.Game.Screens.Select
     /// </summary>
     internal sealed class PerfectPerformanceSession : IDisposable
     {
+        /// <summary>
+        /// While calculating, progress is reported at most this often.
+        /// </summary>
+        private const int report_interval = 250;
+
         private readonly object sync = new object();
         private readonly Dictionary<Guid, PerfectPerformanceResult> results = new Dictionary<Guid, PerfectPerformanceResult>();
 
@@ -158,7 +164,7 @@ namespace osu.Game.Screens.Select
 
         private void run()
         {
-            int sinceLastReport = 0;
+            var sinceLastReport = Stopwatch.StartNew();
 
             try
             {
@@ -208,9 +214,9 @@ namespace osu.Game.Screens.Select
                             failures++;
                     }
 
-                    if (++sinceLastReport >= 5)
+                    if (sinceLastReport.ElapsedMilliseconds >= report_interval)
                     {
-                        sinceLastReport = 0;
+                        sinceLastReport.Restart();
                         changed(this);
                     }
                 }

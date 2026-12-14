@@ -30,7 +30,7 @@ namespace osu.Game.Screens.Select
         /// <summary>
         /// While calculating, song select is sorted / grouped / filtered again with the new values at most this often.
         /// </summary>
-        private const double performance_refresh_interval = 3000;
+        private const double performance_refresh_interval = 10000;
         private ScheduledDelegate? performanceRefresh;
         private bool performanceSuspended;
 
