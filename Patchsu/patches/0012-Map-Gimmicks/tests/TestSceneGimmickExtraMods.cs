@@ -41,7 +41,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
-        public void TestVisibilityModOnlyInSection([Values("TR", "WG", "SI", "GR")] string acronym)
+        public void TestVisibilityModOnlyInSection([Values("TR", "WG", "SI", "GR", "DF")] string acronym)
         {
             bool changedInside = false, changedOutside = false;
             allowFail = false;

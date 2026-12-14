@@ -155,7 +155,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             // beatmap changing mods.
             "MR" or "DY" or "RS" or "SL" or "SA" or "SP" => (mod, activeAt, _) => new GimmickSectionMod(mod, activeAt),
             // visibility mods, per object.
-            "TR" or "WG" or "SI" or "GR" => (mod, activeAt, _) =>
+            "TR" or "WG" or "SI" or "GR" or "DF" => (mod, activeAt, _) =>
             {
                 ((ModWithVisibilityAdjustment)mod).ActiveAt = activeAt;
                 return mod;
