@@ -16,6 +16,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Online.API;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Scoring;
 
 namespace osu.Game.Screens.Select
 {
@@ -309,7 +310,7 @@ namespace osu.Game.Screens.Select
 
         private static bool isValid(double value) => double.IsFinite(value) && value >= 0;
 
-        public Lookup CreateLookup(BeatmapDifficultyCache difficultyCache, RulesetInfo? ruleset, IReadOnlyList<Mod>? mods) => new Lookup(this, difficultyCache, ruleset, mods);
+        public Lookup CreateLookup(BeatmapManager beatmapManager, RulesetInfo? ruleset, IReadOnlyList<Mod>? mods) => new Lookup(this, beatmapManager, ruleset, mods);
 
         /// <summary>
         /// Looks up (or calculates) values for one ruleset and set of mods.
@@ -317,7 +318,7 @@ namespace osu.Game.Screens.Select
         internal sealed class Lookup
         {
             private readonly PerfectPerformanceCache cache;
-            private readonly BeatmapDifficultyCache difficultyCache;
+            private readonly BeatmapManager beatmapManager;
             private readonly RulesetInfo? ruleset;
             private readonly Mod[] mods;
             private readonly string modsKey;
@@ -327,13 +328,19 @@ namespace osu.Game.Screens.Select
             /// </summary>
             private readonly Dictionary<string, Dictionary<string, PerfectPerformanceValue>> setupValues = new Dictionary<string, Dictionary<string, PerfectPerformanceValue>>();
 
-            public Lookup(PerfectPerformanceCache cache, BeatmapDifficultyCache difficultyCache, RulesetInfo? ruleset, IReadOnlyList<Mod>? mods)
+            /// <summary>
+            /// Ruleset instances by short name. Only used by <see cref="Calculate"/>, which runs on one thread at a time.
+            /// </summary>
+            private readonly Dictionary<string, Ruleset> rulesetInstances = new Dictionary<string, Ruleset>();
+
+            public Lookup(PerfectPerformanceCache cache, BeatmapManager beatmapManager, RulesetInfo? ruleset, IReadOnlyList<Mod>? mods)
             {
                 this.cache = cache;
-                this.difficultyCache = difficultyCache;
+                this.beatmapManager = beatmapManager;
                 this.ruleset = ruleset;
 
-                this.mods = (mods ?? Array.Empty<Mod>()).Where(static m => m is not INoPerformanceMod).Select(m => m.DeepClone()).ToArray();
+                // ordered like BeatmapDifficultyCache orders them, so values are the same as it would give.
+                this.mods = (mods ?? Array.Empty<Mod>()).Where(static m => m is not INoPerformanceMod).OrderBy(m => m.Acronym).Select(m => m.DeepClone()).ToArray();
                 modsKey = GetModsKey(this.mods);
             }
 
@@ -374,22 +381,71 @@ namespace osu.Game.Screens.Select
                 if (TryGet(beatmap, out var cached))
                     return cached;
 
-                var difficulty = difficultyCache.GetDifficultyAsync(beatmap, ruleset ?? beatmap.Ruleset, mods, cancellationToken).GetAwaiter().GetResult();
+                var value = calculatePerfectPlay(beatmap, cancellationToken);
 
-                cancellationToken.ThrowIfCancellationRequested();
-
-                double? pp = difficulty?.PerformanceAttributes?.Total;
-
-                if (difficulty == null || pp == null || !isValid(pp.Value) || !isValid(difficulty.Value.Stars))
+                if (value == null)
                     return null;
-
-                var value = round(new PerfectPerformanceValue(pp.Value, difficulty.Value.Stars));
 
                 var values = getValues(beatmap);
                 if (values != null)
-                    cache.set(values, beatmap.Hash, value);
+                    cache.set(values, beatmap.Hash, value.Value);
 
                 return value;
+            }
+
+            /// <summary>
+            /// The same steps as <see cref="BeatmapDifficultyCache"/> uses for a perfect play's PP, run here instead of through it: on this lookup's
+            /// own thread (the cache has one thread, which song select's star ratings use), without keeping every result in its memory.
+            /// </summary>
+            private PerfectPerformanceValue? calculatePerfectPlay(BeatmapInfo beatmap, CancellationToken cancellationToken)
+            {
+                RulesetInfo rulesetInfo = ruleset ?? beatmap.Ruleset;
+
+                if (!rulesetInstances.TryGetValue(rulesetInfo.ShortName, out var rulesetInstance))
+                    rulesetInstances[rulesetInfo.ShortName] = rulesetInstance = rulesetInfo.CreateInstance();
+
+                var performanceCalculator = rulesetInstance.CreatePerformanceCalculator();
+
+                if (performanceCalculator == null)
+                    return null;
+
+                try
+                {
+                    var working = new BeatmapDifficultyCache.PlayableCachedWorkingBeatmap(beatmapManager.GetWorkingBeatmap(beatmap));
+                    var playable = working.GetPlayableBeatmap(rulesetInstance.RulesetInfo, mods, cancellationToken);
+
+                    var difficulty = rulesetInstance.CreateDifficultyCalculator(working).Calculate(mods, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var scoreProcessor = rulesetInstance.CreateScoreProcessor();
+                    scoreProcessor.Mods.Value = mods;
+                    scoreProcessor.ApplyBeatmap(playable);
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var perfectScore = new ScoreInfo(beatmap, rulesetInstance.RulesetInfo)
+                    {
+                        Passed = true,
+                        Accuracy = 1,
+                        Mods = mods,
+                        MaxCombo = scoreProcessor.MaximumCombo,
+                        Combo = scoreProcessor.MaximumCombo,
+                        TotalScore = scoreProcessor.MaximumTotalScore,
+                        Statistics = scoreProcessor.MaximumStatistics,
+                        MaximumStatistics = scoreProcessor.MaximumStatistics
+                    };
+
+                    double pp = performanceCalculator.Calculate(perfectScore, difficulty).Total;
+
+                    if (!isValid(pp) || !isValid(difficulty.StarRating))
+                        return null;
+
+                    return round(new PerfectPerformanceValue(pp, difficulty.StarRating));
+                }
+                catch (Rulesets.UI.BeatmapInvalidForRulesetException)
+                {
+                    // not convertible to the selected ruleset: no value, like BeatmapDifficultyCache.
+                    return null;
+                }
             }
         }
     }

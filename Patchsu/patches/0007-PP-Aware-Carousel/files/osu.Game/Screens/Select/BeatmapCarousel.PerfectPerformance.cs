@@ -14,7 +14,7 @@ namespace osu.Game.Screens.Select
     public partial class BeatmapCarousel
     {
         [Resolved(CanBeNull = true)]
-        private BeatmapDifficultyCache? perfectPerformanceDifficultyCache { get; set; }
+        private BeatmapManager? perfectPerformanceBeatmapManager { get; set; }
 
         [Resolved(CanBeNull = true)]
         private Storage? perfectPerformanceStorage { get; set; }
@@ -64,7 +64,7 @@ namespace osu.Game.Screens.Select
         /// </summary>
         private void updatePerformanceSession(FilterCriteria criteria)
         {
-            bool used = perfectPerformanceDifficultyCache != null && perfectPerformanceStorage != null && UsesPerfectPerformance(criteria);
+            bool used = perfectPerformanceBeatmapManager != null && perfectPerformanceStorage != null && UsesPerfectPerformance(criteria);
             string? setup = used ? $"{criteria.Ruleset?.ShortName}|{PerfectPerformanceCache.GetModsKey(criteria.Mods)}|{criteria.CalculateMapPerformance}" : null;
 
             if (performanceSession != null && setup == performanceSessionSetup)
@@ -78,7 +78,7 @@ namespace osu.Game.Screens.Select
             if (used)
             {
                 var cache = PerfectPerformanceCache.For(perfectPerformanceStorage!);
-                var lookup = cache.CreateLookup(perfectPerformanceDifficultyCache!, criteria.Ruleset, criteria.Mods);
+                var lookup = cache.CreateLookup(perfectPerformanceBeatmapManager!, criteria.Ruleset, criteria.Mods);
                 performanceSession = new PerfectPerformanceSession(lookup, cache.Save, performanceChanged, criteria.CalculateMapPerformance);
                 performanceSessionSetup = setup;
             }

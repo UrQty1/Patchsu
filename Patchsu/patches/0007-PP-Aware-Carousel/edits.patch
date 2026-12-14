@@ -34,7 +34,24 @@ How it works (for later patches):
 - Small hunks in FilterControl.cs, FilterCriteria.cs, BeatmapCarousel.cs, BeatmapCarouselFilter{Matching,Sorting,
   Grouping}.cs, SongSelect.cs and Sort/GroupMode.cs, placed away from 0002/0003's hunks.
   The PP sorts are cases in the sorter's compare(), so 0003's reverse flag applies to them.
+- Values are calculated the same way BeatmapDifficultyCache does (same results), but on the session's own thread instead
+  of through it: its single thread stays free for song select's star ratings and its memory cache doesn't keep every
+  result. The one hunk in BeatmapDifficultyCache.cs makes its PlayableCachedWorkingBeatmap internal for that.
 
+diff --git a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+index d2e1ec8c6c..dc0ebf2ba3 100644
+--- a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
++++ b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+@@ -418,7 +418,8 @@ public BindableStarDifficulty(IBeatmapInfo beatmapInfo, CancellationToken cancel
+         /// A working beatmap that caches its playable representation.
+         /// This is intended as single-use for when it is guaranteed that the playable beatmap can be reused.
+         /// </summary>
+-        private class PlayableCachedWorkingBeatmap : IWorkingBeatmap
++        // Patchsu: internal for 0007 (perfect-play PP), which calculates the same way.
++        internal class PlayableCachedWorkingBeatmap : IWorkingBeatmap
+         {
+             private readonly IWorkingBeatmap working;
+             private IBeatmap? playable;
 diff --git a/osu.Game/Screens/Select/BeatmapCarousel.cs b/osu.Game/Screens/Select/BeatmapCarousel.cs
 index 7fb8883dbc..b4241a7538 100644
 --- a/osu.Game/Screens/Select/BeatmapCarousel.cs
@@ -259,7 +276,7 @@ index 5dd25d4846..ad070fbff8 100644
      }
  }
 diff --git a/osu.Game/Screens/Select/FilterControl.cs b/osu.Game/Screens/Select/FilterControl.cs
-index a8202987de..31a5026c46 100644
+index 4d45dbcf2d..8502f73a05 100644
 --- a/osu.Game/Screens/Select/FilterControl.cs
 +++ b/osu.Game/Screens/Select/FilterControl.cs
 @@ -156,8 +156,10 @@ private void load(IAPIProvider api)
@@ -283,7 +300,7 @@ index a8202987de..31a5026c46 100644
                                  new GridContainer
                                  {
                                      RelativeSizeAxes = Axes.X,
-@@ -274,6 +278,8 @@ void debouncedUpdateCriteria()
+@@ -277,6 +281,8 @@ void debouncedUpdateCriteria()
              localUserFavouriteBeatmapSets.BindCollectionChanged((_, _) => updateCriteria());
              ScopedBeatmapSet.BindValueChanged(_ => updateCriteria(clearScopedSet: false));
  
@@ -292,7 +309,7 @@ index a8202987de..31a5026c46 100644
              updateCriteria();
          }
  
-@@ -281,6 +287,7 @@ protected override void Dispose(bool isDisposing)
+@@ -284,6 +290,7 @@ protected override void Dispose(bool isDisposing)
          {
              base.Dispose(isDisposing);
              collectionsSubscription?.Dispose();
@@ -300,7 +317,7 @@ index a8202987de..31a5026c46 100644
          }
  
          /// <summary>
-@@ -315,6 +322,8 @@ public FilterCriteria CreateCriteria()
+@@ -318,6 +325,8 @@ public FilterCriteria CreateCriteria()
              if (!difficultyRangeSlider.UpperBound.IsDefault)
                  criteria.UserStarDifficulty.Max = difficultyRangeSlider.UpperBound.Value;
  
