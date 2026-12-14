@@ -35,6 +35,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         {
             "MR",
             "TR", "WG", "SI", "GR", "DF",
+            "SO",
             // 0500 (Ritsu mods), when built in.
             "DY", "RS", "SL", "SA", "SP",
         };

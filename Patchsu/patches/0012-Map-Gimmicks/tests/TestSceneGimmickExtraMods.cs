@@ -12,6 +12,7 @@ using osu.Game.Rulesets.Osu.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Replays;
 using osu.Game.Rulesets.Osu.Tests.Mods;
 using osu.Game.Rulesets.Replays;
+using osu.Game.Rulesets.Scoring;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Tests
@@ -38,6 +39,34 @@ namespace osu.Game.Rulesets.Osu.Tests
                 beatmap.HitObjects.Add(new HitCircle { StartTime = t, Position = new Vector2(256, 192) });
 
             return beatmap;
+        }
+
+        [Test]
+        public void TestSpunOutOnlyInSection()
+        {
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = false,
+                CreateBeatmap = () =>
+                {
+                    var beatmap = new Beatmap
+                    {
+                        BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+                        Gimmicks = GimmickExtraModsTest.Gimmicks(GimmickExtraModsTest.Section(500, 3500, new OsuModSpunOut())),
+                        HitObjects =
+                        {
+                            new Spinner { StartTime = 1000, Duration = 2000, Position = new Vector2(256, 192) },
+                            new Spinner { StartTime = 4000, Duration = 2000, Position = new Vector2(256, 192) },
+                        },
+                    };
+                    beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+                    return beatmap;
+                },
+                PassCondition = () => Player.ScoreProcessor.HasCompleted.Value
+                                      && Player.ScoreProcessor.Statistics.GetValueOrDefault(HitResult.Great) == 1
+                                      && Player.ScoreProcessor.Statistics.GetValueOrDefault(HitResult.Miss) == 1,
+            });
         }
 
         [Test]

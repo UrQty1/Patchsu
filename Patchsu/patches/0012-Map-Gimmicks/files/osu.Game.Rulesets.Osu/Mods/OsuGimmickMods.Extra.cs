@@ -161,6 +161,9 @@ namespace osu.Game.Rulesets.Osu.Mods
                 return mod;
             },
 
+            // drawable / per-frame mods, through subclasses deciding per object or frame.
+            "SO" => (_, activeAt, _) => new GimmickSpunOut { ActiveAt = activeAt },
+
             _ => null,
         };
     }
