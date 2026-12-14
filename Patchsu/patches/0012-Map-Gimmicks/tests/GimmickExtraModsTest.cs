@@ -122,6 +122,36 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(Build(working, sections).Select(h => h.X), Is.EqualTo(new[] { 100f, 200f, 100f }), "second build");
         }
 
+        [Test]
+        public void TestStreamlineOnlyInSection()
+        {
+            var streamline = ritsuMod("SL");
+            var plain = Build(Stream(), Array.Empty<GimmickSection>());
+            var streamlined = Build(Stream(), new[] { Section(1000, 3000, streamline) });
+
+            Assert.That(streamlined.Count(h => !Inside(h.StartTime)), Is.EqualTo(plain.Count(h => !Inside(h.StartTime))));
+            Assert.That(streamlined.Count(h => Inside(h.StartTime)), Is.LessThan(plain.Count(h => Inside(h.StartTime))));
+
+            var whole = Build(Stream(), Array.Empty<GimmickSection>(), streamline.DeepClone());
+            Assert.That(whole.Count(h => !Inside(h.StartTime)), Is.LessThan(plain.Count(h => !Inside(h.StartTime))), "a whole-map Streamline thins the outside too");
+        }
+
+        [Test]
+        public void TestStreamlineSectionLowersStarRating()
+        {
+            var streamline = ritsuMod("SL");
+
+            double stars(bool withSection)
+            {
+                var working = Stream(125, 20000);
+                if (withSection)
+                    working.Beatmap.Gimmicks = Gimmicks(Section(0, 10000, streamline));
+                return new OsuRuleset().CreateDifficultyCalculator(working).Calculate().StarRating;
+            }
+
+            Assert.That(stars(true), Is.LessThan(stars(false)));
+        }
+
         private static bool isDecoy(OsuHitObject h) => h.GetType().Name == "DecoyCircle";
 
         private static Mod ritsuMod(string acronym)
