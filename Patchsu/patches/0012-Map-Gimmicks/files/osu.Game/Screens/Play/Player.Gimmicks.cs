@@ -45,6 +45,12 @@ namespace osu.Game.Screens.Play
             return playable;
         }
 
+        /// <summary>
+        /// Patchsu (0012): whether the beatmap's HP / fail gimmicks need the ruleset's health processor, over a mod's (Classic's classic health).
+        /// </summary>
+        private static bool gimmicksNeedRulesetHealth(IBeatmap beatmap)
+            => beatmap.Gimmicks?.Sections.Any(s => s.HasHealthRules || !float.IsNaN(s.DrainRate) || s.ParsedMods.Any(m => m.Acronym == "NF")) == true;
+
         // Patchsu (0012): apply gimmick-only track adjustments (e.g. per-section speed mods) without duplicating selected mods,
         // and the player / HUD parts of mods forced by GimmickSection.Mods.
         private void applyGimmickTrackAdjustments()

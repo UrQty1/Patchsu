@@ -1053,7 +1053,7 @@ index 7da996c208..1932dbb59e 100644
  
                      // AABB is used here because the drawable can be flipped/rotated arbitrarily,
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index accf69e1ef..e9c50e80a1 100644
+index accf69e1ef..77bc3aeb66 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -283,7 +283,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
@@ -1065,6 +1065,15 @@ index accf69e1ef..e9c50e80a1 100644
              dependencies.CacheAs(DrawableRuleset);
  
              if (DrawableRuleset is IDrawableScrollingRuleset scrollingRuleset)
+@@ -295,7 +295,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+ 
+             dependencies.CacheAs(ScoreProcessor);
+ 
+-            HealthProcessor = gameplayMods.OfType<IApplicableHealthProcessor>().FirstOrDefault()?.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
++            HealthProcessor = gimmicksNeedRulesetHealth(playableBeatmap) ? null : gameplayMods.OfType<IApplicableHealthProcessor>().FirstOrDefault()?.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
+             HealthProcessor ??= ruleset.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
+             HealthProcessor.ApplyBeatmap(playableBeatmap);
+ 
 @@ -452,13 +452,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              // this is required for mods that apply transforms to these processors.
              ScoreProcessor.OnLoadComplete += _ =>

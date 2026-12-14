@@ -165,6 +165,24 @@ namespace osu.Game.Rulesets.Osu.Tests
             AddAssert("failed after the section", () => failTime > 3500);
         }
 
+        [Test]
+        public void TestNoMissFailsWith([Values] bool classic)
+        {
+            CreateModTest(new ModTestData
+            {
+                // Classic's classic health brings its own health processor, which doesn't know the map's rules.
+                Mods = classic ? new List<Mod> { new OsuModClassic() } : new List<Mod>(),
+                Autoplay = false,
+                CreateBeatmap = () =>
+                {
+                    var beatmap = circles(500, 3500);
+                    beatmap.Gimmicks!.Sections[0].NoMiss = true;
+                    return beatmap;
+                },
+                PassCondition = () => Player.HealthProcessor.HasFailed && Player.GameplayClockContainer.CurrentTime < 3500,
+            });
+        }
+
         private OsuInputManager? input() => (Player.DrawableRuleset as DrawableOsuRuleset)?.KeyBindingInputManager;
 
         protected override TestPlayer CreateModPlayer(Ruleset ruleset)
