@@ -520,12 +520,20 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   (showing the next gimmick title + `Next in: M:SS`, or `Gimmick` + `None` when none remain), and at 100% opacity when active with rows for
   section name (fallback `Gimmick`), `Mods:` (forced mod acronyms and `-Acronym` for removed selected mods, hidden when none), `Difficulty:`,
   `HP Rules:`, `Fail Rules:`, and `Ends in: M:SS` (fixed-width digits + 140px min panel width so timer ticks never resize the box) plus a bottom
-  section progress bar.
+  section progress bar. An ended section stays shown at full opacity for 1 real second (`GimmickSectionState.HOLD_DURATION`) before
+  dimming, so small gaps between sections bound to notes don't flicker. `GimmickSectionState` holds the section lookup and value formatters,
+  shared with `BeatmapAttributeText.Gimmicks.cs`, which adds Attribute values `GimmickSectionMods`/`Difficulty`/`HPRules`/`FailRules`/`Timer`/
+  `Progress` (fixed 1006–1011, declared after `Creator`; `Length = 9` keeps upstream numbers): same texts without the panel prefixes, timer
+  label `Gimmick ends in` / `Next gimmick in`, empty without gimmicks; polls via `OnUpdate +=` (no `Update` override, 0004/0011 own those
+  names) and calls `updateText()` only when a shown value changes.
   `GimmickModDisplayController` independently drives `HUDOverlay.ModDisplay` around mod changes (forced or inverted, including
   HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and DT/NC/HT/DC/WU/WD): fades in 2.5 real seconds before each change, waits 500ms, then incrementally slides
   incoming mod icons in via `ModDisplay.TransitionMods` (with smooth `LayoutDuration`/`AutoSizeDuration` reflow and no `Clear()` wipe) and
   blinks incoming/outgoing icons until activation, slides deactivated icons out at the change timestamp, holds for 2.5 real seconds, then fades
-  out (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`).
+  out (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`). It reads
+  `GimmickGameplayTimeline.DisplayModIntervals` / `DisplayModChangeTimes` (not the raw intervals): mod on-periods shorter than
+  `MIN_DISPLAY_DURATION` (1s) are extended up to 1s and gaps under 1s between periods of the same mod are bridged (unless another variant of
+  that acronym is in between), then remaining intervals under 1s merge into the next one, so tiny sections don't make icons jitter.
 - **Editor** (`GimmickSectionToolboxGroup`, last group of the osu! right toolbox): section dropdown, Add here / Remove, name, start/end
   (+ "at current time"), force toggles, "Remove them if selected", HP rules / accuracy / count limit groups. Every edit is one undo step
   (`BeginChange`/`EndChange` + `EditorBeatmap.NotifyGimmicksChanged()`); undo/redo re-reads the section text in
@@ -554,7 +562,8 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   so saving, undo/redo and switching tabs never mutate `EditorBeatmap`. Reuses `OsuGimmickMods.Apply` and `OsuModSectionDifficulty` to
   preview section mods (HD, No approach, TC, HR vertical flip + CS/AR scaling, FL at `OverlayAlpha = 0.3f` following the invisible autoplay
   cursor with `FLSize` / `FLFadeIn` / gradual ramps), section difficulty (`CS`, `AR`, `SliderTickRate`, gradual ramps) and per-object
-  `CS` / `AR` / `NoApproach` / `Decoy` / `RequiredKey` live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
+  `CS` / `AR` / `NoApproach` / `Decoy` / `RequiredKey` (all per-note visuals are gated by `HitObjectComposer.ShowsHitObjectGimmicks`, true only
+  for `OsuGimmickHitObjectComposer`, so the Compose tab shows notes like vanilla) live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
   ruleset. `EditorBlueprintContainer` / `ComposeBlueprintContainer` map between playfield preview objects and real `EditorBeatmap` objects,
   selection blueprints track the preview object's position/scale while keeping playfield dragging/slider editing disabled on the Gimmicks
   tab, and editor hit-marker alpha overrides are skipped on objects under HD/TC.
@@ -676,7 +685,7 @@ Two mods from McOsu, osu! ruleset only. Mod select shows a green "from McOsu" pl
   clicking its icon fades those objects to 10% (each fades in when it becomes playable). Doesn't combine with mods that
   animate or move objects or need approach circles (Hidden, Traceable, Approach Different, Freeze Frame, Transform, Wiggle,
   Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye via optional type lookup when `0500` is applied),
-  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures). Exposes `ActivePeriods` (`IReadOnlyList<Period>?`) and `SetSectionConfigs(...)` for per-section gimmick gating in `0012`: spawns one `MafhamLayer` per period appearing right at `period.Start`, scopes `DimUntilHittable`/approach circles/kiai flash/`FollowPointLifetimeEntry` disabling to active periods, prebakes all pending layers sequentially in `MafhamLoaderPrebaker`, and stores up to 16 same-beatmap entries in `PictureCache` so multi-section maps keep all periods cached.
+  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures). Exposes `ActivePeriods` (`IReadOnlyList<Period>?`) and `SetSectionConfigs(...)` for per-section gimmick gating in `0012`: spawns one `MafhamLayer` per period appearing right at `period.Start`, scopes `DimUntilHittable`/approach circles/kiai flash/`FollowPointLifetimeEntry` disabling to active periods, prebakes all pending layers sequentially in `MafhamLoaderPrebaker`, and stores up to 16 same-beatmap entries in `PictureCache` so multi-section maps keep all periods cached. When gameplay starts after a layer appears (editor test play from inside a section), `MafhamLayer.load` moves snapshots whose live time is already past `IGameplayClock.StartTime` onto the `passed` stack instead of dropping the prebaked pictures.
 - **Click Control** (CC, Difficulty Increase), McOsu's "Jigsaw 1": a click that doesn't hit anything counts as a miss. It breaks
   combo, lowers accuracy and health and can fail Sudden Death / Perfect. There's no limit (more misses than objects is possible),
   but the map's max combo stays the same. Clicks before the first object, after the last one, in breaks and in gaps over 5 s don't
