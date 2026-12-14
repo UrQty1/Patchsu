@@ -158,6 +158,25 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestBlindsOnlyInSection()
+        {
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(500, 3500, new OsuModBlinds()),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("blinds shown in section", () => Player.GameplayClockContainer.CurrentTime is > 1000 and < 3000 && blinds()?.Alpha == 1);
+            AddUntilStep("blinds gone after", () => Player.GameplayClockContainer.CurrentTime > 3800 && blinds()?.Alpha == 0);
+
+            OsuModBlinds.DrawableOsuBlinds? blinds() => Player.DrawableRuleset.Overlays.OfType<OsuModBlinds.DrawableOsuBlinds>().SingleOrDefault();
+        }
+
+        [Test]
         public void TestNoFailOnlyInSection()
         {
             double failTime = -1;

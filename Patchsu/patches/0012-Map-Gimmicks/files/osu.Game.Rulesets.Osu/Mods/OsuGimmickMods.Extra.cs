@@ -206,6 +206,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "AP" => (_, activeAt, _) => new GimmickAutopilot { ActiveAt = activeAt },
             "NF" => (_, activeAt, _) => new GimmickNoFail { ActiveAt = activeAt },
             "EZ" => (_, activeAt, _) => new GimmickEasy { ActiveAt = activeAt },
+            "BL" => (_, _, periods) => new GimmickBlinds { Periods = new GimmickPeriods(periods) },
 
             _ => null,
         };
