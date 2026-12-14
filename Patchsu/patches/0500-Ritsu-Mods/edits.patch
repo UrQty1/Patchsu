@@ -1,4 +1,4 @@
-Patchsu patch 500 (optional): gameplay mods from Ritsu (apply after 0001).
+Patchsu patch 500 (optional): gameplay mods from Ritsu (apply after 0001a).
 
 Ported from Ritsu (preritsu/patches/client-offline.patch). Names and acronyms are kept as in Ritsu;
 none of them collide with stock osu!lazer mods. All are osu!standard only except Pitch Adjust (all rulesets).
@@ -237,59 +237,6 @@ index b2e80702d6..976d659de8 100644
                                  {
                                      Anchor = Anchor.Centre,
                                      Origin = Anchor.Centre,
-diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 60e4d3f27c..46e568e6b7 100644
---- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
-+++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -186,6 +186,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                         new OsuModEasy(),
-                         new OsuModNoFail(),
-                         new MultiMod(new OsuModHalfTime(), new OsuModDaycore()),
-+                        new OsuModHalfStream(),
-                     };
- 
-                 case ModType.DifficultyIncrease:
-@@ -198,6 +199,11 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                         new MultiMod(new OsuModFlashlight(), new OsuModBlinds()),
-                         new OsuModStrictTracking(),
-                         new OsuModAccuracyChallenge(),
-+                        new OsuModMissChallenge(),
-+                        new OsuModNoSliding(),
-+                        new OsuModOneEye(),
-+                        new OsuModDecoyCircles(),
-+                        new OsuModReversedSliders(),
-                     };
- 
-                 case ModType.Conversion:
-@@ -210,6 +216,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                         new OsuModMirror(),
-                         new MultiMod(new OsuModAlternate(), new OsuModSingleTap()),
-                         // Patchsu conversion mods
-+                        new OsuModCircleGeneration(),
-+                        new MultiMod(new OsuModSpacingAdjust(), new OsuModSpacingOvertime()),
-                     };
- 
-                 case ModType.Automation:
-@@ -240,6 +248,9 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                         new OsuModSynesthesia(),
-                         new OsuModDepth(),
-                         new OsuModBloom(),
-+                        new OsuModMetronome(),
-+                        new OsuModHitSounder(),
-+                        new ModPitchAdjust(),
-                     };
- 
-                 case ModType.System:
-@@ -247,6 +258,9 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
-                     {
-                         new OsuModTouchDevice(),
-                         new ModScoreV2(),
-+                        new OsuModPhraseMirror(),
-+                        new OsuModEcho(),
-+                        new OsuModSwing(),
-                     };
- 
-                 default:
 diff --git a/osu.Game.Rulesets.Osu/OsuSkinComponents.cs b/osu.Game.Rulesets.Osu/OsuSkinComponents.cs
 index 52fdfea95f..08d9e9fbd7 100644
 --- a/osu.Game.Rulesets.Osu/OsuSkinComponents.cs
@@ -444,85 +391,6 @@ index bc9f1c5f25..f9d62c3c5a 100644
                      };
  
                  case ModType.System:
-diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
-index 1135b21114..5808d0d0cc 100644
---- a/osu.Game/Graphics/OsuIcon.cs
-+++ b/osu.Game/Graphics/OsuIcon.cs
-@@ -186,6 +186,8 @@ public static class OsuIcon
-         public static IconUsage ModNoScope => get(OsuIconMapping.ModNoScope);
-         public static IconUsage ModOneKey => get(OsuIconMapping.ModOneKey);
-         public static IconUsage ModPerfect => get(OsuIconMapping.ModPerfect);
-+        public static IconUsage ModPitchAdjust => get(OsuIconMapping.ModPitchAdjust); // Ritsu mod icon (embedded in osu.Game).
-+        public static IconUsage ModHitSounder => get(OsuIconMapping.ModHitSounder); // Ritsu mod icon (embedded in osu.Game).
-         public static IconUsage ModRandom => get(OsuIconMapping.ModRandom);
-         public static IconUsage ModRelax => get(OsuIconMapping.ModRelax);
-         public static IconUsage ModRepel => get(OsuIconMapping.ModRepel);
-@@ -211,6 +213,17 @@ public static class OsuIcon
-         public static IconUsage ModWindDown => get(OsuIconMapping.ModWindDown);
-         public static IconUsage ModWindUp => get(OsuIconMapping.ModWindUp);
- 
-+        // Ritsu mod icons (embedded in osu.Game: Textures/Icons/Mods/ritsu-*.png).
-+        public static IconUsage ModStreamline => get(OsuIconMapping.ModStreamline);
-+        public static IconUsage ModNoSliding => get(OsuIconMapping.ModNoSliding);
-+        public static IconUsage ModDecoyCircles => get(OsuIconMapping.ModDecoyCircles);
-+        public static IconUsage ModReversedSliders => get(OsuIconMapping.ModReversedSliders);
-+        public static IconUsage ModOneEye => get(OsuIconMapping.ModOneEye);
-+        public static IconUsage ModSpacingAdjust => get(OsuIconMapping.ModSpacingAdjust);
-+        public static IconUsage ModSpacingOvertime => get(OsuIconMapping.ModSpacingOvertime);
-+        public static IconUsage ModCircleGeneration => get(OsuIconMapping.ModCircleGeneration);
-+        public static IconUsage ModMissChallenge => get(OsuIconMapping.ModMissChallenge);
-+
-         private static IconUsage get(OsuIconMapping glyph) => new IconUsage((char)glyph, FONT_NAME);
- 
-         private enum OsuIconMapping
-@@ -682,6 +695,12 @@ private enum OsuIconMapping
-             [Description(@"Mods/mod-perfect")]
-             ModPerfect,
- 
-+            [Description(@"Mods/ritsu-pitch-adjust")]
-+            ModPitchAdjust,
-+
-+            [Description(@"Mods/ritsu-hit-sounder")]
-+            ModHitSounder,
-+
-             [Description(@"Mods/mod-random")]
-             ModRandom,
- 
-@@ -753,6 +772,34 @@ private enum OsuIconMapping
- 
-             [Description(@"Mods/mod-wind-up")]
-             ModWindUp,
-+
-+            [Description(@"Mods/ritsu-streamline")]
-+            ModStreamline,
-+
-+            [Description(@"Mods/ritsu-no-sliding")]
-+            ModNoSliding,
-+
-+            [Description(@"Mods/ritsu-decoy-circles")]
-+            ModDecoyCircles,
-+
-+            [Description(@"Mods/ritsu-reversed-sliders")]
-+            ModReversedSliders,
-+
-+            [Description(@"Mods/ritsu-one-eye")]
-+            ModOneEye,
-+
-+            [Description(@"Mods/ritsu-spacing-adjust")]
-+            ModSpacingAdjust,
-+
-+            [Description(@"Mods/ritsu-spacing-overtime")]
-+            ModSpacingOvertime,
-+
-+            [Description(@"Mods/ritsu-circle-generation")]
-+            ModCircleGeneration,
-+
-+            [Description(@"Mods/ritsu-miss-challenge")]
-+            ModMissChallenge,
-+
-         }
- 
-         public class OsuIconStore : ITextureStore, ITexturedGlyphLookupStore
 diff --git a/osu.Game/Online/API/APIMod.cs b/osu.Game/Online/API/APIMod.cs
 index 3c7cb0b913..5984982651 100644
 --- a/osu.Game/Online/API/APIMod.cs
@@ -537,19 +405,6 @@ index 3c7cb0b913..5984982651 100644
  
              foreach (var (_, property) in mod.GetSettingsSourceProperties())
              {
-diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 1718ea8c3a..65832bc8ee 100644
---- a/osu.Game/OsuGameBase.cs
-+++ b/osu.Game/OsuGameBase.cs
-@@ -282,6 +282,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
-             }
- 
-             Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
-+            // Ritsu mod icons are embedded in this assembly.
-+            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
- 
-             dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
- 
 diff --git a/osu.Game/Overlays/Mods/ModPanel.cs b/osu.Game/Overlays/Mods/ModPanel.cs
 index df72692f48..e639296caa 100644
 --- a/osu.Game/Overlays/Mods/ModPanel.cs
@@ -595,19 +450,6 @@ index a012c34e26..09d9080c54 100644
              {
                  throw new InvalidOperationException(
                      $"{GetType().ReadableName()} applied an invalid hit result (was: {Result.Type}, expected: [{Result.Judgement.MinResult} ... {Result.Judgement.MaxResult}]).");
-diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 00798e50d1..024014ca64 100644
---- a/osu.Game/Rulesets/Ruleset.cs
-+++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -442,7 +442,7 @@ public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatm
-         {
-             BeatmapDifficulty adjustedDifficulty = new BeatmapDifficulty(beatmapInfo.Difficulty);
- 
--            foreach (var mod in mods.OfType<IApplicableToDifficulty>())
-+            foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
-                 mod.ApplyToDifficulty(adjustedDifficulty);
- 
-             return adjustedDifficulty;
 diff --git a/osu.Game/Scoring/IConfiguredMod.cs b/osu.Game/Scoring/IConfiguredMod.cs
 index c49bf360e6..90cd5f63b9 100644
 --- a/osu.Game/Scoring/IConfiguredMod.cs
@@ -652,16 +494,3 @@ index c49bf360e6..90cd5f63b9 100644
              }
  
              if (configuredMod.Settings.Count > 0)
-diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 91a13c3859..f0b72cdab9 100644
---- a/osu.Game/osu.Game.csproj
-+++ b/osu.Game/osu.Game.csproj
-@@ -47,4 +47,8 @@
-     <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0"/>
-     <PackageReference Include="TagLibSharp" Version="2.3.0"/>
-   </ItemGroup>
-+  <ItemGroup Label="Ritsu mod icons">
-+    <EmbeddedResource Include="Textures\Icons\Mods\ritsu-*.png" />
-+    <EmbeddedResource Include="Textures\Ritsu\logo.png" />
-+  </ItemGroup>
- </Project>

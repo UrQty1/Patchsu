@@ -15,12 +15,11 @@ This patch created to specifically hook other patches onto as its name suggest. 
 
 ## Features
 - Adds 2 new colors for tooltips and popups. This differs from original osu!lazer, but this is smallest addition possible to make everything look neat
-- Adds a hook that other custom mods can latch onto to be interchangable with unavailable ones. Matches default lazer behaviour
 - Settings > Patchsu tab with one "Patch N." section per patch, every setting is saved in one file `patchsu-osu/PatchsuSettings.json` in your osu! folder
 - Hover tooltips with little pictures for custom mod settings. Tried to make them look the same as lazer mod tooltips
 - Mods can prepare heavy stuff while the loading screen is up (Mafham uses it), instead of lagging when map starts
-- Mods with random seed show the star rating of the exact map you play
 - Fixed order in which custom mods are applied to the map, so more mods can be combined without breaking each other
+- Shared patch hooks so other patches don't collide on core files: automatic `Textures/**/*.png` embedding, `OsuIcon.FromTexture(...)` for custom icons, `IPatchsuGameModule` startup hooks, and `IPatchsuOsuModProvider` for registering osu! mods with reflection (when mods are incompatable and you click on them so they change between each other)
 
 # Patch 0002. Local profiles
 This is a massive one. Literally, insane amount of features.
@@ -28,12 +27,13 @@ This is a massive one. Literally, insane amount of features.
 ## Features
 - Local profiles with options to create profiles based on mod rules, as well as:
     - Estimated global rank based on your PP for every ruleset
-    - Basic profile customisation with Profile Pictures, Flag, Nickname change
+    - Profile customisation with Profile Pictures, Banners (like osu!web), Profile Accent Color, Flag, and Nickname change
     - Sync your database scores with local profile name^
     - Auto switch between profiles on almost any trigger possible (BPM / Star Rating / Mapper / Map Tags, including local ones / Length / Title / Artist / Difficulty Names)
     - Sudden Death / Perfect mod dependent profiles that will 'self-destruct' if you miss / get anything lower than 100
-    - Speedrun profile with in-game timer that tracks whenever this profile is active, showing PP / Rank you need to reach
+    - Speedrun profile with in-game timer that tracks whenever this profile is active, showing PP / Rank you need to reach (click the timer to end the run early)
     - Local maps / Unranked maps / Unranked mod combinations / Relax and Autopilot can all count towards PP with each being separate setting
+    - Recent Plays expire after 24 hours (matching osu!web); LOCAL map and Practice plays still show up in Recent Plays with greyed-out PP even when they don't count towards profile PP
     - Your actual Bancho profile top play downloading and import to local profile (with auto map and replay downloads, if Bancho has them)^^
     - Export your top 50 / All replays from local profile into folder
     - Import all replays from folder to your local profile (imports directly into lazer database)
@@ -49,7 +49,15 @@ This is a massive one. Literally, insane amount of features.
 This is a massive patch on top of basic osu!lazer profile and database system that allow you to do basically whatever you want locally, count anything you want towards PP as well as create some challanges for yourself... *ahem* youtubers *ahem*...
 I know the implementation itself might look a bit dry, but this is the best I could think of reusing same assets osu! already provides to not create something new/bad looking, or something that looks vibecoded.
 
-# Patch 0003 and 0003b. Interface improvements
+# Patch 0002b. P2P multiplayer (Require 0002, early WIP)
+Very early LAN/VPN test for peer-to-peer multiplayer lobbies (no gameplay yet, lobby connection only).
+
+## Features
+- Adds Play -> "multi" back on the main menu opening Multiplayer · P2P
+- Hosts a local lobby (TCP port 13381) with an 8-character join code (`XXXX-XXXX`) and "Connect via Code" to join another player on the same LAN or VPN
+- Shows connected players' avatars floating around yours (supports local profile avatars and osu! avatars)
+
+# Patch 0003. Interface improvements
 Lazer doesn't have a few basic features people actually want that I saw on GitHub discussions, so I added a few I read and could think of. They are split because 0003b feels kinda big for database and lookups imo, so I decided to split them just in case
 
 ## Features 0003:
@@ -59,20 +67,21 @@ Lazer doesn't have a few basic features people actually want that I saw on GitHu
 - Reverse sorting on right-click on Sort menu
 - "Random" sort in the beatmap Sort dropdown mimicking F2 button
 - "Play" and "Clear all local scores" are removed from the F3 menu for time being (Subjected to change).
-- Middle click on 'Now Playing' near progile will mute music fully, however will leave UI sounds
 - Right clicking on Star Rating slider will move FURTHEST slider end to your cursor, double right-clicking reset it to default (matches LMB), Mouse wheel click on Star Rating bar reset it to default 
 - Shows skip button on breaks that are longer than 3 seconds, pressing it will move you to 3 seconds left in the break (can be toggled off)
 - Fix RMB menus to always show on 1 side if there is not enough room for other sub-elements
-- RMB on "Now Playing" muffles the music (same as if you were in "Manage Collections" window), MMB mutes music only. Option to change mouse binds in Patchsu > Patch 3.
-Also automatically re-enable/unmuffle music whenever entering beatmap
+- RMB on "Now Playing" muffles the music (same as if you were in "Manage Collections" window), MMB mutes music only (leaving UI sounds). Option to change mouse binds in Patchsu > Patch 3. Also automatically re-enables/unmuffles music when entering a beatmap or beatmap editor
 - Adds 'Look for similar' button that uses [Bobert](https://bobert-web.pages.dev/) to both RMB and Options menu
 - Consolidate options menu to allow for more things
 - Support for `0`, `-` and `=` in options menu, increasing number of buttons usable from keyboard only from 9 to 12
 - 'Live Star Rating' skin element (Argon and Legacy style) in skin editor under "Interface Improvements", shows star rating of the map up to the note you are on right now
 - Beatmap carousel doesn't jump around anymore when your mouse goes to left side while RMB menu is open
 
+# Patch 0003b. Search improvements.
+Same thing but for carousel search :)
+
 ## Features 0003b:
-- Adds `scorewithmod=`, `scoreswithmod=`, `playwithmod=`, `playswithmod=` search function. Will show maps with local plays that were played with those mods. Supports acronyms `scorewithmod=DT`, multiple mods `=DT,HR,HD`, and full mod titles `scorewithmod='Double Time','Hidden'`. Also wrorks with `!` to exclude them
+- Adds `scorewithmod=`, `scoreswithmod=`, `playwithmod=`, `playswithmod=` search function. Will show maps with local plays that were played with those mods. Supports acronyms `scorewithmod=DT` (including `PR` for Practice mode), multiple mods `=DT,HR,HD`, and full mod titles `scorewithmod='Double Time','Hidden'`. Also works with `!` to exclude them
 - Adds `scoredate`,`datescore`,`playdate` search function. For example `playdate<=180d` will search for scores that are set within 180 days from now and show you those beatmaps. `<` `>` and `=` works as filters, as well as days `<30d`, weeks `>4w`, months `=1m` and years `<2y`. Example use case - whenever you import scores from Bancho to local profile you can filter out by date and remember your old maps without going through profile. Also works with `!` to exclude them
 
 # Patch 0004. Pause PP Penalty (Require 0002)
@@ -81,6 +90,7 @@ First patch that requires local profiles to compile. I found out that Ritsu impl
 
 ## Features:
 - Pause counter skin element
+- BeatmapAttributeText support as well to not break vanilla skins
 - Compounding PP decay with each pause by 7%. Received penalty can be seen in result screen after small delay
 - Toggle option to count PP penalty or not
 
@@ -118,13 +128,13 @@ Ported from Ritsu, thanks Azury <3
 
 ## Features:
 - Adds Sort option 'Farmability' that calculates how quickly you can get PP relative to its overall difficulty via ` 1000×PP÷Seconds÷stars² `... works SURPRISINGLY well if you also filter by `status=r`
-- Adds Sorting and Grouping by PP (for SS) with currently selected mod combination. To sort and group by it, you need to
+- Adds Sorting and Grouping by PP (for SS) with currently selected mod combination
 - Right-click on Show Converts slides in a menu for max PP slider^, PP grouping steps^^ and PP calculation that is turned off by default. It will automatically calculate maps with mods selected if you Sort/Group by PP (Perfect play). Calculations are cached in `patchsu-osu/perfect-pp-cache-v2` in your osu! folder 
 
-^ - limit minimal and maximum amount of PP visible in Grouping, think that slider being on 200-250 will only show you maps that are 200-250 PP for SS no matter the PP strep value
+^ - limit minimal and maximum amount of PP visible in Grouping, think that slider being on 200-250 will only show you maps that are 200-250 PP for SS no matter the PP step value
 
 ^^ - PP step value is how big should be each collection. If you set PP step at 100, then collections will go 0-100, 100-200, etc.
-Example: PP slider set on 140 ~ 190 and PP step at will show 5 different groups that go 140-150, 150-160, 160-170, 170-180, 180-190. All counted for SS with YOUR CURRENT mods
+Example: PP slider set on 140 ~ 190 and PP step at 10 will show 5 different groups that go 140-150, 150-160, 160-170, 170-180, 180-190. All counted for SS with YOUR CURRENT mods
 
 # Patch 0008. Re-allow mod compatability
 Lazer limits mods that can be combined with each other for various reasons, but not all of them make sense. This is OFF by default
@@ -161,14 +171,15 @@ osu!std only for now. Its a massive patch featuring almost Davinci Resolve/Audac
 ## Features:
 - 'Practice' button in Song Select beatmap options (F3) and RMB menu
 - Strain graph on timeline to show exactly where is the hardest part (if KIAI doesn't exists)
-- Crossfaded audio between loops with different fade styles
+- Crossfaded audio between loops with different fade styles (including beat-based and Tail variants)
 - Live preview of the actual playfield with audio while you set things up (yes, if you mix cuts it will show how it actually plays in-game)
 - "Play intro", "Play gaps between parts" and "Continue after loops" toggles
-- Up to 8 different segments creation
+- Up to 8 different segments creation (with RMB "Try to blend the seam" on parts and option to skip N notes from the end of a loop)
 - Target length to auto-distribute loops between sections
+- Argon and Legacy "Loop counter" skin elements in the skin editor
 - Your setup is saved automatically (for the last 20 beatmaps), undo/redo works
-- "Save as beatmap" exports your practice setup as creates a separate beatmap set with [Practice] appended to it with custom rendered audio that include between-fade!
-- Practice scores have their own score system and mint `P` rank badge. They are saved separately from normal scores, never count towards PP, local profiles, PP simulation or PP sorting, and vanilla lazer never sees them. RMB on Selected Mods filter in leaderboard > "Show practice scores". "Use this practice" on a score loads that setup again
+- "Save as beatmap" exports your practice setup as a separate beatmap set with `[Practice]` appended to it, Ogg Vorbis rendered audio (smaller file size) with crossfades baked in, and parent beatmap offset copied over
+- Practice scores have their own score system and mint `P` rank badge. They are saved separately from normal scores, never count towards PP, grades, max combo, PP simulation or PP sorting (they still show in Local Profile Recent Plays with greyed-out PP), and vanilla lazer never sees them. RMB on Selected Mods filter in leaderboard > "Show practice scores". "Use this practice" on a score loads that setup again
 
 # Patch 0500. Mods ported from Ritsu client
 Ritsu is a fork of Torii, which is a fork of osu!lazer with custom patches applied on top, so it's a double-hop to update. Rather, I ported everything over to clean lazer, because I trust peppy more.
@@ -180,17 +191,27 @@ Ritsu is a fork of Torii, which is a fork of osu!lazer with custom patches appli
 - Reversed sliders, make slider head appears on other end if sliders has no reverse arrows
 - Hit sounder, hit sounds follows your clicks rather than objects with a few settings
 - Pitch adjust, configures pitch of a song without actually speeding/slowing the map, useful if you run into copyright :D
+- No Sliding, turns sliders into hit circles
+- Spacing Adjust, scales object spacing up or down
+- Spacing Overtime, grows or shrinks object spacing over the course of the map
+- Circle Generation, generates hit circles in a square pattern
+- Echo, adds a quarter-beat echo circle after isolated circles
+- Phrase Mirror, reflects alternating phrases when entry and exit still fit
+- Swing, shifts straight eighth-note pairs into a swing rhythm
+- Metronome, plays metronome ticks at a configurable rate relative to beatmap BPM with a downbeat accent
+- Miss Challenge, fails the play if you exceed the configured miss limit
+- One Eye, Decoy Circles, Metronome, Hit Sounder and Pitch Adjust can be toggled off in replays when 0005 is applied
 - Hover tooltips with previews on settings of Streamline, No Sliding, Decoy Circles, Spacing Adjust/Overtime and Circle Generation
 - Random V2 moved out into its own patch 0501
 
 # Patch 0501. Random V2
-Random V2 used to be inside 0500, now its separate so you can build Ritsu mods without it. Score multiplier is 0.7x, same as osu!'s Random.
+Random V2 used to be inside 0500, now its separate because it grew WAYYY to big. Score multiplier is 0.7x, same as osu!'s Random.
 
 ## Features:
 - Settings split into "Randomize" (spacing, angles) and "Patternize" (patterns) sections
 - Patterns can be picked separately for jumps, streams and bursts (default) or one list for everything
 - Jump patterns actually look like their shape now (triangle is a triangle, square is a square), without leaving the playfield
-- 'Literal shaped streams', streams trace the shape you picked, plus new Spiral pattern
+- 'Literal shaped streams', streams trace the shape you picked
 - Burst spacing and Equalize spacing for jumps / streams / bursts
 - Triples, bursts and streams that end with a slider stay together
 - Hover tooltips with animated previews of every pattern and spacing setting

@@ -10,7 +10,7 @@
 
 ### If you just stumbled upon this repository and don't know what osu!lazer or osu! is -> go and play official client instead of this at https://osu.ppy.sh/ !!!
 
-1. **Respect what osu!team does and how good their code is. Most of those AI shenanigans are only available because of how thought out human-written code is. AI could never do this or that quickly without them.**
+1. **Respect what osu!team does and how long they maintain their code for. Most of those AI shenanigans are only available because of how thought out human-written code is. AI could never do this or that quickly without them.**
 
 2. Patches provided do not break any rules of osu! that are stated on the wiki or MIT licensing, **HOWEVER**, **I HIGHLY ADVISE DO NOT RETURN SCORE SUBMISSION FUNCTIONALITY ON YOUR OWN**, because after patches **this will count as third-party client**, and logging into third-party clients for this is dishonest and is technically unnecessary strain on osu!servers. Despite this, those patches are provided for, subjectively, *better* user experience and different improvements on the game as well as practicing stuff.
 
@@ -18,7 +18,7 @@
 
 4. Client does not connect you to any server but official osu! one if **you login** into your account. You can create patches to connect to other servers/accounts as well and submit them as pull request if you want and custom server allows it.
 
-5. I know how Peppy treat AI, however this repository is 95% AI driven anyway because I'm not familiar with programming besides few .sh scripts, but I do read code trying to understand it and test every feature A LOT for things to be polished and working. I'm not a programmer and never claim to be one, I just want to try things out and implement as much features as possible that are scattered between different clients in one so it would feel fun to play for me. I try to treat it responsibly and actually think about features A LOT before actually asking to implement them as well as making mock-up designs firstly, but I can't do everything alone even with Claudes help, because there is just not enough time for me to test ALL the stuff.
+5. I know how Peppy treat AI, however, this repository is 95% AI driven anyway because I'm not familiar with programming besides few .sh scripts, I do read code trying to understand it and test every feature A LOT for things to be polished and working. I'm not a programmer and never claim to be one, I just want to try things out and implement as much features as possible that are scattered between different clients in one so it would feel fun to play for **me** and other people. I try to treat it responsibly and actually think about features A LOT before actually asking to implement them as well as making mock-up designs firstly, but I can't do everything alone even with Claudes help (+ I'm learning) and my ADHD takes the best of me, because there is just not enough time for me to test ALL the stuff.
 
 ## TL;DR
 
@@ -37,14 +37,12 @@ No video yet, you've found/got recommended this repo while its still in its earl
 
 ### [Everything these patches implement in great detail](PATCHES.md)
 
-### [Descriptive changelog for each change](CHANGELOG.md)
-
 ### [How to contribute/suggest stuff](CONTRIBUTING.md)
 Or join discord on top of this README!!!
 
 # What this repository is
 
-Those are patches for osu!lazer open-sourced (that will stay that way, hopefully) client, its highly **recommended** that you compile yourself on your end via provided Patchsu-CLI files in release tab, you can mix and match those patches any way you want to create personal experience or to add things to the game you always wanted, but are too far along on ppy team roadmap. CLI automatically sync with this github repository to apply updated patches... Or downloading pre-compiled release that includes every patch applied to it with every feature on the time of compiling. Since v1.5 every patch is a folder in `Patchsu/patches/`: `files/` has the new C# files as plain files (~83% of all Patchsu code, so you can read and review them right on GitHub), `edits.patch` is a small diff for the parts of osu!lazer it has to touch, and `tests/` has that patch's tests. Right now most of the features are aimed on a local-based play because of personal reasons, but this will expand in the future (hopefully), as well as you can submit your own patches on top of what already provided in the repo via Pull Requests, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Those are patches for osu!lazer open-sourced (that will stay that way, hopefully) client, its highly **recommended** that you compile yourself on your end via provided Patchsu-CLI files in release tab, you can mix and match those patches any way you want to create personal experience or to add things to the game you always wanted, but are too far along on ppy team roadmap. CLI automatically sync with this github repository to apply updated patches... Or downloading pre-compiled release that includes every patch applied to it with every feature on the time of compiling. Since v1.5 every patch is a folder in `Patchsu/patches/`: `files/` has the new C# files as plain files (~83% of all Patchsu code, so you can read and review them right on GitHub), `edits.patch` is a small diff for the parts of osu!lazer it has to touch, and `tests/` has that patch's tests. For human contributors, `Patchsu/tools/patchdev.py dev` opens the whole stack as one IDE-ready solution (one git commit per patch) with `fixup`, `sync`, and `rebase` helpers, and an on-demand CI workflow is available in GitHub Actions. Right now most of the features are aimed on a local-based play because of personal reasons, but this will expand in the future (hopefully), as well as you can submit your own patches on top of what already provided in the repo via Pull Requests, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 <details> <summary> My incentive to do another 'github repo slop' when there is infinite amount of other clients </summary>
 
@@ -67,10 +65,12 @@ Patches are updated separately if possible, but to successfully test if it compi
 Patchsu uses the official osu! data folder (`~/.local/share/osu`, `%APPDATA%\osu`), so your beatmaps, skins and scores are shared with the official client. Patchsu's own data (settings in `PatchsuSettings.json`, local profiles, caches) lives in its `patchsu-osu/` subfolder (called `osu-local/` before; it is renamed on the first start). Scores submitted on this client still go towards your osu! database, so if you set a score with non-vanilla mod it will show so and refuse to launch replay, unless you view it through Patchsu. Only one of the two clients should run at a time.
 
 ### Most notable things implemented
-All things documented here already can be compiled via provided .sh / .cmd files (or CLI tool in release tab) and are heavily tested.
+All things here were heavily tested and works 99% perfectly out of the box!
 
 <details> <summary> 1. Disabling almost* every connection and multiplayer feature from client. </summary>
-  
+
+Since 1.5.1 you need to enable osu!web request in settings for it to work. Plainly downloading and launching client will only allow you to login into your account and nothing more
+
   - *Beatmap downloading/updating and discovering works
   - *Beatmap metadata updating on launch works
   - *Pulling leaderboards works
@@ -90,13 +90,13 @@ All things documented here already can be compiled via provided .sh / .cmd files
   - Obligatory Relax/Autopilot PP, because everyone do that lmao
   - Ignoring 'Unranked' mods status. Toggling this will only affect mods that makes plays count as Unranked. Unranked maps are still unranked
   - 'Everything is ranked mode' to match McOsu and Mosu. Every map counts as ranked on that specific profile / all profiles
-  - Online lookup from Local account so you don't have to switch between official and local one
   - 'Sudden Death' option, profile will automatically be deleted whenever you miss. Auto-deletes after 30 seconds (or a minute, in settings) / right after you close profile GUI *(yt content)*
   - 'Perfect Death' option, SD but PF *(yt content 2)*
   - 'Speedrun' option, set a PP or #rank goal and a timer counts how long the profile was active until you reach it. Works for every vanilla ruleset.
   - Importing replays as selected profile DIRECTLY in osu! database
   - PP exclusion for selected score/beatmap/mapset
   - Exporting top 50 / every score recorded on local profile
+  - Syncing your top 200 from Bancho into local profile (this requires you to login into YOUR account and enable osu!web requests. Downloaded replays will count towards your 'replays viewed' statistic and is technically an obuse of a system if done a lot of times. Do it once and you'll be fine)
 </details>
 
 <details> <summary> 3. Togglable mods in replays</summary>
@@ -114,18 +114,16 @@ All things documented here already can be compiled via provided .sh / .cmd files
 
 4. Full in osu!lazer UI (result screen) PP simulation. See [screenshots](screenshots/) folder for preview
 
-5. **Mafham** ported to lazer in a usable, optimised state, with an option to disable it in replay so you can see exactly where you've missed AND with culled object brightness slider (if you don't want to learn the map, but still play Mafham for fun. Check [screenshots](screenshots/) for preview)
+5. **Mafham** ported to lazer in a usable, optimised state, with an option to disable it in replay, with culled object brightness slider (if you don't want to learn the map, but still play Mafham for fun) and with optinal approach circles on first note / after each break / after each pause. Check [screenshots](screenshots/) for preview :D
 
-6. **Practice mode** (osu!std only for now). Open Practice from Song Select beatmap options, pick one or more parts of the map and loop them with crossfaded audio, strain graph and live preview. You can also save your setup as a separate beatmap (.osz). Practice scores are kept separate and never count towards PP
+6. **Practice mode** (osu!std only for now). Open Practice from Song Select beatmap options, pick one or more parts of the map and loop them with crossfaded audio (many fade variants to cover almost all songs!) and live preview. You can also save your setup as a separate beatmap with [Practice] added to original map name
 
 # Documentation
 [GUIDE.md](GUIDE.md) - if you want to build stuff yourself instead of my CLI tool
 
 [PATCHES.md](PATCHES.md) - every patch, what it needs and what it does
 
-[CONTRIBUTING.md](CONTRIBUTING.md) 
-
-[CHANGELOG.md](CHANGELOG.md) - Go by release numbers now
+[CONTRIBUTING.md](CONTRIBUTING.md) - how to write patches with `patchdev.py` (`dev` / `fixup` / `sync`) or report bugs
 
 [AGENTS.md](AGENTS.md) - if you let an AI agent update/do anything, point it here
 

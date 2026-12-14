@@ -11,30 +11,6 @@ index 3180661b0c..4ac94445f4 100644
          public void CloseMenu()
          {
              menu.Close();
-diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
-index 1135b21114..e0c245cd84 100644
---- a/osu.Game/Graphics/OsuIcon.cs
-+++ b/osu.Game/Graphics/OsuIcon.cs
-@@ -25,6 +25,9 @@ public static class OsuIcon
-         public static IconUsage RulesetTaiko => get(OsuIconMapping.RulesetTaiko);
- 
-         public static IconUsage Logo => get(OsuIconMapping.Logo);
-+
-+        // Patchsu: "Look for similar" (the Random V2 mod icon, embedded in osu.Game).
-+        public static IconUsage LookForSimilar => get(OsuIconMapping.LookForSimilar);
-         public static IconUsage EditCircle => get(OsuIconMapping.EditCircle);
-         public static IconUsage LeftCircle => get(OsuIconMapping.LeftCircle);
-         public static IconUsage RightCircle => get(OsuIconMapping.RightCircle);
-@@ -218,6 +221,9 @@ private enum OsuIconMapping
-             [Description(@"Logo")]
-             Logo,
- 
-+            [Description(@"Patchsu/look-for-similar")]
-+            LookForSimilar,
-+
-             [Description(@"RulesetOsu")]
-             RulesetOsu,
- 
 diff --git a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs b/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
 index ce0ddaccf0..8b7d9db094 100644
 --- a/osu.Game/Graphics/UserInterface/DrawableOsuMenuItem.cs
@@ -568,20 +544,6 @@ index 2f2418763d..50ae51be00 100644
          [LocalisableDescription(typeof(BeatmapLeaderboardWedgeStrings), nameof(BeatmapLeaderboardWedgeStrings.Accuracy))]
          Accuracy,
  
-diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 2efaf367a5..df841fc178 100644
---- a/osu.Game/OsuGameBase.cs
-+++ b/osu.Game/OsuGameBase.cs
-@@ -507,6 +507,9 @@ protected virtual void InitialiseFonts()
-             AddFont(Resources, @"Fonts/Noto/Noto-Hangul");
-             AddFont(Resources, @"Fonts/Noto/Noto-Thai");
- 
-+            // Patchsu icons are embedded in this assembly.
-+            Resources.AddStore(new DllResourceStore(typeof(OsuGameBase).Assembly));
-+
-             AddFont(Resources, @"Fonts/Venera/Venera-Light");
-             AddFont(Resources, @"Fonts/Venera/Venera-Bold");
-             AddFont(Resources, @"Fonts/Venera/Venera-Black");
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 index e6ffc1ad5e..e09847f2a4 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
@@ -1812,17 +1774,3 @@ index 3c610d8b72..da21517239 100644
 +        LiveStarRating = 1000,
      }
  }
-diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 91a13c3859..4b24851632 100644
---- a/osu.Game/osu.Game.csproj
-+++ b/osu.Game/osu.Game.csproj
-@@ -4,6 +4,9 @@
-     <OutputType>Library</OutputType>
-     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-   </PropertyGroup>
-+  <ItemGroup Label="Patchsu icons">
-+    <EmbeddedResource Include="Textures\Icons\Patchsu\*.png" />
-+  </ItemGroup>
-   <PropertyGroup Label="Nuget">
-     <Title>osu!</Title>
-     <PackageId>ppy.osu.Game</PackageId>
