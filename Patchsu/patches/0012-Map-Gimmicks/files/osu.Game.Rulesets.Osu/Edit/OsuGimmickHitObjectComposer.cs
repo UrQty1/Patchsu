@@ -12,6 +12,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Input.Events;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Edit.Tools;
@@ -155,7 +156,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             private readonly OsuGimmickHitObjectComposer composer;
             private readonly HitCirclePiece circlePiece;
-            private readonly HitCircleOverlapMarker marker;
+            private readonly GimmickHitCircleOverlapMarker marker;
             private bool wasSuppressingHitAnimations;
 
             private new DrawableHitCircle? DrawableObject => base.DrawableObject as DrawableHitCircle;
@@ -167,7 +168,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
                 InternalChildren = new Drawable[]
                 {
-                    marker = new HitCircleOverlapMarker(),
+                    marker = new GimmickHitCircleOverlapMarker(),
                     circlePiece = new HitCirclePiece(),
                 };
             }
@@ -195,6 +196,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
                 if (suppressHitAnimations)
                 {
+                    marker.RequiredKey = DrawableObject?.GetRequiredKey() ?? HitObjectRequiredKey.None;
                     marker.UpdateFrom(displayObject);
                     DrawableObject?.SuppressHitAnimations();
                 }
@@ -219,7 +221,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             private readonly OsuGimmickHitObjectComposer composer;
             private readonly SliderBodyPiece bodyPiece;
             private readonly HitCirclePiece headPiece;
-            private readonly HitCircleOverlapMarker headMarker;
+            private readonly GimmickHitCircleOverlapMarker headMarker;
             private readonly HitCirclePiece tailPiece;
             private bool wasSuppressingHitAnimations;
 
@@ -245,7 +247,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                 InternalChildren = new Drawable[]
                 {
                     bodyPiece = new SliderBodyPiece(),
-                    headMarker = new HitCircleOverlapMarker(),
+                    headMarker = new GimmickHitCircleOverlapMarker(),
                     headPiece = new HitCirclePiece(),
                     tailPiece = new HitCirclePiece(),
                 };
@@ -278,6 +280,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
                 if (suppressHitAnimations)
                 {
+                    headMarker.RequiredKey = DrawableObject?.HeadCircle.GetRequiredKey() ?? HitObjectRequiredKey.None;
                     headMarker.UpdateFrom(slider.HeadCircle);
                     DrawableObject?.SuppressHitAnimations();
                 }

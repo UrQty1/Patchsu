@@ -468,6 +468,12 @@ namespace osu.Game.Tests.Visual.Editing
                 return c.HitObject.Gimmick?.RequiredKey == HitObjectRequiredKey.Left && approachHasSplit && circleHasSplit;
             });
 
+            AddStep("seek just past the circle", () => EditorClock.Seek(1100));
+            AddUntilStep("hit marker ring is split too", () =>
+                gimmicksScreen()!.ChildrenOfType<osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components.GimmickHitCircleOverlapMarker>()
+                                 .Any(m => m.RequiredKey == HitObjectRequiredKey.Left && m.ShowsSplitRing));
+            AddStep("seek back", () => EditorClock.Seek(900));
+
             AddStep("toggle decoy on same circle", () =>
             {
                 var flow = gimmicksScreen()!.ChildrenOfType<HitObjectGimmickSettingsFlow>().Single();
