@@ -37,9 +37,10 @@ namespace osu.Game.Skinning.Components
         private string gimmickFailRules = string.Empty;
         private string gimmickTimer = string.Empty;
         private string gimmickProgress = string.Empty;
+        private string gimmickName = string.Empty;
 
         private static bool isGimmickAttribute(BeatmapAttribute attribute)
-            => attribute >= BeatmapAttribute.GimmickSectionMods && attribute <= BeatmapAttribute.GimmickSectionProgress;
+            => attribute >= BeatmapAttribute.GimmickSectionMods && attribute <= BeatmapAttribute.GimmickSectionName;
 
         /// <summary>
         /// The label of a gimmick attribute (see <see cref="isGimmickAttribute"/>).
@@ -66,6 +67,9 @@ namespace osu.Game.Skinning.Components
 
                 case BeatmapAttribute.GimmickSectionProgress:
                     return @"Gimmick progress";
+
+                case BeatmapAttribute.GimmickSectionName:
+                    return @"Gimmick";
 
                 default:
                     return string.Empty;
@@ -102,6 +106,10 @@ namespace osu.Game.Skinning.Components
                 case BeatmapAttribute.GimmickSectionProgress:
                     resolveGimmicks();
                     return gimmickProgress;
+
+                case BeatmapAttribute.GimmickSectionName:
+                    resolveGimmicks();
+                    return gimmickName;
 
                 default:
                     return string.Empty;
@@ -155,6 +163,9 @@ namespace osu.Game.Skinning.Components
                 for (int i = 0; i < state.ActiveSections.Count; i++)
                     hash.Add(RuntimeHelpers.GetHashCode(state.ActiveSections[i]));
 
+                if (!state.IsActive && state.NextSection != null)
+                    hash.Add(RuntimeHelpers.GetHashCode(state.NextSection));
+
                 hash.Add(diff.ModifiesDifficulty);
                 hash.Add(GimmickSectionState.QuantiseDifficulty(diff.CircleSize, diff.IsGradual));
                 hash.Add(GimmickSectionState.QuantiseDifficulty(diff.ApproachRate, diff.IsGradual));
@@ -169,6 +180,10 @@ namespace osu.Game.Skinning.Components
                     gimmickContentKey = contentKey;
                     gimmickActive = state.IsActive;
                     changed = true;
+
+                    // Like the panel's header: the active section's name, or the next one's while none is active (empty if unnamed).
+                    string? name = gimmickActive ? state.ActiveName : state.NextSection?.Name;
+                    gimmickName = string.IsNullOrWhiteSpace(name) ? string.Empty : name;
 
                     if (gimmickActive)
                     {

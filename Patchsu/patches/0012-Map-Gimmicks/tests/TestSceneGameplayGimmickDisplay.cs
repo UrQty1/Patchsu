@@ -189,6 +189,7 @@ namespace osu.Game.Tests.Visual.Gameplay
                          {
                              BeatmapAttribute.GimmickSectionMods, BeatmapAttribute.GimmickSectionDifficulty, BeatmapAttribute.GimmickSectionHPRules,
                              BeatmapAttribute.GimmickSectionFailRules, BeatmapAttribute.GimmickSectionTimer, BeatmapAttribute.GimmickSectionProgress,
+                             BeatmapAttribute.GimmickSectionName,
                          })
                 {
                     var text = new BeatmapAttributeText();
@@ -201,6 +202,7 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddStep("seek before section (5s)", () => clock.CurrentTime = 5000);
             AddUntilStep("timer counts to next section", () => textOf(BeatmapAttribute.GimmickSectionTimer), () => Is.EqualTo("Next gimmick in: 0:05"));
             AddAssert("mods empty before section", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: "));
+            AddAssert("name shows next section", () => textOf(BeatmapAttribute.GimmickSectionName), () => Is.EqualTo("Gimmick: Boss"));
 
             AddStep("seek into section (15s)", () => clock.CurrentTime = 15000);
             AddUntilStep("mods shown", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: HD, FL"));
@@ -209,6 +211,7 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddAssert("fail rules shown", () => textOf(BeatmapAttribute.GimmickSectionFailRules), () => Is.EqualTo("Gimmick fail rules: miss"));
             AddAssert("timer counts to section end", () => textOf(BeatmapAttribute.GimmickSectionTimer), () => Is.EqualTo("Gimmick ends in: 0:10"));
             AddAssert("progress shown", () => textOf(BeatmapAttribute.GimmickSectionProgress), () => Is.EqualTo("Gimmick progress: 33%"));
+            AddAssert("name shows active section", () => textOf(BeatmapAttribute.GimmickSectionName), () => Is.EqualTo("Gimmick: Boss"));
 
             AddStep("seek 0.5s after section", () => clock.CurrentTime = 25500);
             AddUntilStep("values held at section end", () => textOf(BeatmapAttribute.GimmickSectionProgress), () => Is.EqualTo("Gimmick progress: 100%"));
@@ -217,6 +220,7 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddStep("seek after hold", () => clock.CurrentTime = 27000);
             AddUntilStep("mods cleared", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: "));
             AddAssert("progress cleared", () => textOf(BeatmapAttribute.GimmickSectionProgress), () => Is.EqualTo("Gimmick progress: "));
+            AddAssert("name empty without a next section", () => textOf(BeatmapAttribute.GimmickSectionName), () => Is.EqualTo("Gimmick: "));
 
             string textOf(BeatmapAttribute attribute) => texts[attribute].ChildrenOfType<OsuSpriteText>().Single().Text.ToString();
         }

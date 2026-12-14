@@ -1115,7 +1115,7 @@ index c74410459d..00b280ec70 100644
                              };
  
 diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
-index 3c610d8b72..8b2f255675 100644
+index 3c610d8b72..d282df3cb3 100644
 --- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 +++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 @@ -190,6 +190,9 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
@@ -1138,7 +1138,7 @@ index 3c610d8b72..8b2f255675 100644
                  case BeatmapAttribute.Creator:
                      return beatmap.Value.BeatmapInfo.Metadata.Author.Username;
  
-@@ -297,7 +303,17 @@ public enum BeatmapAttribute
+@@ -297,7 +303,18 @@ public enum BeatmapAttribute
          Artist,
          DifficultyName,
          Creator,
@@ -1151,6 +1151,7 @@ index 3c610d8b72..8b2f255675 100644
 +        GimmickSectionFailRules = 1009,
 +        GimmickSectionTimer = 1010,
 +        GimmickSectionProgress = 1011,
++        GimmickSectionName = 1012,
 +
 +        // Upstream values must keep their numbers.
 +        Length = 9,
