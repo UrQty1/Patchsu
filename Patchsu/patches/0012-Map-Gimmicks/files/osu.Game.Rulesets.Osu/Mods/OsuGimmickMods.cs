@@ -1155,10 +1155,10 @@ namespace osu.Game.Rulesets.Osu.Mods
                 bool oe = oneEyeAt(time);
                 bool modifiesDiff = sectionChangesDiff || hr != hardRockSelected || oe != oneEyeSelected;
 
-                scratch.CircleSize = Math.Clamp(gimmicks.ValueAt(get_cs, time, unmodifiedDifficulty.CircleSize, mapEnd), 0, 11);
-                scratch.ApproachRate = Math.Clamp(gimmicks.ValueAt(get_ar, time, unmodifiedDifficulty.ApproachRate, mapEnd), -10, 11);
-                scratch.OverallDifficulty = Math.Clamp(gimmicks.ValueAt(get_od, time, unmodifiedDifficulty.OverallDifficulty, mapEnd), 0, 11);
-                scratch.DrainRate = Math.Clamp(gimmicks.ValueAt(get_dr, time, unmodifiedDifficulty.DrainRate, mapEnd), 0, 10);
+                scratch.CircleSize = Math.Clamp(gimmicks.ValueAt(get_cs, time, unmodifiedDifficulty.CircleSize, mapEnd), GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE);
+                scratch.ApproachRate = Math.Clamp(gimmicks.ValueAt(get_ar, time, unmodifiedDifficulty.ApproachRate, mapEnd), GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE);
+                scratch.OverallDifficulty = Math.Clamp(gimmicks.ValueAt(get_od, time, unmodifiedDifficulty.OverallDifficulty, mapEnd), GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY);
+                scratch.DrainRate = Math.Clamp(gimmicks.ValueAt(get_dr, time, unmodifiedDifficulty.DrainRate, mapEnd), GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE);
                 scratch.SliderTickRate = Math.Clamp(gimmicks.ValueAt(get_tr, time, (float)unmodifiedDifficulty.SliderTickRate, mapEnd), 0.1f, 8);
 
                 var mods = (hr, oe) switch

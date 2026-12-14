@@ -178,10 +178,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
                         },
                         GimmickSettingsPart.Difficulty => new Drawable[]
                         {
-                            csBox = number("Circle size", s => s.CircleSize, (s, v) => s.CircleSize = clamp(v, 0, 11), default, string.Empty),
-                            arBox = number("Approach rate", s => s.ApproachRate, (s, v) => s.ApproachRate = clamp(v, -10, 11), default, string.Empty),
-                            odBox = number("Overall difficulty", s => s.OverallDifficulty, (s, v) => s.OverallDifficulty = clamp(v, 0, 11), default, string.Empty),
-                            hpDrainBox = number("HP drain", s => s.DrainRate, (s, v) => s.DrainRate = clamp(v, 0, 10), default, string.Empty),
+                            csBox = number("Circle size", s => s.CircleSize, (s, v) => s.CircleSize = clamp(v, GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE), default, string.Empty),
+                            arBox = number("Approach rate", s => s.ApproachRate, (s, v) => s.ApproachRate = clamp(v, GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE), default, string.Empty),
+                            odBox = number("Overall difficulty", s => s.OverallDifficulty, (s, v) => s.OverallDifficulty = clamp(v, GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY), default, string.Empty),
+                            hpDrainBox = number("HP drain", s => s.DrainRate, (s, v) => s.DrainRate = clamp(v, GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE), default, string.Empty),
                             tickRateBox = number("Slider tick rate", s => s.SliderTickRate, (s, v) => s.SliderTickRate = clamp(v, 0.1f, 8), default, string.Empty),
                             check("Change gradually", s => s.Gradual, (s, v) => s.Gradual = v,
                                 "Difficulty and flashlight size go from the values before the section to these by its end."),

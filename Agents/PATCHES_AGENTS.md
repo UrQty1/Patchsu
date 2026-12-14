@@ -496,6 +496,8 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   Hard Rock and optional One Eye (`OE`, when `0500` is present) are applied per object in `OsuModSectionDifficulty` (System mod `GSD`):
   flips affected objects and re-applies defaults with section CS/AR/OD/tick rate, HR, and OE (applied last) before post-processing, and
   gives HR/section HP drain via `OsuHealthProcessor.DrainRateAt`.
+  Section / per-object CS, AR, OD and HP ranges come from `GimmickDifficultyLimits` (editor boxes, gameplay, SR/PP, drain table):
+  lazer's (CS/OD 0-11, AR -10-11, HP 0-10), or `0013`'s `PatchsuDifficultyLimits` under `#if PATCHSU_EXTENDED_DIFFICULTY`, always on in gimmicks.
   Optional Patchsu mods (`OE`, `ME` with `METempo`, `HS` with `HSBank`/`HSNoteSamples` from `0500`; `CC`, `MH` with `MHBrightness`/`MHFirstApproach`/`MHBreakApproach`/`MHPauseApproach` from `0502`) are resolved dynamically
   by type name at runtime: when absent they default to no effect in gameplay and stay hidden in `GimmickModSelectOverlay`, while `GimmickSection`
   and `GimmickSectionToolboxGroup` preserve their flags/settings in `[Gimmicks]` on load/save.

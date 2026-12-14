@@ -65,9 +65,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
                     }
                 }, "Starts red and turns into its combo colour on approach. Clicking causes a miss; ignoring is safe. Circles only.", circlesOnly: true),
                 requiredKeyDropdown = createRequiredKeyDropdown(),
-                csBox = number("Circle size", g => g?.CircleSize ?? float.NaN, (g, v) => g.CircleSize = clamp(v, 0, 11), string.Empty),
-                arBox = number("Approach rate", g => g?.ApproachRate ?? float.NaN, (g, v) => g.ApproachRate = clamp(v, -10, 11), string.Empty),
-                odBox = number("Overall difficulty", g => g?.OverallDifficulty ?? float.NaN, (g, v) => g.OverallDifficulty = clamp(v, 0, 11), string.Empty),
+                csBox = number("Circle size", g => g?.CircleSize ?? float.NaN, (g, v) => g.CircleSize = clamp(v, GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE), string.Empty),
+                arBox = number("Approach rate", g => g?.ApproachRate ?? float.NaN, (g, v) => g.ApproachRate = clamp(v, GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE), string.Empty),
+                odBox = number("Overall difficulty", g => g?.OverallDifficulty ?? float.NaN, (g, v) => g.OverallDifficulty = clamp(v, GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY), string.Empty),
                 hpLossBox = number("HP loss on hit", g => g?.HPLoss ?? float.NaN, (g, v) => g.HPLoss = clamp(v, -100, 100), "%",
                     "Percent of full HP taken away when this note is hit (negative values heal)."),
             };

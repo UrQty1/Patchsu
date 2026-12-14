@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Utils;
 
 namespace osu.Game.Rulesets.Scoring
@@ -15,7 +16,7 @@ namespace osu.Game.Rulesets.Scoring
     {
         // Patchsu (0012): retained autoplay simulation and lazily populated passive drain lookup for gimmick HP drain sections.
         private const int drain_table_steps_per_unit = 10;
-        private const int drain_table_max = 11;
+        private static readonly int drain_table_max = (int)Math.Ceiling(Math.Max(11, GimmickDifficultyLimits.MAX_DRAIN_RATE));
         private HealthIncrease[] simulatedHealthIncreases;
         private double[] passiveDrainRateTable;
 

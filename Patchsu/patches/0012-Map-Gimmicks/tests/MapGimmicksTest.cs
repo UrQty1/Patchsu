@@ -844,6 +844,36 @@ namespace osu.Game.Rulesets.Osu.Tests
             return ruleset.CreatePerformanceCalculator()!.Calculate(score, attributes).Total;
         }
 
+#if PATCHSU_EXTENDED_DIFFICULTY
+        [Test]
+        public void TestSectionDifficultyUsesExtendedLimits()
+        {
+            // patch 13 built in: sections and per-object gimmicks go past lazer's 11.
+            var vanillaMax = buildWithGimmicks(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = 11, ApproachRate = 11, OverallDifficulty = 11 }));
+            var extended = buildWithGimmicks(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = 11.5f, ApproachRate = 12.5f, OverallDifficulty = 13 }));
+
+            Assert.That(extended[1].Scale, Is.LessThan(vanillaMax[1].Scale), "CS past 11");
+            Assert.That(extended[1].TimePreempt, Is.LessThan(vanillaMax[1].TimePreempt), "AR past 11");
+            Assert.That(extended[1].Great, Is.LessThan(vanillaMax[1].Great), "OD past 11");
+
+            var working = createWorking(null);
+            working.Beatmap.HitObjects[1].Gimmick = new HitObjectGimmick { ApproachRate = 12.5f };
+            var obj = (OsuHitObject)working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, OsuGimmickMods.Apply(working.Beatmap, Array.Empty<Mod>())).HitObjects[1];
+            Assert.That(obj.TimePreempt, Is.EqualTo(extended[1].TimePreempt), "per-object AR past 11");
+
+            // star rating follows the section's extended AR.
+            var ruleset = new OsuRuleset();
+            double arElevenStars = ruleset.CreateDifficultyCalculator(createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, ApproachRate = 11 }))).Calculate().StarRating;
+            double arExtendedStars = ruleset.CreateDifficultyCalculator(createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, ApproachRate = 12.5f }))).Calculate().StarRating;
+            Assert.That(arExtendedStars, Is.GreaterThan(arElevenStars), "SR with AR past 11");
+
+            // passive drain follows HP past 10.
+            var (hpTen, _) = createHealthProcessorWithMods(Array.Empty<Mod>(), new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 10 });
+            var (hpTwenty, _) = createHealthProcessorWithMods(Array.Empty<Mod>(), new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 20 });
+            Assert.That(hpTwenty.GetDrainRateAt(1500), Is.GreaterThan(hpTen.GetDrainRateAt(1500)), "HP drain past 10");
+        }
+#endif
+
         #endregion
 
         #region Health and fail rules

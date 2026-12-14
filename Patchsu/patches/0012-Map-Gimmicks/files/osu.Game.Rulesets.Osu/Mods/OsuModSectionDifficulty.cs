@@ -108,10 +108,10 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             var difficulty = unmodifiedDifficulty.Clone();
 
-            // lazer's ranges, extended ones of Difficulty Adjust included. Per-object values win over section values.
-            difficulty.CircleSize = objectOrSection(objGimmick?.CircleSize ?? float.NaN, s => s.CircleSize, difficulty.CircleSize, 0, 11);
-            difficulty.ApproachRate = objectOrSection(objGimmick?.ApproachRate ?? float.NaN, s => s.ApproachRate, difficulty.ApproachRate, -10, 11);
-            difficulty.OverallDifficulty = objectOrSection(objGimmick?.OverallDifficulty ?? float.NaN, s => s.OverallDifficulty, difficulty.OverallDifficulty, 0, 11);
+            // lazer's ranges (patch 13's extended ones when built in). Per-object values win over section values.
+            difficulty.CircleSize = objectOrSection(objGimmick?.CircleSize ?? float.NaN, s => s.CircleSize, difficulty.CircleSize, GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE);
+            difficulty.ApproachRate = objectOrSection(objGimmick?.ApproachRate ?? float.NaN, s => s.ApproachRate, difficulty.ApproachRate, GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE);
+            difficulty.OverallDifficulty = objectOrSection(objGimmick?.OverallDifficulty ?? float.NaN, s => s.OverallDifficulty, difficulty.OverallDifficulty, GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY);
             difficulty.SliderTickRate = valueAt(s => s.SliderTickRate, (float)difficulty.SliderTickRate, 0.1f, 8);
 
             applyMods(difficulty, hardRockSelected != hardRockChanged, oneEyeSelected != oneEyeChanged);
@@ -164,7 +164,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                 scratch.ApproachRate = unmodifiedDifficulty.ApproachRate;
                 scratch.OverallDifficulty = unmodifiedDifficulty.OverallDifficulty;
                 scratch.DrainRate = sectionSetsDrain
-                    ? Math.Clamp(gimmicks.ValueAt(getDrainRate, t, unmodifiedDifficulty.DrainRate, mapEnd), 0, 10)
+                    ? Math.Clamp(gimmicks.ValueAt(getDrainRate, t, unmodifiedDifficulty.DrainRate, mapEnd), GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE)
                     : unmodifiedDifficulty.DrainRate;
 
                 var mods = hardRockSelected != hardRockChanged ? modsWithHR : modsWithoutHR;
