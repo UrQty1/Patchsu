@@ -3,10 +3,10 @@
 
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Sprites;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Rulesets.Objects.Drawables;
 using osuTK;
-using osuTK.Graphics;
 
 namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 {
@@ -18,35 +18,18 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
         {
             var key = RequiredKeyVisuals.GetRequiredKey(drawableObject);
 
-            if (key == HitObjectRequiredKey.None)
+            if (RequiredKeyVisuals.Apply(key, CircleSprite, (CircleSprite.FlashingDrawable as Sprite)?.Texture, ref splitCircle) is SplitTextureSprite created)
             {
-                CircleSprite.Alpha = 1;
-
-                if (splitCircle != null)
-                    splitCircle.Alpha = 0;
-
-                return;
+                created.Depth = 1;
+                AddInternal(created);
             }
 
-            if (splitCircle == null && circleTexture != null)
-            {
-                splitCircle = new SplitTextureSprite(circleTexture)
-                {
-                    Depth = 1,
-                };
-                AddInternal(splitCircle);
-            }
-
-            CircleSprite.Alpha = 0;
-
-            if (splitCircle == null)
+            if (splitCircle == null || key == HitObjectRequiredKey.None)
                 return;
 
-            (Color4 left, Color4 right) = RequiredKeyVisuals.GetHalfColours(key);
             splitCircle.ClearTransforms();
             splitCircle.Alpha = 1;
             splitCircle.Scale = Vector2.One;
-            splitCircle.SetColours(left, right);
 
             const double legacy_fade_duration = 240;
 

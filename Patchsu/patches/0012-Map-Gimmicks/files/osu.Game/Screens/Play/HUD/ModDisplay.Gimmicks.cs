@@ -219,28 +219,6 @@ namespace osu.Game.Screens.Play.HUD
             }
         }
 
-        /// <summary>
-        /// Patchsu (0012): pulses icons for mods that are about to activate or deactivate in an upcoming gimmick section.
-        /// Pass null to restore all icons to full opacity.
-        /// </summary>
-        internal void SetTransitioningMods(IReadOnlySet<Mod>? transitioningMods)
-        {
-            activeBlinkingMods.Clear();
-
-            foreach (var icon in iconsContainer)
-            {
-                icon.ClearTransforms(targetMember: nameof(Alpha));
-
-                if (transitioningMods != null && icon.Mod is Mod mod && transitioningMods.Contains(mod))
-                {
-                    activeBlinkingMods.Add(mod);
-                    startBlink(icon);
-                }
-                else
-                    icon.FadeTo(1, 150, Easing.OutQuint);
-            }
-        }
-
         private static void startBlink(ModIcon icon)
         {
             icon.ClearTransforms(targetMember: nameof(Alpha));

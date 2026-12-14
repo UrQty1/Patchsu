@@ -38,35 +38,73 @@ namespace osu.Game.Skinning.Components
         private string gimmickTimer = string.Empty;
         private string gimmickProgress = string.Empty;
 
-        private string getGimmickTimerLabel()
-        {
-            resolveGimmicks();
-            return gimmickActive ? @"Gimmick ends in" : @"Next gimmick in";
-        }
+        private static bool isGimmickAttribute(BeatmapAttribute attribute)
+            => attribute >= BeatmapAttribute.GimmickSectionMods && attribute <= BeatmapAttribute.GimmickSectionProgress;
 
-        private string getGimmickValue(BeatmapAttribute attribute)
+        /// <summary>
+        /// The label of a gimmick attribute (see <see cref="isGimmickAttribute"/>).
+        /// </summary>
+        private string getGimmickLabel(BeatmapAttribute attribute)
         {
-            resolveGimmicks();
-
             switch (attribute)
             {
                 case BeatmapAttribute.GimmickSectionMods:
+                    return @"Gimmick mods";
+
+                case BeatmapAttribute.GimmickSectionDifficulty:
+                    return @"Gimmick difficulty";
+
+                case BeatmapAttribute.GimmickSectionHPRules:
+                    return @"Gimmick HP rules";
+
+                case BeatmapAttribute.GimmickSectionFailRules:
+                    return @"Gimmick fail rules";
+
+                case BeatmapAttribute.GimmickSectionTimer:
+                    resolveGimmicks();
+                    return gimmickActive ? @"Gimmick ends in" : @"Next gimmick in";
+
+                case BeatmapAttribute.GimmickSectionProgress:
+                    return @"Gimmick progress";
+
+                default:
+                    return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// The value of a gimmick attribute (see <see cref="isGimmickAttribute"/>).
+        /// </summary>
+        private string getGimmickValue(BeatmapAttribute attribute)
+        {
+            switch (attribute)
+            {
+                case BeatmapAttribute.GimmickSectionMods:
+                    resolveGimmicks();
                     return gimmickMods;
 
                 case BeatmapAttribute.GimmickSectionDifficulty:
+                    resolveGimmicks();
                     return gimmickDifficulty;
 
                 case BeatmapAttribute.GimmickSectionHPRules:
+                    resolveGimmicks();
                     return gimmickHPRules;
 
                 case BeatmapAttribute.GimmickSectionFailRules:
+                    resolveGimmicks();
                     return gimmickFailRules;
 
                 case BeatmapAttribute.GimmickSectionTimer:
+                    resolveGimmicks();
                     return gimmickTimer;
 
-                default:
+                case BeatmapAttribute.GimmickSectionProgress:
+                    resolveGimmicks();
                     return gimmickProgress;
+
+                default:
+                    return string.Empty;
             }
         }
 

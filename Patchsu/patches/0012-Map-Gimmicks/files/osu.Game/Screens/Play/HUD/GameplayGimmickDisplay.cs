@@ -104,6 +104,17 @@ namespace osu.Game.Screens.Play.HUD
             AlwaysPresent = true;
         }
 
+        /// <summary>
+        /// Creates the display for a skin's default layout, anchored to the top left at <paramref name="defaultPosition"/>.
+        /// </summary>
+        public GameplayGimmickDisplay(Vector2 defaultPosition)
+            : this()
+        {
+            Anchor = Anchor.TopLeft;
+            Origin = Anchor.TopLeft;
+            Position = defaultPosition;
+        }
+
         [BackgroundDependencyLoader]
         private void load()
         {

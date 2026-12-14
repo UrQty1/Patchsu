@@ -515,14 +515,15 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `Ruleset.CreateGimmickTimeline` (osu!: `OsuGimmickMods.CreateTimeline`) precomputes merged effective mod intervals, mod-change timestamps,
   and a zero-allocation section-difficulty evaluator (covering static & gradual CS/AR/OD/HP/TickRate and HR/OE, ignoring per-object overrides).
   `GameplayGimmickDisplay` is a skinnable `ISerialisableDrawable` in `GlobalSkinnableContainers.MainHUDComponents` (placed by default in
-  top-left of Argon, Triangles, and Legacy skins, draggable/configurable in the Skin Editor with sample preview when editing; hidden and
+  top-left of Argon, Triangles, and Legacy skins via its `GameplayGimmickDisplay(Vector2 defaultPosition)` ctor, draggable/configurable in the Skin Editor with sample preview when editing; hidden and
   excluded from `TopLeftElements` layout on non-gimmick beatmaps). On gimmick beatmaps it stays persistent: dimmed to 30% opacity when idle
   (showing the next gimmick title + `Next in: M:SS`, or `Gimmick` + `None` when none remain), and at 100% opacity when active with rows for
   section name (fallback `Gimmick`), `Mods:` (forced mod acronyms and `-Acronym` for removed selected mods, hidden when none), `Difficulty:`,
   `HP Rules:`, `Fail Rules:`, and `Ends in: M:SS` (fixed-width digits + 140px min panel width so timer ticks never resize the box) plus a bottom
   section progress bar. An ended section stays shown at full opacity for 1 real second (`GimmickSectionState.HOLD_DURATION`) before
   dimming, so small gaps between sections bound to notes don't flicker. `GimmickSectionState` holds the section lookup and value formatters,
-  shared with `BeatmapAttributeText.Gimmicks.cs`, which adds Attribute values `GimmickSectionMods`/`Difficulty`/`HPRules`/`FailRules`/`Timer`/
+  shared with `BeatmapAttributeText.Gimmicks.cs` (hooked by one guarded `case … when isGimmickAttribute(…)` per switch, placed away from the
+  0003/0004/0011 cases so the strict full-stack apply keeps working), which adds Attribute values `GimmickSectionMods`/`Difficulty`/`HPRules`/`FailRules`/`Timer`/
   `Progress` (fixed 1006–1011, declared after `Creator`; `Length = 9` keeps upstream numbers): same texts without the panel prefixes, timer
   label `Gimmick ends in` / `Next gimmick in`, empty without gimmicks; polls via `OnUpdate +=` (no `Update` override, 0004/0011 own those
   names) and calls `updateText()` only when a shown value changes.
@@ -552,8 +553,10 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   circles and slider heads only, mutually exclusive with `IsDecoy`; restricts clicking to `OsuAction.LeftButton` (K1/M1) or
   `OsuAction.RightButton` (K2/M2) and turns wrong-key presses into `r.Judgement.MinResult` while leaving slider body tracking unaffected;
   renders a vertical 50/50 split with green on the allowed side and red on the miss side across Argon, Triangles and Legacy hit circles,
-  slider heads and approach circles via `RequiredKeyVisuals` / `SplitTextureSprite` without splitting combo numbers or overlays; Autoplay
-  and Relax press the required key, and `InputBlockingMod` (Alternate/SingleTap) allows the note's mapped key without breaking the mod's
+  slider heads and approach circles via `RequiredKeyVisuals` (`Apply` swaps a normal sprite for a lazily created `SplitTextureSprite`) without
+  splitting combo numbers or overlays; both approach circles derive from `RequiredKeyApproachCircle` (stands in for their `Sprite` base:
+  `Texture` and a hiding `new Colour` go to the inner normal sprite, so upstream's accent colour line stays unchanged). Autoplay
+  (`OsuAutoGenerator.Gimmicks.cs`) and Relax (`OsuModRelax.Gimmicks.cs`) press the required key through one-line hooks, and `InputBlockingMod` (Alternate/SingleTap) allows the note's mapped key without breaking the mod's
   `LastAcceptedAction`), per-note `CS`/`AR`/`OD` overrides,
   and `HPLoss` (`-100` to `100` percent of full HP on hit; positive drains, negative heals while respecting section `HPCap`). Builds and
   tests standalone without `0500`.
@@ -574,6 +577,7 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `tests/TestSceneGimmickEditorPreview.cs` (live section CS/AR/tick rate, per-object CS/AR, gradual CS, HR flip + blueprint selection without
   mutating `EditorBeatmap`, HD/NoApproach/TC visibility & hit-marker suppression, 30%-dimmed FL schedule, object add/remove, `RequiredKey`
   split preview and mutual exclusion with `Decoy`),
+  `tests/TestSceneRequiredKeySkins.cs` (split circle + approach circle in every `OsuSkinnableTestScene` skin, plain circles unsplit),
   `tests/TestSceneRequiredKeyGimmick.cs` (circle & slider head hit/miss by key, Classic slider head `LargeTickMiss`, early wrong-key press
   safety, Autoplay, Relax, Alternate, SingleTap), and
   `tests/TestSceneGameplayGimmickDisplay.cs` (skinnable registration/roundtrip, 30% idle next-gimmick state, fixed width across timer ticks,

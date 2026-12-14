@@ -32,6 +32,39 @@ namespace osu.Game.Rulesets.Osu.Skinning
             HitObjectRequiredKey.Right => (MissRed, AllowedGreen),
             _ => (Color4.White, Color4.White),
         };
+
+        /// <summary>
+        /// Shows <paramref name="normal"/> for <see cref="HitObjectRequiredKey.None"/>, otherwise a split copy of <paramref name="texture"/>
+        /// coloured for <paramref name="key"/>, created on first use.
+        /// </summary>
+        /// <returns>The split sprite if it was just created, for the caller to add next to <paramref name="normal"/>.</returns>
+        public static SplitTextureSprite? Apply(HitObjectRequiredKey key, Drawable normal, Texture? texture, ref SplitTextureSprite? split)
+        {
+            if (key == HitObjectRequiredKey.None)
+            {
+                normal.Alpha = 1;
+
+                if (split != null)
+                    split.Alpha = 0;
+
+                return null;
+            }
+
+            SplitTextureSprite? created = null;
+
+            if (split == null && texture != null)
+                split = created = new SplitTextureSprite(texture);
+
+            normal.Alpha = 0;
+
+            if (split == null)
+                return null;
+
+            (Color4 left, Color4 right) = GetHalfColours(key);
+            split.SetColours(left, right);
+            split.Alpha = 1;
+            return created;
+        }
     }
 
     internal partial class SplitTextureSprite : CompositeDrawable

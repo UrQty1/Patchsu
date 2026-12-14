@@ -131,67 +131,32 @@ index d3ac5ce50c..b9892023f4 100644
                  }
              }
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
-index 71de3c269b..c017b386df 100644
+index 71de3c269b..527e74e01e 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
-@@ -6,6 +6,7 @@
- using System.Diagnostics;
- using System.Linq;
- using osu.Framework.Localisation;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Rulesets.Mods;
- using osu.Game.Rulesets.Objects.Types;
- using osu.Game.Rulesets.Osu.Objects;
-@@ -77,6 +78,7 @@ public void Update(Playfield playfield)
+@@ -18,7 +18,7 @@
  
-             bool requiresHold = false;
-             bool requiresHit = false;
-+            OsuAction? requiredHitAction = null;
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+-    public class OsuModRelax : ModRelax, IUpdatableByPlayfield, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToPlayer, IHasNoTimedInputs
++    public partial class OsuModRelax : ModRelax, IUpdatableByPlayfield, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToPlayer, IHasNoTimedInputs
+     {
+         public override LocalisableString Description => @"You don't need to click. Give your clicking/tapping fingers a break from the heat of things.";
  
-             double time = playfield.Clock.CurrentTime;
- 
-@@ -113,7 +115,7 @@ public void Update(Playfield playfield)
-             if (requiresHit)
-             {
-                 changeState(false);
--                changeState(true);
-+                changeState(true, requiredHitAction);
-             }
- 
-             if (requiresHold)
-@@ -127,10 +129,23 @@ void handleHitCircle(DrawableHitCircle circle)
+@@ -127,7 +127,7 @@ void handleHitCircle(DrawableHitCircle circle)
                      return;
  
                  Debug.Assert(circle.HitObject.HitWindows != null);
 -                requiresHit |= circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime);
-+                if (!circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime))
-+                    return;
-+
-+                requiresHit = true;
-+
-+                if (requiredHitAction == null)
-+                {
-+                    requiredHitAction = circle.GetRequiredKey() switch
-+                    {
-+                        HitObjectRequiredKey.Left => OsuAction.LeftButton,
-+                        HitObjectRequiredKey.Right => OsuAction.RightButton,
-+                        _ => null,
-+                    };
-+                }
++                requiresHit |= trackRequiredKey(circle, circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime));
              }
  
--            void changeState(bool down)
-+            void changeState(bool down, OsuAction? forcedAction = null)
-             {
-                 if (isDownState == down)
-                     return;
-@@ -145,6 +160,9 @@ void changeState(bool down)
+             void changeState(bool down)
+@@ -145,6 +145,7 @@ void changeState(bool down)
  
                  if (down)
                  {
-+                    if (forcedAction != null)
-+                        wasLeft = forcedAction == OsuAction.LeftButton;
-+
++                    wasLeft = applyRequiredKey(wasLeft);
                      pressHandler.HandlePress(wasLeft);
                      wasLeft = !wasLeft;
                  }
@@ -347,74 +312,40 @@ index 20fb166dce..e0bdc400d4 100644
          public override PerformanceCalculator CreatePerformanceCalculator() => new OsuPerformanceCalculator();
  
 diff --git a/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs b/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
-index 8fc191a03e..743c37d672 100644
+index 8fc191a03e..8ad66f9afb 100644
 --- a/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
 +++ b/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
-@@ -4,6 +4,7 @@
- using osuTK;
- using osu.Framework.Utils;
- using osu.Game.Beatmaps;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Rulesets.Osu.Objects;
- using System;
- using System.Collections.Generic;
-@@ -287,7 +288,16 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
-         {
+@@ -19,7 +19,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Replays
+ {
+-    public class OsuAutoGenerator : OsuAutoGeneratorBase
++    public partial class OsuAutoGenerator : OsuAutoGeneratorBase
+     {
+         public const double MIN_FRAME_SEPARATION_FOR_ALTERNATING = 266;
+ 
+@@ -288,6 +288,7 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
              // Time to insert the first frame which clicks the object
              // Here we mainly need to determine which button to use
--            var action = buttonIndex % 2 == 0 ? OsuAction.LeftButton : OsuAction.RightButton;
-+            HitObjectRequiredKey requiredKey = h.Gimmick is { IsDecoy: false } g ? g.RequiredKey : HitObjectRequiredKey.None;
-+            var action = requiredKey switch
-+            {
-+                HitObjectRequiredKey.Left => OsuAction.LeftButton,
-+                HitObjectRequiredKey.Right => OsuAction.RightButton,
-+                _ => buttonIndex % 2 == 0 ? OsuAction.LeftButton : OsuAction.RightButton,
-+            };
-+
-+            if (requiredKey != HitObjectRequiredKey.None)
-+                buttonIndex = action == OsuAction.LeftButton ? 0 : 1;
+             var action = buttonIndex % 2 == 0 ? OsuAction.LeftButton : OsuAction.RightButton;
++            action = applyRequiredKey(h, action);
  
              var startFrame = new OsuReplayFrame(h.StartTime, new Vector2(startPosition.X, startPosition.Y), action);
  
-@@ -298,6 +308,7 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
- 
-             // Decrement because we want the previous frame, not the next one
-             int index = FindInsertionIndex(startFrame) - 1;
-+            double? releaseBeforeStartTime = null;
- 
-             // If the previous frame has a button pressed, force alternation.
-             // If there are frames ahead, modify those to use the new button press.
-@@ -313,9 +324,20 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
+@@ -311,7 +312,7 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
+                 if (previousActions.Any())
+                 {
                      // Force alternation if we have the same button. Otherwise we can just keep the naturally to us assigned button.
-                     if (previousActions.Contains(action))
+-                    if (previousActions.Contains(action))
++                    if (previousActions.Contains(action) && !releaseForRequiredKey(h, previousFrame, action))
                      {
--                        action = action == OsuAction.LeftButton ? OsuAction.RightButton : OsuAction.LeftButton;
--                        startFrame.Actions.Clear();
--                        startFrame.Actions.Add(action);
-+                        if (requiredKey != HitObjectRequiredKey.None)
-+                        {
-+                            double candidateRelease = Math.Max(previousFrame.Time + (h.StartTime - previousFrame.Time) * 0.5, h.StartTime - 1);
-+                            if (candidateRelease < h.StartTime)
-+                                releaseBeforeStartTime = candidateRelease;
-+                            else
-+                                previousFrame.Actions.Remove(action);
-+                        }
-+                        else
-+                        {
-+                            action = action == OsuAction.LeftButton ? OsuAction.RightButton : OsuAction.LeftButton;
-+                            startFrame.Actions.Clear();
-+                            startFrame.Actions.Add(action);
-+                        }
-                     }
- 
-                     // We always follow the most recent slider / spinner, so remove any other frames that occur while it exists.
-@@ -339,6 +361,9 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
+                         action = action == OsuAction.LeftButton ? OsuAction.RightButton : OsuAction.LeftButton;
+                         startFrame.Actions.Clear();
+@@ -339,6 +340,7 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
                  }
              }
  
-+            if (releaseBeforeStartTime != null)
-+                AddFrameToReplay(new OsuKeyUpReplayFrame(releaseBeforeStartTime.Value, new Vector2(startPosition.X, startPosition.Y)));
-+
++            addRequiredKeyRelease(startPosition);
              AddFrameToReplay(startFrame);
  
              // 0.05 rad/ms, or ~477 RPM, as per stable.
@@ -446,36 +377,11 @@ index 7508a689d2..9d99e3fdfe 100644
              {
                  switch (state)
 diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs
-index 65a7b1328b..79efaeb768 100644
+index 65a7b1328b..42e6d47c79 100644
 --- a/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs
 +++ b/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs
-@@ -7,8 +7,10 @@
- using osu.Framework.Graphics.Containers;
- using osu.Framework.Graphics.Sprites;
- using osu.Framework.Graphics.Textures;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Rulesets.Objects.Drawables;
- using osu.Game.Rulesets.Osu.Objects;
-+using osuTK.Graphics;
- 
- namespace osu.Game.Rulesets.Osu.Skinning.Default
- {
-@@ -18,6 +20,9 @@ public partial class CirclePiece : CompositeDrawable
-         private DrawableHitObject drawableObject { get; set; } = null!;
- 
-         private TrianglesPiece triangles = null!;
-+        private Texture? discTexture;
-+        private Sprite discSprite = null!;
-+        private SplitTextureSprite? splitDisc;
- 
-         public CirclePiece()
+@@ -36,7 +36,7 @@ private void load(TextureStore textures)
          {
-@@ -34,13 +39,15 @@ public CirclePiece()
-         [BackgroundDependencyLoader]
-         private void load(TextureStore textures)
-         {
-+            discTexture = textures.Get(@"Gameplay/osu/disc");
-+
              InternalChildren = new Drawable[]
              {
 -                new Sprite
@@ -483,157 +389,19 @@ index 65a7b1328b..79efaeb768 100644
                  {
                      Anchor = Anchor.Centre,
                      Origin = Anchor.Centre,
--                    Texture = textures.Get(@"Gameplay/osu/disc"),
-+                    Texture = discTexture,
-                 },
-                 new KiaiFlash
-                 {
-@@ -58,6 +65,37 @@ private void load(TextureStore textures)
-             onHitObjectApplied(drawableObject);
-         }
- 
-+        internal void UpdateRequiredKey(HitObjectRequiredKey key)
-+        {
-+            if (key == HitObjectRequiredKey.None)
-+            {
-+                discSprite.Alpha = 1;
-+
-+                if (splitDisc != null)
-+                    splitDisc.Alpha = 0;
-+
-+                return;
-+            }
-+
-+            if (splitDisc == null && discTexture != null)
-+            {
-+                splitDisc = new SplitTextureSprite(discTexture)
-+                {
-+                    Depth = 1,
-+                };
-+                AddInternal(splitDisc);
-+            }
-+
-+            discSprite.Alpha = 0;
-+
-+            if (splitDisc == null)
-+                return;
-+
-+            (Color4 left, Color4 right) = RequiredKeyVisuals.GetHalfColours(key);
-+            splitDisc.SetColours(left, right);
-+            splitDisc.Alpha = 1;
-+        }
-+
-         private void onHitObjectApplied(DrawableHitObject obj)
-         {
-             if (obj.HitObject == null)
 diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs b/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs
-index 3a4c454bf1..658b51cb65 100644
+index 3a4c454bf1..a696e018a4 100644
 --- a/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs
 +++ b/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs
-@@ -3,8 +3,12 @@
- 
- using osu.Framework.Allocation;
- using osu.Framework.Bindables;
-+using osu.Framework.Extensions.ObjectExtensions;
-+using osu.Framework.Graphics;
-+using osu.Framework.Graphics.Containers;
- using osu.Framework.Graphics.Sprites;
- using osu.Framework.Graphics.Textures;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Rulesets.Objects.Drawables;
- using osu.Game.Rulesets.Osu.Objects;
- using osu.Game.Skinning;
-@@ -13,22 +17,36 @@
+@@ -13,7 +13,7 @@
  
  namespace osu.Game.Rulesets.Osu.Skinning.Default
  {
 -    public partial class DefaultApproachCircle : Sprite
-+    public partial class DefaultApproachCircle : CompositeDrawable
++    public partial class DefaultApproachCircle : RequiredKeyApproachCircle
      {
          [Resolved]
          private DrawableHitObject drawableObject { get; set; } = null!;
- 
-         private IBindable<Color4> accentColour = null!;
-+        private Texture? texture;
-+        private Sprite normalSprite = null!;
-+        private SplitTextureSprite? splitSprite;
- 
-         [BackgroundDependencyLoader]
-         private void load(TextureStore textures)
-         {
--            Texture = textures.Get(@"Gameplay/osu/approachcircle").WithMaximumSize(OsuHitObject.OBJECT_DIMENSIONS * 2);
-+            texture = textures.Get(@"Gameplay/osu/approachcircle").WithMaximumSize(OsuHitObject.OBJECT_DIMENSIONS * 2);
-+
-+            Size = texture.DisplaySize;
-+            Anchor = Anchor.Centre;
-+            Origin = Anchor.Centre;
- 
-             // In triangles and argon skins, we expanded hitcircles to take up the full 128 px which are clickable,
-             // but still use the old approach circle sprite. To make it feel correct (ie. disappear as it collides
-             // with the hitcircle, *not when it overlaps the border*) we need to expand it slightly.
-             Scale = new Vector2(128 / 118f);
-+
-+            AddInternal(normalSprite = new Sprite
-+            {
-+                Anchor = Anchor.Centre,
-+                Origin = Anchor.Centre,
-+                Texture = texture,
-+            });
-         }
- 
-         protected override void LoadComplete()
-@@ -36,7 +54,50 @@ protected override void LoadComplete()
-             base.LoadComplete();
- 
-             accentColour = drawableObject.AccentColour.GetBoundCopy();
--            accentColour.BindValueChanged(colour => Colour = LegacyColourCompatibility.DisallowZeroAlpha(colour.NewValue), true);
-+            accentColour.BindValueChanged(colour => normalSprite.Colour = LegacyColourCompatibility.DisallowZeroAlpha(colour.NewValue), true);
-+
-+            drawableObject.ApplyCustomUpdateState += onUpdateState;
-+            updateRequiredKeyVisuals();
-+        }
-+
-+        private void onUpdateState(DrawableHitObject _, ArmedState __) => updateRequiredKeyVisuals();
-+
-+        private void updateRequiredKeyVisuals()
-+        {
-+            var key = RequiredKeyVisuals.GetRequiredKey(drawableObject);
-+
-+            if (key == HitObjectRequiredKey.None)
-+            {
-+                normalSprite.Alpha = 1;
-+
-+                if (splitSprite != null)
-+                    splitSprite.Alpha = 0;
-+
-+                return;
-+            }
-+
-+            if (splitSprite == null && texture != null)
-+            {
-+                splitSprite = new SplitTextureSprite(texture);
-+                AddInternal(splitSprite);
-+            }
-+
-+            normalSprite.Alpha = 0;
-+
-+            if (splitSprite == null)
-+                return;
-+
-+            (Color4 left, Color4 right) = RequiredKeyVisuals.GetHalfColours(key);
-+            splitSprite.SetColours(left, right);
-+            splitSprite.Alpha = 1;
-+        }
-+
-+        protected override void Dispose(bool isDisposing)
-+        {
-+            base.Dispose(isDisposing);
-+
-+            if (drawableObject.IsNotNull())
-+                drawableObject.ApplyCustomUpdateState -= onUpdateState;
-         }
-     }
- }
 diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
 index bcea33f63c..26f44e5856 100644
 --- a/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
@@ -648,149 +416,23 @@ index bcea33f63c..26f44e5856 100644
                  glow.FadeOut(400);
  
 diff --git a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs
-index 8ff85090ca..1bce0b0705 100644
+index 8ff85090ca..cacba9fbd4 100644
 --- a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs
 +++ b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs
-@@ -4,7 +4,12 @@
- using System.Diagnostics;
- using osu.Framework.Allocation;
- using osu.Framework.Bindables;
-+using osu.Framework.Extensions.ObjectExtensions;
-+using osu.Framework.Graphics;
-+using osu.Framework.Graphics.Containers;
- using osu.Framework.Graphics.Sprites;
-+using osu.Framework.Graphics.Textures;
-+using osu.Game.Beatmaps.Gimmicks;
- using osu.Game.Rulesets.Objects.Drawables;
- using osu.Game.Rulesets.Osu.Objects;
- using osu.Game.Skinning;
-@@ -12,19 +17,33 @@
+@@ -12,7 +12,7 @@
  
  namespace osu.Game.Rulesets.Osu.Skinning.Legacy
  {
 -    public partial class LegacyApproachCircle : Sprite
-+    public partial class LegacyApproachCircle : CompositeDrawable
++    public partial class LegacyApproachCircle : RequiredKeyApproachCircle
      {
          [Resolved]
          private DrawableHitObject drawableObject { get; set; } = null!;
- 
-         private IBindable<Color4> accentColour = null!;
-+        private Texture? texture;
-+        private Sprite normalSprite = null!;
-+        private SplitTextureSprite? splitSprite;
- 
-         [BackgroundDependencyLoader]
-         private void load(ISkinSource skin)
-         {
--            var texture = skin.GetTexture(@"approachcircle");
--            Debug.Assert(texture != null);
--            Texture = texture.WithMaximumSize(OsuHitObject.OBJECT_DIMENSIONS * 2);
-+            var rawTexture = skin.GetTexture(@"approachcircle");
-+            Debug.Assert(rawTexture != null);
-+            texture = rawTexture.WithMaximumSize(OsuHitObject.OBJECT_DIMENSIONS * 2);
-+
-+            Size = texture.DisplaySize;
-+            Anchor = Anchor.Centre;
-+            Origin = Anchor.Centre;
-+
-+            AddInternal(normalSprite = new Sprite
-+            {
-+                Anchor = Anchor.Centre,
-+                Origin = Anchor.Centre,
-+                Texture = texture,
-+            });
-         }
- 
-         protected override void LoadComplete()
-@@ -32,7 +51,50 @@ protected override void LoadComplete()
-             base.LoadComplete();
- 
-             accentColour = drawableObject.AccentColour.GetBoundCopy();
--            accentColour.BindValueChanged(colour => Colour = LegacyColourCompatibility.DisallowZeroAlpha(colour.NewValue), true);
-+            accentColour.BindValueChanged(colour => normalSprite.Colour = LegacyColourCompatibility.DisallowZeroAlpha(colour.NewValue), true);
-+
-+            drawableObject.ApplyCustomUpdateState += onUpdateState;
-+            updateRequiredKeyVisuals();
-+        }
-+
-+        private void onUpdateState(DrawableHitObject _, ArmedState __) => updateRequiredKeyVisuals();
-+
-+        private void updateRequiredKeyVisuals()
-+        {
-+            var key = RequiredKeyVisuals.GetRequiredKey(drawableObject);
-+
-+            if (key == HitObjectRequiredKey.None)
-+            {
-+                normalSprite.Alpha = 1;
-+
-+                if (splitSprite != null)
-+                    splitSprite.Alpha = 0;
-+
-+                return;
-+            }
-+
-+            if (splitSprite == null && texture != null)
-+            {
-+                splitSprite = new SplitTextureSprite(texture);
-+                AddInternal(splitSprite);
-+            }
-+
-+            normalSprite.Alpha = 0;
-+
-+            if (splitSprite == null)
-+                return;
-+
-+            (Color4 left, Color4 right) = RequiredKeyVisuals.GetHalfColours(key);
-+            splitSprite.SetColours(left, right);
-+            splitSprite.Alpha = 1;
-+        }
-+
-+        protected override void Dispose(bool isDisposing)
-+        {
-+            base.Dispose(isDisposing);
-+
-+            if (drawableObject.IsNotNull())
-+                drawableObject.ApplyCustomUpdateState -= onUpdateState;
-         }
-     }
- }
 diff --git a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
-index bece7a30b2..24fbf83fca 100644
+index bece7a30b2..296bfc941b 100644
 --- a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
 +++ b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
-@@ -8,6 +8,7 @@
- using osu.Framework.Graphics;
- using osu.Framework.Graphics.Containers;
- using osu.Framework.Graphics.Sprites;
-+using osu.Framework.Graphics.Textures;
- using osu.Game.Graphics;
- using osu.Game.Graphics.Sprites;
- using osu.Game.Rulesets.Objects.Drawables;
-@@ -33,6 +34,7 @@ public partial class LegacyMainCirclePiece : CompositeDrawable
- 
-         protected LegacyKiaiFlashingDrawable CircleSprite = null!;
-         protected Sprite OverlaySprite = null!;
-+        private Texture? circleTexture;
- 
-         protected Container OverlayLayer { get; private set; } = null!;
- 
-@@ -82,13 +84,14 @@ private void load()
-             string circleName = (priorityLookupPrefix != null && provider.GetTexture(priorityLookupPrefix) != null) ? priorityLookupPrefix : base_lookup;
- 
-             Vector2 maxSize = OsuHitObject.OBJECT_DIMENSIONS * 2;
-+            circleTexture = skin.GetTexture(circleName)?.WithMaximumSize(maxSize);
- 
-             // at this point, any further texture fetches should be correctly using the priority source if the base texture was retrieved using it.
-             // the conditional above handles the case where a sliderendcircle.png is retrieved from the skin, but sliderendcircleoverlay.png doesn't exist.
-             // expected behaviour in this scenario is not showing the overlay, rather than using hitcircleoverlay.png.
-             InternalChildren = new[]
-             {
--                CircleSprite = new LegacyKiaiFlashingDrawable(() => new Sprite { Texture = skin.GetTexture(circleName)?.WithMaximumSize(maxSize) })
-+                CircleSprite = new LegacyKiaiFlashingDrawable(() => new Sprite { Texture = circleTexture })
-                 {
-                     Anchor = Anchor.Centre,
-                     Origin = Anchor.Centre,
-@@ -163,6 +166,8 @@ protected override void LoadComplete()
+@@ -163,6 +163,8 @@ protected override void LoadComplete()
  
          private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)
          {
@@ -1461,84 +1103,42 @@ index a4321403dd..276334f0c5 100644
              if (mods != null)
              {
 diff --git a/osu.Game/Skinning/ArgonSkin.cs b/osu.Game/Skinning/ArgonSkin.cs
-index c74410459d..d662143756 100644
+index c74410459d..00b280ec70 100644
 --- a/osu.Game/Skinning/ArgonSkin.cs
 +++ b/osu.Game/Skinning/ArgonSkin.cs
-@@ -185,6 +185,7 @@ protected override void SetDefaultConfiguration()
-                                 var performancePoints = container.OfType<ArgonPerformancePointsCounter>().FirstOrDefault();
-                                 var songProgress = container.OfType<ArgonSongProgress>().FirstOrDefault();
-                                 var keyCounter = container.OfType<ArgonKeyCounterDisplay>().FirstOrDefault();
-+                                var gimmickDisplay = container.OfType<GameplayGimmickDisplay>().FirstOrDefault();
- 
-                                 if (health != null)
-                                 {
-@@ -248,6 +249,13 @@ protected override void SetDefaultConfiguration()
-                                         }
-                                     }
- 
-+                                    if (gimmickDisplay != null)
-+                                    {
-+                                        gimmickDisplay.Anchor = Anchor.TopLeft;
-+                                        gimmickDisplay.Origin = Anchor.TopLeft;
-+                                        gimmickDisplay.Position = new Vector2(14, 102);
-+                                    }
-+
-                                     foreach (var d in container.OfType<ISerialisableDrawable>())
-                                         d.UsesFixedAnchor = true;
-                                 }
-@@ -280,6 +288,7 @@ protected override void SetDefaultConfiguration()
+@@ -280,6 +280,7 @@ protected override void SetDefaultConfiguration()
                                      },
                                      new ArgonSongProgress(),
                                      new ArgonKeyCounterDisplay(),
-+                                    new GameplayGimmickDisplay(),
++                                    new GameplayGimmickDisplay(new Vector2(14, 102)),
                                  }
                              };
  
 diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
-index 3c610d8b72..9e74bd2399 100644
+index 3c610d8b72..8b2f255675 100644
 --- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 +++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
-@@ -190,6 +190,24 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+@@ -190,6 +190,9 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
                  case BeatmapAttribute.Source:
                      return EditorSetupStrings.Source;
  
-+                case BeatmapAttribute.GimmickSectionMods:
-+                    return @"Gimmick mods";
-+
-+                case BeatmapAttribute.GimmickSectionDifficulty:
-+                    return @"Gimmick difficulty";
-+
-+                case BeatmapAttribute.GimmickSectionHPRules:
-+                    return @"Gimmick HP rules";
-+
-+                case BeatmapAttribute.GimmickSectionFailRules:
-+                    return @"Gimmick fail rules";
-+
-+                case BeatmapAttribute.GimmickSectionTimer:
-+                    return getGimmickTimerLabel();
-+
-+                case BeatmapAttribute.GimmickSectionProgress:
-+                    return @"Gimmick progress";
++                case BeatmapAttribute gimmick when isGimmickAttribute(gimmick):
++                    return getGimmickLabel(gimmick);
 +
                  case BeatmapAttribute.Length:
                      return ArtistStrings.TracklistLength.ToTitle();
  
-@@ -223,6 +241,14 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+@@ -223,6 +226,9 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
                  case BeatmapAttribute.DifficultyName:
                      return beatmap.Value.BeatmapInfo.DifficultyName;
  
-+                case BeatmapAttribute.GimmickSectionMods:
-+                case BeatmapAttribute.GimmickSectionDifficulty:
-+                case BeatmapAttribute.GimmickSectionHPRules:
-+                case BeatmapAttribute.GimmickSectionFailRules:
-+                case BeatmapAttribute.GimmickSectionTimer:
-+                case BeatmapAttribute.GimmickSectionProgress:
-+                    return getGimmickValue(attribute);
++                case BeatmapAttribute gimmick when isGimmickAttribute(gimmick):
++                    return getGimmickValue(gimmick);
 +
                  case BeatmapAttribute.Creator:
                      return beatmap.Value.BeatmapInfo.Metadata.Author.Username;
  
-@@ -297,7 +323,17 @@ public enum BeatmapAttribute
+@@ -297,7 +303,17 @@ public enum BeatmapAttribute
          Artist,
          DifficultyName,
          Creator,
@@ -1558,64 +1158,26 @@ index 3c610d8b72..9e74bd2399 100644
          BPM,
          Source,
 diff --git a/osu.Game/Skinning/LegacySkin.cs b/osu.Game/Skinning/LegacySkin.cs
-index 6a86bebf58..283c1c0a7a 100644
+index 6a86bebf58..44200b6447 100644
 --- a/osu.Game/Skinning/LegacySkin.cs
 +++ b/osu.Game/Skinning/LegacySkin.cs
-@@ -459,6 +459,15 @@ protected override void ParseConfigurationStream(LegacySkinDecoder decoder, Stre
-                                     songProgress.Y = container.ToLocalSpace(accuracy.ScreenSpaceDrawQuad.TopLeft).Y + (accuracy.ScreenSpaceDeltaToParentSpace(accuracy.ScreenSpaceDrawQuad.Size).Y / 2);
-                                 }
- 
-+                                var gimmickDisplay = container.OfType<GameplayGimmickDisplay>().FirstOrDefault();
-+
-+                                if (gimmickDisplay != null)
-+                                {
-+                                    gimmickDisplay.Anchor = Anchor.TopLeft;
-+                                    gimmickDisplay.Origin = Anchor.TopLeft;
-+                                    gimmickDisplay.Position = new Vector2(14, 65);
-+                                }
-+
-                                 foreach (var d in container.OfType<ISerialisableDrawable>())
-                                     d.UsesFixedAnchor = true;
-                             })
-@@ -472,6 +481,7 @@ protected override void ParseConfigurationStream(LegacySkinDecoder decoder, Stre
+@@ -472,6 +472,7 @@ protected override void ParseConfigurationStream(LegacySkinDecoder decoder, Stre
                                      // to match stable, health bars are in front of everything else
                                      // for the sake of hacky full screen area health bars
                                      new LegacyHealthDisplay(),
-+                                    new GameplayGimmickDisplay(),
++                                    new GameplayGimmickDisplay(new Vector2(14, 65)),
                                  }
                              };
  
 diff --git a/osu.Game/Skinning/TrianglesSkin.cs b/osu.Game/Skinning/TrianglesSkin.cs
-index b722257eb0..eddfd3d52e 100644
+index b722257eb0..b2d1fdd075 100644
 --- a/osu.Game/Skinning/TrianglesSkin.cs
 +++ b/osu.Game/Skinning/TrianglesSkin.cs
-@@ -141,6 +141,7 @@ public TrianglesSkin(SkinInfo skin, IStorageResourceProvider resources)
-                                 var ppCounter = container.OfType<PerformancePointsCounter>().FirstOrDefault();
-                                 var songProgress = container.OfType<DefaultSongProgress>().FirstOrDefault();
-                                 var keyCounter = container.OfType<DefaultKeyCounterDisplay>().FirstOrDefault();
-+                                var gimmickDisplay = container.OfType<GameplayGimmickDisplay>().FirstOrDefault();
- 
-                                 if (score != null)
-                                 {
-@@ -177,6 +178,13 @@ public TrianglesSkin(SkinInfo skin, IStorageResourceProvider resources)
-                                     keyCounter.Position = new Vector2(-screen_edge_padding, -(song_progress_offset_height + screen_edge_padding));
-                                 }
- 
-+                                if (gimmickDisplay != null)
-+                                {
-+                                    gimmickDisplay.Anchor = Anchor.TopLeft;
-+                                    gimmickDisplay.Origin = Anchor.TopLeft;
-+                                    gimmickDisplay.Position = new Vector2(14, 34);
-+                                }
-+
-                                 foreach (var d in container.OfType<ISerialisableDrawable>())
-                                     d.UsesFixedAnchor = true;
-                             })
-@@ -190,6 +198,7 @@ public TrianglesSkin(SkinInfo skin, IStorageResourceProvider resources)
+@@ -190,6 +190,7 @@ public TrianglesSkin(SkinInfo skin, IStorageResourceProvider resources)
                                      new DefaultSongProgress(),
                                      new DefaultKeyCounterDisplay(),
                                      new TrianglesPerformancePointsCounter(),
-+                                    new GameplayGimmickDisplay(),
++                                    new GameplayGimmickDisplay(new Vector2(14, 34)),
                                  }
                              };
  
