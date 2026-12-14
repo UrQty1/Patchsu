@@ -224,6 +224,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "FR" => (mod, activeAt, _) => withSettings(new GimmickFreezeFrame { ActiveAt = activeAt }, mod),
             "SY" => (mod, activeAt, _) => withSettings(new GimmickSynesthesia { ActiveAt = activeAt }, mod),
             "MU" => (mod, _, periods) => withSettings(new GimmickMuted { Periods = new GimmickPeriods(periods) }, mod),
+            "BU" => (_, activeAt, _) => new GimmickBubbles { ActiveAt = activeAt },
 
             _ => null,
         };

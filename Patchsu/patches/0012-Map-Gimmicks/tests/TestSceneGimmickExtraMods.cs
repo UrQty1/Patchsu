@@ -19,6 +19,7 @@ using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.Osu.UI.Cursor;
 using osu.Game.Rulesets.Replays;
 using osu.Game.Rulesets.Scoring;
+using osu.Game.Rulesets.UI;
 using osu.Game.Scoring;
 using osu.Game.Screens.Edit;
 using osu.Game.Tests.Visual;
@@ -369,6 +370,37 @@ namespace osu.Game.Rulesets.Osu.Tests
             AddAssert("track muted inside", () => insideVolume < 0.1);
             AddAssert("track back outside", () => outsideVolume == 1);
             AddAssert("metronome added", () => Player.DrawableRuleset.FrameStableComponents.OfType<MetronomeBeat>().Count() == 1);
+        }
+
+        [Test]
+        public void TestBubblesOnlyInSection()
+        {
+            bool judgementsInside = true, judgementsOutside = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(0, 3000, new OsuModBubbles()),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("watch judgements", () =>
+            {
+                double time = Player.GameplayClockContainer.CurrentTime;
+                bool display = Player.DrawableRuleset.Playfield.DisplayJudgements.Value;
+
+                if (time > 1000 && time < 2900)
+                    judgementsInside &= display;
+                else if (time > 3100)
+                    judgementsOutside |= display;
+
+                return Player.ScoreProcessor.HasCompleted.Value;
+            });
+
+            AddAssert("no judgements inside", () => !judgementsInside);
+            AddAssert("judgements outside", () => judgementsOutside);
+            AddAssert("bubbles only for objects inside", () => Player.DrawableRuleset.Overlays.OfType<PlayfieldAdjustmentContainer>().Last().Children.Count == 5);
         }
 
         [Test]
