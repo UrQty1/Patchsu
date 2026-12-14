@@ -104,7 +104,12 @@ namespace osu.Game.Screens.Select
         private readonly Storage storage;
         private readonly object sync = new object();
         private readonly object writeLock = new object();
-        private readonly Dictionary<string, Dictionary<string, PerfectPerformanceValue>> setups;
+        /// <summary>
+        /// Read from disk on first use (from a filter or calculation thread), not when song select asks for the cache on the update thread.
+        /// </summary>
+        private readonly Lazy<Dictionary<string, Dictionary<string, PerfectPerformanceValue>>> loadedSetups;
+
+        private Dictionary<string, Dictionary<string, PerfectPerformanceValue>> setups => loadedSetups.Value;
         private readonly Timer saveTimer;
         private bool dirty;
         private bool deleteOldFile;
@@ -113,12 +118,17 @@ namespace osu.Game.Screens.Select
         {
             gameStorage = storage;
             this.storage = storage.GetStorageForDirectory(directory);
-            setups = load();
             saveTimer = new Timer(_ => Save(), null, Timeout.Infinite, Timeout.Infinite);
+            loadedSetups = new Lazy<Dictionary<string, Dictionary<string, PerfectPerformanceValue>>>(() =>
+            {
+                var result = load();
 
-            // Converted from the old file: write the new one soon (the old one is deleted once that worked).
-            if (deleteOldFile)
-                saveTimer.Change(save_delay, Timeout.Infinite);
+                // Converted from the old file: write the new one soon (the old one is deleted once that worked).
+                if (deleteOldFile)
+                    saveTimer.Change(save_delay, Timeout.Infinite);
+
+                return result;
+            });
         }
 
         private Dictionary<string, Dictionary<string, PerfectPerformanceValue>> load()
