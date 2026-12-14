@@ -10,6 +10,7 @@ using osu.Game.Graphics;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Replays;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
@@ -138,6 +139,8 @@ namespace osu.Game.Rulesets.Osu.Tests
         [Test]
         public void TestAutopilotOnlyInSection()
         {
+            allowFail = false;
+
             CreateModTest(new ModTestData
             {
                 Mods = new List<Mod>(),
@@ -152,13 +155,25 @@ namespace osu.Game.Rulesets.Osu.Tests
                 PassCondition = () => true,
             });
 
-            AddUntilStep("cursor on the circle in section", () =>
+            bool followed = false, offPath = false;
+
+            // gameplay time jumps a lot between test frames, so check the cursor is on Autopilot's way between the circles rather than on them.
+            AddUntilStep("watch cursor", () =>
             {
                 double time = Player.GameplayClockContainer.CurrentTime;
-                var circle = Player.GameplayState.Beatmap.HitObjects.OfType<HitCircle>().FirstOrDefault(h => System.Math.Abs(h.StartTime - time) < 20 && h.StartTime < 3500);
-                return circle != null && input()?.AllowUserCursorMovement == false
-                                      && Vector2.Distance(Player.DrawableRuleset.Playfield.ToLocalSpace(input()!.CurrentState.Mouse.Position), circle.StackedPosition) < 5;
+
+                if (time is > 1000 and < 3400 && input() is OsuInputManager manager)
+                {
+                    var position = Player.DrawableRuleset.Playfield.ToLocalSpace(manager.CurrentState.Mouse.Position);
+                    bool onPath = distanceToSegment(position, new Vector2(100, 100), new Vector2(400, 300)) < 5;
+
+                    followed |= onPath && !manager.AllowUserCursorMovement;
+                    offPath |= !onPath;
+                }
+
+                return time > 3600;
             });
+            AddAssert("cursor followed the circles in section", () => followed && !offPath);
             AddUntilStep("cursor given back after", () => Player.GameplayClockContainer.CurrentTime > 4000 && input()?.AllowUserCursorMovement == true);
         }
 
@@ -254,10 +269,16 @@ namespace osu.Game.Rulesets.Osu.Tests
                 PassCondition = () => true,
             });
 
+            var seen = new HashSet<HitObject>();
+
             AddUntilStep("watch circles", () =>
             {
                 foreach (var d in Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>())
                 {
+                    // a pooled circle keeps the mod's change of its previous object until the next frame, like with the mod selected.
+                    if (seen.Add(d.HitObject))
+                        continue;
+
                     bool moved = Vector2.Distance(d.Position, d.HitObject.StackedPosition) > 1 || Vector2.Distance(d.Scale, Vector2.One) > 0.01f;
 
                     if (d.HitObject.StartTime <= 3000)
@@ -487,6 +508,12 @@ namespace osu.Game.Rulesets.Osu.Tests
                 },
                 PassCondition = () => Player.HealthProcessor.HasFailed && Player.GameplayClockContainer.CurrentTime < 3500,
             });
+        }
+
+        private static float distanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            float t = System.Math.Clamp(Vector2.Dot(point - a, b - a) / (b - a).LengthSquared, 0, 1);
+            return Vector2.Distance(point, a + t * (b - a));
         }
 
         private OsuInputManager? input() => (Player.DrawableRuleset as DrawableOsuRuleset)?.KeyBindingInputManager;
