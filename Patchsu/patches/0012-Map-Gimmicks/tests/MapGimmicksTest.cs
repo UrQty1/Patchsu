@@ -1074,6 +1074,50 @@ namespace osu.Game.Rulesets.Osu.Tests
 
         private static (double, double)[] periodsOf(OsuModFlashlight flashlight) => flashlight.ActivePeriods!.Select(p => (p.Period.Start, p.Period.End)).ToArray();
 
+        [Test]
+        public void TestModDisplaySmoothsShortSectionsAndGaps()
+        {
+            string[] displayAt(GimmickGameplayTimeline t, double time) => t.DisplayModIntervals[t.GetDisplayModIntervalIndexAt(time)].Mods.Select(m => m.Acronym).ToArray();
+            string[] rawAt(GimmickGameplayTimeline t, double time) => t.ModIntervals[t.GetModIntervalIndexAt(time)].Mods.Select(m => m.Acronym).ToArray();
+
+            // Sections bound to notes leave small gaps: the display keeps HD on through them.
+            var gapMap = beatmapWith(
+                new GimmickSection { StartTime = 500, EndTime = 1500, ForceHidden = true },
+                new GimmickSection { StartTime = 1800, EndTime = 3000, ForceHidden = true });
+            var gap = OsuGimmickMods.CreateTimeline(gapMap, gapMap, Array.Empty<Mod>())!;
+
+            Assert.That(rawAt(gap, 1650), Is.Empty);
+            Assert.That(displayAt(gap, 1650), Is.EqualTo(new[] { "HD" }));
+            Assert.That(gap.DisplayModChangeTimes, Is.EqualTo(new[] { 500d, 3000d }));
+
+            // A very short section still shows its mod, for at least a second.
+            var blipMap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 1200, ForceFlashlight = true });
+            var blip = OsuGimmickMods.CreateTimeline(blipMap, blipMap, Array.Empty<Mod>())!;
+
+            Assert.That(rawAt(blip, 1500), Is.Empty);
+            Assert.That(displayAt(blip, 1500), Is.EqualTo(new[] { "FL" }));
+            Assert.That(displayAt(blip, 2100), Is.Empty);
+
+            // One mod right after another shows as one change.
+            var chainMap = beatmapWith(
+                new GimmickSection { StartTime = 1000, EndTime = 1300, ForceHidden = true },
+                new GimmickSection { StartTime = 1300, EndTime = 3000, ForceFlashlight = true });
+            var chain = OsuGimmickMods.CreateTimeline(chainMap, chainMap, Array.Empty<Mod>())!;
+
+            Assert.That(displayAt(chain, 1100), Is.EquivalentTo(new[] { "HD", "FL" }));
+            Assert.That(displayAt(chain, 2500), Is.EqualTo(new[] { "FL" }));
+            Assert.That(chain.DisplayModChangeTimes, Is.EqualTo(new[] { 1000d, 2000d, 3000d }));
+
+            // Variants of the same mod never show together.
+            var variantMap = beatmapWith(
+                new GimmickSection { StartTime = 1000, EndTime = 1200, ForceHidden = true },
+                new GimmickSection { StartTime = 1200, EndTime = 3000, HideApproachCircles = true });
+            var variant = OsuGimmickMods.CreateTimeline(variantMap, variantMap, Array.Empty<Mod>())!;
+
+            for (double t = 900; t < 3100; t += 50)
+                Assert.That(displayAt(variant, t).Count(a => a == "HD"), Is.LessThanOrEqualTo(1), $"at {t}");
+        }
+
         private static BeatmapGimmicks gimmicks(params GimmickSection[] sections)
         {
             var g = new BeatmapGimmicks();

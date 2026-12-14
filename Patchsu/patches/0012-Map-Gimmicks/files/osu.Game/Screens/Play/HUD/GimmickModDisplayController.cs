@@ -92,11 +92,11 @@ namespace osu.Game.Screens.Play.HUD
             double window = MOD_CHANGE_WINDOW_MS * rate;
             double previewThreshold = (MOD_CHANGE_WINDOW_MS - MOD_PREVIEW_DELAY_MS) * rate;
 
-            int idx = timeline.GetModIntervalIndexAt(time);
+            int idx = timeline.GetDisplayModIntervalIndexAt(time);
             if (idx < 0)
                 return;
 
-            var changeTimes = timeline.ModChangeTimes;
+            var changeTimes = timeline.DisplayModChangeTimes;
             double timeUntilNext = idx < changeTimes.Length ? changeTimes[idx] - time : double.PositiveInfinity;
             bool upcoming = timeUntilNext > 0 && timeUntilNext <= window;
             bool inPreview = upcoming && timeUntilNext <= previewThreshold;
@@ -108,13 +108,13 @@ namespace osu.Game.Screens.Play.HUD
                 lastModIntervalIndex = idx;
                 lastModPreview = inPreview;
 
-                var currentMods = timeline.ModIntervals[idx].Mods;
+                var currentMods = timeline.DisplayModIntervals[idx].Mods;
                 IReadOnlyList<Mod> targetMods;
                 transitioningMods.Clear();
 
-                if (inPreview && idx + 1 < timeline.ModIntervals.Count)
+                if (inPreview && idx + 1 < timeline.DisplayModIntervals.Count)
                 {
-                    var nextMods = timeline.ModIntervals[idx + 1].Mods;
+                    var nextMods = timeline.DisplayModIntervals[idx + 1].Mods;
                     previewBuffer.Clear();
 
                     // Keep currently active mods (blinking those about to deactivate at changeTime).
