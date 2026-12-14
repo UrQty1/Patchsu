@@ -262,6 +262,37 @@ namespace osu.Game.Tests.Visual.Editing
                 return circle != null && circle.Alpha < 0.05f && circle.ApproachCircle.Alpha < 0.01f;
             });
 
+            AddStep("turn on Invert", () =>
+            {
+                ((IBeatmap)EditorBeatmap).Gimmicks = gimmicks(new GimmickSection
+                {
+                    Id = 1,
+                    StartTime = 1500,
+                    EndTime = 2500,
+                    ForceHidden = true,
+                    RemoveSelectedMods = true,
+                });
+                EditorBeatmap.NotifyGimmicksChanged();
+            });
+
+            AddUntilStep("inverted Hidden isn't previewed", () =>
+            {
+                var circle = findDrawableCircle(2000);
+                return circle != null && circle.Alpha > 0.5f && circle.ApproachCircle.Alpha > 0.1f;
+            });
+
+            AddStep("turn Invert off", () =>
+            {
+                ((IBeatmap)EditorBeatmap).Gimmicks!.Sections[0].RemoveSelectedMods = false;
+                EditorBeatmap.NotifyGimmicksChanged();
+            });
+
+            AddUntilStep("Hidden fades out circle again", () =>
+            {
+                var circle = findDrawableCircle(2000);
+                return circle != null && circle.Alpha < 0.05f;
+            });
+
             AddStep("seek slightly past StartTime to verify hit markers do not pop Hidden back", () => EditorClock.Seek(2050));
 
             AddAssert("Hidden circle stays faded past hit time", () =>

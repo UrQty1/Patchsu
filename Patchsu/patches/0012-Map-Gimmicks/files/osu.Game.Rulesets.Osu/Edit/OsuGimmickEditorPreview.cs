@@ -9,6 +9,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Input.Events;
 using osu.Framework.Utils;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
@@ -242,7 +243,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             PreviewBeatmap.ControlPointInfo = editorBeatmap.ControlPointInfo;
             PreviewBeatmap.StackLeniency = editorBeatmap.StackLeniency;
             PreviewBeatmap.BeatmapVersion = editorBeatmap.BeatmapVersion;
-            PreviewBeatmap.Gimmicks = ((IBeatmap)editorBeatmap).Gimmicks;
+            PreviewBeatmap.Gimmicks = withoutInvertedMods(((IBeatmap)editorBeatmap).Gimmicks);
 
             // Sync unflipped properties and per-object gimmicks before OsuGimmickMods inspects HitObjects.
             foreach (var real in editorBeatmap.HitObjects)
@@ -281,6 +282,22 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             flashlight.UpdateGimmickSchedule(fl?.ActivePeriods, fl?.SizeChanges);
             blinds.Periods = appliedMods.OfType<GimmickBlinds>().FirstOrDefault()?.Periods;
+        }
+
+        /// <summary>
+        /// Sections with "Invert if player has it" are previewed without their forced mods.
+        /// </summary>
+        private static BeatmapGimmicks? withoutInvertedMods(BeatmapGimmicks? gimmicks)
+        {
+            if (gimmicks == null || !gimmicks.Sections.Any(s => s.RemoveSelectedMods && s.ForcesInvertibleMods))
+                return gimmicks;
+
+            var copy = new BeatmapGimmicks();
+
+            foreach (var section in gimmicks.Sections)
+                copy.Sections.Add(section.RemoveSelectedMods ? section.WithoutInvertibleMods() : section);
+
+            return copy;
         }
 
         private static void refreshDrawable(DrawableHitObject dho)

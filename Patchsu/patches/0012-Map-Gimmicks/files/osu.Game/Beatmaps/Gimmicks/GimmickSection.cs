@@ -239,6 +239,19 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public bool ForcesInvertibleMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || SpeedMod != GimmickSpeedMod.None || Mods.Length > 0;
 
+        /// <summary>
+        /// A copy that forces none of the mods <see cref="RemoveSelectedMods"/> applies to.
+        /// </summary>
+        public GimmickSection WithoutInvertibleMods()
+        {
+            var copy = (GimmickSection)MemberwiseClone();
+            copy.ForceHidden = copy.HideApproachCircles = copy.ForceTraceable = copy.ForceHardRock = copy.ForceFlashlight = false;
+            copy.ForceSingleTap = copy.ForceAlternate = copy.ForceOneEye = copy.ForceClickControl = copy.ForceMetronome = copy.ForceHitSounder = false;
+            copy.SpeedMod = GimmickSpeedMod.None;
+            copy.Mods = string.Empty;
+            return copy;
+        }
+
         public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
 
         public bool EnableHP => !float.IsNaN(HP300) || !float.IsNaN(HP100) || !float.IsNaN(HP50) || !float.IsNaN(HPMiss)
