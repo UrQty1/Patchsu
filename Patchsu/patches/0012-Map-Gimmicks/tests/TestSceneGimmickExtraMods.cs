@@ -131,6 +131,33 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestAutopilotOnlyInSection()
+        {
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = false,
+                CreateBeatmap = () =>
+                {
+                    var beatmap = circles(500, 3500, new OsuModAutopilot());
+                    for (int i = 0; i < beatmap.HitObjects.Count; i++)
+                        ((HitCircle)beatmap.HitObjects[i]).Position = i % 2 == 0 ? new Vector2(100, 100) : new Vector2(400, 300);
+                    return beatmap;
+                },
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("cursor on the circle in section", () =>
+            {
+                double time = Player.GameplayClockContainer.CurrentTime;
+                var circle = Player.GameplayState.Beatmap.HitObjects.OfType<HitCircle>().FirstOrDefault(h => System.Math.Abs(h.StartTime - time) < 20 && h.StartTime < 3500);
+                return circle != null && input()?.AllowUserCursorMovement == false
+                                      && Vector2.Distance(Player.DrawableRuleset.Playfield.ToLocalSpace(input()!.CurrentState.Mouse.Position), circle.StackedPosition) < 5;
+            });
+            AddUntilStep("cursor given back after", () => Player.GameplayClockContainer.CurrentTime > 4000 && input()?.AllowUserCursorMovement == true);
+        }
+
+        [Test]
         public void TestNoFailOnlyInSection()
         {
             double failTime = -1;

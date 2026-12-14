@@ -193,6 +193,7 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(relaxHalf, Is.LessThan(plain));
             Assert.That(stars(Section(0, 8000, new OsuModRelax())), Is.Zero.Within(0.01), "a section over the whole map leaves nothing");
             Assert.That(relaxHalf, Is.EqualTo(stars(Section(4000, 8000, new OsuModRelax()))).Within(0.05), "half the stream is about the same either way");
+            Assert.That(stars(Section(0, 4000, new OsuModAutopilot())), Is.EqualTo(relaxHalf).Within(0.0001), "Autopilot too");
         }
 
         private static bool isDecoy(OsuHitObject h) => h.GetType().Name == "DecoyCircle";
