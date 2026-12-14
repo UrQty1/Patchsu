@@ -47,6 +47,8 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         public override Bindable<TernaryState> SelectionNewComboState { get; } = new Bindable<TernaryState>();
 
+        public override bool ShowsHitObjectGimmicks => true;
+
         protected override IBeatmap CreatePlayfieldBeatmap()
         {
             gimmickPreview ??= new OsuGimmickEditorPreview(EditorBeatmap, Ruleset);

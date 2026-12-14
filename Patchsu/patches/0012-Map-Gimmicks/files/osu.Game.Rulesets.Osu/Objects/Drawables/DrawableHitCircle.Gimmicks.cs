@@ -1,9 +1,11 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Utils;
 using osu.Game.Beatmaps.Gimmicks;
+using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Osu.Judgements;
 using osu.Game.Rulesets.Scoring;
 using osuTK.Graphics;
@@ -14,10 +16,22 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
     {
         private static readonly Color4 decoy_red = new Color4(235, 55, 55, 255);
 
+        [Resolved]
+        private HitObjectComposer? gimmickComposer { get; set; }
+
+        /// <summary>
+        /// Per-object gimmick visuals (decoy colour, required keys, hidden approach circle) show in gameplay and on the editor's Gimmicks tab,
+        /// but not on the Compose tab.
+        /// </summary>
+        private bool showsGimmicks => gimmickComposer?.ShowsHitObjectGimmicks != false;
+
         public override bool DisplayResult => HitObject.Gimmick?.IsDecoy == true ? Result?.Type == HitResult.Miss : base.DisplayResult;
 
         internal HitObjectRequiredKey GetRequiredKey()
         {
+            if (!showsGimmicks)
+                return HitObjectRequiredKey.None;
+
             if (HitObject?.Gimmick is { } selfGimmick)
             {
                 if (selfGimmick.IsDecoy)
@@ -93,7 +107,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
             Color4 comboColour = GetComboColour();
 
-            if (HitObject.Gimmick?.IsDecoy == true)
+            if (showsGimmicks && HitObject.Gimmick?.IsDecoy == true)
             {
                 this.TransformBindableTo(AccentColour, decoy_red)
                     .Then()
@@ -106,7 +120,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 AccentColour.Value = comboColour;
             }
 
-            if (HitObject.Gimmick?.HideApproachCircle == true || ParentHitObject?.HitObject.Gimmick?.HideApproachCircle == true)
+            if (showsGimmicks && (HitObject.Gimmick?.HideApproachCircle == true || ParentHitObject?.HitObject.Gimmick?.HideApproachCircle == true))
             {
                 ApproachCircle.Hide();
                 return true;
@@ -117,7 +131,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         private bool tryApplyDecoyHitStateTransforms()
         {
-            if (HitObject.Gimmick?.IsDecoy != true || Result?.Type != HitResult.IgnoreMiss)
+            if (!showsGimmicks || HitObject.Gimmick?.IsDecoy != true || Result?.Type != HitResult.IgnoreMiss)
                 return false;
 
             this.FadeOut(60);
@@ -127,7 +141,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         private void updateGimmickComboColour()
         {
-            if (HitObject.Gimmick?.IsDecoy == true)
+            if (showsGimmicks && HitObject.Gimmick?.IsDecoy == true)
                 AccentColour.Value = getDecoyColourAt(Time.Current);
             else
                 UpdateComboColour();

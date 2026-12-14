@@ -132,5 +132,11 @@ namespace osu.Game.Rulesets.Edit
         /// Patchsu (0012): maps a hit object displayed by <see cref="Playfield"/> back to the corresponding <see cref="EditorBeatmap"/> hit object.
         /// </summary>
         public virtual HitObject MapPlayfieldToBeatmapObject(HitObject playfieldObject) => playfieldObject;
+
+        /// <summary>
+        /// Patchsu (0012): whether the playfield shows per-object gimmicks (decoys, required keys, hidden approach circles).
+        /// Only the Gimmicks tab does; the Compose tab looks like vanilla lazer.
+        /// </summary>
+        public virtual bool ShowsHitObjectGimmicks => false;
     }
 }

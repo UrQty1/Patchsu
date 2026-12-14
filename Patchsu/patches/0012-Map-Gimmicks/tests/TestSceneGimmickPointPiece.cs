@@ -216,10 +216,19 @@ namespace osu.Game.Tests.Visual.Editing
 
             AddStep("seek to decoy early approach", () => EditorClock.Seek(decoy.StartTime - decoy.TimePreempt * 0.9));
 
+            AddUntilStep("compose shows decoy like a normal circle", () =>
+            {
+                var drawable = this.ChildrenOfType<DrawableHitCircle>().FirstOrDefault(d => d.HitObject == decoy);
+                return drawable != null && drawable.AccentColour.Value != expectedRed;
+            });
+
+            enterGimmicksMode();
+            AddStep("seek to decoy early approach", () => EditorClock.Seek(decoy.StartTime - decoy.TimePreempt * 0.9));
+
             AddUntilStep("decoy holds red during initial 15% of approach", () =>
             {
-                var normal = this.ChildrenOfType<DrawableHitCircle>().FirstOrDefault(d => d.HitObject == normalCircle);
-                var drawable = this.ChildrenOfType<DrawableHitCircle>().FirstOrDefault(d => d.HitObject == decoy);
+                var normal = gimmickCircle(normalCircle);
+                var drawable = gimmickCircle(decoy);
                 if (normal == null || drawable == null)
                     return false;
 
@@ -231,7 +240,7 @@ namespace osu.Game.Tests.Visual.Editing
 
             AddUntilStep("decoy blends between red and combo colour", () =>
             {
-                var drawable = this.ChildrenOfType<DrawableHitCircle>().FirstOrDefault(d => d.HitObject == decoy);
+                var drawable = gimmickCircle(decoy);
                 return drawable != null && drawable.AccentColour.Value != expectedRed && drawable.AccentColour.Value != normalColour;
             });
 
@@ -239,7 +248,7 @@ namespace osu.Game.Tests.Visual.Editing
 
             AddUntilStep("decoy nearly reaches combo colour before hit time", () =>
             {
-                var drawable = this.ChildrenOfType<DrawableHitCircle>().FirstOrDefault(d => d.HitObject == decoy);
+                var drawable = gimmickCircle(decoy);
                 if (drawable == null)
                     return false;
 
@@ -251,6 +260,9 @@ namespace osu.Game.Tests.Visual.Editing
                        && System.MathF.Abs(c.B - target.B) < 0.05f;
             });
         }
+
+        private DrawableHitCircle? gimmickCircle(HitObject hitObject)
+            => Editor.ChildrenOfType<GimmicksScreen>().SingleOrDefault()?.ChildrenOfType<DrawableHitCircle>().FirstOrDefault(d => d.HitObject != null && d.HitObject.StartTime == hitObject.StartTime);
 
         private void enterGimmicksMode()
         {

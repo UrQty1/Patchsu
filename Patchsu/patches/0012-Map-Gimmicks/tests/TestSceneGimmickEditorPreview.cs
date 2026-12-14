@@ -502,6 +502,18 @@ namespace osu.Game.Tests.Visual.Editing
                 return s.HitObject.Gimmick?.RequiredKey == HitObjectRequiredKey.Right
                        && s.HeadCircle.ApproachCircle.ChildrenOfType<osu.Framework.Graphics.Sprites.Sprite>().Count(sp => sp.Alpha > 0.5f) == 2;
             });
+
+            AddStep("return to compose mode", () => Editor.Mode.Value = EditorScreenMode.Compose);
+
+            AddUntilStep("compose shows slider head without required key split", () =>
+            {
+                var compose = Editor.ChildrenOfType<osu.Game.Screens.Edit.Compose.ComposeScreen>().FirstOrDefault(c => c is not GimmicksScreen);
+                var s = compose?.ChildrenOfType<DrawableSlider>().FirstOrDefault(d => d.HitObject != null && Math.Abs(d.HitObject.StartTime - 3000) < 1);
+
+                return s != null
+                       && s.HitObject.Gimmick?.RequiredKey == HitObjectRequiredKey.Right
+                       && s.HeadCircle.ApproachCircle.ChildrenOfType<osu.Framework.Graphics.Sprites.Sprite>().Count(sp => sp.Alpha > 0.5f) < 2;
+            });
         }
 
         private GimmicksScreen? gimmicksScreen()
