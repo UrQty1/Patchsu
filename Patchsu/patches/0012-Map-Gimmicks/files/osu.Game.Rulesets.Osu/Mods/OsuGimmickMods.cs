@@ -138,6 +138,22 @@ namespace osu.Game.Rulesets.Osu.Mods
         }
 
         /// <summary>
+        /// Whether flashlight is active at each time when gimmick sections force or remove it, or null to use the selected mods.
+        /// </summary>
+        public static Func<double, bool>? FlashlightAt(IBeatmap beatmap, Mod[] mods)
+        {
+            if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks)
+                return null;
+
+            bool selected = mods.Any(m => m is OsuModFlashlight);
+
+            if (!gimmicks.Sections.Any(s => s.ForceFlashlight && (selected ? s.RemoveSelectedMods : canForce(new OsuModFlashlight(), mods))))
+                return null;
+
+            return t => levelWith(forcedAt(gimmicks, t, s => s.ForceFlashlight ? 1 : 0, selected), selected ? 1 : 0) > 0;
+        }
+
+        /// <summary>
         /// The effective playback rate at each time when gimmick sections modify speed, or null to use the selected mods.
         /// </summary>
         public static Func<double, double>? RateAt(IBeatmap beatmap, Mod[] mods)

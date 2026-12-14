@@ -284,7 +284,7 @@ index d652db0fd4..9552344c0a 100644
      }
  }
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 20fb166dce..e0bdc400d4 100644
+index 20fb166dce..0f9914de4a 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
 @@ -57,7 +57,13 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
@@ -302,14 +302,17 @@ index 20fb166dce..e0bdc400d4 100644
  
          public override IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap) => new OsuBeatmapConverter(beatmap, this);
  
-@@ -266,7 +272,7 @@ public override ScoreMultiplierCalculator CreateScoreMultiplierCalculator(ScoreM
+@@ -266,9 +272,9 @@ public override ScoreMultiplierCalculator CreateScoreMultiplierCalculator(ScoreM
  
          public override Drawable CreateIcon() => new SpriteIcon { Icon = OsuIcon.RulesetOsu };
  
 -        public override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new OsuDifficultyCalculator(RulesetInfo, beatmap);
 +        public override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new OsuGimmickDifficultyCalculator(RulesetInfo, beatmap);
  
-         public override PerformanceCalculator CreatePerformanceCalculator() => new OsuPerformanceCalculator();
+-        public override PerformanceCalculator CreatePerformanceCalculator() => new OsuPerformanceCalculator();
++        public override PerformanceCalculator CreatePerformanceCalculator() => new OsuGimmickPerformanceCalculator();
+ 
+         public override HitObjectComposer CreateHitObjectComposer() => new OsuHitObjectComposer(this);
  
 diff --git a/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs b/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
 index 8fc191a03e..8ad66f9afb 100644

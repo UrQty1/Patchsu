@@ -10,6 +10,7 @@ using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.IO;
+using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
@@ -20,6 +21,7 @@ using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Scoring;
 using osu.Game.Rulesets.Scoring;
+using osu.Game.Scoring;
 using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Gimmicks;
 using osu.Game.Tests.Beatmaps;
@@ -781,6 +783,65 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(forcedHtStars, Is.EqualTo(htStars).Within(0.0001));
             Assert.That(partialDtStars, Is.GreaterThan(plainStars));
             Assert.That(partialDtStars, Is.LessThanOrEqualTo(dtStars + 0.0001));
+        }
+
+        [Test]
+        public void TestForcedFlashlightCountsInPerformance()
+        {
+            var ruleset = new OsuRuleset();
+            var forced = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, ForceFlashlight = true }));
+            var plain = createWorking(null);
+            var flashlight = new Mod[] { new OsuModFlashlight() };
+
+            var forcedAttributes = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(forced).Calculate();
+            var selectedAttributes = (OsuDifficultyAttributes)ruleset.CreateDifficultyCalculator(plain).Calculate(flashlight);
+
+            Assert.That(forcedAttributes.FlashlightDifficulty, Is.EqualTo(selectedAttributes.FlashlightDifficulty).Within(0.0001));
+            Assert.That(perfectPerformance(forced, forcedAttributes, Array.Empty<Mod>()),
+                Is.EqualTo(perfectPerformance(plain, selectedAttributes, flashlight)).Within(0.01));
+        }
+
+        [Test]
+        public void TestForcedSpeedCountsInPerformance()
+        {
+            var ruleset = new OsuRuleset();
+            var forced = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, SpeedMod = GimmickSpeedMod.DoubleTime }));
+            var plain = createWorking(null);
+            var doubleTime = new Mod[] { new OsuModDoubleTime() };
+
+            var forcedAttributes = ruleset.CreateDifficultyCalculator(forced).Calculate();
+            var selectedAttributes = ruleset.CreateDifficultyCalculator(plain).Calculate(doubleTime);
+
+            Assert.That(perfectPerformance(forced, forcedAttributes, Array.Empty<Mod>()),
+                Is.EqualTo(perfectPerformance(plain, selectedAttributes, doubleTime)).Within(0.05));
+        }
+
+        [Test]
+        public void TestPerformanceWithoutGimmicksUnchanged()
+        {
+            var plain = createWorking(null);
+            var attributes = new OsuRuleset().CreateDifficultyCalculator(plain).Calculate();
+
+            Assert.That(OsuGimmickDifficultyCalculator.TryGetTiming(attributes, out _), Is.False);
+        }
+
+        private static double perfectPerformance(TestWorkingBeatmap working, DifficultyAttributes attributes, Mod[] mods)
+        {
+            var ruleset = new OsuRuleset();
+            var playable = working.GetPlayableBeatmap(ruleset.RulesetInfo, OsuGimmickMods.Apply(working.Beatmap, mods));
+            var processor = ruleset.CreateScoreProcessor();
+            processor.Mods.Value = mods;
+            processor.ApplyBeatmap(playable);
+
+            var score = new ScoreInfo(working.BeatmapInfo, ruleset.RulesetInfo)
+            {
+                Accuracy = 1,
+                MaxCombo = processor.MaximumCombo,
+                Mods = mods,
+                Statistics = processor.MaximumStatistics.ToDictionary(),
+            };
+
+            return ruleset.CreatePerformanceCalculator()!.Calculate(score, attributes).Total;
         }
 
         #endregion
