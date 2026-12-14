@@ -158,7 +158,6 @@ namespace osu.Game.Screens.Play.HUD
                     modDisplay.FadeIn(immediate ? 0 : mod_fade_duration, HUDOverlay.FADE_EASING);
                 }
 
-                modDisplay.ExpansionMode = inChangeWindow ? ExpansionMode.AlwaysExpanded : ExpansionMode.ExpandOnHover;
                 hasInitialModSync = true;
                 return;
             }
@@ -172,15 +171,9 @@ namespace osu.Game.Screens.Play.HUD
                 modDisplay.ClearTransforms();
 
                 if (shouldShow)
-                {
                     modDisplay.FadeIn(immediate ? 0 : mod_fade_duration, HUDOverlay.FADE_EASING);
-                    modDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
-                }
                 else
-                {
                     modDisplay.FadeOut(immediate ? 0 : mod_fade_duration, HUDOverlay.FADE_EASING);
-                    modDisplay.ExpansionMode = ExpansionMode.ExpandOnHover;
-                }
             }
 
             hasInitialModSync = true;
