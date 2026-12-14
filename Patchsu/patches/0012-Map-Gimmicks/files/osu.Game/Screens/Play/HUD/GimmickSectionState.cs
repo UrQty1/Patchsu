@@ -193,7 +193,7 @@ namespace osu.Game.Screens.Play.HUD
             if (hr) add("HR");
             if (fl) add("FL");
             if (sg) add("SG");
-            if (at) add("AT");
+            if (at) add("AL");
             if (oe) add("OE");
             if (cc) add("CC");
             if (me) add("ME");
@@ -213,6 +213,13 @@ namespace osu.Game.Screens.Play.HUD
 
             if (speedAcronym != null)
                 add(speedAcronym);
+
+            for (int i = 0; i < sections.Count; i++)
+            {
+                var extra = sections[i].ParsedMods;
+                for (int j = 0; j < extra.Count; j++)
+                    add(extra[j].Acronym);
+            }
 
             return builder.Length > 0 ? builder.ToString() : null;
         }

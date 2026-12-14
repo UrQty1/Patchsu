@@ -16,7 +16,7 @@ namespace osu.Game.Rulesets.Osu.Mods
     /// A section forces mods on players who didn't select them, or removes them from players who did (<see cref="GimmickSection.RemoveSelectedMods"/>).
     /// Every section containing an object applies. A forced mod wins over a selected one it can't be combined with (Hidden / Traceable, Single tap / Alternate),
     /// but isn't forced at all when another selected mod can't be combined with it (Hard Rock with Easy, input mods with Autoplay...).
-    /// Selected mods stay what scores are saved with.
+    /// Selected mods stay what scores are saved with. Gameplay may get a selected mod replaced by one limited to periods (Invert of <see cref="GimmickSection.Mods"/>).
     /// </summary>
     public static partial class OsuGimmickMods
     {
@@ -44,6 +44,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             applyHitSounder(gimmicks, mods, added);
             applyMafham(gimmicks, mafhamConfigAt, added);
             applySpeed(gimmicks, mods, added, mapEnd);
+            var replaced = applyExtraMods(gimmicks, mods, added);
 
             bool hardRock = mods.Any(m => m is OsuModHardRock);
             Func<double, bool>? hardRockChangedAt = null;
@@ -70,7 +71,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (hardRockChangedAt != null || oneEyeChangedAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
                 added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd, oneEyeChangedAt, oneEye, one_eye_type));
 
-            return added.Count == 0 ? mods : mods.Concat(added).ToArray();
+            if (added.Count == 0)
+                return mods;
+
+            return (replaced == null ? mods : mods.Except(replaced)).Concat(added).ToArray();
         }
 
         private static Action<Mod, IReadOnlyList<Period>?>? createActivePeriodsSetter(Type? modType)

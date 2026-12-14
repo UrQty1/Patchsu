@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics.Containers;
 using osu.Game.Overlays;
@@ -22,7 +23,15 @@ namespace osu.Game.Screens.Edit.Gimmicks
         }
 
         public static bool IsSupportedMod(Mod mod)
-            => mod.Acronym is "HD" or "TC" or "HR" or "FL" or "SG" or "AL" or "OE" or "CC" or "ME" or "HS" or "MH" or "DT" or "NC" or "HT" or "DC" or "WU" or "WD";
+            => mod.Acronym is "HD" or "TC" or "HR" or "FL" or "SG" or "AL" or "OE" or "CC" or "ME" or "HS" or "MH" or "DT" or "NC" or "HT" or "DC" or "WU" or "WD"
+               || IsExtraMod(mod.Acronym);
+
+        /// <summary>
+        /// Mods stored in <see cref="Beatmaps.Gimmicks.GimmickSection.Mods"/>. The osu! ruleset's <c>OsuGimmickMods</c> forces them.
+        /// </summary>
+        public static bool IsExtraMod(string acronym) => extra_mods.Contains(acronym);
+
+        private static readonly HashSet<string> extra_mods = new HashSet<string>();
 
         [BackgroundDependencyLoader]
         private void load()

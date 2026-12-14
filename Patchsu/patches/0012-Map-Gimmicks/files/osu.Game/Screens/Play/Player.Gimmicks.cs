@@ -45,7 +45,8 @@ namespace osu.Game.Screens.Play
             return playable;
         }
 
-        // Patchsu (0012): apply gimmick-only track adjustments (e.g. per-section speed mods) without duplicating selected mods.
+        // Patchsu (0012): apply gimmick-only track adjustments (e.g. per-section speed mods) without duplicating selected mods,
+        // and the player / HUD parts of mods forced by GimmickSection.Mods.
         private void applyGimmickTrackAdjustments()
         {
             if (gimmickMods == null)
@@ -53,8 +54,20 @@ namespace osu.Game.Screens.Play
 
             foreach (var mod in gimmickMods)
             {
-                if (mod is IApplicableToTrack trackMod && !GameplayState.Mods.Contains(mod))
+                if (GameplayState.Mods.Contains(mod))
+                    continue;
+
+                if (mod is IApplicableToTrack trackMod)
                     trackMod.ApplyToTrack(GameplayClockContainer.AdjustmentsFromMods);
+
+                if (mod is not IGimmickSectionMod)
+                    continue;
+
+                if (mod is IApplicableToPlayer playerMod)
+                    playerMod.ApplyToPlayer(this);
+
+                if (mod is IApplicableToHUD hudMod)
+                    hudMod.ApplyToHUD(HUDOverlay);
             }
         }
     }

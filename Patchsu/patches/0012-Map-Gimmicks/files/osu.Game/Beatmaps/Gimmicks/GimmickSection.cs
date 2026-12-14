@@ -2,10 +2,13 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using Newtonsoft.Json;
 using osu.Game.Beatmaps.Formats;
+using osu.Game.Online.API;
 using osu.Game.Rulesets.Scoring;
 
 namespace osu.Game.Beatmaps.Gimmicks
@@ -53,6 +56,27 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool MafhamFirstApproach { get; set; }
         public bool MafhamAfterBreakApproach { get; set; }
         public bool MafhamAfterPauseApproach { get; set; }
+
+        /// <summary>
+        /// Other mods forced by this section, as lazer's <see cref="APIMod"/> JSON (with their settings). The osu! ruleset decides which it can force.
+        /// </summary>
+        public string Mods
+        {
+            get => mods;
+            set
+            {
+                mods = value;
+                parsedMods = null;
+            }
+        }
+
+        private string mods = string.Empty;
+        private APIMod[]? parsedMods;
+
+        /// <summary>
+        /// <see cref="Mods"/> parsed. Don't change the returned mods.
+        /// </summary>
+        public IReadOnlyList<APIMod> ParsedMods => parsedMods ??= ParseMods(mods);
 
         /// <summary>
         /// Optional speed mod forced (or inverted) by this section: DT, NC, HT, DC, WU, or WD.
@@ -208,12 +232,12 @@ namespace osu.Game.Beatmaps.Gimmicks
             return pct >= 100 ? end : StartTime + (end - StartTime) * (pct / 100.0);
         }
 
-        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || ForceMafham || SpeedMod != GimmickSpeedMod.None;
+        public bool ForcesMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || ForceMafham || SpeedMod != GimmickSpeedMod.None || Mods.Length > 0;
 
         /// <summary>
         /// Whether this section forces any mod that supports <see cref="RemoveSelectedMods"/> (Mafham does not).
         /// </summary>
-        public bool ForcesInvertibleMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || SpeedMod != GimmickSpeedMod.None;
+        public bool ForcesInvertibleMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || SpeedMod != GimmickSpeedMod.None || Mods.Length > 0;
 
         public bool ChangesDifficulty => !float.IsNaN(CircleSize) || !float.IsNaN(ApproachRate) || !float.IsNaN(OverallDifficulty) || !float.IsNaN(DrainRate) || !float.IsNaN(SliderTickRate);
 
@@ -323,6 +347,8 @@ namespace osu.Game.Beatmaps.Gimmicks
             flag("DC", s => s.SpeedMod == GimmickSpeedMod.Daycore, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.Daycore; }),
             flag("WU", s => s.SpeedMod == GimmickSpeedMod.WindUp, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.WindUp; }),
             flag("WD", s => s.SpeedMod == GimmickSpeedMod.WindDown, (s, v) => { if (v) s.SpeedMod = GimmickSpeedMod.WindDown; }),
+            // JSON can only have '|' inside strings, where it can be escaped.
+            ("Mods", s => s.Mods.Length > 0 ? s.Mods.Replace("|", "\\u007c") : null, (s, v) => s.Mods = v ?? string.Empty),
             number("SpeedRate", s => s.SpeedRate, (s, v) => s.SpeedRate = v),
             number("SpeedStart", s => s.SpeedInitialRate, (s, v) => s.SpeedInitialRate = v),
             number("SpeedEnd", s => s.SpeedFinalRate, (s, v) => s.SpeedFinalRate = v),
@@ -375,6 +401,21 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public static float ParseNumber(string? text)
             => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value) ? value : float.NaN;
+
+        public static APIMod[] ParseMods(string json)
+        {
+            if (json.Length == 0)
+                return Array.Empty<APIMod>();
+
+            try
+            {
+                return JsonConvert.DeserializeObject<APIMod[]>(json)?.Where(m => !string.IsNullOrEmpty(m.Acronym)).ToArray() ?? Array.Empty<APIMod>();
+            }
+            catch (JsonException)
+            {
+                return Array.Empty<APIMod>();
+            }
+        }
 
         private static int parseMetronomeTempo(string? text)
             => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value is 1 or 2 or 8 or 12 ? value : 0;

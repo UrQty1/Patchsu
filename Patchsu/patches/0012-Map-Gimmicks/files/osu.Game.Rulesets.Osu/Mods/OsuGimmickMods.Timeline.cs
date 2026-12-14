@@ -197,6 +197,24 @@ namespace osu.Game.Rulesets.Osu.Mods
                 return new SpeedStateKey(KeepSelected: selectedSpeed != null, ForcedKind: GimmickSpeedMod.None, RateTenths: 0, InitTenths: 0, FinalTenths: 0);
             }
 
+            // the timeline shows the first 64.
+            var extras = extraMods(gimmicks, selectedMods);
+            if (extras.Count > 64)
+                extras.RemoveRange(64, extras.Count - 64);
+
+            ulong extrasAt(double time)
+            {
+                ulong active = 0;
+
+                for (int i = 0; i < extras.Count; i++)
+                {
+                    if (extras[i].Periods.Any(p => time >= p.Start && time <= p.End))
+                        active |= 1UL << i;
+                }
+
+                return active;
+            }
+
             // Reusable forced mod instances so ModDisplay icon identities stay stable across intervals.
             OsuModHidden? forcedHiddenFull = null;
             OsuModHidden? forcedHiddenApproach = null;
@@ -230,7 +248,8 @@ namespace osu.Game.Rulesets.Osu.Mods
                     metronomeScaleAt(probe),
                     hitSounderConfigAt(probe),
                     mafhamConfigAt?.Invoke(probe),
-                    speedStateAt(probe));
+                    speedStateAt(probe),
+                    extrasAt(probe));
 
                 if (lastKey.HasValue && lastKey.Value.Equals(key))
                 {
@@ -244,7 +263,8 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 foreach (var mod in selectedMods)
                 {
-                    bool keep = mod switch
+                    int replacedBy = extras.FindIndex(e => e.Selected == mod);
+                    bool keep = replacedBy >= 0 ? (key.Extras & (1UL << replacedBy)) != 0 : mod switch
                     {
                         OsuModHidden => key.HiddenLevel == selectedHiddenLevel,
                         OsuModTraceable => key.Traceable,
@@ -390,6 +410,15 @@ namespace osu.Game.Rulesets.Osu.Mods
                     forced.Add(speedMod);
                 }
 
+                for (int i = 0; i < extras.Count; i++)
+                {
+                    if (extras[i].Selected == null && (key.Extras & (1UL << i)) != 0)
+                    {
+                        effective.Add(extras[i].Mod);
+                        forced.Add(extras[i].Mod);
+                    }
+                }
+
                 intervals.Add(new GimmickGameplayTimeline.ModInterval(start, end, effective, forced));
                 lastKey = key;
             }
@@ -477,6 +506,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             int MetronomeScale,
             HitSounderConfig? HitSounder,
             MafhamConfig? Mafham,
-            SpeedStateKey Speed);
+            SpeedStateKey Speed,
+            ulong Extras);
     }
 }
