@@ -13,6 +13,7 @@ using osu.Framework.Timing;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Configuration;
+using osu.Game.Graphics.Sprites;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Osu.Beatmaps;
@@ -23,6 +24,7 @@ using osu.Game.Rulesets.UI;
 using osu.Game.Screens.Play;
 using osu.Game.Screens.Play.HUD;
 using osu.Game.Skinning;
+using osu.Game.Skinning.Components;
 using osu.Game.Tests.Gameplay;
 
 namespace osu.Game.Tests.Visual.Gameplay
@@ -154,6 +156,69 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddStep("seek 1.2s after the last section", () => clock.CurrentTime = 15200);
             AddUntilStep("panel dims to idle", () => !hudOverlay.GimmickDisplay!.IsPanelActive);
             AddAssert("idle alpha", () => hudOverlay.GimmickDisplay!.PanelTargetAlpha, () => Is.EqualTo(GameplayGimmickDisplay.IDLE_ALPHA).Within(0.01f));
+        }
+
+        [Test]
+        public void TestBeatmapAttributeTextShowsGimmickSectionValues()
+        {
+            var beatmap = createBeatmap(
+                new GimmickSection
+                {
+                    Id = 1,
+                    Name = "Boss",
+                    StartTime = 10000,
+                    EndTime = 25000,
+                    ForceHidden = true,
+                    ForceFlashlight = true,
+                    CircleSize = 7,
+                    ApproachRate = 9,
+                    OverallDifficulty = 9,
+                    DrainRate = 9,
+                    NoDrain = true,
+                    HPMiss = -25,
+                    NoMiss = true,
+                });
+
+            loadHud(beatmap, Array.Empty<Mod>());
+
+            var texts = new Dictionary<BeatmapAttribute, BeatmapAttributeText>();
+
+            AddStep("add gimmick attribute texts", () =>
+            {
+                foreach (var attribute in new[]
+                         {
+                             BeatmapAttribute.GimmickSectionMods, BeatmapAttribute.GimmickSectionDifficulty, BeatmapAttribute.GimmickSectionHPRules,
+                             BeatmapAttribute.GimmickSectionFailRules, BeatmapAttribute.GimmickSectionTimer, BeatmapAttribute.GimmickSectionProgress,
+                         })
+                {
+                    var text = new BeatmapAttributeText();
+                    text.Attribute.Value = attribute;
+                    texts[attribute] = text;
+                    hudOverlay.Add(text);
+                }
+            });
+
+            AddStep("seek before section (5s)", () => clock.CurrentTime = 5000);
+            AddUntilStep("timer counts to next section", () => textOf(BeatmapAttribute.GimmickSectionTimer), () => Is.EqualTo("Next gimmick in: 0:05"));
+            AddAssert("mods empty before section", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: "));
+
+            AddStep("seek into section (15s)", () => clock.CurrentTime = 15000);
+            AddUntilStep("mods shown", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: HD, FL"));
+            AddAssert("difficulty shown", () => textOf(BeatmapAttribute.GimmickSectionDifficulty), () => Is.EqualTo("Gimmick difficulty: CS7 AR9 OD9 HP9"));
+            AddAssert("HP rules shown", () => textOf(BeatmapAttribute.GimmickSectionHPRules), () => Is.EqualTo("Gimmick HP rules: No drain, Miss: -25%"));
+            AddAssert("fail rules shown", () => textOf(BeatmapAttribute.GimmickSectionFailRules), () => Is.EqualTo("Gimmick fail rules: No miss"));
+            AddAssert("timer counts to section end", () => textOf(BeatmapAttribute.GimmickSectionTimer), () => Is.EqualTo("Gimmick ends in: 0:10"));
+            AddAssert("progress shown", () => textOf(BeatmapAttribute.GimmickSectionProgress), () => Is.EqualTo("Gimmick progress: 33%"));
+
+            AddStep("seek 0.5s after section", () => clock.CurrentTime = 25500);
+            AddUntilStep("values held at section end", () => textOf(BeatmapAttribute.GimmickSectionProgress), () => Is.EqualTo("Gimmick progress: 100%"));
+            AddAssert("mods still held", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: HD, FL"));
+
+            AddStep("seek after hold", () => clock.CurrentTime = 27000);
+            AddUntilStep("mods cleared", () => textOf(BeatmapAttribute.GimmickSectionMods), () => Is.EqualTo("Gimmick mods: "));
+            AddAssert("progress cleared", () => textOf(BeatmapAttribute.GimmickSectionProgress), () => Is.EqualTo("Gimmick progress: "));
+
+            string textOf(BeatmapAttribute attribute) => texts[attribute].ChildrenOfType<OsuSpriteText>().Single().Text.ToString();
         }
 
         [Test]

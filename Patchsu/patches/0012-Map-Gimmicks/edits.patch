@@ -1494,6 +1494,69 @@ index c74410459d..d662143756 100644
                                  }
                              };
  
+diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+index 3c610d8b72..9e74bd2399 100644
+--- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
++++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+@@ -190,6 +190,24 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.Source:
+                     return EditorSetupStrings.Source;
+ 
++                case BeatmapAttribute.GimmickSectionMods:
++                    return @"Gimmick mods";
++
++                case BeatmapAttribute.GimmickSectionDifficulty:
++                    return @"Gimmick difficulty";
++
++                case BeatmapAttribute.GimmickSectionHPRules:
++                    return @"Gimmick HP rules";
++
++                case BeatmapAttribute.GimmickSectionFailRules:
++                    return @"Gimmick fail rules";
++
++                case BeatmapAttribute.GimmickSectionTimer:
++                    return getGimmickTimerLabel();
++
++                case BeatmapAttribute.GimmickSectionProgress:
++                    return @"Gimmick progress";
++
+                 case BeatmapAttribute.Length:
+                     return ArtistStrings.TracklistLength.ToTitle();
+ 
+@@ -223,6 +241,14 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.DifficultyName:
+                     return beatmap.Value.BeatmapInfo.DifficultyName;
+ 
++                case BeatmapAttribute.GimmickSectionMods:
++                case BeatmapAttribute.GimmickSectionDifficulty:
++                case BeatmapAttribute.GimmickSectionHPRules:
++                case BeatmapAttribute.GimmickSectionFailRules:
++                case BeatmapAttribute.GimmickSectionTimer:
++                case BeatmapAttribute.GimmickSectionProgress:
++                    return getGimmickValue(attribute);
++
+                 case BeatmapAttribute.Creator:
+                     return beatmap.Value.BeatmapInfo.Metadata.Author.Username;
+ 
+@@ -297,7 +323,17 @@ public enum BeatmapAttribute
+         Artist,
+         DifficultyName,
+         Creator,
+-        Length,
++
++        // Patchsu: fixed values, so a value upstream adds later can't change what saved skins point at.
++        GimmickSectionMods = 1006,
++        GimmickSectionDifficulty = 1007,
++        GimmickSectionHPRules = 1008,
++        GimmickSectionFailRules = 1009,
++        GimmickSectionTimer = 1010,
++        GimmickSectionProgress = 1011,
++
++        // Upstream values must keep their numbers.
++        Length = 9,
+         RankedStatus,
+         BPM,
+         Source,
 diff --git a/osu.Game/Skinning/LegacySkin.cs b/osu.Game/Skinning/LegacySkin.cs
 index 6a86bebf58..283c1c0a7a 100644
 --- a/osu.Game/Skinning/LegacySkin.cs

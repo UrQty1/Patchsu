@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -15,8 +14,6 @@ using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Overlays.SkinEditor;
-using osu.Game.Rulesets.Mods;
-using osu.Game.Rulesets.Scoring;
 using osu.Game.Skinning;
 using osuTK;
 using osuTK.Graphics;
@@ -38,12 +35,6 @@ namespace osu.Game.Screens.Play.HUD
         private const double line_fade_out_duration = 120;
         private const float min_panel_width = 140;
         private const float max_line_width = 380;
-
-        /// <summary>
-        /// Real time (ms) the panel keeps showing an ended section before dimming, so small gaps between sections
-        /// (e.g. sections bound to notes) don't make it flicker.
-        /// </summary>
-        private const double idle_hold_duration = 1000;
 
         public bool UsesFixedAnchor { get; set; }
 
@@ -71,8 +62,7 @@ namespace osu.Game.Screens.Play.HUD
         private OsuSpriteText timerValueText = null!;
         private Box progressFill = null!;
 
-        private readonly List<GimmickSection> activeSections = new List<GimmickSection>();
-        private readonly List<GimmickSection> activeFailSections = new List<GimmickSection>();
+        private readonly GimmickSectionState state = new GimmickSectionState();
         private readonly List<GimmickSection> lastFailSections = new List<GimmickSection>();
         private readonly List<GimmickSection> lastModFallbackSections = new List<GimmickSection>();
         private readonly StringBuilder builder = new StringBuilder(128);
@@ -322,63 +312,19 @@ namespace osu.Game.Screens.Play.HUD
 
         private void updatePanel(GimmickGameplayTimeline timeline, double time, double rate, bool immediate)
         {
-            activeSections.Clear();
-            activeFailSections.Clear();
-
-            var sections = timeline.Gimmicks.Sections;
-            GimmickSection? hpSection = null;
-            GimmickSection? nextSection = null;
-            string activeName = string.Empty;
-            double earliestStart = 0;
-            double earliestEnd = double.PositiveInfinity;
-            double lastEndedTime = double.NegativeInfinity;
-
-            for (int i = 0; i < sections.Count; i++)
-            {
-                var s = sections[i];
-                if (!s.ForcesMods && !s.ChangesDifficulty && !s.HasHealthRules)
-                    continue;
-
-                if (s.StartTime > time)
-                {
-                    nextSection = s;
-                    break;
-                }
-
-                if (!s.Contains(time))
-                {
-                    lastEndedTime = Math.Max(lastEndedTime, s.EndTime < 0 ? timeline.LastObjectEndTime : s.EndTime);
-                    continue;
-                }
-
-                activeSections.Add(s);
-
-                if (!string.IsNullOrWhiteSpace(s.Name))
-                    activeName = s.Name;
-
-                if (s.EnableHP)
-                    hpSection = s;
-
-                if (hasAnyFailRule(s))
-                    activeFailSections.Add(s);
-
-                double sectionEnd = s.EndTime < 0 ? timeline.LastObjectEndTime : s.EndTime;
-                if (sectionEnd < earliestEnd)
-                {
-                    earliestStart = s.StartTime;
-                    earliestEnd = sectionEnd;
-                }
-            }
+            state.Update(timeline, time);
+            var activeSections = state.ActiveSections;
+            var activeFailSections = state.ActiveFailSections;
 
             // Keep the ended section on screen for a moment; the next section may start right after it.
-            if (activeSections.Count == 0 && displayMode == DisplayMode.Active && time >= lastEndedTime && time - lastEndedTime < idle_hold_duration * rate)
+            if (displayMode == DisplayMode.Active && state.IsHolding(time, rate))
             {
                 setTimer("Ends in: ", 0);
                 setProgress(1f, animate: false);
                 return;
             }
 
-            if (activeSections.Count == 0)
+            if (!state.IsActive)
             {
                 bool enteringIdle = displayMode != DisplayMode.Idle;
                 displayMode = DisplayMode.Idle;
@@ -394,14 +340,11 @@ namespace osu.Game.Screens.Play.HUD
 
                 setContentAlpha(isSkinEditorOpen ? skin_editor_idle_alpha : IDLE_ALPHA, immediate);
 
-                if (nextSection != null)
+                if (state.NextSection != null)
                 {
-                    string nextName = !string.IsNullOrWhiteSpace(nextSection.Name) ? nextSection.Name : "Gimmick";
+                    string nextName = !string.IsNullOrWhiteSpace(state.NextSection.Name) ? state.NextSection.Name : "Gimmick";
                     setName(nextName);
-
-                    double remainingRealMs = Math.Max(0, nextSection.StartTime - time) / rate;
-                    int remainingSeconds = (int)Math.Ceiling(remainingRealMs / 1000.0);
-                    setTimer("Next in: ", remainingSeconds);
+                    setTimer("Next in: ", state.RemainingSeconds(time, rate));
                 }
                 else
                 {
@@ -421,7 +364,7 @@ namespace osu.Game.Screens.Play.HUD
             setContentAlpha(1f, immediate);
 
             // 1. Section name header line.
-            setName(activeName.Length > 0 ? activeName : "Gimmick");
+            setName(state.ActiveName.Length > 0 ? state.ActiveName : "Gimmick");
 
             // 2. Mods line (forced gimmick mods + removed selected mods, with fallback to section mod flags).
             int modIntervalIdx = timeline.GetModIntervalIndexAt(time);
@@ -432,34 +375,35 @@ namespace osu.Game.Screens.Play.HUD
                 lastModFallbackSections.Clear();
                 lastModFallbackSections.AddRange(activeSections);
 
-                string? formattedMods = formatMods(timeline, modIntervalIdx, activeSections);
-                setOptionalLine(modsText, formattedMods, ref modsVisible, immediate);
+                string? formattedMods = GimmickSectionState.FormatMods(builder, timeline, modIntervalIdx, activeSections);
+                setOptionalLine(modsText, formattedMods != null ? "Mods: " + formattedMods : null, ref modsVisible, immediate);
             }
 
             // 3. Difficulty line (current section difficulty values, including gradual ramps, ignoring per-object overrides).
             var diff = timeline.GetDifficultyAt(time);
-            int csKey = quantiseDifficulty(diff.CircleSize, diff.IsGradual);
-            int arKey = quantiseDifficulty(diff.ApproachRate, diff.IsGradual);
-            int odKey = quantiseDifficulty(diff.OverallDifficulty, diff.IsGradual);
-            int hpKey = quantiseDifficulty(diff.DrainRate, diff.IsGradual);
-            int trKey = diff.ModifiesSliderTickRate ? quantiseDifficulty(diff.SliderTickRate, diff.IsGradual) : int.MinValue;
+            int csKey = GimmickSectionState.QuantiseDifficulty(diff.CircleSize, diff.IsGradual);
+            int arKey = GimmickSectionState.QuantiseDifficulty(diff.ApproachRate, diff.IsGradual);
+            int odKey = GimmickSectionState.QuantiseDifficulty(diff.OverallDifficulty, diff.IsGradual);
+            int hpKey = GimmickSectionState.QuantiseDifficulty(diff.DrainRate, diff.IsGradual);
+            int trKey = diff.ModifiesSliderTickRate ? GimmickSectionState.QuantiseDifficulty(diff.SliderTickRate, diff.IsGradual) : int.MinValue;
 
             var diffKey = new DifficultyKey(diff.ModifiesDifficulty, diff.ModifiesSliderTickRate, diff.IsGradual, csKey, arKey, odKey, hpKey, trKey);
             if (!lastDifficultyKey.HasValue || !lastDifficultyKey.Value.Equals(diffKey))
             {
                 lastDifficultyKey = diffKey;
-                string? diffText = diff.ModifiesDifficulty ? formatDifficulty(diff) : null;
+                string? diffText = diff.ModifiesDifficulty ? "Difficulty: " + GimmickSectionState.FormatDifficulty(builder, diff) : null;
                 setOptionalLine(difficultyText, diffText, ref difficultyVisible, immediate);
             }
 
             // 4. HP Rules line (latest started active section with HP rules).
+            var hpSection = state.HPSection;
             if (!hasInitialHpCheck || !ReferenceEquals(hpSection, lastHpSection))
             {
                 hasInitialHpCheck = true;
                 lastHpSection = hpSection;
 
-                string? hpText = hpSection != null ? formatHPRules(hpSection) : null;
-                setOptionalLine(hpRulesText, hpText, ref hpRulesVisible, immediate);
+                string? hpText = hpSection != null ? GimmickSectionState.FormatHPRules(builder, hpSection) : null;
+                setOptionalLine(hpRulesText, hpText != null ? "HP Rules: " + hpText : null, ref hpRulesVisible, immediate);
             }
 
             // 5. Fail Rules line (union of all active sections with fail rules).
@@ -469,18 +413,13 @@ namespace osu.Game.Screens.Play.HUD
                 lastFailSections.Clear();
                 lastFailSections.AddRange(activeFailSections);
 
-                string? failText = activeFailSections.Count > 0 ? formatFailRules(activeFailSections) : null;
-                setOptionalLine(failRulesText, failText, ref failRulesVisible, immediate);
+                string? failText = activeFailSections.Count > 0 ? GimmickSectionState.FormatFailRules(builder, activeFailSections) : null;
+                setOptionalLine(failRulesText, failText != null ? "Fail Rules: " + failText : null, ref failRulesVisible, immediate);
             }
 
             // 6. Ends in line + bottom section progress bar (tracking earliest ending active section).
-            double endsRemainingRealMs = Math.Max(0, earliestEnd - time) / rate;
-            int endsRemainingSeconds = (int)Math.Ceiling(endsRemainingRealMs / 1000.0);
-            setTimer("Ends in: ", endsRemainingSeconds);
-
-            double duration = earliestEnd - earliestStart;
-            float progress = duration > 0 ? (float)Math.Clamp((time - earliestStart) / duration, 0, 1) : 1f;
-            setProgress(progress, animate: false);
+            setTimer("Ends in: ", state.RemainingSeconds(time, rate));
+            setProgress(state.Progress(time), animate: false);
         }
 
         private void resetCachedLines()
@@ -559,211 +498,6 @@ namespace osu.Game.Screens.Play.HUD
                 progressFill.Width = progress;
         }
 
-        private string? formatMods(GimmickGameplayTimeline timeline, int modIntervalIdx, List<GimmickSection> sections)
-        {
-            builder.Clear();
-
-            void add(string acronym)
-            {
-                if (builder.Length > 0)
-                    builder.Append(", ");
-                builder.Append(acronym);
-            }
-
-            if (modIntervalIdx >= 0 && modIntervalIdx < timeline.ModIntervals.Count)
-            {
-                var interval = timeline.ModIntervals[modIntervalIdx];
-
-                for (int i = 0; i < interval.ForcedMods.Count; i++)
-                    add(interval.ForcedMods[i].Acronym);
-
-                var selected = timeline.SelectedMods;
-                for (int i = 0; i < selected.Count; i++)
-                {
-                    if (!containsMod(interval.Mods, selected[i]))
-                        add("-" + selected[i].Acronym);
-                }
-            }
-
-            if (builder.Length > 0)
-                return $"Mods: {builder}";
-
-            // Fallback if active sections force mods that the player already selected (no net interval diff).
-            bool hd = false, tc = false, hr = false, fl = false, sg = false, at = false, oe = false, cc = false, me = false, hs = false, mh = false;
-            GimmickSpeedMod speed = GimmickSpeedMod.None;
-
-            for (int i = 0; i < sections.Count; i++)
-            {
-                var s = sections[i];
-                if (!s.ForcesMods)
-                    continue;
-
-                hd |= s.ForceHidden || s.HideApproachCircles;
-                tc |= s.ForceTraceable;
-                hr |= s.ForceHardRock;
-                fl |= s.ForceFlashlight;
-                sg |= s.ForceSingleTap;
-                at |= s.ForceAlternate;
-                oe |= s.ForceOneEye;
-                cc |= s.ForceClickControl;
-                me |= s.ForceMetronome;
-                hs |= s.ForceHitSounder;
-                mh |= s.ForceMafham;
-                if (s.SpeedMod != GimmickSpeedMod.None)
-                    speed = s.SpeedMod;
-            }
-
-            if (hd) add("HD");
-            if (tc) add("TC");
-            if (hr) add("HR");
-            if (fl) add("FL");
-            if (sg) add("SG");
-            if (at) add("AT");
-            if (oe) add("OE");
-            if (cc) add("CC");
-            if (me) add("ME");
-            if (hs) add("HS");
-            if (mh) add("MH");
-
-            string? speedAcronym = speed switch
-            {
-                GimmickSpeedMod.DoubleTime => "DT",
-                GimmickSpeedMod.Nightcore => "NC",
-                GimmickSpeedMod.HalfTime => "HT",
-                GimmickSpeedMod.Daycore => "DC",
-                GimmickSpeedMod.WindUp => "WU",
-                GimmickSpeedMod.WindDown => "WD",
-                _ => null,
-            };
-
-            if (speedAcronym != null)
-                add(speedAcronym);
-
-            return builder.Length > 0 ? $"Mods: {builder}" : null;
-        }
-
-        private string formatDifficulty(GimmickDifficultySnapshot diff)
-        {
-            builder.Clear();
-            builder.Append("Difficulty: CS");
-            appendDifficultyValue(builder, diff.CircleSize, diff.IsGradual);
-            builder.Append(" AR");
-            appendDifficultyValue(builder, diff.ApproachRate, diff.IsGradual);
-            builder.Append(" OD");
-            appendDifficultyValue(builder, diff.OverallDifficulty, diff.IsGradual);
-            builder.Append(" HP");
-            appendDifficultyValue(builder, diff.DrainRate, diff.IsGradual);
-
-            if (diff.ModifiesSliderTickRate)
-            {
-                builder.Append(" Tick");
-                appendDifficultyValue(builder, diff.SliderTickRate, diff.IsGradual);
-            }
-
-            return builder.ToString();
-        }
-
-        private string? formatHPRules(GimmickSection s)
-        {
-            builder.Clear();
-
-            void add(string part)
-            {
-                if (builder.Length > 0)
-                    builder.Append(", ");
-                builder.Append(part);
-            }
-
-            if (s.NoDrain)
-                add("No drain");
-
-            if (!float.IsNaN(s.HPStart))
-                add($"Start {formatNumber(s.HPStart)}%");
-
-            if (!float.IsNaN(s.HPCap))
-                add($"Cap {formatNumber(s.HPCap)}%");
-
-            if (!float.IsNaN(s.HP300))
-                add($"300: {formatSignedNumber(s.HP300)}%");
-
-            if (!float.IsNaN(s.HP100))
-                add($"100: {formatSignedNumber(s.HP100)}%");
-
-            if (!float.IsNaN(s.HP50))
-                add($"50: {formatSignedNumber(s.HP50)}%");
-
-            if (!float.IsNaN(s.HPMiss))
-                add($"Miss: {formatSignedNumber(s.HPMiss)}%");
-
-            if (!float.IsNaN(s.OffBeatHP) && s.OffBeatWindow >= 0)
-                add($"Off-beat (>{formatNumber(s.OffBeatWindow)}ms): {formatSignedNumber(s.OffBeatHP)}%");
-
-            if (s.HPSliders.Hits != HitResult.None || s.HPSliders.Misses)
-                add(formatSliderRouting(s.HPSliders));
-
-            return builder.Length > 0 ? $"HP Rules: {builder}" : null;
-        }
-
-        private string? formatFailRules(List<GimmickSection> sections)
-        {
-            builder.Clear();
-
-            bool noMiss = false;
-            bool noSliderBreak = false;
-
-            for (int i = 0; i < sections.Count; i++)
-            {
-                noMiss |= sections[i].NoMiss;
-                noSliderBreak |= sections[i].NoSliderBreak;
-            }
-
-            void add(string part)
-            {
-                if (builder.Length > 0)
-                    builder.Append(", ");
-                builder.Append(part);
-            }
-
-            if (noMiss)
-                add("No miss");
-
-            if (noSliderBreak)
-                add("No slider break");
-
-            for (int i = 0; i < sections.Count; i++)
-            {
-                var s = sections[i];
-
-                if (s.EnableAccuracy)
-                {
-                    if (!float.IsNaN(s.SectionAccuracy))
-                        add($"Sec acc ≥{formatNumber(s.SectionAccuracy)}%");
-                    if (!float.IsNaN(s.PlayAccuracy))
-                        add($"Play acc ≥{formatNumber(s.PlayAccuracy)}%");
-                }
-
-                if (s.EnableCountLimits)
-                {
-                    if (s.Max300s.Value.HasValue)
-                        add($"Max {s.Max300s} 300s");
-                    if (s.Max100s.Value.HasValue)
-                        add($"Max {s.Max100s} 100s");
-                    if (s.Max50s.Value.HasValue)
-                        add($"Max {s.Max50s} 50s");
-                    if (s.MaxMisses.Value is float maxMiss)
-                        add($"Max {s.MaxMisses} {(maxMiss == 1 && !s.MaxMisses.IsPercent ? "miss" : "misses")}");
-                }
-            }
-
-            return builder.Length > 0 ? $"Fail Rules: {builder}" : null;
-        }
-
-        private static bool hasAnyFailRule(GimmickSection s)
-            => s.NoMiss
-               || s.NoSliderBreak
-               || (s.EnableAccuracy && (!float.IsNaN(s.SectionAccuracy) || !float.IsNaN(s.PlayAccuracy)))
-               || (s.EnableCountLimits && (s.Max300s.Value.HasValue || s.Max100s.Value.HasValue || s.Max50s.Value.HasValue || s.MaxMisses.Value.HasValue));
-
         private static void setOptionalLine(OsuSpriteText text, string? value, ref bool visible, bool immediate)
         {
             if (value != null)
@@ -791,65 +525,6 @@ namespace osu.Game.Screens.Play.HUD
 
                 visible = false;
             }
-        }
-
-        private static int quantiseDifficulty(float value, bool isGradual)
-            => (int)MathF.Round(value * (isGradual ? 10f : 100f));
-
-        private static void appendDifficultyValue(StringBuilder sb, float value, bool isGradual)
-        {
-            float rounded = isGradual ? MathF.Round(value, 1) : MathF.Round(value, 2);
-            if (rounded == 0)
-                rounded = 0;
-
-            sb.Append(rounded.ToString(isGradual ? "0.#" : "0.##", CultureInfo.InvariantCulture));
-        }
-
-        private static string formatNumber(float value)
-        {
-            value = MathF.Round(value, 2);
-            if (value == 0)
-                value = 0;
-
-            return value.ToString("0.##", CultureInfo.InvariantCulture);
-        }
-
-        private static string formatSignedNumber(float value)
-        {
-            value = MathF.Round(value, 2);
-            if (value == 0)
-                value = 0;
-
-            return (value > 0 ? "+" : string.Empty) + value.ToString("0.##", CultureInfo.InvariantCulture);
-        }
-
-        private static string formatSliderRouting(SliderRouting routing)
-        {
-            string hits = routing.Hits switch
-            {
-                HitResult.Great => "300",
-                HitResult.Ok => "100",
-                HitResult.Meh => "50",
-                _ => string.Empty,
-            };
-
-            if (hits.Length > 0 && routing.Misses)
-                return $"Sliders→{hits}/Miss";
-            if (hits.Length > 0)
-                return $"Sliders→{hits}";
-
-            return "Slider miss→Miss";
-        }
-
-        private static bool containsMod(IReadOnlyList<Mod> list, Mod target)
-        {
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (ReferenceEquals(list[i], target))
-                    return true;
-            }
-
-            return false;
         }
 
         private static bool listsMatchByRef(List<GimmickSection> a, List<GimmickSection> b)
