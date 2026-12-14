@@ -508,6 +508,22 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   and `Tempo` on `AdjustmentsFromMods` without mutating `ScoreInfo.Mods`, clamps multiplied rates to `[0.25, 4.0]`, adds a period-gated
   `GimmickNightcoreBeatContainer` for forced NC (or mutes a selected NC's drum beat when inverted/overridden without editing `ModNightcore.cs`),
   and feeds per-object `clockRate` + monotonic cumulative `DifficultyHitObject.StartTime` into `OsuDifficultyCalculator`.
+- **Other mods** (`GimmickSection.Mods`, `.osu` key `Mods=`: an `APIMod` JSON list, `|` written as `\u007c`; `ParsedMods` cached, broken
+  JSON / unknown acronyms ignored but kept on save): `OsuGimmickMods.Extra.cs` forces each mod with its settings where the latest started
+  section having it decides (`extraMods`), or with Invert replaces the selected mod by a copy active outside the removing sections (`Apply`
+  drops the replaced selected mod; NF and EZ can't be inverted). `gateOf(acronym)` says how a mod is limited to its periods, and
+  `GimmickModSelectOverlay.IsExtraMod` offers the same set in the editor: MR/DY/RS/SL/SA/SP wrapped in `GimmickSectionMod` (applies the mod to
+  sub-beatmaps of consecutive objects inside the sections, forwards `IBeatmapVariant`); TR/WG/SI/GR/DF through `ModWithVisibilityAdjustment.ActiveAt`;
+  SO, RX, AP, NF, EZ, BL, BR, NS, BM, MG, RP, DP, AD, FR, SY, MU, BU, AS as `Gimmick<Mod>` subclasses re-implementing the mod's interfaces
+  (per object by `ActiveAt`, per frame by the clock, screen-wide ones faded 200 ms with `GimmickPeriods`); DY/RS/SL/SA/SP only when `0500` is in.
+  Classic (CL) can't be forced. Forced mods implement `IGimmickSectionMod`, so `Player.Gimmicks` applies their `IApplicableToPlayer` / `IApplicableToHUD`.
+  RX/AP sections give no difficulty (`NoDifficultyAt`, skipped like decoys in `CreateDifficultyHitObjects`), forced EZ is per object in
+  `OsuModSectionDifficulty` (states by HR/OE/EZ bits) and the timeline; Muted and Adaptive Speed don't change difficulty.
+  Forced Relax only acts without a replay or with a legacy one (`OsuModRelax.SetGimmickActive`), forced Autopilot plays its own frames.
+  Known limit: seeking back over objects outside a Bubbles section can make Bubbles remove an earlier bubble early.
+- **Classic health**: maps whose sections have HP rules, drain or No Fail keep the ruleset's health processor over Classic's
+  (`Player.gimmicksNeedRulesetHealth`, one line in `Player.cs`).
+- **Files**: `OsuGimmickMods` is split into `OsuGimmickMods.cs` (Apply) and `.Extra`/`.Flashlight`/`.Input`/`.Optional`/`.Speed`/`.Timeline`/`.Visibility`.
 - **Flashlight** fades in/out with absolute-time transforms (200 ms) on the flashlight drawable, no per-frame work, seek safe.
 - **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`), forced Mafham zeros per-object reading difficulty (`OsuGimmickMods.MafhamAt`);
   forced FL sections add a `GimmickFlashlight` skill counting only objects inside them (`OsuGimmickMods.FlashlightAt`, replaces any `Flashlight`).
@@ -604,6 +620,9 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `Mods:`/difficulty/HP/fail/Ends-in readout, live gradual ramps, per-object isolation, 500ms-delayed `ModDisplay` slide-in/blink/slide-out,
   0-mod transitions, invert/speed mods, overlapping sections). Test beatmaps
   built from `HitCircle`s share objects between `GetPlayableBeatmap` calls, so each build uses a new beatmap.
+  `tests/GimmickExtraModsTest.cs` (`Mods=` round trip, broken/unknown mods, MR + HR + Invert, decoys, RS keeps the working beatmap, SL/SA/SP,
+  RX/AP and EZ star rating, timeline EZ/MR, FR) and `tests/TestSceneGimmickExtraMods.cs` (each drawable / per-frame mod only in its section,
+  NF and Classic health; replays rather than Autoplay where a mod can't be forced with it, headless gameplay time jumps ~200 ms per test frame).
 
 ## 0500 · Ritsu mods
 
