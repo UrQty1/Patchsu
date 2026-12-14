@@ -6,6 +6,7 @@ using NUnit.Framework;
 using osu.Framework.Graphics;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.Graphics;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Replays;
 using osu.Game.Rulesets.Mods;
@@ -19,6 +20,7 @@ using osu.Game.Rulesets.Osu.UI.Cursor;
 using osu.Game.Rulesets.Replays;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
+using osu.Game.Screens.Edit;
 using osu.Game.Tests.Visual;
 using osuTK;
 
@@ -269,6 +271,38 @@ namespace osu.Game.Rulesets.Osu.Tests
             AddAssert("moved inside", () => movedInside);
             AddAssert("not moved outside", () => !movedOutside);
             AddAssert("follow points back", () => ((OsuPlayfield)Player.DrawableRuleset.Playfield).FollowPoints.Alpha == 1);
+        }
+
+        [Test]
+        public void TestApproachDifferentOnlyInSection()
+        {
+            float insideScale = 0, outsideScale = 0;
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(0, 3000, new OsuModApproachDifferent { Scale = { Value = 10 }, Style = { Value = OsuModApproachDifferent.AnimationStyle.Linear } }),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("watch approach circles", () =>
+            {
+                foreach (var d in Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>())
+                {
+                    if (d.HitObject.StartTime <= 3000)
+                        insideScale = System.Math.Max(insideScale, d.ApproachCircle.Scale.X);
+                    else
+                        outsideScale = System.Math.Max(outsideScale, d.ApproachCircle.Scale.X);
+                }
+
+                return Player.ScoreProcessor.HasCompleted.Value;
+            });
+
+            // the largest seen: Approach Different's starts at 10, lazer's at 4.
+            AddAssert("bigger inside", () => insideScale > 6);
+            AddAssert("lazer's outside", () => outsideScale is > 1 and <= 4.001f);
         }
 
         [Test]

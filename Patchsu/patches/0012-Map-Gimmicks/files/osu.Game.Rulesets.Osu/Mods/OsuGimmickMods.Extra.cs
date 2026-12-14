@@ -220,6 +220,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "MG" => (mod, activeAt, _) => withSettings(new GimmickMagnetised { ActiveAt = activeAt }, mod),
             "RP" => (mod, activeAt, _) => withSettings(new GimmickRepel { ActiveAt = activeAt }, mod),
             "DP" => (mod, activeAt, _) => withSettings(new GimmickDepth { ActiveAt = activeAt }, mod),
+            "AD" => (mod, activeAt, _) => withSettings(new GimmickApproachDifferent { ActiveAt = activeAt }, mod),
 
             _ => null,
         };
