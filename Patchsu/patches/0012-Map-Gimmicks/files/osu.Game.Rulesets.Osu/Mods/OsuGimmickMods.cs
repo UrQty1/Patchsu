@@ -68,8 +68,10 @@ namespace osu.Game.Rulesets.Osu.Mods
                 };
             }
 
-            if (hardRockChangedAt != null || oneEyeChangedAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
-                added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd, oneEyeChangedAt, oneEye, one_eye_type));
+            var easyAt = easyAtOf(added.OfType<GimmickEasy>().ToArray());
+
+            if (hardRockChangedAt != null || oneEyeChangedAt != null || easyAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
+                added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd, oneEyeChangedAt, oneEye, one_eye_type, easyAt));
 
             if (added.Count == 0)
                 return mods;

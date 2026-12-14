@@ -154,12 +154,31 @@ namespace osu.Game.Rulesets.Osu.Mods
             return t => tracker.IsInAny(t);
         }
 
+        // forced Easy with any settings (they're only its extra lives).
+        private static Func<double, bool>? easyAtOf(GimmickEasy[] easies)
+        {
+            if (easies.Length == 0)
+                return null;
+
+            return t =>
+            {
+                for (int i = 0; i < easies.Length; i++)
+                {
+                    if (easies[i].ActiveAt(t))
+                        return true;
+                }
+
+                return false;
+            };
+        }
+
         private static bool canGate(string acronym) => gateOf(acronym) != null;
 
         /// <summary>
-        /// Whether a selected mod can be replaced by one limited to periods. Mods the player applies from its selected mods (e.g. fail overrides) can't.
+        /// Whether a selected mod can be replaced by one limited to periods. Mods the player applies from its selected mods (fail overrides),
+        /// or which change the whole beatmap's difficulty, can't.
         /// </summary>
-        private static bool canInvert(string acronym) => acronym is not "NF";
+        private static bool canInvert(string acronym) => acronym is not ("NF" or "EZ");
 
         /// <summary>
         /// Returns <paramref name="mod"/> (or a mod doing the same) limited to <paramref name="periods"/>; <paramref name="activeAt"/> tells whether a time is in them.
@@ -186,6 +205,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "RX" => (_, activeAt, _) => new GimmickRelax { ActiveAt = activeAt },
             "AP" => (_, activeAt, _) => new GimmickAutopilot { ActiveAt = activeAt },
             "NF" => (_, activeAt, _) => new GimmickNoFail { ActiveAt = activeAt },
+            "EZ" => (_, activeAt, _) => new GimmickEasy { ActiveAt = activeAt },
 
             _ => null,
         };

@@ -196,6 +196,62 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(stars(Section(0, 4000, new OsuModAutopilot())), Is.EqualTo(relaxHalf).Within(0.0001), "Autopilot too");
         }
 
+        [Test]
+        public void TestEasyOnlyInSection()
+        {
+            var plain = Build(Stream(), Array.Empty<GimmickSection>());
+            var easy = Build(Stream(), new[] { Section(1000, 3000, new OsuModEasy()) });
+            var whole = Build(Stream(), Array.Empty<GimmickSection>(), new OsuModEasy());
+
+            for (int i = 0; i < plain.Length; i++)
+            {
+                var expected = Inside(plain[i].StartTime) ? whole[i] : plain[i];
+                Assert.That(easy[i].Scale, Is.EqualTo(expected.Scale).Within(0.0001f), $"scale at {plain[i].StartTime}");
+                Assert.That(easy[i].TimePreempt, Is.EqualTo(expected.TimePreempt).Within(0.01), $"preempt at {plain[i].StartTime}");
+            }
+
+            Assert.That(whole[0].Scale, Is.GreaterThan(plain[0].Scale));
+
+            // Hard Rock can't be played with Easy.
+            var hardRock = Build(Stream(), new[] { Section(1000, 3000, new OsuModEasy()) }, new OsuModHardRock());
+            var hardRockPlain = Build(Stream(), Array.Empty<GimmickSection>(), new OsuModHardRock());
+            Assert.That(hardRock.Select(h => h.Scale), Is.EqualTo(hardRockPlain.Select(h => h.Scale)));
+        }
+
+        [Test]
+        public void TestTimelineShowsForcedMods()
+        {
+            var working = Stream();
+            working.Beatmap.Gimmicks = Gimmicks(Section(1000, 3000, new OsuModEasy(), new OsuModMirror()));
+            var playable = working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, OsuGimmickMods.Apply(working.Beatmap, None));
+            var timeline = OsuGimmickMods.CreateTimeline(working.Beatmap, playable, None)!;
+
+            var inside = timeline.ModIntervals[timeline.GetModIntervalIndexAt(2000)];
+            Assert.That(inside.ForcedMods.Select(m => m.Acronym), Is.EquivalentTo(new[] { "EZ", "MR" }));
+            Assert.That(timeline.ModIntervals[timeline.GetModIntervalIndexAt(3500)].ForcedMods, Is.Empty);
+
+            Assert.That(timeline.GetDifficultyAt(2000).CircleSize, Is.EqualTo(2.5f));
+            Assert.That(timeline.GetDifficultyAt(2000).ModifiesDifficulty, Is.True);
+            Assert.That(timeline.GetDifficultyAt(3500).CircleSize, Is.EqualTo(5f));
+
+            // a selected Mirror removed by Invert shows as removed.
+            working.Beatmap.Gimmicks.Sections[0].RemoveSelectedMods = true;
+            var mirror = new OsuModMirror();
+            timeline = OsuGimmickMods.CreateTimeline(working.Beatmap, playable, new Mod[] { mirror })!;
+            Assert.That(timeline.ModIntervals[timeline.GetModIntervalIndexAt(2000)].Mods, Does.Not.Contain(mirror));
+            Assert.That(timeline.ModIntervals[timeline.GetModIntervalIndexAt(3500)].Mods, Does.Contain(mirror));
+        }
+
+        [Test]
+        public void TestEasySectionLowersStarRating()
+        {
+            var working = Stream(125, 8000);
+            double plain = new OsuRuleset().CreateDifficultyCalculator(working).Calculate().StarRating;
+
+            working.Beatmap.Gimmicks = Gimmicks(Section(0, 4000, new OsuModEasy()));
+            Assert.That(new OsuRuleset().CreateDifficultyCalculator(working).Calculate().StarRating, Is.LessThan(plain));
+        }
+
         private static bool isDecoy(OsuHitObject h) => h.GetType().Name == "DecoyCircle";
 
         private static Mod ritsuMod(string acronym)

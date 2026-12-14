@@ -425,14 +425,8 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             // Precompute difficulty-mod lists and reuse a scratch BeatmapDifficulty so per-frame evaluation allocates nothing.
             var unmodifiedDifficulty = beatmap.Difficulty.Clone();
-            var baseMods = selectedMods.Where(m => m is not OsuModHardRock && (one_eye_type == null || !one_eye_type.IsInstanceOfType(m))).ToArray();
-            var hrMod = new OsuModHardRock();
-            var oeMod = one_eye_type != null ? (Mod)Activator.CreateInstance(one_eye_type)! : null;
-
-            var modsNoHrNoOe = IApplicableToDifficulty.InApplicationOrder(baseMods).ToArray();
-            var modsHrNoOe = IApplicableToDifficulty.InApplicationOrder(baseMods.Append(hrMod)).ToArray();
-            var modsNoHrOe = oeMod != null ? IApplicableToDifficulty.InApplicationOrder(baseMods.Append(oeMod)).ToArray() : modsNoHrNoOe;
-            var modsHrOe = oeMod != null ? IApplicableToDifficulty.InApplicationOrder(baseMods.Append(hrMod).Append(oeMod)).ToArray() : modsHrNoOe;
+            var modsByState = OsuModSectionDifficulty.CreateModsByState(selectedMods, one_eye_type);
+            var easyPeriods = extras.Where(e => e.Selected == null && e.Mod.Acronym == "EZ").SelectMany(e => e.Periods).ToArray();
             var scratch = new BeatmapDifficulty();
 
             GimmickDifficultySnapshot difficultyAt(double time)
@@ -460,7 +454,11 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 bool hr = hardRockAt(time);
                 bool oe = oneEyeAt(time);
-                bool modifiesDiff = sectionChangesDiff || hr != hardRockSelected || oe != oneEyeSelected;
+                bool ez = false;
+                for (int i = 0; i < easyPeriods.Length && !ez; i++)
+                    ez = time >= easyPeriods[i].Start && time <= easyPeriods[i].End;
+
+                bool modifiesDiff = sectionChangesDiff || hr != hardRockSelected || oe != oneEyeSelected || ez;
 
                 scratch.CircleSize = Math.Clamp(gimmicks.ValueAt(get_cs, time, unmodifiedDifficulty.CircleSize, mapEnd), GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE);
                 scratch.ApproachRate = Math.Clamp(gimmicks.ValueAt(get_ar, time, unmodifiedDifficulty.ApproachRate, mapEnd), GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE);
@@ -468,13 +466,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                 scratch.DrainRate = Math.Clamp(gimmicks.ValueAt(get_dr, time, unmodifiedDifficulty.DrainRate, mapEnd), GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE);
                 scratch.SliderTickRate = Math.Clamp(gimmicks.ValueAt(get_tr, time, (float)unmodifiedDifficulty.SliderTickRate, mapEnd), 0.1f, 8);
 
-                var mods = (hr, oe) switch
-                {
-                    (true, true) => modsHrOe,
-                    (true, false) => modsHrNoOe,
-                    (false, true) => modsNoHrOe,
-                    _ => modsNoHrNoOe,
-                };
+                var mods = modsByState[OsuModSectionDifficulty.StateOf(hr, oe, ez)];
 
                 for (int i = 0; i < mods.Length; i++)
                     mods[i].ApplyToDifficulty(scratch);
