@@ -262,6 +262,24 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 parts.Add(float.IsNaN(s.FlashlightSize) ? "FL" : $"FL {format(s.FlashlightSize)}x");
             if (s.ForceSingleTap) parts.Add("SG");
             if (s.ForceAlternate) parts.Add("AL");
+            if (s.ForceOneEye) parts.Add("OE");
+            if (s.ForceClickControl) parts.Add("CC");
+            if (s.ForceMetronome) parts.Add("ME");
+            if (s.ForceHitSounder) parts.Add("HS");
+            if (s.ForceMafham) parts.Add("MH");
+
+            string? speed = s.SpeedMod switch
+            {
+                GimmickSpeedMod.DoubleTime => "DT",
+                GimmickSpeedMod.Nightcore => "NC",
+                GimmickSpeedMod.HalfTime => "HT",
+                GimmickSpeedMod.Daycore => "DC",
+                GimmickSpeedMod.WindUp => "WU",
+                GimmickSpeedMod.WindDown => "WD",
+                _ => null,
+            };
+
+            if (speed != null) parts.Add(speed);
             if (s.RemoveSelectedMods && s.ForcesMods) parts.Add("Invert");
 
             if (!float.IsNaN(s.CircleSize)) parts.Add($"CS {format(s.CircleSize)}");
