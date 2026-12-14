@@ -172,6 +172,13 @@ namespace osu.Game.Rulesets.Osu.Mods
             };
         }
 
+        private static T withSettings<T>(T gated, Mod mod)
+            where T : Mod
+        {
+            gated.CopyCommonSettingsFrom(mod);
+            return gated;
+        }
+
         private static bool canGate(string acronym) => gateOf(acronym) != null;
 
         /// <summary>
@@ -207,6 +214,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             "NF" => (_, activeAt, _) => new GimmickNoFail { ActiveAt = activeAt },
             "EZ" => (_, activeAt, _) => new GimmickEasy { ActiveAt = activeAt },
             "BL" => (_, _, periods) => new GimmickBlinds { Periods = new GimmickPeriods(periods) },
+            "BR" => (mod, _, periods) => withSettings(new GimmickBarrelRoll { Periods = new GimmickPeriods(periods) }, mod),
 
             _ => null,
         };

@@ -3,6 +3,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using osu.Framework.Graphics;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Online.API.Requests.Responses;
@@ -174,6 +175,25 @@ namespace osu.Game.Rulesets.Osu.Tests
             AddUntilStep("blinds gone after", () => Player.GameplayClockContainer.CurrentTime > 3800 && blinds()?.Alpha == 0);
 
             OsuModBlinds.DrawableOsuBlinds? blinds() => Player.DrawableRuleset.Overlays.OfType<OsuModBlinds.DrawableOsuBlinds>().SingleOrDefault();
+        }
+
+        [Test]
+        public void TestBarrelRollOnlyInSection()
+        {
+            allowFail = false;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(500, 3500, new OsuModBarrelRoll { SpinSpeed = { Value = 12 } }),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("rolling in section", () => Player.GameplayClockContainer.CurrentTime is > 1000 and < 3000 && System.Math.Abs(container().Rotation) > 10 && container().Scale.X < 1);
+            AddUntilStep("upright after", () => Player.GameplayClockContainer.CurrentTime > 3800 && container().Rotation == 0 && container().Scale.X == 1);
+
+            Drawable container() => Player.DrawableRuleset.PlayfieldAdjustmentContainer;
         }
 
         [Test]
