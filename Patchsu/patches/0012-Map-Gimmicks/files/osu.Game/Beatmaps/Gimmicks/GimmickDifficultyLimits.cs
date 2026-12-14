@@ -14,7 +14,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         public const float MAX_CIRCLE_SIZE = PatchsuDifficultyLimits.MAX_CIRCLE_SIZE;
         public const float MIN_APPROACH_RATE = PatchsuDifficultyLimits.MIN_APPROACH_RATE;
         public const float MAX_APPROACH_RATE = PatchsuDifficultyLimits.MAX_APPROACH_RATE;
-        public const float MIN_OVERALL_DIFFICULTY = PatchsuDifficultyLimits.MIN_OVERALL_DIFFICULTY;
+        public const float MIN_OVERALL_DIFFICULTY = PatchsuDifficultyLimits.MIN_OSU_OVERALL_DIFFICULTY;
         public const float MAX_OVERALL_DIFFICULTY = PatchsuDifficultyLimits.MAX_OSU_OVERALL_DIFFICULTY;
         public const float MIN_DRAIN_RATE = PatchsuDifficultyLimits.MIN_DRAIN_RATE;
         public const float MAX_DRAIN_RATE = PatchsuDifficultyLimits.MAX_DRAIN_RATE;

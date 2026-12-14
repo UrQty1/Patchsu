@@ -16,6 +16,7 @@ namespace osu.Game.Rulesets.Scoring
     {
         // Patchsu (0012): retained autoplay simulation and lazily populated passive drain lookup for gimmick HP drain sections.
         private const int drain_table_steps_per_unit = 10;
+        private static readonly int drain_table_min = (int)Math.Floor(Math.Min(0, GimmickDifficultyLimits.MIN_DRAIN_RATE));
         private static readonly int drain_table_max = (int)Math.Ceiling(Math.Max(11, GimmickDifficultyLimits.MAX_DRAIN_RATE));
         private HealthIncrease[] simulatedHealthIncreases;
         private double[] passiveDrainRateTable;
@@ -87,12 +88,12 @@ namespace osu.Game.Rulesets.Scoring
         {
             if (passiveDrainRateTable == null)
             {
-                passiveDrainRateTable = new double[drain_table_max * drain_table_steps_per_unit + 1];
+                passiveDrainRateTable = new double[(drain_table_max - drain_table_min) * drain_table_steps_per_unit + 1];
                 Array.Fill(passiveDrainRateTable, double.NaN);
             }
 
-            double clamped = Math.Clamp(difficultyDrainRate, 0, drain_table_max);
-            double scaled = clamped * drain_table_steps_per_unit;
+            double clamped = Math.Clamp(difficultyDrainRate, drain_table_min, drain_table_max);
+            double scaled = (clamped - drain_table_min) * drain_table_steps_per_unit;
             double rounded = Math.Round(scaled);
 
             if (Math.Abs(scaled - rounded) < 1e-4)
@@ -115,7 +116,7 @@ namespace osu.Game.Rulesets.Scoring
                 if (!double.IsNaN(cached))
                     return cached;
 
-                double computed = computeDrainRateForTarget(simulatedHealthIncreases, computeTargetMinimumHealth(index / (double)drain_table_steps_per_unit));
+                double computed = computeDrainRateForTarget(simulatedHealthIncreases, computeTargetMinimumHealth(drain_table_min + index / (double)drain_table_steps_per_unit));
                 passiveDrainRateTable[index] = computed;
                 return computed;
             }

@@ -848,7 +848,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         [Test]
         public void TestSectionDifficultyUsesExtendedLimits()
         {
-            // patch 13 built in: sections and per-object gimmicks go past lazer's 11.
+            // patch 13 built in: sections and per-object gimmicks go past lazer's ranges.
             var vanillaMax = buildWithGimmicks(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = 11, ApproachRate = 11, OverallDifficulty = 11 }));
             var extended = buildWithGimmicks(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = 11.5f, ApproachRate = 12.5f, OverallDifficulty = 13 }));
 
@@ -871,6 +871,18 @@ namespace osu.Game.Rulesets.Osu.Tests
             var (hpTen, _) = createHealthProcessorWithMods(Array.Empty<Mod>(), new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 10 });
             var (hpTwenty, _) = createHealthProcessorWithMods(Array.Empty<Mod>(), new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 20 });
             Assert.That(hpTwenty.GetDrainRateAt(1500), Is.GreaterThan(hpTen.GetDrainRateAt(1500)), "HP drain past 10");
+
+            // and below lazer's 0 (AR below -10).
+            var vanillaMin = buildWithGimmicks(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = 0, ApproachRate = -10, OverallDifficulty = 0 }));
+            var negative = buildWithGimmicks(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, CircleSize = -5, ApproachRate = -15, OverallDifficulty = -5 }));
+
+            Assert.That(negative[1].Scale, Is.GreaterThan(vanillaMin[1].Scale), "CS below 0");
+            Assert.That(negative[1].TimePreempt, Is.GreaterThan(vanillaMin[1].TimePreempt), "AR below -10");
+            Assert.That(negative[1].Great, Is.GreaterThan(vanillaMin[1].Great), "OD below 0");
+
+            var (hpZero, _) = createHealthProcessorWithMods(Array.Empty<Mod>(), new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = 0 });
+            var (hpNegative, _) = createHealthProcessorWithMods(Array.Empty<Mod>(), new GimmickSection { StartTime = 1000, EndTime = 2000, DrainRate = -1 });
+            Assert.That(hpNegative.GetDrainRateAt(1500), Is.LessThan(hpZero.GetDrainRateAt(1500)), "HP drain below 0");
         }
 #endif
 
