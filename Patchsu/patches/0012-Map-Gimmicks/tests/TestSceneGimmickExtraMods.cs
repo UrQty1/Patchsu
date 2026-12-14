@@ -341,6 +341,37 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestMutedOnlyInSection()
+        {
+            double insideVolume = 1, outsideVolume = 0;
+
+            CreateModTest(new ModTestData
+            {
+                Mods = new List<Mod>(),
+                Autoplay = true,
+                CreateBeatmap = () => circles(0, 3000, new OsuModMuted { MuteComboCount = { Value = 0 } }),
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("watch volume", () =>
+            {
+                double time = Player.GameplayClockContainer.CurrentTime;
+                double volume = Player.GameplayClockContainer.AdjustmentsFromMods.AggregateVolume.Value;
+
+                if (time > 1000 && time < 2800)
+                    insideVolume = System.Math.Min(insideVolume, volume);
+                else if (time > 3200)
+                    outsideVolume = System.Math.Max(outsideVolume, volume);
+
+                return Player.ScoreProcessor.HasCompleted.Value;
+            });
+
+            AddAssert("track muted inside", () => insideVolume < 0.1);
+            AddAssert("track back outside", () => outsideVolume == 1);
+            AddAssert("metronome added", () => Player.DrawableRuleset.FrameStableComponents.OfType<MetronomeBeat>().Count() == 1);
+        }
+
+        [Test]
         public void TestNoFailOnlyInSection()
         {
             double failTime = -1;
