@@ -400,6 +400,19 @@ become one "1,000+ pp" group. Settings → Patchsu → "Patch 7. PP aware beatma
 Values follow the selected ruleset and mods and are calculated in the background, cached in `patchsu-osu/perfect-pp-cache-v2.json`.
 "PP step", "PP calc" and the cap are in the `PPAwareCarousel` section of `PatchsuSettings.json` (were in game.ini, taken over once).
 
+Performance (measured 2026-12-14, 543 real std maps, headless):
+- One map costs ~19 ms and ~10 MiB allocated, almost all in lazer's own code: decode ~6 ms / 4 MiB, convert + defaults ~7 ms / 4 MiB,
+  difficulty calc ~6 ms / 0.9 MiB, score processor 0.6 ms, performance calc 0.03 ms. ~75–80 maps/s, so ~3.5 min for 16k maps per mod combination.
+- **Don't** add parallel workers: 2–8 threads were *slower* (103 → 55 maps/s in a pure pipeline). The workstation GC and lazer's
+  Bindable/WeakReference-heavy HitObjects don't scale, and more GCs pause the game's threads. Lazer's own bulk recalculation
+  (`BackgroundDataStoreProcessor`) is single-threaded too.
+- Values are calculated on the session's thread with the same steps as `BeatmapDifficultyCache.computeDifficulty` (identical values),
+  not through it: going through it kept ~3 MiB per 543 maps per mod combination in its memory cache forever and used its single thread,
+  which song select's star ratings need. 0007 makes `BeatmapDifficultyCache.PlayableCachedWorkingBeatmap` internal for this.
+- The cache file is read on first use (filter / calculation thread). Reading it in `For()` took 166 ms on the update thread (4.3 MB file).
+- Live refresh while calculating: every 10 s. Progress: at most every 250 ms. A filter run over 16k maps with PP sort / grouping is ~30 ms (same as Title sort).
+- Saving every 5 s is fine (22 ms on a background thread, ~1% of what calculating allocates).
+
 ## 0008 · Mod compatability
 
 Settings → Patchsu → "Patch 8. Mod compatability". Off by default. Kept in the `ModCompatibility` section of `PatchsuSettings.json` (was game.ini).
