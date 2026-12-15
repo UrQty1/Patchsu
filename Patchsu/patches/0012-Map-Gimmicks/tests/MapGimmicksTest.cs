@@ -70,9 +70,12 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
-        public void TestDeltaLazerSectionsAreIgnored()
+        public void TestDeltaLazerSectionsAreImported()
         {
-            Assert.That(decode("[BeatmapSectionGimmicks]\n0,1000,2000,ForceHidden=True\n").Gimmicks, Is.Null);
+            var sections = decode("[BeatmapSectionGimmicks]\n0,1000,2000,ForceHidden=True\n").Gimmicks?.Sections;
+
+            Assert.That(sections, Is.Not.Null.And.Count.EqualTo(1));
+            Assert.That(sections![0].ForceHidden, Is.True);
         }
 
         [Test]

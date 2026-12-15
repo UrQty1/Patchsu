@@ -482,11 +482,14 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
 Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! ruleset only, applies alone and with the full stack):
 
 - **Data** (`osu.Game/Beatmaps/Gimmicks/`): `BeatmapGimmicks` (`IBeatmap.Gimmicks`, null when the map has none; sections sorted by start,
-  `IndexAt`/`SectionAt` binary search that also handles overlaps, `GetPeriods(predicate)` merged time ranges) and `GimmickSection`
-  (`EndTime = -1` = map end, force HD/HR/FL, `RemoveSelectedMods`, HP rules, No miss, accuracy requirement, max 300/100/50/miss counts,
-  slider routing structs). Stored in DeltaLazer's `[BeatmapSectionGimmicks]` (`id,start,end,Key=Value|…`); unknown keys are kept in
-  `OtherValues` and `[BeatmapHitObjectGimmicks]` lines are written back unchanged (`HitObjectLines`, not used yet). `RemoveSelectedMods`
-  is our own key. `BeatmapConverter` copies `Gimmicks`, `EditorBeatmap` passes it through to the playable beatmap.
+  `ValueAt` with gradual ramps and per-stat `KeepDifficulty`, `GetPeriods(predicate)` merged time ranges) and `GimmickSection`
+  (`EndTime = -1` = map end, force HD/HR/FL/etc., `RemoveSelectedMods`, `RemoveClashingMods`, `KeepDifficulty` / `KeepDiff`, HP rules,
+  No miss, accuracy requirement, max 300/100/50/miss counts, slider routing structs). Stored natively in `[Gimmicks]` (`id,start,end,Key=Value|…`
+  and `O,Index,Key=Value|…`). `DeltaLazerGimmicks` adds read-only import of DeltaLazer's `[BeatmapSectionGimmicks]` and
+  `[BeatmapHitObjectGimmicks]` sections (HP loss fraction converted to percentage gain via `-100x`, `GradualDifficultyChangeEndTimeMs` to `GradualAt`,
+  `FlashlightRadius / 125f` to `FLSize`, `EnableNoMissedSliderEnd` to `NoSliderBreak`, `KeepDifficultyOverridesAfterSection` to `KeepDifficulty`,
+  object matching by `StartTime` + 1-based combo index + stack order, `IsFakeNote` + `FakePunishMode=Miss` circles to `IsDecoy` and other fake
+  notes/sliders to `IsFakeNote`); saving always writes native `[Gimmicks]`. `BeatmapConverter` copies `Gimmicks`, `EditorBeatmap` passes it through to the playable beatmap.
 - **Mods**: `Ruleset.ApplyGimmickMods(beatmap, mods)` (osu!: `OsuGimmickMods.Apply`) is used only by `Player` for `GetPlayableBeatmap`,
   `CreateDrawableRulesetWith`, the `IApplicableToScoreProcessor` / `IApplicableToHealthProcessor` loops, and gimmick-only `IApplicableToTrack`
   mods in `OnEntering`, and by `DifficultyCalculator.preProcess` for the beatmap build.
@@ -585,6 +588,10 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   only under notes with a non-empty `HitObject.Gimmick`. Clicking the dot opens `GimmickPointPiece.GimmickEditPopover`, which shares
   `HitObjectGimmickSettingsFlow` with `HitObjectGimmickToolboxGroup` to edit that note (or the current selection if the note is selected).
 - **Per-object gimmicks** (`HitObjectGimmick`, stored in `[Gimmicks]` as `O,Index,Key=Value|…`): `HideApproachCircle` (`NoApproach`),
+  `ForceHidden` (`HD`, circles and sliders, applies full Hidden fade-out per object including on fake sliders, in gameplay, reading difficulty, and editor preview),
+  `IsFakeNote` (`Fake`, circles and sliders, mutually exclusive with `IsDecoy` and `RequiredKey`; visual-only normal-coloured note that ignores
+  player input and hit policies so stacked real notes remain hittable, uses `IgnoreJudgement`, auto-hits at approach close with hitsounds, and is skipped
+  by combo numbering, stacking, scoring, health/drain, autoplay, Relax, InputBlockingMod, and difficulty calculation),
   `IsDecoy` (`Decoy`, circles only; normal circle appearance that holds red for the first 15% of `TimePreempt` then smoothly eases into
   its real combo colour over 95% of `TimePreempt` with `Easing.InOutSine` via `AccentColour` transforms in `DrawableHitCircle`, with
   matching preview in `SuppressHitAnimations`; clicking counts as `Miss`, ignoring fades out safely), `RequiredKey` (`Key=Left` / `Key=Right`,

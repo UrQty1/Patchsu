@@ -859,16 +859,24 @@ index 89d6e9d3f8..be8e9f8639 100644
          }
  
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
-index c851a83412..29e8f3bf93 100644
+index c851a83412..3a924b782f 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
-@@ -236,6 +236,10 @@ protected override void ParseLine(Beatmap beatmap, Section section, string line,
+@@ -236,6 +236,18 @@ protected override void ParseLine(Beatmap beatmap, Section section, string line,
                  case Section.HitObjects:
                      handleHitObject(line);
                      return;
 +
 +                case Section.Gimmicks:
 +                    Gimmicks.BeatmapGimmicks.ParseLegacyLine(beatmap, line);
++                    return;
++
++                case Section.BeatmapSectionGimmicks:
++                    Gimmicks.DeltaLazerGimmicks.ParseSectionLine(beatmap, line);
++                    return;
++
++                case Section.BeatmapHitObjectGimmicks:
++                    Gimmicks.DeltaLazerGimmicks.ParseHitObjectLine(beatmap, line);
 +                    return;
              }
  
@@ -886,14 +894,16 @@ index a8b8329128..09137e286d 100644
  
          private void handleGeneral(TextWriter writer)
 diff --git a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
-index eebb4e5a8f..154d50c344 100644
+index eebb4e5a8f..5f61116c93 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
-@@ -183,6 +183,7 @@ public enum Section
+@@ -183,6 +183,9 @@ public enum Section
              Fonts,
              CatchTheBeat,
              Mania,
 +            Gimmicks,
++            BeatmapSectionGimmicks,
++            BeatmapHitObjectGimmicks,
          }
  
          internal class LegacySampleControlPoint : SampleControlPoint, IEquatable<LegacySampleControlPoint>
