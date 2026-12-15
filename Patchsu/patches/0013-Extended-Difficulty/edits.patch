@@ -15,16 +15,17 @@ Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear f
 - Safety clamps:
   - Hard Rock leaves normal <= 10 maps 100% vanilla (capped at 10), leaves negative AR unchanged, and preserves > 10 values clamped to the safe beatmap max instead of dropping them to 10 or multiplying past zero.
   - Hit objects, hit error meters, ruleset tooltips, and star rating / PP calculators guard against <= 0 radius, preempt, and hit windows so extreme Difficulty Adjust OD never produces NaN or negative UI bars.
+- Star rating pill: a small double chevron after the number when the map plays past vanilla lazer's own Extended Limits (CS/OD/HP 0-11, AR -10-11, mania OD -15-15), from the map, mods or (with 0012) any real gimmick object.
 
 How it works (for later patches):
 - Directory.Build.props defines PATCHSU_EXTENDED_DIFFICULTY so other optional patches (such as 0012 Map Gimmicks) can adopt the limits in osu.Game/Beatmaps/PatchsuDifficultyLimits.cs inside #if PATCHSU_EXTENDED_DIFFICULTY without depending on 0013.
 - DifficultyBindable adds ExtremeLimits / ExtremeMinValue / ExtremeMaxValue alongside ExtendedLimits; APIMod deserialisation preserves extreme values regardless of property order.
 - LegacyDecoder adds Section.PatchsuDifficulty right after Section.Difficulty (not at the end of the enum, avoiding collisions with 0012's Section.Gimmicks).
 diff --git a/Directory.Build.props b/Directory.Build.props
-index 1e2f52d415..e1dfb32c66 100644
+index 6b92111354..b349b4404f 100644
 --- a/Directory.Build.props
 +++ b/Directory.Build.props
-@@ -59,4 +59,8 @@
+@@ -63,4 +63,8 @@
      <Copyright>Copyright (c) 2025 ppy Pty Ltd</Copyright>
      <PackageTags>osu game</PackageTags>
    </PropertyGroup>
@@ -383,7 +384,7 @@ index 12fa68ca85..d929d38b97 100644
  
          // Calculates multiplier for speed to account for improper tapping based on the deviation and speed difficulty
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs b/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
-index ced184299b..88a66b4cce 100644
+index 1ad2b10f88..30699fb2e5 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
 @@ -156,13 +156,14 @@ public double OpacityAt(double time, bool hidden)
@@ -549,10 +550,10 @@ index 65ab6001c9..d144359fbb 100644
                          : base.TooltipText;
  
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs
-index 84d0dc5244..4f5376652a 100644
+index 126a4883f8..8de54997a1 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModHardRock.cs
-@@ -26,9 +26,9 @@ public override void ApplyToDifficulty(BeatmapDifficulty difficulty)
+@@ -29,9 +29,9 @@ public override void ApplyToDifficulty(BeatmapDifficulty difficulty)
          {
              base.ApplyToDifficulty(difficulty);
  
@@ -566,10 +567,10 @@ index 84d0dc5244..4f5376652a 100644
      }
  }
 diff --git a/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs b/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs
-index f40060af5c..9713dd0cc7 100644
+index 2f50e69a4f..2fbdd7afe6 100644
 --- a/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs
 +++ b/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs
-@@ -171,7 +171,10 @@ protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, I
+@@ -178,7 +178,10 @@ protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, I
          {
              base.ApplyDefaultsToSelf(controlPointInfo, difficulty);
  
@@ -581,7 +582,7 @@ index f40060af5c..9713dd0cc7 100644
  
              // Preempt time can go below 450ms. Normally, this is achieved via the DT mod which uniformly speeds up all animations game wide regardless of AR.
              // This uniform speedup is hard to match 1:1, however we can at least make AR>10 (via mods) feel good by extending the upper linear function above.
-@@ -179,7 +182,7 @@ protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, I
+@@ -186,7 +189,7 @@ protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, I
              // This adjustment is necessary for AR>10, otherwise TimePreempt can become smaller leading to hitcircles not fully fading in.
              TimeFadeIn = 400 * Math.Min(1, TimePreempt / PREEMPT_MIN);
  
@@ -591,10 +592,10 @@ index f40060af5c..9713dd0cc7 100644
  
          public void UpdateComboInformation(IHasComboInformation? lastObj)
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 20fb166dce..16c0602c71 100644
+index 0f9914de4a..fae2c5ba47 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -477,7 +477,7 @@ public override IEnumerable<RulesetBeatmapAttribute> GetBeatmapAttributesForDisp
+@@ -483,7 +483,7 @@ public override IEnumerable<RulesetBeatmapAttribute> GetBeatmapAttributesForDisp
                                                .Reverse()
                                                .Select(window => new RulesetBeatmapAttribute.AdditionalMetric(
                                                    SongSelectStrings.HitResultWindow(window.result.GetDescription().ToUpperInvariant()),
@@ -734,8 +735,108 @@ index bc9f1c5f25..01e8fdaa55 100644
                                                    colours.ForHitResult(window.result)
                                                ))
                                                .Append(new RulesetBeatmapAttribute.AdditionalMetric(TaikoRulesetStrings.HitsPerSecondRequiredToClearSwells, LocalisableString.Interpolate($@"{TaikoBeatmapConverter.RequiredSwellHitsPerSecond(modAdjustedDifficulty.OverallDifficulty):0.#}")))
+diff --git a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+index f1d690df1b..43d75f15e2 100644
+--- a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
++++ b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+@@ -367,9 +367,12 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+                 var difficulty = ruleset.CreateDifficultyCalculator(workingBeatmap).Calculate(calculationMods, cancellationToken);
+                 cancellationToken.ThrowIfCancellationRequested();
+ 
++                // Patchsu (0013): the playable beatmap has the mods (and gimmicks) applied already.
++                bool pastLimits = PatchsuDifficultyLimits.IsPastLazerLimits(playableBeatmap, ruleset.RulesetInfo.OnlineID);
++
+                 var performanceCalculator = ruleset.CreatePerformanceCalculator();
+                 if (performanceCalculator == null)
+-                    return new StarDifficulty(difficulty, new PerformanceAttributes());
++                    return new StarDifficulty(difficulty, new PerformanceAttributes()) { PastLimits = pastLimits };
+ 
+                 ScoreProcessor scoreProcessor = ruleset.CreateScoreProcessor();
+                 scoreProcessor.Mods.Value = calculationMods;
+@@ -391,7 +394,7 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+                 var performance = performanceCalculator.Calculate(perfectScore, difficulty);
+                 cancellationToken.ThrowIfCancellationRequested();
+ 
+-                return new StarDifficulty(difficulty, performance);
++                return new StarDifficulty(difficulty, performance) { PastLimits = pastLimits };
+             }
+             catch (OperationCanceledException)
+             {
+diff --git a/osu.Game/Beatmaps/Drawables/StarRatingDisplay.cs b/osu.Game/Beatmaps/Drawables/StarRatingDisplay.cs
+index da1e1093ef..7e46f3173a 100644
+--- a/osu.Game/Beatmaps/Drawables/StarRatingDisplay.cs
++++ b/osu.Game/Beatmaps/Drawables/StarRatingDisplay.cs
+@@ -26,6 +26,7 @@ public partial class StarRatingDisplay : CompositeDrawable, IHasCurrentValue<Sta
+         private readonly Box background;
+         private readonly SpriteIcon starIcon;
+         private readonly OsuSpriteText starsText;
++        private readonly SpriteIcon pastLimitsIcon;
+ 
+         private readonly BindableWithCurrent<StarDifficulty> current = new BindableWithCurrent<StarDifficulty>();
+ 
+@@ -131,14 +132,34 @@ public StarRatingDisplay(StarDifficulty starDifficulty, StarRatingDisplaySize si
+                                     Size = new Vector2(8f),
+                                 },
+                                 Empty(),
+-                                starsText = new OsuSpriteText
++                                // Patchsu (0013): the text shares its cell with a chevron shown on maps past lazer's extended limits.
++                                new FillFlowContainer
+                                 {
+                                     Anchor = Anchor.Centre,
+                                     Origin = Anchor.Centre,
+-                                    Margin = new MarginPadding { Bottom = 1.5f },
+-                                    Spacing = new Vector2(-1.4f),
+-                                    Font = OsuFont.Torus.With(size: 14.4f, weight: FontWeight.Bold, fixedWidth: true),
+-                                    Shadow = false,
++                                    AutoSizeAxes = Axes.Both,
++                                    Direction = FillDirection.Horizontal,
++                                    Children = new Drawable[]
++                                    {
++                                        starsText = new OsuSpriteText
++                                        {
++                                            Anchor = Anchor.CentreLeft,
++                                            Origin = Anchor.CentreLeft,
++                                            Margin = new MarginPadding { Bottom = 1.5f },
++                                            Spacing = new Vector2(-1.4f),
++                                            Font = OsuFont.Torus.With(size: 14.4f, weight: FontWeight.Bold, fixedWidth: true),
++                                            Shadow = false,
++                                        },
++                                        pastLimitsIcon = new SpriteIcon
++                                        {
++                                            Anchor = Anchor.CentreLeft,
++                                            Origin = Anchor.CentreLeft,
++                                            Icon = FontAwesome.Solid.AngleDoubleUp,
++                                            Size = new Vector2(7f),
++                                            Margin = new MarginPadding { Left = 2.5f },
++                                            Alpha = 0,
++                                        },
++                                    }
+                                 },
+                             }
+                         }
+@@ -158,9 +179,12 @@ protected override void LoadComplete()
+                     this.TransformBindableTo(displayedStars, c.NewValue.Stars, Math.Min(1000, 100 + 80 * Math.Abs(c.NewValue.Stars - c.OldValue.Stars)), Easing.OutQuint);
+                 else
+                     displayedStars.Value = c.NewValue.Stars;
++
++                pastLimitsIcon.Alpha = c.NewValue.PastLimits ? 1 : 0;
+             });
+ 
+             displayedStars.Value = Current.Value.Stars;
++            pastLimitsIcon.Alpha = Current.Value.PastLimits ? 1 : 0;
+ 
+             displayedStars.BindValueChanged(s =>
+             {
+@@ -170,6 +194,7 @@ protected override void LoadComplete()
+ 
+                 starIcon.Colour = colours.ForStarDifficultyText(s.NewValue);
+                 starsText.Colour = colours.ForStarDifficultyText(s.NewValue);
++                pastLimitsIcon.Colour = starsText.Colour;
+             }, true);
+         }
+     }
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
-index c851a83412..c04fe1496b 100644
+index 3a924b782f..6077c247b1 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
 @@ -87,6 +87,7 @@ protected override void ParseStreamInto(LineBufferedReader stream, bool isPrimar
@@ -790,7 +891,7 @@ index c851a83412..c04fe1496b 100644
                  case Section.Events:
                      handleEvent(line);
                      return;
-@@ -435,6 +449,35 @@ private void handleDifficulty(string line)
+@@ -447,6 +461,35 @@ private void handleDifficulty(string line)
              }
          }
  
@@ -826,7 +927,7 @@ index c851a83412..c04fe1496b 100644
          private void handleEvent(string line)
          {
              string[] split = line.Split(',');
-@@ -572,6 +615,10 @@ private void handleTimingPoint(string line)
+@@ -584,6 +627,10 @@ private void handleTimingPoint(string line)
          private readonly HashSet<Type> pendingControlPointTypes = new HashSet<Type>();
          private double pendingControlPointsTime;
          private bool hasApproachRate;
@@ -838,10 +939,10 @@ index c851a83412..c04fe1496b 100644
          private void addControlPoint(double time, ControlPoint point, bool timingChange)
          {
 diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
-index a8b8329128..bdfa732484 100644
+index 09137e286d..91569539e8 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
-@@ -149,15 +149,42 @@ private void handleMetadata(TextWriter writer)
+@@ -150,15 +150,42 @@ private void handleMetadata(TextWriter writer)
  
          private void handleDifficulty(TextWriter writer)
          {
@@ -891,7 +992,7 @@ index a8b8329128..bdfa732484 100644
  
          private void handleEvents(TextWriter writer)
 diff --git a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
-index eebb4e5a8f..904e6bb43a 100644
+index 5f61116c93..7a63cc720f 100644
 --- a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
 +++ b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
 @@ -175,6 +175,7 @@ public enum Section
@@ -902,6 +1003,22 @@ index eebb4e5a8f..904e6bb43a 100644
              Events,
              TimingPoints,
              Colours,
+diff --git a/osu.Game/Beatmaps/StarDifficulty.cs b/osu.Game/Beatmaps/StarDifficulty.cs
+index 696236921d..b0b1e42fc9 100644
+--- a/osu.Game/Beatmaps/StarDifficulty.cs
++++ b/osu.Game/Beatmaps/StarDifficulty.cs
+@@ -30,6 +30,11 @@ public readonly record struct StarDifficulty
+         /// </summary>
+         public readonly PerformanceAttributes? PerformanceAttributes;
+ 
++        /// <summary>
++        /// Patchsu (0013): whether an object of the beatmap plays past lazer's extended difficulty limits (beatmap values, mods or gimmicks).
++        /// </summary>
++        public bool PastLimits { get; init; }
++
+         /// <summary>
+         /// Creates a <see cref="StarDifficulty"/> structure.
+         /// </summary>
 diff --git a/osu.Game/Graphics/UserInterfaceV2/FormSliderBar.cs b/osu.Game/Graphics/UserInterfaceV2/FormSliderBar.cs
 index a65ae33e29..94d1f83757 100644
 --- a/osu.Game/Graphics/UserInterfaceV2/FormSliderBar.cs

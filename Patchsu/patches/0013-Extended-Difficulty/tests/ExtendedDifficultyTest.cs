@@ -399,6 +399,49 @@ namespace osu.Game.Tests.Beatmaps
             Assert.That(double.IsFinite(perf.Total) && perf.Total >= 0, Is.True, $"PP invalid for {ruleset.ShortName}: {perf.Total}");
         }
 
+        [Test]
+        public void TestPastLazerLimitsByRuleset()
+        {
+            // lazer's own Difficulty Adjust "Extended Limits" are the edge.
+            Assert.That(past(new BeatmapDifficulty { CircleSize = 11, ApproachRate = -10, OverallDifficulty = 11, DrainRate = 11 }, 0), Is.False);
+            Assert.That(past(new BeatmapDifficulty { CircleSize = 5, ApproachRate = 11.1f, OverallDifficulty = 5, DrainRate = 5 }, 0), Is.True);
+            Assert.That(past(new BeatmapDifficulty { CircleSize = -0.5f, ApproachRate = 5, OverallDifficulty = 5, DrainRate = 5 }, 0), Is.True);
+            Assert.That(past(new BeatmapDifficulty { CircleSize = 5, ApproachRate = 5, OverallDifficulty = 5, DrainRate = 12 }, 0), Is.True);
+
+            // catch AR stops at 0, taiko ignores CS / AR, mania's CS is its key count and its OD goes to +-15.
+            Assert.That(past(new BeatmapDifficulty { CircleSize = 5, ApproachRate = -1, OverallDifficulty = 5, DrainRate = 5 }, 2), Is.True);
+            Assert.That(past(new BeatmapDifficulty { CircleSize = 12, ApproachRate = 12, OverallDifficulty = 5, DrainRate = 5 }, 1), Is.False);
+            Assert.That(past(new BeatmapDifficulty { CircleSize = 18, ApproachRate = 5, OverallDifficulty = -15, DrainRate = 5 }, 3), Is.False);
+            Assert.That(past(new BeatmapDifficulty { CircleSize = 7, ApproachRate = 5, OverallDifficulty = 15.5f, DrainRate = 5 }, 3), Is.True);
+
+            static bool past(BeatmapDifficulty difficulty, int rulesetOnlineId) => PatchsuDifficultyLimits.IsPastLazerLimits(difficulty, rulesetOnlineId);
+        }
+
+        [Test]
+        public void TestPastLazerLimitsFollowsMapAndMods()
+        {
+            var normal = new TestWorkingBeatmap(createSampleOsuBeatmap(new BeatmapDifficulty { DrainRate = 6, CircleSize = 4, OverallDifficulty = 8, ApproachRate = 10 }));
+            var extended = new TestWorkingBeatmap(createSampleOsuBeatmap(new BeatmapDifficulty { DrainRate = 6, CircleSize = 4, OverallDifficulty = 8, ApproachRate = 12 }));
+
+            Assert.That(past(normal), Is.False);
+            Assert.That(past(normal, new OsuModDoubleTime()), Is.False, "speed doesn't count");
+            Assert.That(past(normal, new OsuModDifficultyAdjust { ExtendedLimits = { Value = true }, ApproachRate = { Value = 11 } }), Is.False, "lazer's extended limits");
+            Assert.That(past(normal, new OsuModDifficultyAdjust { ExtremeLimits = { Value = true }, ApproachRate = { Value = 12 } }), Is.True, "Patchsu's extreme limits");
+            Assert.That(past(extended), Is.True, "extended map");
+            Assert.That(past(extended, new OsuModDifficultyAdjust { ApproachRate = { Value = 9 } }), Is.False, "Difficulty Adjust brings it back");
+
+            static bool past(TestWorkingBeatmap working, params Mod[] mods)
+                => PatchsuDifficultyLimits.IsPastLazerLimits(working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, mods), 0);
+        }
+
+        [Test]
+        public void TestStarDifficultyCarriesPastLimits()
+        {
+            var starDifficulty = new StarDifficulty(5, 100) { PastLimits = true };
+            Assert.That(starDifficulty.PastLimits, Is.True);
+            Assert.That(starDifficulty, Is.Not.EqualTo(new StarDifficulty(5, 100)));
+        }
+
         private static Beatmap createSampleOsuBeatmap(BeatmapDifficulty difficulty)
         {
             var beatmap = new Beatmap

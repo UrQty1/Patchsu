@@ -2,6 +2,7 @@
 // MIT License (same as osu!lazer).
 
 using System;
+using System.Runtime.CompilerServices;
 using osu.Framework.Localisation;
 using osu.Game.Beatmaps.Formats;
 
@@ -107,6 +108,63 @@ namespace osu.Game.Beatmaps
 
             return Math.Min(current * ratio, VANILLA_MAX);
         }
+
+        /// <summary>
+        /// The furthest vanilla osu!lazer goes (Difficulty Adjust's "Extended Limits"): CS / OD / HP 0-11, AR -10-11 (osu!) or 0-11 (catch), mania OD -15-15.
+        /// </summary>
+        public const float LAZER_EXTENDED_MAX = 11f;
+
+        public const float LAZER_EXTENDED_MIN_OSU_APPROACH_RATE = -10f;
+        public const float LAZER_EXTENDED_MANIA_OVERALL_DIFFICULTY = 15f;
+
+        private const float lazer_limit_tolerance = 0.001f;
+
+        private static readonly ConditionalWeakTable<IBeatmap, StrongBox<bool>> objects_past_lazer_limits = new ConditionalWeakTable<IBeatmap, StrongBox<bool>>();
+
+        /// <summary>
+        /// Whether difficulty values go past anything vanilla osu!lazer can play (<see cref="LAZER_EXTENDED_MAX"/>).
+        /// </summary>
+        public static bool IsPastLazerLimits(IBeatmapDifficultyInfo difficulty, int rulesetOnlineId)
+        {
+            if (IsDrainRatePastLazerLimits(difficulty.DrainRate))
+                return true;
+
+            switch (rulesetOnlineId)
+            {
+                case 1:
+                    return outside(difficulty.OverallDifficulty, 0, LAZER_EXTENDED_MAX);
+
+                // mania's circle size is the key count.
+                case 3:
+                    return outside(difficulty.OverallDifficulty, -LAZER_EXTENDED_MANIA_OVERALL_DIFFICULTY, LAZER_EXTENDED_MANIA_OVERALL_DIFFICULTY);
+
+                default:
+                    return outside(difficulty.OverallDifficulty, 0, LAZER_EXTENDED_MAX)
+                           || outside(difficulty.CircleSize, 0, LAZER_EXTENDED_MAX)
+                           || outside(difficulty.ApproachRate, rulesetOnlineId == 0 ? LAZER_EXTENDED_MIN_OSU_APPROACH_RATE : 0, LAZER_EXTENDED_MAX);
+            }
+
+        }
+
+        public static bool IsDrainRatePastLazerLimits(float drainRate) => outside(drainRate, 0, LAZER_EXTENDED_MAX);
+
+        private static bool outside(float value, float min, float max) => value < min - lazer_limit_tolerance || value > max + lazer_limit_tolerance;
+
+        /// <summary>
+        /// Whether a playable beatmap (mods applied) plays past vanilla osu!lazer's limits: its difficulty,
+        /// or what a mod giving objects their own difficulty reported through <see cref="SetObjectsPastLazerLimits"/>.
+        /// </summary>
+        public static bool IsPastLazerLimits(IBeatmap playableBeatmap, int rulesetOnlineId) =>
+            objects_past_lazer_limits.TryGetValue(playableBeatmap, out var reported)
+                ? reported.Value
+                : IsPastLazerLimits(playableBeatmap.Difficulty, rulesetOnlineId);
+
+        /// <summary>
+        /// For mods giving objects their own difficulty (such as 0012's gimmick sections): whether a real object of the playable beatmap
+        /// plays past vanilla osu!lazer's limits, replacing the beatmap-wide check.
+        /// </summary>
+        public static void SetObjectsPastLazerLimits(IBeatmap playableBeatmap, bool pastLimits) =>
+            objects_past_lazer_limits.AddOrUpdate(playableBeatmap, new StrongBox<bool>(pastLimits));
 
         public static LocalisableString FormatHitWindow(double windowMs) =>
             windowMs <= 0

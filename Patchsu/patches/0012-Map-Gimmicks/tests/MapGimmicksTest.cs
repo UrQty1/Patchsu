@@ -884,6 +884,33 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestPastLazerLimitsCountsRealObjectsOnly()
+        {
+            // a section past lazer's limits over real objects.
+            Assert.That(past(createWorking(gimmicks(new GimmickSection { StartTime = 900, EndTime = 1100, ApproachRate = 12 }))), Is.True);
+            Assert.That(past(createWorking(gimmicks(new GimmickSection { StartTime = 900, EndTime = 1100, ApproachRate = 11 }))), Is.False, "lazer's AR 11");
+            Assert.That(past(createWorking(gimmicks(new GimmickSection { StartTime = 900, EndTime = 1100, DrainRate = 13 }))), Is.True, "section HP");
+
+            // the same section over a decoy and a fake note only.
+            var decoys = createWorking(gimmicks(new GimmickSection { StartTime = 900, EndTime = 1600, ApproachRate = 12, DrainRate = 13 }));
+            decoys.Beatmap.HitObjects[2].Gimmick = new HitObjectGimmick { IsDecoy = true };
+            decoys.Beatmap.HitObjects[3].Gimmick = new HitObjectGimmick { IsFakeNote = true };
+            Assert.That(past(decoys), Is.False, "decoys and fake notes");
+
+            // per-object values, and a section bringing an extended map back for every real object.
+            var perObject = createWorking(null);
+            perObject.Beatmap.HitObjects[4].Gimmick = new HitObjectGimmick { CircleSize = 11.5f };
+            Assert.That(past(perObject), Is.True, "per-object CS");
+
+            var extendedMap = createWorking(gimmicks(new GimmickSection { StartTime = 0, EndTime = -1, ApproachRate = 9 }));
+            extendedMap.Beatmap.Difficulty.ApproachRate = 12;
+            Assert.That(past(extendedMap), Is.False, "every real object plays the section's AR");
+
+            static bool past(TestWorkingBeatmap working)
+                => PatchsuDifficultyLimits.IsPastLazerLimits(working.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, OsuGimmickMods.Apply(working.Beatmap, Array.Empty<Mod>())), 0);
+        }
+
+        [Test]
         public void TestSectionDifficultyUsesExtendedLimits()
         {
             // patch 13 built in: sections and per-object gimmicks go past lazer's ranges.

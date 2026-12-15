@@ -102,6 +102,12 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             // before any difficulty mod applies.
             unmodifiedDifficulty = beatmap.Difficulty.Clone();
+
+#if PATCHSU_EXTENDED_DIFFICULTY
+            pastLimits = false;
+            pastLimitsSectionDrain = gimmicks.Sections.Any(s => !float.IsNaN(s.DrainRate));
+            PatchsuDifficultyLimits.SetObjectsPastLazerLimits(beatmap, false);
+#endif
         }
 
         private static readonly Func<GimmickSection, float> getDrainRate = s => s.DrainRate;
@@ -123,7 +129,12 @@ namespace osu.Game.Rulesets.Osu.Mods
             float ticks = objectOrSection(float.NaN, s => s.SliderTickRate, (float)unmodifiedDifficulty.SliderTickRate);
 
             if (!modified)
+            {
+#if PATCHSU_EXTENDED_DIFFICULTY
+                checkPastLimits(hitObject, beatmap.Difficulty, StateOf(hardRockSelected, oneEyeSelected, false));
+#endif
                 return false;
+            }
 
             var osuObject = (OsuHitObject)hitObject;
 
@@ -139,10 +150,14 @@ namespace osu.Game.Rulesets.Osu.Mods
             difficulty.OverallDifficulty = Math.Clamp(od, GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY);
             difficulty.SliderTickRate = Math.Clamp(ticks, 0.1f, 8);
 
-            var mods = modsByState[StateOf(hardRockSelected != hardRockChanged, oneEyeSelected != oneEyeChanged, easy)];
+            int state = StateOf(hardRockSelected != hardRockChanged, oneEyeSelected != oneEyeChanged, easy);
+            var mods = modsByState[state];
             for (int i = 0; i < mods.Length; i++)
                 mods[i].ApplyToDifficulty(difficulty);
 
+#if PATCHSU_EXTENDED_DIFFICULTY
+            checkPastLimits(hitObject, difficulty, state);
+#endif
             osuObject.ApplyDefaults(beatmap.ControlPointInfo, difficulty);
             return true;
 
@@ -156,6 +171,48 @@ namespace osu.Game.Rulesets.Osu.Mods
                 return value;
             }
         }
+
+#if PATCHSU_EXTENDED_DIFFICULTY
+        private bool pastLimits;
+        private bool pastLimitsSectionDrain;
+        private BeatmapDifficulty? pastLimitsScratch;
+
+        /// <summary>
+        /// Patchsu (0013): tells the star rating when a real object (not a decoy or fake note) plays past vanilla lazer's limits,
+        /// its section's HP included.
+        /// </summary>
+        private void checkPastLimits(HitObject hitObject, BeatmapDifficulty difficulty, int state)
+        {
+            if (pastLimits || hitObject.Gimmick is { IsDecoy: true } or { IsFakeNote: true })
+                return;
+
+            bool past = PatchsuDifficultyLimits.IsPastLazerLimits(difficulty, 0);
+
+            if (!past && pastLimitsSectionDrain)
+            {
+                float drainRate = gimmicks.DifficultyAt(getDrainRate, hitObject.StartTime, unmodifiedDifficulty.DrainRate, mapEnd, out var source);
+
+                if (source != null)
+                {
+                    var scratch = pastLimitsScratch ??= new BeatmapDifficulty();
+                    scratch.CopyFrom(unmodifiedDifficulty);
+                    scratch.DrainRate = Math.Clamp(drainRate, GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE);
+
+                    var mods = modsByState[state];
+                    for (int i = 0; i < mods.Length; i++)
+                        mods[i].ApplyToDifficulty(scratch);
+
+                    past = PatchsuDifficultyLimits.IsDrainRatePastLazerLimits(scratch.DrainRate);
+                }
+            }
+
+            if (!past)
+                return;
+
+            pastLimits = true;
+            PatchsuDifficultyLimits.SetObjectsPastLazerLimits(beatmap, true);
+        }
+#endif
 
         public void ApplyToHealthProcessor(HealthProcessor healthProcessor)
         {

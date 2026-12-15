@@ -693,6 +693,14 @@ Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear f
   - `FormSliderBar` also moves its default tick on `MinValueChanged` / `MaxValueChanged` (lazer only did it on `DefaultChanged`), so the tick stays at the default when the toggle changes the range.
   - `[Difficulty]` stays clamped to `0..10` (or mania key count `1..18`) for vanilla osu!lazer compatibility; out-of-range stats are written to `[PatchsuDifficulty]` right after `[Difficulty]`. Normal `0..10` maps omit `[PatchsuDifficulty]` and stay byte-identical.
   - `Section.PatchsuDifficulty` is inserted right after `Section.Difficulty` (avoiding collisions with `0012`'s `Section.Gimmicks`).
+- **Past-limits chevron**: `StarRatingDisplay` shows a 7px `FontAwesome.Solid.AngleDoubleUp` (star text colour, in a `FillFlowContainer` with the text,
+  `Alpha = 0` otherwise) when `StarDifficulty.PastLimits` (`init` property) is set. `BeatmapDifficultyCache.computeDifficulty` sets it from the playable
+  beatmap it already builds: `PatchsuDifficultyLimits.IsPastLazerLimits(playable, rulesetId)` checks the difficulty after mods against vanilla lazer's
+  Difficulty Adjust "Extended Limits" (`LAZER_EXTENDED_*`: CS/OD/HP 0-11, osu! AR -10-11, catch AR 0-11, mania OD -15-15, taiko ignores CS/AR,
+  mania CS = keys; speed mods don't count). Mods giving objects their own difficulty report instead via `SetObjectsPastLazerLimits(playable, bool)`
+  (`ConditionalWeakTable`): 0012's `OsuModSectionDifficulty` does under `#if PATCHSU_EXTENDED_DIFFICULTY` (`checkPastLimits`: each real object's
+  CS/AR/OD after section/per-object values and mods, plus its section HP; decoys and fake notes skipped). Only cache-computed pills show it (online
+  `StarDifficulty(stars, combo)` never does).
 - Safety clamps:
   - `ModHardRock` and ruleset subclasses use `PatchsuDifficultyLimits.ApplyHardRock`: normal `<= 10` maps stay 100% vanilla (capped at `10`), negative AR stays unchanged, and `> 10` values are preserved clamped to the safe beatmap ceiling instead of lowered to `10` or multiplied past zero.
   - `OsuHitObject`, `CatchHitObject`, `CatchDifficultyCalculator`, `OsuDifficultyHitObject`, `SpeedEvaluator`, `RhythmEvaluator` (osu! and taiko), `OsuPerformanceCalculator`, `BarHitErrorMeter`, `LegacyBarHitErrorMeter`, and ruleset attribute tooltips guard against `<= 0` radius, preempt, and hit windows (tooltips show `"Impossible"` instead of negative `±-` ms).
