@@ -49,7 +49,7 @@ namespace osu.Game.Rulesets.Osu.Scoring
                 for (int i = 0; i < sections.Count; i++)
                 {
                     if (progress[i].Total == 0 && sections[i] is { EnableAccuracy: true, EndTime: >= 0 })
-                        progress[i].CheckOn = beatmap.HitObjects.FirstOrDefault(h => h.StartTime > sections[i].EndTime);
+                        progress[i].CheckOn = beatmap.HitObjects.FirstOrDefault(h => !h.IsFakeNote && h.StartTime > sections[i].EndTime);
                 }
             }
 
@@ -61,6 +61,9 @@ namespace osu.Game.Rulesets.Osu.Scoring
         {
             foreach (var hitObject in hitObjects)
             {
+                if (hitObject.IsFakeNote)
+                    continue;
+
                 for (int i = 0; i < sections.Count && sections[i].StartTime <= hitObject.StartTime; i++)
                 {
                     if (!sections[i].Contains(hitObject.StartTime))
@@ -85,6 +88,9 @@ namespace osu.Game.Rulesets.Osu.Scoring
 
         protected override void ApplyResultInternal(JudgementResult result)
         {
+            if (result.HitObject.IsFakeNote)
+                return;
+
             // recorded before the base applies health and checks fail conditions, which use this result's counts.
             if (sections.Count > 0 && !IsSimulating)
                 record(result, 1);
@@ -94,6 +100,9 @@ namespace osu.Game.Rulesets.Osu.Scoring
 
         protected override void RevertResultInternal(JudgementResult result)
         {
+            if (result.HitObject.IsFakeNote)
+                return;
+
             base.RevertResultInternal(result);
 
             if (sections.Count > 0 && !IsSimulating)

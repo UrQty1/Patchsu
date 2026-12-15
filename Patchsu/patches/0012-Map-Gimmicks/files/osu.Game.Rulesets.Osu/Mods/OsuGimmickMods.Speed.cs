@@ -133,7 +133,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             for (int i = 0; i < hitObjects.Count; i++)
             {
                 var current = hitObjects[i];
-                if (current is OsuHitObject { IsDecoy: true } || skipAt?.Invoke(current.StartTime) == true)
+                if (current.IsFakeNote || current is OsuHitObject { IsDecoy: true } || skipAt?.Invoke(current.StartTime) == true)
                     continue;
 
                 if (previous != null)

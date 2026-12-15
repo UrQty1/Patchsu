@@ -28,7 +28,6 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private readonly Func<IReadOnlyList<HitObject>> getTargets;
         private readonly List<Action<IReadOnlyList<HitObject>>> refreshActions = new List<Action<IReadOnlyList<HitObject>>>();
 
-        private FormCheckBox decoyCheck = null!;
         private RequiredKeyDropdown requiredKeyDropdown = null!;
         private FormTextBox csBox = null!;
         private FormTextBox arBox = null!;
@@ -52,19 +51,28 @@ namespace osu.Game.Screens.Edit.Gimmicks
         {
             Children = new Drawable[]
             {
-                check("Remove approach circle", g => g?.HideApproachCircle == true, (_, g, v) => g.HideApproachCircle = v,
+                check("Remove approach circle", g => g?.HideApproachCircle == true, (g, v) => g.HideApproachCircle = v,
                     "Hides the approach circle on the selected note(s)."),
-                check("Force Hidden", g => g?.ForceHidden == true, (_, g, v) => g.ForceHidden = v,
-                    "Applies Hidden fade-out to the selected note(s)."),
-                decoyCheck = check("Turn into a decoy", g => g?.IsDecoy == true, (obj, g, v) =>
+                check("Turn into a decoy", g => g?.IsDecoy == true, (g, v) =>
                 {
-                    if (isCircle(obj))
+                    g.IsDecoy = v;
+                    if (v)
                     {
-                        g.IsDecoy = v;
-                        if (v)
-                            g.RequiredKey = HitObjectRequiredKey.None;
+                        g.IsFakeNote = false;
+                        g.RequiredKey = HitObjectRequiredKey.None;
                     }
-                }, "Starts red and turns into its combo colour on approach. Clicking causes a miss; ignoring is safe. Circles only.", circlesOnly: true),
+                }, "Starts red and turns into its combo colour on approach. Clicking causes a miss; ignoring is safe. Circles only.", isCircle),
+                check("Fake note (auto-hit)", g => g?.IsFakeNote == true, (g, v) =>
+                {
+                    g.IsFakeNote = v;
+                    if (v)
+                    {
+                        g.IsDecoy = false;
+                        g.RequiredKey = HitObjectRequiredKey.None;
+                    }
+                }, "Plays automatically without taking clicks or affecting score or health.", supportsRequiredKey),
+                check("Force Hidden", g => g?.ForceHidden == true, (g, v) => g.ForceHidden = v,
+                    "Fades out the selected circles and sliders as with Hidden.", supportsRequiredKey),
                 requiredKeyDropdown = createRequiredKeyDropdown(),
                 csBox = number("Circle size", g => g?.CircleSize ?? float.NaN, (g, v) => g.CircleSize = clamp(v, GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE), string.Empty),
                 arBox = number("Approach rate", g => g?.ApproachRate ?? float.NaN, (g, v) => g.ApproachRate = clamp(v, GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE), string.Empty),
@@ -88,13 +96,11 @@ namespace osu.Game.Screens.Edit.Gimmicks
             odBox.SetPlaceholderText(formatNumber(difficulty.OverallDifficulty, string.Empty));
             hpLossBox.SetPlaceholderText("unchanged");
 
-            decoyCheck.Current.Disabled = false;
             requiredKeyDropdown.Current.Disabled = false;
 
             foreach (var action in refreshActions)
                 action(targets);
 
-            decoyCheck.Current.Disabled = !targets.Any(isCircle);
             requiredKeyDropdown.Current.Disabled = !targets.Any(supportsRequiredKey);
 
             refreshing = false;
@@ -147,7 +153,10 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
                     g.RequiredKey = key;
                     if (key != HitObjectRequiredKey.None)
+                    {
                         g.IsDecoy = false;
+                        g.IsFakeNote = false;
+                    }
                 });
             });
 
@@ -191,19 +200,25 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
         private static float clamp(float value, float min, float max) => float.IsNaN(value) ? value : Math.Clamp(value, min, max);
 
-        private FormCheckBox check(LocalisableString caption, Func<HitObjectGimmick?, bool> get, Action<HitObject, HitObjectGimmick, bool> set,
-                                   LocalisableString hint = default, bool circlesOnly = false)
+        private FormCheckBox check(LocalisableString caption, Func<HitObjectGimmick?, bool> get, Action<HitObjectGimmick, bool> set,
+                                   LocalisableString hint, Func<HitObject, bool>? supports = null)
         {
             var checkBox = new FormCheckBox { Caption = caption, HintText = hint };
-            checkBox.Current.BindValueChanged(v => edit((obj, g) => set(obj, g, v.NewValue)));
+            checkBox.Current.BindValueChanged(v => edit((obj, g) =>
+            {
+                if (supports?.Invoke(obj) != false)
+                    set(g, v.NewValue);
+            }));
             refreshActions.Add(targets =>
             {
-                var relevant = circlesOnly ? targets.Where(isCircle) : targets;
                 bool any = false;
                 bool allTrue = true;
 
-                foreach (var obj in relevant)
+                foreach (var obj in targets)
                 {
+                    if (supports?.Invoke(obj) == false)
+                        continue;
+
                     any = true;
                     if (!get(obj.Gimmick))
                     {
@@ -212,7 +227,9 @@ namespace osu.Game.Screens.Edit.Gimmicks
                     }
                 }
 
+                checkBox.Current.Disabled = false;
                 checkBox.Current.Value = any && allTrue;
+                checkBox.Current.Disabled = !any;
             });
             return checkBox;
         }

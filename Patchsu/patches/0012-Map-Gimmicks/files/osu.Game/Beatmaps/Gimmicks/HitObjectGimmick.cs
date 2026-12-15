@@ -38,6 +38,12 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool IsDecoy { get; set; }
 
         /// <summary>
+        /// Turns a hit circle or slider into a non-punishing visual fake note that ignores player input and auto-hits with its hitsound when the approach closes.
+        /// Mutually exclusive with <see cref="IsDecoy"/> and <see cref="RequiredKey"/>.
+        /// </summary>
+        public bool IsFakeNote { get; set; }
+
+        /// <summary>
         /// Restricts clicking this hit circle or slider head to Left (K1/M1) or Right (K2/M2); pressing the other button counts as a miss.
         /// Mutually exclusive with <see cref="IsDecoy"/>.
         /// </summary>
@@ -52,7 +58,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public float HPLoss { get; set; } = float.NaN;
 
-        public bool IsEmpty => !HideApproachCircle && !ForceHidden && !IsDecoy && RequiredKey == HitObjectRequiredKey.None
+        public bool IsEmpty => !HideApproachCircle && !ForceHidden && !IsDecoy && !IsFakeNote && RequiredKey == HitObjectRequiredKey.None
                                && float.IsNaN(CircleSize) && float.IsNaN(ApproachRate)
                                && float.IsNaN(OverallDifficulty) && float.IsNaN(HPLoss);
 
@@ -63,6 +69,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             HideApproachCircle = HideApproachCircle,
             ForceHidden = ForceHidden,
             IsDecoy = IsDecoy,
+            IsFakeNote = IsFakeNote,
             RequiredKey = RequiredKey,
             CircleSize = CircleSize,
             ApproachRate = ApproachRate,
@@ -104,6 +111,10 @@ namespace osu.Game.Beatmaps.Gimmicks
                         parsed.IsDecoy = value == null || value == "1";
                         break;
 
+                    case "Fake":
+                        parsed.IsFakeNote = value == null || value == "1";
+                        break;
+
                     case "Key":
                         parsed.RequiredKey = parseRequiredKey(value);
                         break;
@@ -126,8 +137,15 @@ namespace osu.Game.Beatmaps.Gimmicks
                 }
             }
 
-            if (parsed.IsDecoy)
+            if (parsed.IsFakeNote)
+            {
+                parsed.IsDecoy = false;
                 parsed.RequiredKey = HitObjectRequiredKey.None;
+            }
+            else if (parsed.IsDecoy)
+            {
+                parsed.RequiredKey = HitObjectRequiredKey.None;
+            }
 
             if (parsed.IsEmpty)
                 return false;
@@ -150,7 +168,8 @@ namespace osu.Game.Beatmaps.Gimmicks
 
             if (HideApproachCircle) append("NoApproach", string.Empty);
             if (ForceHidden) append("HD", string.Empty);
-            if (IsDecoy) append("Decoy", string.Empty);
+            if (IsFakeNote) append("Fake", string.Empty);
+            else if (IsDecoy) append("Decoy", string.Empty);
             else if (RequiredKey != HitObjectRequiredKey.None) append("Key", RequiredKey == HitObjectRequiredKey.Left ? "Left" : "Right");
             if (!float.IsNaN(CircleSize)) append("CS", CircleSize.ToString(CultureInfo.InvariantCulture));
             if (!float.IsNaN(ApproachRate)) append("AR", ApproachRate.ToString(CultureInfo.InvariantCulture));

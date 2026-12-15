@@ -26,7 +26,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             foreach (var obj in ruleset.Objects)
             {
-                if (obj.Gimmick is { IsDecoy: false, RequiredKey: not HitObjectRequiredKey.None })
+                if (obj.Gimmick is { IsDecoy: false, IsFakeNote: false, RequiredKey: not HitObjectRequiredKey.None })
                 {
                     hasRequiredKeyObjects = true;
                     break;
@@ -50,7 +50,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             foreach (var dho in ruleset.Playfield.HitObjectContainer.AliveObjects)
             {
                 DrawableHitCircle? circle = dho as DrawableHitCircle ?? (dho as DrawableSlider)?.HeadCircle;
-                if (circle == null || circle.AllJudged || !circle.HitArea.IsHovered)
+                if (circle == null || circle.HitObject.IsFakeNote || circle.AllJudged || !circle.HitArea.IsHovered)
                     continue;
 
                 if (circle.GetRequiredKey() != pressedKey)
