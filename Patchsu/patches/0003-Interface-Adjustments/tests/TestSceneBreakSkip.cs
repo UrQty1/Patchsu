@@ -89,7 +89,7 @@ namespace osu.Game.Tests.Visual.Gameplay
                 InputManager.Key(Key.Space);
                 pressTime = Player.Clock.CurrentTime;
             });
-            AddUntilStep("wait past the window", () => Player.Clock.CurrentTime > pressTime + 600);
+            AddUntilStep("wait past the window", () => Player.Clock.CurrentTime > pressTime + 2200);
             AddStep("press skip again", () => InputManager.Key(Key.Space));
             AddAssert("not skipped", () => Player.GameplayClockContainer.CurrentTime < break_end - 7000);
         }

@@ -1096,7 +1096,7 @@ index a7cea71142..12e2ec311b 100644
 +            /// </summary>
 +            public bool RequireDoublePress { get; init; }
 +
-+            private const double double_press_time = 400;
++            private const double double_press_time = 2000;
 +
 +            private OsuTextFlowContainer doublePressText;
 +            private double? armedTime;
