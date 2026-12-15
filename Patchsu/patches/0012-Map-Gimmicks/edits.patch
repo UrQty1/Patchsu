@@ -811,7 +811,7 @@ index 80e6f9a789..db89b7fd7b 100644
          TakeAndUploadScreeshot,
 +
 +        [System.ComponentModel.Description("Gimmicks mode")]
-+        EditorGimmicksMode,
++        EditorGimmicksMode = 10000,
      }
  
      public enum GlobalActionCategory

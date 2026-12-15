@@ -600,6 +600,8 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `LegacyEditorBeatmapPatcher` only when it changed. `EditorBeatmap.SelectedGimmickSection` is shared by the toolbox and the timelines.
   `GimmickSectionListToolboxGroup` summarises each section with every forced mod (HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and the speed mod) and
   difficulty values.
+  The Gimmicks tab is `EditorScreenMode.Gimmicks`, opened with F6 (`GlobalAction.EditorGimmicksMode = 10000`, fixed far from the enum end
+  because realm stores bindings by number and forks like Ritsu append their own actions there; editor bindings win over Now Playing's F6).
 - **Timelines**: `TimelineGimmickSectionDisplay` / `TimelineGimmickSection` in the gimmicks tab timeline (like `TimelineBreakDisplay`: only
   visible sections, low-alpha coloured box, drag handles for start/end snapped, click selects and still lets hit object clicks through, no
   context menu so right-clicking objects inside a section keeps working), `GimmickSectionPart` in the summary timeline (thin bar above kiai).
