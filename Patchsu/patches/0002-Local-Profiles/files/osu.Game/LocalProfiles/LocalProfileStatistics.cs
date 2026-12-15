@@ -220,6 +220,11 @@ namespace osu.Game.LocalProfiles
         private const string no_performance_mod_reason = @"PP is not awarded for Practice plays.";
 
         /// <summary>
+        /// Why a failed play saved from the fail screen gives no PP. Like on the website, it only counts towards total score.
+        /// </summary>
+        private const string failed_reason = @"PP is not awarded for failed plays.";
+
+        /// <summary>
         /// Weighted PP the same way the website does: best scores weighted by 0.95^n, plus the bonus for the number of scored beatmaps.
         /// </summary>
         public static double WeightedTotal(IReadOnlyList<double> orderedBest)
@@ -252,7 +257,7 @@ namespace osu.Game.LocalProfiles
             public string? NoPerformanceReason;
 
             /// <summary>
-            /// Played with an <see cref="INoPerformanceMod"/> (Practice).
+            /// Played with an <see cref="INoPerformanceMod"/> (Practice), or failed.
             /// </summary>
             public bool NoPerformanceMod;
 
@@ -424,8 +429,11 @@ namespace osu.Game.LocalProfiles
 
                     var facts = modFacts.Get(score, countAll, profile);
 
-                    // Practice plays never change PP: the PP-only calculations leave them out.
-                    if (facts.NoPerformance && !full)
+                    // Failed plays saved from the fail screen.
+                    bool failed = !score.Passed || score.Rank == ScoreRank.F;
+
+                    // Practice and failed plays never change PP: the PP-only calculations leave them out.
+                    if ((facts.NoPerformance || failed) && !full)
                         continue;
 
                     if (localMap)
@@ -441,7 +449,9 @@ namespace osu.Game.LocalProfiles
 
                     string? noPerformanceReason = facts.NoPerformance
                         ? no_performance_mod_reason
-                        : exclusions.GetReason(score) ?? getNoPerformanceReason(score, profile, countAll, facts);
+                        : failed
+                            ? failed_reason
+                            : exclusions.GetReason(score) ?? getNoPerformanceReason(score, profile, countAll, facts);
 
                     var summary = new ScoreSummary
                     {
@@ -449,7 +459,7 @@ namespace osu.Game.LocalProfiles
                         BeatmapHash = score.BeatmapHash,
                         BeatmapMD5 = score.BeatmapInfo?.MD5Hash,
                         GrantsPerformance = noPerformanceReason == null,
-                        NoPerformanceMod = facts.NoPerformance,
+                        NoPerformanceMod = facts.NoPerformance || failed,
                         NoPerformanceReason = noPerformanceReason,
                         TotalScore = score.TotalScore,
                         Rank = score.Rank,
@@ -532,7 +542,7 @@ namespace osu.Game.LocalProfiles
                         maxCombo = s.MaxCombo;
                 }
 
-                // Practice plays: total score only, not the beatmap's best score (grades, ranked score, best performance).
+                // Practice and failed plays: total score only, not the beatmap's best score (grades, ranked score, best performance).
                 if (s.NoPerformanceMod || string.IsNullOrEmpty(s.BeatmapHash))
                     continue;
 
