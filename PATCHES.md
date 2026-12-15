@@ -5,10 +5,13 @@ These are all patches for now that are available in this github repo, I tried to
 If you want to look at the code itself: every patch is a folder in `Patchsu/patches/`. New C# files are in `files/` as plain files, so you can just open them on GitHub, `edits.patch` is the small part that changes existing osu!lazer files (description of the patch is on top of it) and `tests/` are tests for that patch.
 
 # Patch 0001. Offline-online-fix
-This disables any submission activity from this client, you can only retrieve information such as leaderboards, beatmaps, replays. Every patch is dependent on it for obvious reasons, we don't want to submit anything nor make AI change something to allow this client submitting scores on Bancho. I do know that lazer itself is limiting capability of sending stuff to the servers whenever you run dev builds, but still think this is better than not having one.
+This disables any submission activity from this client, you can only retrieve SOME* information. Every patch is dependent on it for obvious reasons, we don't want to submit anything nor make AI change something to allow this client submitting scores on Bancho. I do know that lazer itself is limiting capability of sending stuff to the servers whenever you run dev builds, but still think this is better than not having one.
 
 ## Feature
 - Disable online thingies duh
+- Beatmap downloading/updating works*
+- Leaderboards works*
+- Downloading replays works*
 
 # Patch 0001a. Patchsu hooks
 This patch created to specifically hook other patches onto as its name suggest. Its easiest way to keep everything compatable while not changing big chunks of code or keep them in separate patches if we can retrieve everything from one.
@@ -16,7 +19,7 @@ This patch created to specifically hook other patches onto as its name suggest. 
 ## Features
 - Adds 2 new colors for tooltips and popups. This differs from original osu!lazer, but this is smallest addition possible to make everything look neat
 - Settings > Patchsu tab with one "Patch N." section per patch, every setting is saved in one file `patchsu-osu/PatchsuSettings.json` in your osu! folder
-- Hover tooltips with little pictures for custom mod settings. Tried to make them look the same as lazer mod tooltips
+- Hover tooltips with little pictures for custom mod settings. Tried to make them look in the same style as lazer mod tooltips, but they might look AI for first few days
 - Mods can prepare heavy stuff while the loading screen is up (Mafham uses it), instead of lagging when map starts
 - Fixed order in which custom mods are applied to the map, so more mods can be combined without breaking each other
 - Shared patch hooks so other patches don't collide on core files: automatic `Textures/**/*.png` embedding, `OsuIcon.FromTexture(...)` for custom icons, `IPatchsuGameModule` startup hooks, and `IPatchsuOsuModProvider` for registering osu! mods with reflection (when mods are incompatable and you click on them so they change between each other)
@@ -44,18 +47,18 @@ This is a massive one. Literally, insane amount of features.
 
 ^ - if you have scores under same name in database (locally) as your local profile, game will suggest you to sync every single one of them to your profile. Changing your name/pfp/flag will reflect on local leaderboards as well if you sync them. Deleting your profile WITH scores that were synced WOULD NOT delete scores from database. They are kept as a separate connection and Patchsu gives them back to the player ID they belonged to before
 
-~~^^ - Require API key for users other than the one you login with. You can fetch ONCE per 10 minutes with a rate limit of 1 request per second, complying with osu!API rules.~~ Due to recent change on osu!web, this feature is removed and dropped, only account you login with is supported. Please read [this](https://github.com/ppy/osu-web/commit/229dc8f6fa66b08f459d3651bb8df3358773405b)
+~~^^ - Require API key for users other than the one you login with. You can fetch ONCE per 10 minutes with a rate limit of 1 request per second, complying with osu!API rules.~~ Due to recent change on osu!web, this feature is removed and dropped, only account you login with is supported, and downloading replays from it will count towards "Replays Viewed" in Bancho. Please read [this](https://github.com/ppy/osu-web/commit/229dc8f6fa66b08f459d3651bb8df3358773405b)
 
 This is a massive patch on top of basic osu!lazer profile and database system that allow you to do basically whatever you want locally, count anything you want towards PP as well as create some challanges for yourself... *ahem* youtubers *ahem*...
 I know the implementation itself might look a bit dry, but this is the best I could think of reusing same assets osu! already provides to not create something new/bad looking, or something that looks vibecoded.
 
 # Patch 0002b. P2P multiplayer (Require 0002, early WIP)
-Very early LAN/VPN test for peer-to-peer multiplayer lobbies (no gameplay yet, lobby connection only).
+Very early LAN test for peer-to-peer multiplayer lobbies (no gameplay yet, lobby connection only).
 
 ## Features
-- Adds Play -> "multi" back on the main menu opening Multiplayer · P2P
+- Adds Play -> Multi -> P2P button
 - Hosts a local lobby (TCP port 13381) with an 8-character join code (`XXXX-XXXX`) and "Connect via Code" to join another player on the same LAN or VPN
-- Shows connected players' avatars floating around yours (supports local profile avatars and osu! avatars)
+- Shows connected players avatars floating around yours (supports local profile avatars and osu! avatars)
 
 # Patch 0003. Interface improvements
 Lazer doesn't have a few basic features people actually want that I saw on GitHub discussions, so I added a few I read and could think of. They are split because 0003b feels kinda big for database and lookups imo, so I decided to split them just in case
@@ -171,15 +174,66 @@ osu!std only for now. Its a massive patch featuring almost Davinci Resolve/Audac
 ## Features:
 - 'Practice' button in Song Select beatmap options (F3) and RMB menu
 - Strain graph on timeline to show exactly where is the hardest part (if KIAI doesn't exists)
-- Crossfaded audio between loops with different fade styles (including beat-based and Tail variants)
+- Crossfaded audio between loops with different fade styles (including beat-based and Tail variants to cover 99.9% of properly mapped cases)
 - Live preview of the actual playfield with audio while you set things up (yes, if you mix cuts it will show how it actually plays in-game)
 - "Play intro", "Play gaps between parts" and "Continue after loops" toggles
-- Up to 8 different segments creation (with RMB "Try to blend the seam" on parts and option to skip N notes from the end of a loop)
+- Up to 8 different segments creation 
+- RMB on segment shows "Try to blend the seam", that will try to nudge streams together for better transition if they are within 100px
 - Target length to auto-distribute loops between sections
-- Argon and Legacy "Loop counter" skin elements in the skin editor
-- Your setup is saved automatically (for the last 20 beatmaps), undo/redo works
-- "Save as beatmap" exports your practice setup as a separate beatmap set with `[Practice]` appended to it, Ogg Vorbis rendered audio (smaller file size) with crossfades baked in, and parent beatmap offset copied over
-- Practice scores have their own score system and mint `P` rank badge. They are saved separately from normal scores, never count towards PP, grades, max combo, PP simulation or PP sorting (they still show in Local Profile Recent Plays with greyed-out PP), and vanilla lazer never sees them. RMB on Selected Mods filter in leaderboard > "Show practice scores". "Use this practice" on a score loads that setup again
+- Argon/Legacy "Loop counter" skin elements in the skin editor, as well as BeatmapAttributeText support to not ruin your skin on default lazer
+- Your setup is saved to .json file (for the last 20 beatmaps)
+- "Save as beatmap" exports your practice setup as a separate beatmap set with `[Practice]` appended to it
+- Ogg Vorbis rendered audio (for smaller file size instead of WAV) with crossfades baked in
+- Offset that you set on [Practice] maps will carry over to parent (togglable in settings)^
+- Practice scores have their own score system and mint P rank badge with subranks. They are saved separately from normal scores, never count towards PP, grades, max combo, PP simulation or PP sorting (they still show in LP Recent Plays with greyed-out PP)
+- RMB on Selected Mods filter in leaderboard > "Show practice scores".
+- "Use this practice" on a score loads that setup again
+
+^ - If you create a [Practice] difficulty of Freedom Dive (Arles) and change your offset on [Practice] beatmap set it will ALSO affect original beatmap offset, syncing between each other automatically. You can disable syncing from [Practice] to Parent, but not from Parent to [Practice]
+
+# Patch 0012. Map gimmicks
+osu!std only for now. Port of DeltaLazer's editor gimmicks with more support and features! If you don't know what DeltaLazer is, mappers can mark parts of a map (sections) or single notes that change how the map plays. So imagine that random section of a map can be played with HR, EZ or even Relax, and its all baked into beatmap :)
+
+## Features:
+- New "Gimmicks" tab in the editor (F6 hotkey to switch over, respecting F1-F4)
+- Sections can force mods ~30 mods with their own settings, including both Vanilla and Patchsu specific
+- "Invert if player has it" removes the mod for the section if the player entered beatmap with them
+- "Remove clashing mods from player" turns off selected mods that can't be combined with ones that player entered beatmap with
+- Section difficulty: CS/AR/OD/HP and slider tick rate, can change gradually over the section and optionally stay after it ends
+- HP rules: drain/heal, HP cap, no drain, take HP if user miss hit within specific time window^
+- Fail rules: No miss, No slider break, accuracy requirement, limits on 100s/50s/misses
+- Per-note gimmicks:
+    - Remove approach circle or force Hidden on one note
+    - Fake notes that hit themselves (hitsounds can be turned off)
+    - Decoys, start red and fade into combo color, clicking them is a miss
+    - Required key, note is split green/red and only K1/M1 or K2/M2 can hit them
+    - Own CS/AR/OD and HP gain/loss on hit
+- Live preview of how the map actually plays with gimmicks right in the Gimmicks tab
+- "Map Gimmicks" skin element showing the current/next gimmick, its mods, difficulty, rules and timer.
+- BeatmapAttributeText support, as always
+- Mod icons on HUD slide in/out when sections change (idk if this is the right way, but it can't be toggled right now)
+- Star rating and PP count gimmicks (forced HR/DT/FL sections are counted as if you played with them)
+- Two small stars next to the ruleset icon in carousel for maps that have gimmicks to easily see them
+- ISOLATED FROM VANILLA LAZER! This won't break anything in your installation 
+- Opens DeltaLazer gimmick maps (saving writes them in Patchsu's own format, which DeltaLazer can't read, meaning this is one way only. Patchsu maps doesn't work for Delta)
+
+^ - you can set a specific ms window for hit objects (exactly like OD, but custom) where if user fail to hit in that specific window from the middle (i.e +-10ms) this will count as a 'miss' or remove specific % from HP
+
+# Patch 0013. Extended difficulty
+Lazer's "Extended Limits" in Difficulty Adjust stops at 11 (AR -10). This pushes limits as far as the math still works without 'breaking' the game. Maps with these values still open fine in vanilla lazer, it just sees them as 10, though cached UI might see them as Patchsu values (gameplay works fine).
+
+## Features:
+- "Extreme Limits" toggle in Difficulty Adjust next to "Extended Limits":
+    - CS -10 to 12 (can be pushed further into negatives, but no reason to)
+    - AR -20 to 12.9 (can be pushed further into negatives, but game is really struggling)
+    - HP -1.6 to 63.3 
+    - OD -20 to 19.9 (osu!std, OD 19.9 gives you 0.5 ms window for 50s)
+- "Extended limits" checkbox in editor Difficulty setup, turns on by itself when you open a map that already uses them
+- Small double-arrow next to star rating when map goes past lazer's own limits (after mods or even if a singular note goes past those limits, i.e gimmick maps)
+- Hard Rock doesn't break or lower maps above 10, normal maps stay the same as vanilla
+- ISOLATED FROM VANILLA LAZER! This won't break anything in your installation
+- Hit error meters and tooltips show "Impossible" instead of negative ms
+- Works with 0012, so sections and single notes can use extended values too :D
 
 # Patch 0500. Mods ported from Ritsu client
 Ritsu is a fork of Torii, which is a fork of osu!lazer with custom patches applied on top, so it's a double-hop to update. Rather, I ported everything over to clean lazer, because I trust peppy more.
