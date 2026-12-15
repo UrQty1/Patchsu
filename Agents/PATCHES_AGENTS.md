@@ -638,6 +638,12 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   tab, and editor hit-marker alpha overrides are skipped on objects under HD/TC. Both osu! gimmick blueprints use
   `GimmickHitCircleOverlapMarker` (upstream `HitCircleOverlapMarker` logic plus a ring split into K1/K2 halves via
   `RequiredKeyVisuals.GetHalfColours`), so the post-hit ring of required-key notes keeps the split instead of the combo colour.
+- **Beatmap carousel indicator** (`BeatmapGimmickCache`, `PanelGimmickIcon`, `PanelBeatmap`, `PanelBeatmapStandalone`):
+  `PanelGimmickIcon` wraps each panel's ruleset `ConstrainedIconContainer` at the same horizontal width (`9px` on `PanelBeatmap`, `12px` on
+  `PanelBeatmapStandalone`) and places two `FontAwesome.Solid.Star` icons (`7px` / `9px`) above and below it in the same difficulty text colour
+  whenever the beatmap contains gimmicks (zero draw cost and identical bump width on normal maps). `BeatmapGimmickCache` caches the result
+  per `Storage` (`ConditionalWeakTable`) keyed by `BeatmapInfo.Hash` (so editor saves automatically re-check) and scans `.osu` streams on a
+  single-threaded `ThreadedTaskScheduler` for `[Gimmicks]`, `[BeatmapSectionGimmicks]`, or `[BeatmapHitObjectGimmicks]` without decoding the beatmap.
 - Tests: `tests/MapGimmicksTest.cs` (format round trip (including extended map and section AR together with 0013), lookup/periods, forced/removed mods, HR flip + CS/AR, HD fade, star rating, No miss,
   count limit + rewind, accuracy, HP values, undo patcher, per-object gimmicks including negative `HPLoss` healing + `HPCap`, forced FL/DT
   PP equal to selecting FL/DT, no timing for maps without gimmicks), `tests/TestSceneGimmickDifficultyCache.cs` (headless: song select
@@ -655,8 +661,10 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   0-mod transitions, invert/speed mods, overlapping sections). Test beatmaps
   built from `HitCircle`s share objects between `GetPlayableBeatmap` calls, so each build uses a new beatmap.
   `tests/GimmickExtraModsTest.cs` (`Mods=` round trip, broken/unknown mods, MR + HR + Invert, decoys, RS keeps the working beatmap, SL/SA/SP,
-  RX/AP and EZ star rating, timeline EZ/MR, FR) and `tests/TestSceneGimmickExtraMods.cs` (each drawable / per-frame mod only in its section,
-  NF and Classic health; replays rather than Autoplay where a mod can't be forced with it, headless gameplay time jumps ~200 ms per test frame).
+  RX/AP and EZ star rating, timeline EZ/MR, FR), `tests/TestSceneGimmickExtraMods.cs` (each drawable / per-frame mod only in its section,
+  NF and Classic health; replays rather than Autoplay where a mod can't be forced with it, headless gameplay time jumps ~200 ms per test frame),
+  and `tests/TestScenePanelBeatmapGimmick.cs` (stream scanner for Patchsu + DeltaLazer formats, stars on `PanelBeatmap` and `PanelBeatmapStandalone`,
+  unchanged bump width, panel recycling, cache hits, and hiding stars after gimmick removal).
 
 ## 0013 · Extended difficulty
 

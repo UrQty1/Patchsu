@@ -97,6 +97,18 @@ namespace osu.Game.Beatmaps.Gimmicks
                 (beatmap.Gimmicks ??= new BeatmapGimmicks()).Add(section);
         }
 
+        public static bool HasHitObjectGimmick(string line)
+        {
+            ReadOnlySpan<char> text = line;
+            Span<Range> parts = stackalloc Range[3];
+
+            if (text.Split(parts, ',') < 3 || !tryParseTime(text[parts[0]], out _)
+                || !int.TryParse(text[parts[1]], NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                return false;
+
+            return !parseHitObjectGimmick(text[parts[2]], canBeDecoy: true).IsEmpty;
+        }
+
         public static void ParseHitObjectLine(Beatmap beatmap, string line)
         {
             ReadOnlySpan<char> text = line;
@@ -110,6 +122,14 @@ namespace osu.Game.Beatmaps.Gimmicks
             if (target == null)
                 return;
 
+            var gimmick = parseHitObjectGimmick(text[parts[2]], target is not IHasDuration);
+
+            if (!gimmick.IsEmpty)
+                target.Gimmick = gimmick;
+        }
+
+        private static HitObjectGimmick parseHitObjectGimmick(ReadOnlySpan<char> fields, bool canBeDecoy)
+        {
             var gimmick = new HitObjectGimmick();
             bool difficulty = false;
             bool fake = false;
@@ -120,8 +140,6 @@ namespace osu.Game.Beatmaps.Gimmicks
             float cs = float.NaN;
             float ar = float.NaN;
             float od = float.NaN;
-
-            ReadOnlySpan<char> fields = text[parts[2]];
 
             foreach (var range in fields.Split('|'))
             {
@@ -189,14 +207,13 @@ namespace osu.Game.Beatmaps.Gimmicks
 
             if (fake)
             {
-                gimmick.IsDecoy = punish && !autoHit && target is not IHasDuration;
+                gimmick.IsDecoy = punish && !autoHit && canBeDecoy;
                 gimmick.IsFakeNote = !gimmick.IsDecoy;
                 if (gimmick.IsFakeNote)
                     gimmick.PlayFakeHitsounds = autoHitPlayHitsound ?? fakePlayHitsound ?? true;
             }
 
-            if (!gimmick.IsEmpty)
-                target.Gimmick = gimmick;
+            return gimmick;
         }
 
         private static HitObject? findHitObject(List<HitObject> objects, double time, int comboIndex)

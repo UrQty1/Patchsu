@@ -1459,6 +1459,104 @@ index 5028de6f10..daa70d1c6d 100644
  
              if (mods != null)
              {
+diff --git a/osu.Game/Screens/Select/PanelBeatmap.cs b/osu.Game/Screens/Select/PanelBeatmap.cs
+index 5971df9157..13352d123d 100644
+--- a/osu.Game/Screens/Select/PanelBeatmap.cs
++++ b/osu.Game/Screens/Select/PanelBeatmap.cs
+@@ -36,7 +36,7 @@ public partial class PanelBeatmap : Panel
+         public const float HEIGHT = CarouselItem.DEFAULT_HEIGHT;
+ 
+         private StarCounter starCounter = null!;
+-        private ConstrainedIconContainer difficultyIcon = null!;
++        private PanelGimmickIcon difficultyIcon = null!;
+         private OsuSpriteText variantText = null!;
+         private StarRatingDisplay starRatingDisplay = null!;
+         private PanelLocalRankDisplay localRank = null!;
+@@ -79,10 +79,8 @@ private void load(OverlayColourProvider colourProvider)
+         {
+             Height = HEIGHT;
+ 
+-            Icon = difficultyIcon = new ConstrainedIconContainer
++            Icon = difficultyIcon = new PanelGimmickIcon(9f, 7f, 3.5f, new MarginPadding { Left = 2.5f, Right = 1.5f })
+             {
+-                Size = new Vector2(9f),
+-                Margin = new MarginPadding { Left = 2.5f, Right = 1.5f },
+                 Colour = colourProvider.Background5,
+             };
+ 
+@@ -205,6 +203,7 @@ protected override void PrepareForUse()
+             base.PrepareForUse();
+ 
+             difficultyIcon.Icon = getRulesetIcon(beatmap.Ruleset);
++            difficultyIcon.SetBeatmap(beatmap);
+ 
+             localRank.Beatmap = beatmap;
+             difficultyText.Text = beatmap.DifficultyName;
+@@ -228,6 +227,7 @@ protected override void FreeAfterUse()
+         {
+             base.FreeAfterUse();
+ 
++            difficultyIcon.SetBeatmap(null);
+             localRank.Beatmap = null;
+             starDifficultyBindable = null;
+ 
+@@ -258,6 +258,7 @@ protected override void Update()
+             {
+                 starDifficultyCancellationSource?.Cancel();
+                 starDifficultyCancellationSource = null;
++                difficultyIcon.CancelPending();
+             }
+ 
+             // Dirty hack to make sure we don't take up spacing in parent fill flow when not displaying a rank.
+diff --git a/osu.Game/Screens/Select/PanelBeatmapStandalone.cs b/osu.Game/Screens/Select/PanelBeatmapStandalone.cs
+index 267ffee3e3..e75d4d93cb 100644
+--- a/osu.Game/Screens/Select/PanelBeatmapStandalone.cs
++++ b/osu.Game/Screens/Select/PanelBeatmapStandalone.cs
+@@ -60,7 +60,7 @@ public partial class PanelBeatmapStandalone : Panel
+         private PanelUpdateBeatmapButton updateButton = null!;
+         private BeatmapSetOnlineStatusPill statusPill = null!;
+ 
+-        private ConstrainedIconContainer difficultyIcon = null!;
++        private PanelGimmickIcon difficultyIcon = null!;
+         private StarRatingDisplay starRatingDisplay = null!;
+         private SpreadDisplay spreadDisplay = null!;
+         private PanelLocalRankDisplay localRank = null!;
+@@ -83,10 +83,8 @@ private void load()
+         {
+             Height = HEIGHT;
+ 
+-            Icon = difficultyIcon = new ConstrainedIconContainer
++            Icon = difficultyIcon = new PanelGimmickIcon(12f, 9f, 4.5f, new MarginPadding { Left = 4f, Right = 3f })
+             {
+-                Size = new Vector2(12),
+-                Margin = new MarginPadding { Left = 4f, Right = 3f },
+                 Colour = colourProvider.Background5,
+             };
+ 
+@@ -233,6 +231,7 @@ protected override void PrepareForUse()
+ 
+             difficultyIcon.Icon = beatmap.Ruleset.CreateInstance().CreateIcon();
+             difficultyIcon.Show();
++            difficultyIcon.SetBeatmap(beatmap);
+ 
+             localRank.Beatmap = beatmap;
+             difficultyText.Text = beatmap.DifficultyName;
+@@ -251,6 +250,7 @@ protected override void FreeAfterUse()
+             scheduledBackgroundRetrieval = null;
+             beatmapBackground.Beatmap = null;
+             updateButton.BeatmapSet = null;
++            difficultyIcon.SetBeatmap(null);
+             localRank.Beatmap = null;
+             starDifficultyBindable = null;
+             spreadDisplay.Beatmap.Value = null;
+@@ -282,6 +282,7 @@ protected override void Update()
+             {
+                 starDifficultyCancellationSource?.Cancel();
+                 starDifficultyCancellationSource = null;
++                difficultyIcon.CancelPending();
+             }
+ 
+             // Dirty hack to make sure we don't take up spacing in parent fill flow when not displaying a rank.
 diff --git a/osu.Game/Skinning/ArgonSkin.cs b/osu.Game/Skinning/ArgonSkin.cs
 index c74410459d..00b280ec70 100644
 --- a/osu.Game/Skinning/ArgonSkin.cs
