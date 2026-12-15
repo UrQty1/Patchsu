@@ -23,22 +23,11 @@ namespace osu.Game.Rulesets.Mods
     }
 
     /// <summary>
-    /// A seeded mod whose rolled state (its <see cref="IHasSeed.Seed"/> and anything else it rolled while being applied) can be kept on a retry:
-    /// always with the pause / fail menu's "Retry same seed", and on any early retry (within <see cref="EARLY_RETRY_WINDOW"/> after the first hit object)
-    /// while <see cref="KeepSeedOnEarlyRetry"/> is on.
+    /// A seeded mod whose rolled state (its <see cref="IHasSeed.Seed"/> and anything else it rolled while being applied) can be kept on a retry
+    /// with the pause / fail menu's "Retry same seed".
     /// </summary>
     public interface IRetrySeededMod : IHasSeed
     {
-        /// <summary>
-        /// How long after the first hit object a retry still counts as early, in milliseconds.
-        /// </summary>
-        public const double EARLY_RETRY_WINDOW = 10000;
-
-        /// <summary>
-        /// Whether a normal retry within <see cref="EARLY_RETRY_WINDOW"/> keeps the rolled state.
-        /// </summary>
-        bool KeepSeedOnEarlyRetry => false;
-
         /// <summary>
         /// Takes over the rolled state of the previous play's copy of this mod (by default every setting, which includes the rolled seed).
         /// </summary>

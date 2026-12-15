@@ -133,10 +133,10 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   until `SettingChanged` or subscribed dependencies (`ModPreviewSubscription`) fire, and forwards `IHasCustomTooltip` through `OsuSliderBar<T>` so sliders
   update live while dragging without breaking standard `OsuTooltip` fallback when `TooltipContent` is `null`. Used by `0500`, `0501`, and `0502`.
 - Seed-keeping retries (`IBeatmapVariant.cs` `IRetrySeededMod`, `Player.cs`, `PlayerLoader.cs`, `GameplayMenuOverlay.cs`): `IRetrySeededMod` gained
-  `EARLY_RETRY_WINDOW` (10000 ms), `KeepSeedOnEarlyRetry` (default `false`) and `KeepRetryStateFrom(Mod previous)` (default `CopyFrom`, which carries the
+  `KeepRetryStateFrom(Mod previous)` (default `CopyFrom`, which carries the
   rolled `Seed` and anything else rolled into the gameplay clone). `Player.Restart(bool quickRestart, bool keepSeed)` (the old `Restart(bool)` forwards
-  with `keepSeed: false`) stores `KeptRetryMods`: the gameplay clones of every `IRetrySeededMod` when `keepSeed`, or only those with
-  `KeepSeedOnEarlyRetry` while `GameplayClockContainer.CurrentTime < HitObjects[0].StartTime + EARLY_RETRY_WINDOW`; null otherwise or outside solo play
+  with `keepSeed: false`) stores `KeptRetryMods`: the gameplay clones of every `IRetrySeededMod` when `keepSeed`; null otherwise (normal and quick retries
+  always roll a new seed) or outside solo play
   (`this is SoloPlayer && Configuration.AllowRestart`). `PlayerLoader.OnResuming` takes them and gives them to the next player as `RetrySeedSource`, which
   `Player.load` applies to its fresh `DeepClone`s (matched by type). Song select mods are never touched. `GameplayMenuOverlay.OnRetryKeepingSeed` adds a
   `YellowDarker` "Retry same seed" button under Retry in the pause and fail menus, only set while such a mod is active in solo play. Used by `0501`.
@@ -742,10 +742,8 @@ toggles are now "Equalize" (jumps / streams / bursts): the old curve pulled half
 Spacing tooltips show one row per note type (map in grey above "now Nx", own scale); preview circles use `FastCircle` layers
 (spacing tooltip 102 -> 38 draw calls). `OriginalStateStore` snapshots positions/control points in flat arrays and `Reposition` uses
 struct working objects (no LINQ / per-object allocations).
-Retries (`0001a` `IRetrySeededMod`): `KeepSeedOnEarlyRetry` reads Settings -> Patchsu -> "Patch 501. Random V2" -> "Keep seed on early retry"
-(`RandomV2Settings` in osu.Game, `PatchsuSettings.json` section `RandomV2`, key `KeepSeedOnEarlyRetry`, default on), so a retry (quick retry, Retry,
-fail screen) within 10 s of the first hit object keeps the rolled `Seed` and auto-randomized pattern masks; later retries roll new ones. "Retry same seed"
-in the pause / fail menus always keeps them.
+Retries (`0001a` `IRetrySeededMod`): only "Retry same seed" in the pause / fail menus keeps the rolled `Seed` and auto-randomized pattern
+masks; normal / quick retries always roll new ones (the old 10 s "Keep seed on early retry" setting and `RandomV2Settings` were removed 2026-12-15).
 Jump patterns (`scanJumpRun` / `fitJumpPattern`): a jump run is circles plus sliders of at most 1 beat (`isJumpObject`), split at
 single 1/4 doubles (`isRapidStep`; a leading double keeps its anchor, trailing 1/4 circles or sliders are carried by their original offset
 with sliders oriented by `orientTrailingSlider`) and at

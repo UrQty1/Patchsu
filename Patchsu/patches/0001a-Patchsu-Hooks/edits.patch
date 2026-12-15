@@ -17,8 +17,8 @@ Patchsu patch 1a: shared Patchsu hooks, settings, colours and mod plumbing (appl
 - Fixes seeded-mod (IHasSeed) star rating mismatches by preventing BeatmapDifficultyCache from mutating unseeded cache keys
   and by updating BeatmapMetadataDisplay and BeatmapAttributeText from GameplayState.Mods during play.
 - Adds SkinComponentGroupAttribute and grouped sidebar sections in SkinEditor / SkinComponentToolbox.
-- Adds IRetrySeededMod retries: "Retry same seed" in the pause / fail menus (solo play with such a mod) and early retries
-  (within 10 s of the first hit object, if the mod asks) hand the previous play's rolled mod state to the next Player.
+- Adds IRetrySeededMod retries: "Retry same seed" in the pause / fail menus (solo play with such a mod) hands the previous
+  play's rolled mod state to the next Player.
 
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 index c0d2124a3b..5cb08112c9 100644

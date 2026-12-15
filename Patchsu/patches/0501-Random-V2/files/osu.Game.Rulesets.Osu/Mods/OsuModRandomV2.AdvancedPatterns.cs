@@ -8,7 +8,6 @@ using osu.Framework.Bindables;
 using osu.Framework.Utils;
 using osu.Game.Configuration;
 using osu.Game.Overlays.Settings;
-using osu.Game.Patchsu;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Beatmaps;
@@ -156,17 +155,6 @@ namespace osu.Game.Rulesets.Osu.Mods
             }
 
             return mask;
-        }
-
-        bool IRetrySeededMod.KeepSeedOnEarlyRetry
-        {
-            get
-            {
-                var setting = RandomV2Settings.GetKeepSeedOnEarlyRetry();
-                bool keep = setting.Value;
-                setting.UnbindAll();
-                return keep;
-            }
         }
 
         public void PrepareForDifficultyPreview() =>commitAutoRandomizedPatterns(explicitPatternSeed: 0, allowZero: false);
