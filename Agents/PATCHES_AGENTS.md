@@ -400,9 +400,9 @@ A results-screen panel where every number can be typed into, to see what a play 
 Ported from Ritsu (MIT). New song select sorts **"PP (perfect play)"** and **"Farmability"** (1000 × PP ÷ seconds ÷ stars²),
 and a **"PP perfect play"** grouping. **Right-click "Show converts"** to show the PP row (PP max range, PP step, PP calc on/off).
 The PP max range is coloured like the star rating bar and goes up to "1,000+" (no upper limit); PP groups above 1,000 pp
-become one "1,000+ pp" group. Settings → Patchsu → "Patch 7. PP aware beatmap carousel" → "Remove the 1,000 pp cap of the PP slider" makes it 0 – 3,000 (∞).
+become one "1,000+ pp" group. No Settings → Patchsu subsection (the old "remove the cap" option was dropped 2026-12-15; its key may stay in users' JSON, unused).
 Values follow the selected ruleset and mods and are calculated in the background, cached in `patchsu-osu/perfect-pp-cache-v2.json`.
-"PP step", "PP calc" and the cap are in the `PPAwareCarousel` section of `PatchsuSettings.json` (were in game.ini, taken over once).
+"PP step" and "PP calc" are in the `PPAwareCarousel` section of `PatchsuSettings.json` (were in game.ini, taken over once).
 
 Performance (measured 2026-12-14, 543 real std maps, headless):
 - One map costs ~19 ms and ~10 MiB allocated, almost all in lazer's own code: decode ~6 ms / 4 MiB, convert + defaults ~7 ms / 4 MiB,

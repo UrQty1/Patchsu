@@ -37,12 +37,14 @@ namespace osu.Game.Screens.Select
     public sealed partial class FilterControl
     {
         /// <summary>
-        /// The top of the "PP max" range, unless the cap is removed (Settings → Patchsu → Patch 7).
-        /// Above it, the top nub reads "1,000+" and PP groups end with one "1,000+ pp" group.
+        /// This patch's section of PatchsuSettings.json ("PP step" and "PP calc").
+        /// </summary>
+        public const string PERFORMANCE_SETTINGS_SECTION = @"PPAwareCarousel";
+
+        /// <summary>
+        /// The top of the "PP max" range. Above it, the top nub reads "1,000+" and PP groups end with one "1,000+ pp" group.
         /// </summary>
         private const double performance_cap = 1000;
-
-        private const double uncapped_max_performance = 3000;
 
         private PerformanceOptionsRow performanceOptions = null!;
         private PerformanceRangeSlider performanceRangeSlider = null!;
@@ -62,8 +64,6 @@ namespace osu.Game.Screens.Select
             MaxValue = performance_cap,
             Precision = 10,
         };
-
-        private readonly Bindable<bool> performanceUncapped = new Bindable<bool>();
 
         private ModSettingChangeTracker? performanceModSettingTracker;
         private ScheduledDelegate? performanceModSettingDebounce;
@@ -134,19 +134,9 @@ namespace osu.Game.Screens.Select
         private void bindPerformanceOptions(Action debouncedUpdateCriteria)
         {
             var settings = Patchsu.PatchsuSettings.Current;
-            settings.BindWith(PerfectPerformanceSettings.SECTION, @"SongSelectPerformanceGroupInterval", 100, performanceIntervalDropdown.Current, @"SongSelectPerformanceGroupInterval");
-            settings.BindWith(PerfectPerformanceSettings.SECTION, @"SongSelectCalculatePerformance", true, performanceCalculationToggle.Active, @"SongSelectCalculatePerformance");
+            settings.BindWith(PERFORMANCE_SETTINGS_SECTION, @"SongSelectPerformanceGroupInterval", 100, performanceIntervalDropdown.Current, @"SongSelectPerformanceGroupInterval");
+            settings.BindWith(PERFORMANCE_SETTINGS_SECTION, @"SongSelectCalculatePerformance", true, performanceCalculationToggle.Active, @"SongSelectCalculatePerformance");
             performanceCalculationToggle.WidthReference = (ShowConvertsButton)showConvertedBeatmapsButton;
-            settings.BindWith(PerfectPerformanceSettings.SECTION, PerfectPerformanceSettings.UNCAPPED, false, performanceUncapped, @"SongSelectPerformanceUncapped");
-
-            applyPerformanceCap(performanceUncapped.Value);
-            performanceUncapped.BindValueChanged(u =>
-            {
-                applyPerformanceCap(u.NewValue);
-
-                if (currentCriteria.Group == GroupMode.PerformancePoints)
-                    updateCriteria();
-            });
 
             minimumPerformance.BindValueChanged(_ => debouncedUpdateCriteria());
             maximumPerformance.BindValueChanged(_ => debouncedUpdateCriteria());
@@ -180,22 +170,6 @@ namespace osu.Game.Screens.Select
             }, true);
         }
 
-        private void applyPerformanceCap(bool uncapped)
-        {
-            double max = uncapped ? uncapped_max_performance : performance_cap;
-            bool upperWasDefault = maximumPerformance.IsDefault;
-
-            // lowering the maximum clamps both values (a range above the cap ends at it).
-            minimumPerformance.MaxValue = max;
-            maximumPerformance.MaxValue = max;
-            maximumPerformance.Default = max;
-
-            if (upperWasDefault)
-                maximumPerformance.SetDefault();
-
-            performanceRangeSlider.Capped = !uncapped;
-        }
-
         private void trackPerformanceModSettings(IReadOnlyList<Mod> currentMods)
         {
             performanceModSettingTracker?.Dispose();
@@ -218,7 +192,7 @@ namespace osu.Game.Screens.Select
 
             criteria.PerformanceGroupInterval = performanceIntervalDropdown.Current.Value;
             criteria.CalculateMapPerformance = performanceCalculationToggle.Active.Value;
-            criteria.PerformanceGroupCap = performanceUncapped.Value ? null : performance_cap;
+            criteria.PerformanceGroupCap = performance_cap;
 
             if (!performanceOptionsVisible)
                 return;
@@ -386,26 +360,6 @@ namespace osu.Game.Screens.Select
             private Container borderContainer = null!;
             private readonly LayoutValue drawSizeLayout = new LayoutValue(Invalidation.DrawSize);
 
-            private bool capped = true;
-
-            /// <summary>
-            /// Whether the top of the range is the 1,000 pp cap (the top nub then reads "1,000+" instead of "∞").
-            /// </summary>
-            public bool Capped
-            {
-                get => capped;
-                set
-                {
-                    if (capped == value)
-                        return;
-
-                    capped = value;
-
-                    if (IsLoaded)
-                        ((PerformanceBoundSliderBar)UpperBoundSlider).RefreshDisplay();
-                }
-            }
-
             public PerformanceRangeSlider()
                 : base("PP max")
             {
@@ -493,14 +447,13 @@ namespace osu.Game.Screens.Select
 
             private partial class PerformanceBoundSliderBar : BoundSliderBar
             {
-                private readonly PerformanceRangeSlider slider;
                 private readonly bool isUpper;
 
                 protected override bool FocusIndicator => false;
 
                 private bool unlimited => Current.IsDefault && isUpper;
 
-                public override LocalisableString TooltipText => unlimited ? (slider.Capped ? $"No limit ({Current.Value:N0} pp and above)" : "No limit") : $"{Current.Value:N0} pp";
+                public override LocalisableString TooltipText => unlimited ? $"No limit ({Current.Value:N0} pp and above)" : $"{Current.Value:N0} pp";
 
                 [Resolved]
                 private OsuColour colours { get; set; } = null!;
@@ -508,11 +461,8 @@ namespace osu.Game.Screens.Select
                 public PerformanceBoundSliderBar(PerformanceRangeSlider slider, bool isUpper)
                     : base(slider, isUpper)
                 {
-                    this.slider = slider;
                     this.isUpper = isUpper;
                 }
-
-                public void RefreshDisplay() => UpdateDisplay(Current.Value);
 
                 protected override void LoadComplete()
                 {
@@ -552,7 +502,7 @@ namespace osu.Game.Screens.Select
 
                     if (unlimited)
                     {
-                        NubText.Text = slider.Capped ? $"{value:N0}+" : "∞";
+                        NubText.Text = $"{value:N0}+";
                         NubText.Colour = OsuColour.ForegroundTextColourFor(nubColour);
                     }
                     else

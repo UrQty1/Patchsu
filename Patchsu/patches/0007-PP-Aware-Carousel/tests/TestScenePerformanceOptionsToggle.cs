@@ -4,7 +4,6 @@
 
 using System.Linq;
 using NUnit.Framework;
-using osu.Framework.Bindables;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -15,7 +14,6 @@ using osu.Game.Configuration;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Localisation;
-using osu.Game.Patchsu;
 using osu.Game.Screens.Select;
 using osuTK.Input;
 
@@ -43,8 +41,6 @@ namespace osu.Game.Tests.Visual.SongSelect
             };
         });
 
-        private Bindable<bool> uncapped => PatchsuSettings.Current.GetBindable(PerfectPerformanceSettings.SECTION, PerfectPerformanceSettings.UNCAPPED, false);
-
         private ShearedRangeSlider starSlider => filterControl.ChildrenOfType<FilterControl.DifficultyRangeSlider>().Single();
         private ShearedRangeSlider ppSlider => filterControl.ChildrenOfType<ShearedRangeSlider>().Single(s => s.GetType().Name == "PerformanceRangeSlider");
         private ShearedDropdown<Screens.Select.Filter.SortMode> sortDropdown => filterControl.ChildrenOfType<ShearedDropdown<Screens.Select.Filter.SortMode>>().Single();
@@ -52,7 +48,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         // the gap between the star rating bar and the sort row, as upstream has it (the flow's 5 px spacing).
         private float gapBelowStars => filterControl.ToLocalSpace(sortDropdown.ScreenSpaceDrawQuad.TopLeft).Y - filterControl.ToLocalSpace(starSlider.ScreenSpaceDrawQuad.BottomLeft).Y;
 
-        private string ppUpperText => ppSlider.ChildrenOfType<SpriteText>().Where(t => t.Text.ToString().Contains('+') || t.Text.ToString() == "∞" || t.Text.ToString().Contains(',')).Select(t => t.Text.ToString()).LastOrDefault() ?? string.Empty;
+        private string ppUpperText => ppSlider.ChildrenOfType<SpriteText>().Where(t => t.Text.ToString().Contains('+') || t.Text.ToString().Contains(',')).Select(t => t.Text.ToString()).LastOrDefault() ?? string.Empty;
 
         [Test]
         public void TestNoGapWhileClosed()
@@ -63,17 +59,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestPerformanceCap()
         {
-            AddStep("cap on", () => uncapped.Value = false);
             AddAssert("max is 1000", () => ppSlider.UpperBound.Value == 1000 && ((osu.Framework.Bindables.BindableNumber<double>)ppSlider.UpperBound).MaxValue == 1000);
-            AddAssert("reads 1,000+", () => ppUpperText == $"{1000:N0}+");
-
-            AddStep("uncap", () => uncapped.Value = true);
-            AddAssert("max is 3000 and unlimited", () => ppSlider.UpperBound.Value == 3000 && ppSlider.UpperBound.IsDefault);
-            AddAssert("reads ∞", () => ppUpperText == "∞");
-
-            AddStep("set upper to 2500", () => ppSlider.UpperBound.Value = 2500);
-            AddStep("cap on", () => uncapped.Value = false);
-            AddAssert("clamped to the cap", () => ppSlider.UpperBound.Value == 1000 && ppSlider.UpperBound.IsDefault);
             AddAssert("reads 1,000+", () => ppUpperText == $"{1000:N0}+");
         }
 

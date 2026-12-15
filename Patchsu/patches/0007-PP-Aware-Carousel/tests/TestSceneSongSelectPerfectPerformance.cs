@@ -39,10 +39,10 @@ namespace osu.Game.Tests.Visual.SongSelect
             WaitForFiltering();
             AddUntilStep("farmability calculation finished", () => Carousel.PerformanceProgressText == null);
 
-            AddStep("turn PP calc off", () => PatchsuSettings.Current.GetBindable(PerfectPerformanceSettings.SECTION, "SongSelectCalculatePerformance", true).Value = false);
+            AddStep("turn PP calc off", () => PatchsuSettings.Current.GetBindable(FilterControl.PERFORMANCE_SETTINGS_SECTION, "SongSelectCalculatePerformance", true).Value = false);
             WaitForFiltering();
             AddAssert("nothing pending", () => Carousel.PerformanceProgressText == null);
-            AddStep("turn PP calc on", () => PatchsuSettings.Current.GetBindable(PerfectPerformanceSettings.SECTION, "SongSelectCalculatePerformance", true).Value = true);
+            AddStep("turn PP calc on", () => PatchsuSettings.Current.GetBindable(FilterControl.PERFORMANCE_SETTINGS_SECTION, "SongSelectCalculatePerformance", true).Value = true);
         }
     }
 }
