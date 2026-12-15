@@ -616,6 +616,9 @@ namespace osu.Game.LocalProfiles
             if (currentTop != null)
                 currentTop.CountdownEnd = null;
 
+            // Close an open popover (cover picker, "⋮" menu, ...) so it hides with the page.
+            scroll.HidePopover();
+
             base.PopOut();
         }
 
