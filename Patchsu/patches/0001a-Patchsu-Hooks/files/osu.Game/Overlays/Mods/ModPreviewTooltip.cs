@@ -298,7 +298,7 @@ namespace osu.Game.Overlays.Mods
                 Roundness = 7f,
             };
 
-            Color4 cardBg = effectiveColourProvider?.Background6 ?? colours.Gray3;
+            Color4 cardBg = colours.Gray3;
             Color4 content1 = effectiveColourProvider?.Content1 ?? Color4.White;
             Color4 content2 = effectiveColourProvider?.Content2 ?? colours.GrayD;
 
@@ -308,6 +308,7 @@ namespace osu.Game.Overlays.Mods
                 {
                     RelativeSizeAxes = Axes.Both,
                     Colour = cardBg,
+                    Alpha = 0.9f,
                 },
                 new FillFlowContainer
                 {
@@ -327,7 +328,7 @@ namespace osu.Game.Overlays.Mods
                                 {
                                     Anchor = Anchor.BottomLeft,
                                     Origin = Anchor.BottomLeft,
-                                    Font = OsuFont.Torus.With(size: 16.5f, weight: FontWeight.SemiBold),
+                                    Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.SemiBold),
                                     Colour = content1,
                                     UseFullGlyphHeight = true,
                                 },
@@ -336,7 +337,7 @@ namespace osu.Game.Overlays.Mods
                                     Anchor = Anchor.BottomRight,
                                     Origin = Anchor.BottomRight,
                                     Y = -0.5f,
-                                    Font = OsuFont.Torus.With(size: 14.5f, weight: FontWeight.SemiBold),
+                                    Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.SemiBold),
                                     Colour = content2,
                                     UseFullGlyphHeight = true,
                                 }
@@ -344,7 +345,7 @@ namespace osu.Game.Overlays.Mods
                         },
                         description = new OsuTextFlowContainer(f =>
                         {
-                            f.Font = OsuFont.Torus.With(size: 14.5f, weight: FontWeight.SemiBold);
+                            f.Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.Regular);
                             f.Colour = content2;
                         })
                         {

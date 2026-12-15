@@ -125,8 +125,8 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   ("Loading paused...") still takes priority when both are active. Used by `0502` (Mafham).
 - Shared custom mod setting tooltips (`ModPreviewTooltip.cs`, `SettingsItem.cs`, `OsuSliderBar.cs`, `SettingSourceAttribute.cs`):
   `IHasModSettingPreview` + `ModPreviewTooltip` + `ModPreviewContent` + Argon diagram primitives (`ArgonPreviewCirclePiece`, `ArgonPreviewSliderPiece`,
-  `PreviewBracketPiece`, dotted follow points, and optional `AnimateTransitions` circle/line/label morphing) matching `ModTooltip` surface (`Background6`,
-  `CornerRadius = 7`, feathered `Black.Opacity(0.20f)` shadow, `OverlayColourProvider` `Content1`/`Content2`/`Foreground1` Torus SemiBold typography, `340px`
+  `PreviewBracketPiece`, dotted follow points, and optional `AnimateTransitions` circle/line/label morphing) on the vanilla `OsuTooltip` background (`OsuColour.Gray3` at 0.9 alpha,
+  `CornerRadius = 7`, feathered `Black.Opacity(0.20f)` shadow, `OverlayColourProvider` `Content1`/`Content2`/`Foreground1` text, Torus 16 like vanilla (SemiBold header, Regular description), `340px`
   outer width). `SettingSourceExtensions.CreateSettingsControls` attaches the mod source and bindable via `IModPreviewSettingsTarget` to every created
   `SettingsItem<T>` (stored as `object` rather than `IBindable` so `Drawable.UnbindAllBindables()` never unbinds a mod's master bindable when temporary
   controls from `ModSettingChangeTracker` are disposed); `SettingsItem<T>` implements `IHasCustomTooltip`, passes its resolved `OverlayColourProvider` to `ModPreviewTooltip`, resolves the selected `WorkingBeatmap` via a bound copy (`previewBeatmap`) and passes it to `IHasModSettingPreview.CreateSettingPreview(IBindable, WorkingBeatmap?)`, invalidates on beatmap change, and caches the preview
@@ -765,7 +765,7 @@ RandomV2 settings are reordered (`OrderPosition`: spacing, angles, patterns, See
 old scores/replays keep their settings and maps (`RitsuVariantOutputTest` dump identical). Sharpness sliders show only for Random;
 "Pattern mode" dropdown (one list / per note type, copies the selection when switching) replaces "Separate pattern selections";
 Mirrored / Progressive show only with a pattern selected. Hover previews (`OsuModRandomV2.Previews.cs`, built on `0001a`'s shared `ModPreviewTooltip`
-with `AnimateTransitions = true`, `OverlayColourProvider` `Background6` surface, and `CultureInfo.InvariantCulture` formatting): rhythm rows for Jump / Stream spacing,
+with `AnimateTransitions = true`, vanilla tooltip `Gray3` surface, and `CultureInfo.InvariantCulture` formatting): rhythm rows for Jump / Stream spacing,
 the Equalize toggles and Stream threshold (sliders update while dragging via `OsuSliderBar<T>` forwarding), angle path, each pattern's shape, mirrored pair,
 and stacks. `ModPreviewTooltip` animates between contents (reuses `ArgonPreviewCirclePiece`s by index, new ones grow in, extra ones shrink out and expire,
 `AnimatedPreviewLine`s track their two circles). Pattern checkboxes are sorted alphabetically column-down (`patterns_by_name`, keeping bit indices `0..15` untouched for saved scores/replays and RNG, with `formatPatternMask` using the same alphabetical order) and use padding instead of flow spacing, so moving between them never falls through to the "Patterns" tooltip.
