@@ -131,6 +131,15 @@
       "description": "In-game beatmap practice + UBER creator + song mixer"
     },
     {
+      "id": "0012",
+      "dir": "0012-Map-Gimmicks",
+      "name": "Map gimmicks",
+      "needs": [
+        "0001a"
+      ],
+      "description": "Editor sections that force Hidden, Hard Rock or Flashlight and custom HP / fail rules on parts of a map (DeltaLazer-compatible, osu! ruleset)."
+    },
+    {
       "id": "0500",
       "dir": "0500-Ritsu-Mods",
       "name": "Ritsu mods",

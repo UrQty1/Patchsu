@@ -1,0 +1,1541 @@
+Patchsu patch 12 (optional): Map gimmicks.
+
+Needs 0001a (applies to osu!lazer 8cb6e6e68d + 0001 + 0001a). Also applies together with every other patch.
+
+Editor sections (osu! ruleset) that force mods on parts of a map (Hidden, hidden approach circles, Traceable, Hard Rock,
+Flashlight with its size, Single Tap, Alternate, speed mods DT/NC/HT/DC/WU/WD with optional multiply mode, plus optional
+Patchsu mods One Eye, Click Control, Metronome and Hit Sounder when 0500/0502 are present), or remove them when the player
+already has them, set circle size / approach rate / overall difficulty / slider tick rate (optionally gradual), plus
+per-section HP and fail rules. Inspired by DeltaLazer, stored in the .osu file in an own [Gimmicks] section.
+
+diff --git a/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapProcessor.cs b/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapProcessor.cs
+index 0566b7f334..547894ca30 100644
+--- a/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapProcessor.cs
++++ b/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapProcessor.cs
+@@ -34,6 +34,9 @@ public override void PreProcess()
+             // This is normally enforced by the legacy decoder, but is not enforced by the editor.
+             foreach (var obj in Beatmap.HitObjects.OfType<IHasComboInformation>())
+             {
++                if (obj is OsuHitObject { IsFakeNote: true })
++                    continue;
++
+                 if (obj is not Spinner && (lastObj == null || lastObj is Spinner))
+                     obj.NewCombo = true;
+                 lastObj = obj;
+@@ -53,6 +56,10 @@ internal static void ApplyStacking(IBeatmap beatmap)
+         {
+             var hitObjects = beatmap.HitObjects as List<OsuHitObject> ?? beatmap.HitObjects.OfType<OsuHitObject>().ToList();
+ 
++            // Visual fakes must not displace the notes underneath them.
++            if (hitObjects.Exists(h => h.IsFakeNote))
++                hitObjects = hitObjects.FindAll(h => !h.IsFakeNote);
++
+             if (hitObjects.Count > 0)
+             {
+                 // Reset stacking
+diff --git a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs b/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
+index ced184299b..1ad2b10f88 100644
+--- a/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
++++ b/osu.Game.Rulesets.Osu/Difficulty/Preprocessing/OsuDifficultyHitObject.cs
+@@ -132,8 +132,8 @@ public class OsuDifficultyHitObject : DifficultyHitObject
+         /// </summary>
+         public double OverallDifficulty => (79.5 - HitWindowGreat / 2) / 6;
+ 
+-        public OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
+-            : base(hitObject, lastObject, clockRate, objects, index)
++        public OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index, double? startTime = null)
++            : base(hitObject, lastObject, clockRate, objects, index, startTime)
+         {
+             // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
+             AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
+diff --git a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
+index 99190a0220..457b14e341 100644
+--- a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
++++ b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
+@@ -18,11 +18,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
+     public class Reading : HarmonicSkill
+     {
+         private readonly bool hasHiddenMod;
++        private readonly Func<double, bool>? hiddenAt;
++        private readonly Func<double, bool>? mafhamAt;
+ 
+-        public Reading(Mod[] mods)
++        public Reading(Mod[] mods, Func<double, bool>? hiddenAt = null, Func<double, bool>? mafhamAt = null)
+             : base(mods)
+         {
+             hasHiddenMod = mods.OfType<OsuModHidden>().Any(m => !m.OnlyFadeApproachCircles.Value);
++            this.hiddenAt = hiddenAt;
++            this.mafhamAt = mafhamAt;
+         }
+ 
+         private double currentStrain;
+@@ -55,7 +59,11 @@ protected override double ObjectDifficultyOf(DifficultyHitObject current)
+ 
+         private double calculateAdjustedDifficulty(DifficultyHitObject current)
+         {
+-            double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hasHiddenMod);
++            if (mafhamAt?.Invoke(current.BaseObject.StartTime) == true)
++                return 0;
++
++            bool hidden = current.BaseObject.Gimmick?.ForceHidden == true || (hiddenAt?.Invoke(current.BaseObject.StartTime) ?? hasHiddenMod);
++            double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hidden);
+ 
+             if (Mods.Any(m => m is OsuModTouchDevice))
+                 difficulty = DiffUtils.Pow(difficulty, 0.89);
+diff --git a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs b/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
+index 1952a7081d..5777813470 100644
+--- a/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
++++ b/osu.Game.Rulesets.Osu/Mods/InputBlockingMod.cs
+@@ -58,13 +58,14 @@ public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset
+             }
+ 
+             nonGameplayPeriods = new PeriodTracker(periods);
++            initGimmickPeriods();
+ 
+             gameplayClock = drawableRuleset.FrameStableClock;
+         }
+ 
+         public void Update(Playfield playfield)
+         {
+-            if (LastAcceptedAction != null && nonGameplayPeriods.IsInAny(gameplayClock.CurrentTime))
++            if (LastAcceptedAction != null && !isBlocking(gameplayClock.CurrentTime))
+                 LastAcceptedAction = null;
+ 
+             if (LastAcceptedAction != null && gameplayClock.IsRewinding)
+@@ -75,7 +76,7 @@ public void Update(Playfield playfield)
+ 
+         private bool checkCorrectAction(OsuAction action)
+         {
+-            if (nonGameplayPeriods.IsInAny(gameplayClock.CurrentTime))
++            if (!isBlocking(gameplayClock.CurrentTime))
+                 return true;
+ 
+             switch (action)
+@@ -95,6 +96,9 @@ private bool checkCorrectAction(OsuAction action)
+                 return true;
+             }
+ 
++            if (isAllowedByRequiredKey(action))
++                return true;
++
+             ruleset.Cursor.FlashColour(Colour4.Red, flash_duration, Easing.OutQuint);
+             return false;
+         }
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs b/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs
+index 0e3f972d41..eb334ae599 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModClassic.cs
+@@ -59,7 +59,7 @@ public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset
+                 osuRuleset.Playfield.HitPolicy = new LegacyHitPolicy(hittableRange);
+             }
+ 
+-            usingHiddenFading = drawableRuleset.Mods.OfType<OsuModHidden>().SingleOrDefault()?.OnlyFadeApproachCircles.Value == false;
++            usingHiddenFading = drawableRuleset.Mods.OfType<OsuModHidden>().Any(m => m.ActiveAt == null && !m.OnlyFadeApproachCircles.Value);
+         }
+ 
+         public void ApplyToDrawableHitObject(DrawableHitObject obj)
+@@ -95,7 +95,7 @@ public void ApplyToDrawableHitObject(DrawableHitObject obj)
+         /// </summary>
+         private static void blockInputToObjectsUnderSliderHead(DrawableSliderHead slider)
+         {
+-            slider.HitArea.CanBeHit = () => !slider.DrawableSlider.AllJudged;
++            slider.HitArea.CanBeHit = () => !slider.HitObject.IsFakeNote && !slider.DrawableSlider.AllJudged;
+         }
+ 
+         private void applyEarlyFading(DrawableHitCircle circle)
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
+index d3ac5ce50c..b8c977d904 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
+@@ -36,7 +36,7 @@ public override void ApplyToBeatmap(IBeatmap beatmap)
+         {
+             base.ApplyToBeatmap(beatmap);
+ 
+-            foreach (var obj in beatmap.HitObjects.OfType<OsuHitObject>())
++            foreach (var obj in beatmap.HitObjects.OfType<OsuHitObject>().Where(IsActiveFor)) // Patchsu (0012): gimmick sections.
+                 applyFadeInAdjustment(obj);
+ 
+             static void applyFadeInAdjustment(OsuHitObject osuObject)
+@@ -79,7 +79,7 @@ private void applyHiddenState(DrawableHitObject drawableObject, bool increaseVis
+                 }
+                 else if (drawableObject is DrawableSpinner spinner)
+                 {
+-                    spinner.Body.OnSkinChanged += () => hideSpinnerApproachCircle(spinner);
++                    spinner.Body.OnSkinChanged += () => { if (IsActive(spinner)) hideSpinnerApproachCircle(spinner); };
+                     hideSpinnerApproachCircle(spinner);
+                 }
+             }
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
+index 71de3c269b..0fa0e50cff 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
+@@ -18,7 +18,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Mods
+ {
+-    public class OsuModRelax : ModRelax, IUpdatableByPlayfield, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToPlayer, IHasNoTimedInputs
++    public partial class OsuModRelax : ModRelax, IUpdatableByPlayfield, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToPlayer, IHasNoTimedInputs
+     {
+         public override LocalisableString Description => @"You don't need to click. Give your clicking/tapping fingers a break from the heat of things.";
+ 
+@@ -87,7 +87,7 @@ public void Update(Playfield playfield)
+                     break;
+ 
+                 // already hit or beyond the hittable end time.
+-                if (h.IsHit || (h.HitObject is IHasDuration hasEnd && time > hasEnd.EndTime))
++                if (h.HitObject.IsFakeNote || h.IsHit || (h.HitObject is IHasDuration hasEnd && time > hasEnd.EndTime))
+                     continue;
+ 
+                 switch (h)
+@@ -127,7 +127,7 @@ void handleHitCircle(DrawableHitCircle circle)
+                     return;
+ 
+                 Debug.Assert(circle.HitObject.HitWindows != null);
+-                requiresHit |= circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime);
++                requiresHit |= trackRequiredKey(circle, circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime));
+             }
+ 
+             void changeState(bool down)
+@@ -145,6 +145,7 @@ void changeState(bool down)
+ 
+                 if (down)
+                 {
++                    wasLeft = applyRequiredKey(wasLeft);
+                     pressHandler.HandlePress(wasLeft);
+                     wasLeft = !wasLeft;
+                 }
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModStrictTracking.cs b/osu.Game.Rulesets.Osu/Mods/OsuModStrictTracking.cs
+index 27b2a25788..434c8e1ed4 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModStrictTracking.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModStrictTracking.cs
+@@ -37,7 +37,7 @@ public void ApplyToDrawableHitObject(DrawableHitObject drawable)
+             {
+                 slider.Tracking.ValueChanged += e =>
+                 {
+-                    if (e.NewValue || slider.Judged) return;
++                    if (e.NewValue || slider.Judged || slider.HitObject.IsFakeNote) return;
+ 
+                     if (slider.Time.Current < slider.HitObject.StartTime)
+                         return;
+@@ -61,7 +61,7 @@ public void ApplyToBeatmap(IBeatmap beatmap)
+ 
+             var hitObjects = osuBeatmap.HitObjects.Select(ho =>
+             {
+-                if (ho is Slider slider)
++                if (ho is Slider slider && !slider.IsFakeNote)
+                 {
+                     var newSlider = new StrictTrackingSlider(slider);
+                     return newSlider;
+@@ -102,6 +102,7 @@ private class StrictTrackingSlider : Slider
+         {
+             public StrictTrackingSlider(Slider original)
+             {
++                Gimmick = original.Gimmick;
+                 StartTime = original.StartTime;
+                 Samples = original.Samples;
+                 Path = original.Path;
+diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs b/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
+index f48d04dc9e..d2e011afd3 100644
+--- a/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
++++ b/osu.Game.Rulesets.Osu/Mods/OsuModTraceable.cs
+@@ -29,6 +29,12 @@ public class OsuModTraceable : ModTraceable, IRequiresApproachCircles
+ 
+         protected override bool IsFirstAdjustableObject(HitObject hitObject) => !(hitObject is Spinner || hitObject is SpinnerTick);
+ 
++        public override void ApplyToDrawableHitObject(DrawableHitObject dho)
++        {
++            base.ApplyToDrawableHitObject(dho);
++            if (ActiveAt != null) OsuGimmickMods.BindTraceableSliderRestore(dho, IsActive);
++        }
++
+         protected override void ApplyIncreasedVisibilityState(DrawableHitObject hitObject, ArmedState state)
+         {
+         }
+@@ -74,6 +80,8 @@ private void applyCirclePieceState(DrawableOsuHitObject hitObject, IDrawable? hi
+ 
+         private void applySliderState(DrawableSlider slider)
+         {
++            if (!IsActive(slider)) return;
++
+             ((PlaySliderBody)slider.Body.Drawable).AccentColour = slider.AccentColour.Value.Opacity(0);
+             ((PlaySliderBody)slider.Body.Drawable).BorderColour = slider.AccentColour.Value;
+         }
+diff --git a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
+index b2e80702d6..4bfb1f9784 100644
+--- a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
++++ b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableHitCircle.cs
+@@ -72,7 +72,7 @@ private void load(OsuRulesetConfigManager? osuConfig)
+                     {
+                         HitArea = new HitReceptor
+                         {
+-                            CanBeHit = () => !AllJudged,
++                            CanBeHit = () => !AllJudged && !HitObject.IsFakeNote,
+                             Hit = () => UpdateResult(true)
+                         },
+                         shakeContainer = new ShakeContainer
+@@ -138,6 +138,9 @@ protected override void CheckForResult(bool userTriggered, double timeOffset)
+         {
+             Debug.Assert(HitObject.HitWindows != null);
+ 
++            if (CheckFakeNoteResult(userTriggered, timeOffset) || checkDecoyResult(userTriggered, timeOffset))
++                return;
++
+             if (!userTriggered)
+             {
+                 if (!HitObject.HitWindows.CanBeHit(timeOffset))
+@@ -160,7 +163,7 @@ protected override void CheckForResult(bool userTriggered, double timeOffset)
+             if (clickAction == ClickAction.Shake)
+                 Shake();
+ 
+-            if (result == HitResult.None || clickAction != ClickAction.Hit)
++            if (result == HitResult.None || clickAction != ClickAction.Hit || applyWrongRequiredKeyMiss())
+                 return;
+ 
+             ApplyResult<(HitResult result, Vector2? position)>((r, state) =>
+@@ -192,6 +195,7 @@ protected override void UpdateInitialTransforms()
+             base.UpdateInitialTransforms();
+ 
+             CirclePiece.FadeInFromZero(HitObject.TimeFadeIn);
++            if (applyGimmickInitialTransforms()) return;
+ 
+             ApproachCircle.FadeTo(0.9f, Math.Min(HitObject.TimeFadeIn * 2, HitObject.TimePreempt));
+             ApproachCircle.ScaleTo(1f, HitObject.TimePreempt);
+@@ -210,6 +214,8 @@ protected override void UpdateHitStateTransforms(ArmedState state)
+         {
+             Debug.Assert(HitObject.HitWindows != null);
+ 
++            if (tryApplyDecoyHitStateTransforms()) return;
++
+             // todo: temporary / arbitrary, used for lifetime optimisation.
+             this.Delay(800).FadeOut();
+ 
+@@ -296,6 +302,7 @@ public bool OnPressed(KeyBindingPressEvent<OsuAction> e)
+ 
+                         if (IsHovered)
+                         {
++                            LastPressedAction = e.Action;
+                             Hit();
+                             HitAction ??= e.Action;
+                             return true;
+@@ -317,6 +324,7 @@ public void OnReleased(KeyBindingReleaseEvent<OsuAction> e)
+             public void Reset()
+             {
+                 HitAction = null;
++                LastPressedAction = null;
+                 ClosestPressPosition = null;
+             }
+         }
+@@ -336,7 +344,7 @@ public ProxyableSkinnableDrawable(ISkinComponentLookup lookup, Func<ISkinCompone
+         internal void SuppressHitAnimations()
+         {
+             UpdateState(ArmedState.Idle);
+-            UpdateComboColour();
++            updateGimmickComboColour();
+ 
+             // This method is called every frame in editor contexts, thus the lack of need for transforms.
+ 
+@@ -352,8 +360,8 @@ internal void SuppressHitAnimations()
+ 
+         internal void RestoreHitAnimations()
+         {
+-            UpdateState(ArmedState.Hit, force: true);
+             UpdateComboColour();
++            UpdateState(ArmedState.Hit, force: true);
+         }
+ 
+         #endregion
+diff --git a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableSlider.cs b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableSlider.cs
+index e22e1d2001..4d871fc651 100644
+--- a/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableSlider.cs
++++ b/osu.Game.Rulesets.Osu/Objects/Drawables/DrawableSlider.cs
+@@ -55,7 +55,7 @@ public partial class DrawableSlider : DrawableOsuHitObject
+         /// </summary>
+         public Container OverlayElementContainer { get; private set; }
+ 
+-        public override bool DisplayResult => HitObject.ClassicSliderBehaviour;
++        public override bool DisplayResult => HitObject.ClassicSliderBehaviour && base.DisplayResult;
+ 
+         [CanBeNull]
+         public PlaySliderBody SliderBody => Body.Drawable as PlaySliderBody;
+@@ -295,6 +295,9 @@ protected override void CheckForResult(bool userTriggered, double timeOffset)
+             if (userTriggered || !TailCircle.Judged || Time.Current < HitObject.EndTime)
+                 return;
+ 
++            if (CheckFakeNoteResult(userTriggered, timeOffset))
++                return;
++
+             if (HitObject.ClassicSliderBehaviour)
+             {
+                 // Classic behaviour means a slider is judged proportionally to the number of nested hitobjects hit. This is the classic osu!stable scoring.
+diff --git a/osu.Game.Rulesets.Osu/Objects/Drawables/SliderInputManager.cs b/osu.Game.Rulesets.Osu/Objects/Drawables/SliderInputManager.cs
+index c75ae35a1a..c409ba9d0d 100644
+--- a/osu.Game.Rulesets.Osu/Objects/Drawables/SliderInputManager.cs
++++ b/osu.Game.Rulesets.Osu/Objects/Drawables/SliderInputManager.cs
+@@ -61,7 +61,7 @@ public SliderInputManager(DrawableSlider slider)
+         /// <summary>
+         /// This component handles all input of the slider, so it should receive input no matter the position.
+         /// </summary>
+-        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => true;
++        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => slider.HitObject?.IsFakeNote != true;
+ 
+         protected override bool OnMouseMove(MouseMoveEvent e)
+         {
+@@ -72,12 +72,13 @@ protected override bool OnMouseMove(MouseMoveEvent e)
+         protected override void Update()
+         {
+             base.Update();
+-            updateTracking(IsMouseInFollowArea(Tracking));
++            if (!slider.HitObject.IsFakeNote)
++                updateTracking(IsMouseInFollowArea(Tracking));
+         }
+ 
+         public void PostProcessHeadJudgement(DrawableSliderHead head)
+         {
+-            if (!head.Judged || !head.Result.IsHit)
++            if (!head.Judged || !head.Result.IsHit || slider.HitObject.IsFakeNote)
+                 return;
+ 
+             if (!IsMouseInFollowArea(true))
+@@ -141,6 +142,9 @@ public void PostProcessHeadJudgement(DrawableSliderHead head)
+ 
+         public void TryJudgeNestedObject(DrawableOsuHitObject nestedObject, double timeOffset)
+         {
++            if (tryJudgeFakeNote(nestedObject, timeOffset))
++                return;
++
+             switch (nestedObject)
+             {
+                 case DrawableSliderRepeat:
+diff --git a/osu.Game.Rulesets.Osu/Objects/HitCircle.cs b/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
+index d652db0fd4..9552344c0a 100644
+--- a/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
++++ b/osu.Game.Rulesets.Osu/Objects/HitCircle.cs
+@@ -8,6 +8,7 @@ namespace osu.Game.Rulesets.Osu.Objects
+ {
+     public class HitCircle : OsuHitObject
+     {
+-        public override Judgement CreateJudgement() => new OsuJudgement();
++        public override bool IsDecoy => Gimmick?.IsDecoy == true;
++        public override Judgement CreateJudgement() => IsDecoy ? new DecoyHitCircleJudgement() : new OsuJudgement();
+     }
+ }
+diff --git a/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs b/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs
+index fb8d4b0b3a..2f50e69a4f 100644
+--- a/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs
++++ b/osu.Game.Rulesets.Osu/Objects/OsuHitObject.cs
+@@ -56,6 +56,8 @@ public abstract class OsuHitObject : HitObject, IHasComboInformation, IHasPositi
+         /// </summary>
+         public virtual bool IsDecoy => false;
+ 
++        public override bool IsFakeNote => base.IsFakeNote || (Gimmick?.IsFakeNote == true && this is HitCircle or Slider or SliderTick);
++
+         private HitObjectProperty<Vector2> position;
+ 
+         public Bindable<Vector2> PositionBindable => position.Bindable;
+@@ -204,7 +206,8 @@ public void UpdateComboInformation(IHasComboInformation? lastObj)
+                 index++;
+                 indexWithOffsets += ComboOffset + 1;
+ 
+-                lastObj?.LastInCombo = true;
++                if (!IsFakeNote)
++                    lastObj?.LastInCombo = true;
+             }
+ 
+             ComboIndex = index;
+diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+index 20fb166dce..0f9914de4a 100644
+--- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
++++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
+@@ -57,7 +57,13 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
+ 
+         public override ScoreProcessor CreateScoreProcessor() => new OsuScoreProcessor();
+ 
+-        public override HealthProcessor CreateHealthProcessor(double drainStartTime) => new OsuHealthProcessor(drainStartTime);
++        public override HealthProcessor CreateHealthProcessor(double drainStartTime) => new OsuGimmickHealthProcessor(drainStartTime);
++
++        public override bool SupportsGimmicks => true;
++        public override HitObjectComposer CreateGimmickHitObjectComposer() => new OsuGimmickHitObjectComposer(this);
++        public override Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => OsuGimmickMods.Apply(beatmap, mods);
++        public override osu.Game.Beatmaps.Gimmicks.GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods)
++            => OsuGimmickMods.CreateTimeline(beatmap, playableBeatmap, selectedMods);
+ 
+         public override IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap) => new OsuBeatmapConverter(beatmap, this);
+ 
+@@ -266,9 +272,9 @@ public override ScoreMultiplierCalculator CreateScoreMultiplierCalculator(ScoreM
+ 
+         public override Drawable CreateIcon() => new SpriteIcon { Icon = OsuIcon.RulesetOsu };
+ 
+-        public override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new OsuDifficultyCalculator(RulesetInfo, beatmap);
++        public override DifficultyCalculator CreateDifficultyCalculator(IWorkingBeatmap beatmap) => new OsuGimmickDifficultyCalculator(RulesetInfo, beatmap);
+ 
+-        public override PerformanceCalculator CreatePerformanceCalculator() => new OsuPerformanceCalculator();
++        public override PerformanceCalculator CreatePerformanceCalculator() => new OsuGimmickPerformanceCalculator();
+ 
+         public override HitObjectComposer CreateHitObjectComposer() => new OsuHitObjectComposer(this);
+ 
+diff --git a/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs b/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
+index 8fc191a03e..bc3f168282 100644
+--- a/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
++++ b/osu.Game.Rulesets.Osu/Replays/OsuAutoGenerator.cs
+@@ -19,7 +19,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Replays
+ {
+-    public class OsuAutoGenerator : OsuAutoGeneratorBase
++    public partial class OsuAutoGenerator : OsuAutoGeneratorBase
+     {
+         public const double MIN_FRAME_SEPARATION_FOR_ALTERNATING = 266;
+ 
+@@ -73,13 +73,14 @@ public override Replay Generate()
+ 
+             buttonIndex = 0;
+ 
+-            AddFrameToReplay(new OsuReplayFrame(Beatmap.HitObjects[0].StartTime - 1500, new Vector2(256, 500)));
++            if (!tryAddInitialFrame())
++                return Replay;
+ 
+             OsuHitObject? previous = null;
+             foreach (var h in Beatmap.HitObjects)
+             {
+                 // Patchsu: decoy circles must not be clicked.
+-                if (h.IsDecoy)
++                if (h.IsDecoy || h.IsFakeNote)
+                     continue;
+                 if (DelayedMovements && previous != null)
+                     addDelayedMovements(h, previous);
+@@ -288,6 +289,7 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
+             // Time to insert the first frame which clicks the object
+             // Here we mainly need to determine which button to use
+             var action = buttonIndex % 2 == 0 ? OsuAction.LeftButton : OsuAction.RightButton;
++            action = applyRequiredKey(h, action);
+ 
+             var startFrame = new OsuReplayFrame(h.StartTime, new Vector2(startPosition.X, startPosition.Y), action);
+ 
+@@ -311,7 +313,7 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
+                 if (previousActions.Any())
+                 {
+                     // Force alternation if we have the same button. Otherwise we can just keep the naturally to us assigned button.
+-                    if (previousActions.Contains(action))
++                    if (previousActions.Contains(action) && !releaseForRequiredKey(h, previousFrame, action))
+                     {
+                         action = action == OsuAction.LeftButton ? OsuAction.RightButton : OsuAction.LeftButton;
+                         startFrame.Actions.Clear();
+@@ -339,6 +341,7 @@ private void addHitObjectClickFrames(OsuHitObject h, Vector2 startPosition, floa
+                 }
+             }
+ 
++            addRequiredKeyRelease(startPosition);
+             AddFrameToReplay(startFrame);
+ 
+             // 0.05 rad/ms, or ~477 RPM, as per stable.
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs
+index 7508a689d2..9d99e3fdfe 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Argon/ArgonMainCirclePiece.cs
+@@ -53,8 +53,12 @@ public partial class ArgonMainCirclePiece : CompositeDrawable
+         [Resolved]
+         private DrawableHitObject drawableObject { get; set; } = null!;
+ 
++        private readonly bool withOuterFill;
++
+         public ArgonMainCirclePiece(bool withOuterFill)
+         {
++            this.withOuterFill = withOuterFill;
++
+             Size = circle_size;
+ 
+             Anchor = Anchor.Centre;
+@@ -157,6 +161,9 @@ protected override void LoadComplete()
+ 
+         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)
+         {
++            if (applyRequiredKeyStateTransforms(state))
++                return;
++
+             using (BeginAbsoluteSequence(drawableObject.HitStateUpdateTime))
+             {
+                 switch (state)
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs
+index 65a7b1328b..42e6d47c79 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Default/CirclePiece.cs
+@@ -36,7 +36,7 @@ private void load(TextureStore textures)
+         {
+             InternalChildren = new Drawable[]
+             {
+-                new Sprite
++                discSprite = new Sprite
+                 {
+                     Anchor = Anchor.Centre,
+                     Origin = Anchor.Centre,
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs b/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs
+index 3a4c454bf1..a696e018a4 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Default/DefaultApproachCircle.cs
+@@ -13,7 +13,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Skinning.Default
+ {
+-    public partial class DefaultApproachCircle : Sprite
++    public partial class DefaultApproachCircle : RequiredKeyApproachCircle
+     {
+         [Resolved]
+         private DrawableHitObject drawableObject { get; set; } = null!;
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
+index bcea33f63c..26f44e5856 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Default/MainCirclePiece.cs
+@@ -74,6 +74,8 @@ protected override void LoadComplete()
+ 
+         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)
+         {
++            updateRequiredKeyVisuals();
++
+             using (BeginAbsoluteSequence(drawableObject.StateUpdateTime))
+                 glow.FadeOut(400);
+ 
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs
+index 8ff85090ca..cacba9fbd4 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyApproachCircle.cs
+@@ -12,7 +12,7 @@
+ 
+ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
+ {
+-    public partial class LegacyApproachCircle : Sprite
++    public partial class LegacyApproachCircle : RequiredKeyApproachCircle
+     {
+         [Resolved]
+         private DrawableHitObject drawableObject { get; set; } = null!;
+diff --git a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
+index bece7a30b2..296bfc941b 100644
+--- a/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
++++ b/osu.Game.Rulesets.Osu/Skinning/Legacy/LegacyMainCirclePiece.cs
+@@ -163,6 +163,8 @@ protected override void LoadComplete()
+ 
+         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)
+         {
++            updateRequiredKeyVisuals(state);
++
+             const double legacy_fade_duration = 240;
+ 
+             using (BeginAbsoluteSequence(drawableObject.AsNonNull().HitStateUpdateTime))
+diff --git a/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs b/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs
+index 60ba82b0d0..08b15d067c 100644
+--- a/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs
++++ b/osu.Game.Rulesets.Osu/UI/LegacyHitPolicy.cs
+@@ -41,6 +41,9 @@ public virtual ClickAction CheckHittable(DrawableHitObject hitObject, double tim
+             var aliveObjects = HitObjectContainer.AliveObjects.ToList();
+             int index = aliveObjects.IndexOf(hitObject);
+ 
++            while (index > 0 && aliveObjects[index - 1].HitObject.IsFakeNote)
++                index--;
++
+             if (index > 0)
+             {
+                 var previousHitObject = (DrawableOsuHitObject)aliveObjects[index - 1];
+@@ -54,7 +57,7 @@ public virtual ClickAction CheckHittable(DrawableHitObject hitObject, double tim
+             foreach (DrawableHitObject testObject in aliveObjects)
+             {
+                 // Patchsu: decoy circles are never clicked, so they must not lock the notes after them.
+-                if (testObject.AllJudged || testObject is DrawableOsuHitObject { HitObject.IsDecoy: true })
++                if (testObject.AllJudged || testObject.HitObject.IsFakeNote || testObject is DrawableOsuHitObject { HitObject.IsDecoy: true })
+                     continue;
+ 
+                 // if we found the object being checked, we can move on to the final timing test.
+diff --git a/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs b/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs
+index 4c4a689f21..28db5d02b6 100644
+--- a/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs
++++ b/osu.Game.Rulesets.Osu/UI/StartTimeOrderedHitPolicy.cs
+@@ -82,7 +82,7 @@ public void HandleHit(DrawableHitObject hitObject)
+         /// </summary>
+         /// <param name="hitObject">The <see cref="HitObject"/> to test.</param>
+         private static bool hitObjectCanBlockFutureHits(DrawableHitObject hitObject)
+-            => hitObject is DrawableHitCircle { HitObject.IsDecoy: false };
++            => hitObject is DrawableHitCircle { HitObject.IsDecoy: false, HitObject.IsFakeNote: false };
+ 
+         private IEnumerable<DrawableHitObject> enumerateHitObjectsUpTo(double targetTime)
+         {
+diff --git a/osu.Game/Beatmaps/Beatmap.cs b/osu.Game/Beatmaps/Beatmap.cs
+index ef408d5d01..4976d18956 100644
+--- a/osu.Game/Beatmaps/Beatmap.cs
++++ b/osu.Game/Beatmaps/Beatmap.cs
+@@ -14,7 +14,7 @@
+ 
+ namespace osu.Game.Beatmaps
+ {
+-    public class Beatmap<T> : IBeatmap<T>
++    public partial class Beatmap<T> : IBeatmap<T>
+         where T : HitObject
+     {
+         private BeatmapDifficulty difficulty = new BeatmapDifficulty();
+diff --git a/osu.Game/Beatmaps/BeatmapConverter.cs b/osu.Game/Beatmaps/BeatmapConverter.cs
+index 2857e731ba..1a8fe84e41 100644
+--- a/osu.Game/Beatmaps/BeatmapConverter.cs
++++ b/osu.Game/Beatmaps/BeatmapConverter.cs
+@@ -96,6 +96,7 @@ protected virtual Beatmap<T> ConvertBeatmap(IBeatmap original, CancellationToken
+             beatmap.Countdown = original.Countdown;
+             beatmap.CountdownOffset = original.CountdownOffset;
+             beatmap.Bookmarks = original.Bookmarks;
++            beatmap.Gimmicks = original.Gimmicks;
+             beatmap.SliderVelocityPresets = original.SliderVelocityPresets;
+             beatmap.BeatmapVersion = original.BeatmapVersion;
+ 
+@@ -125,7 +126,10 @@ private List<T> convertHitObjects(IReadOnlyList<HitObject> hitObjects, IBeatmap
+                 foreach (var c in converted)
+                 {
+                     if (c != null)
++                    {
++                        c.Gimmick = obj.Gimmick?.Clone();
+                         result.Add(c);
++                    }
+                 }
+             }
+ 
+diff --git a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+index d1bd3cf3a1..6e28805664 100644
+--- a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
++++ b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
+@@ -348,7 +348,9 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+                     }
+                 }
+ 
+-                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset.RulesetInfo, calculationMods, cancellationToken);
++                // Patchsu (0012): build it with the map's gimmick mods (on copies, they set up the selected mods), the same as the difficulty calculator,
++                // which reuses this beatmap.
++                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset.RulesetInfo, ruleset.ApplyGimmickMods(((IWorkingBeatmap)workingBeatmap).Beatmap, calculationMods.Select(m => m.DeepClone()).ToArray()), cancellationToken);
+ 
+                 var difficulty = ruleset.CreateDifficultyCalculator(workingBeatmap).Calculate(calculationMods, cancellationToken);
+                 cancellationToken.ThrowIfCancellationRequested();
+diff --git a/osu.Game/Beatmaps/BeatmapProcessor.cs b/osu.Game/Beatmaps/BeatmapProcessor.cs
+index 89d6e9d3f8..be8e9f8639 100644
+--- a/osu.Game/Beatmaps/BeatmapProcessor.cs
++++ b/osu.Game/Beatmaps/BeatmapProcessor.cs
+@@ -2,6 +2,7 @@
+ // See the LICENCE file in the repository root for full licence text.
+ 
+ using System.Linq;
++using osu.Game.Rulesets.Objects;
+ using osu.Game.Rulesets.Objects.Types;
+ 
+ namespace osu.Game.Beatmaps
+@@ -25,7 +26,8 @@ public virtual void PreProcess()
+             foreach (var obj in Beatmap.HitObjects.OfType<IHasComboInformation>())
+             {
+                 obj.UpdateComboInformation(lastObj);
+-                lastObj = obj;
++                if (obj is not HitObject { IsFakeNote: true })
++                    lastObj = obj;
+             }
+         }
+ 
+diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
+index c851a83412..3a924b782f 100644
+--- a/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
++++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs
+@@ -236,6 +236,18 @@ protected override void ParseLine(Beatmap beatmap, Section section, string line,
+                 case Section.HitObjects:
+                     handleHitObject(line);
+                     return;
++
++                case Section.Gimmicks:
++                    Gimmicks.BeatmapGimmicks.ParseLegacyLine(beatmap, line);
++                    return;
++
++                case Section.BeatmapSectionGimmicks:
++                    Gimmicks.DeltaLazerGimmicks.ParseSectionLine(beatmap, line);
++                    return;
++
++                case Section.BeatmapHitObjectGimmicks:
++                    Gimmicks.DeltaLazerGimmicks.ParseHitObjectLine(beatmap, line);
++                    return;
+             }
+ 
+             base.ParseLine(beatmap, section, line, isPrimaryStream);
+diff --git a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
+index a8b8329128..09137e286d 100644
+--- a/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
++++ b/osu.Game/Beatmaps/Formats/LegacyBeatmapEncoder.cs
+@@ -79,6 +79,7 @@ public void Encode(TextWriter writer)
+ 
+             writer.WriteLine();
+             handleHitObjects(writer);
++            Gimmicks.BeatmapGimmicks.EncodeLegacy(beatmap, writer);
+         }
+ 
+         private void handleGeneral(TextWriter writer)
+diff --git a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
+index eebb4e5a8f..5f61116c93 100644
+--- a/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
++++ b/osu.Game/Beatmaps/Formats/LegacyDecoder.cs
+@@ -183,6 +183,9 @@ public enum Section
+             Fonts,
+             CatchTheBeat,
+             Mania,
++            Gimmicks,
++            BeatmapSectionGimmicks,
++            BeatmapHitObjectGimmicks,
+         }
+ 
+         internal class LegacySampleControlPoint : SampleControlPoint, IEquatable<LegacySampleControlPoint>
+diff --git a/osu.Game/Beatmaps/IBeatmap.cs b/osu.Game/Beatmaps/IBeatmap.cs
+index 4be8d1fda5..65756e9468 100644
+--- a/osu.Game/Beatmaps/IBeatmap.cs
++++ b/osu.Game/Beatmaps/IBeatmap.cs
+@@ -103,6 +103,10 @@ public interface IBeatmap
+ 
+         int[] Bookmarks { get; internal set; }
+ 
++        Gimmicks.BeatmapGimmicks? Gimmicks { get; set; }
++
++        internal IBeatmap WithoutFakeNotes() => this;
++
+         double[] SliderVelocityPresets { get; internal set; }
+ 
+         int BeatmapVersion { get; }
+diff --git a/osu.Game/Input/Bindings/GlobalActionContainer.cs b/osu.Game/Input/Bindings/GlobalActionContainer.cs
+index 80e6f9a789..db89b7fd7b 100644
+--- a/osu.Game/Input/Bindings/GlobalActionContainer.cs
++++ b/osu.Game/Input/Bindings/GlobalActionContainer.cs
+@@ -131,6 +131,7 @@ public static IEnumerable<GlobalAction> GetGlobalActionsFor(GlobalActionCategory
+             new KeyBinding(new[] { InputKey.F3 }, GlobalAction.EditorTimingMode),
+             new KeyBinding(new[] { InputKey.F4 }, GlobalAction.EditorSetupMode),
+             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.A }, GlobalAction.EditorVerifyMode),
++            new KeyBinding(new[] { InputKey.F6 }, GlobalAction.EditorGimmicksMode),
+             new KeyBinding(new[] { InputKey.Number1 }, GlobalAction.EditorSelectTool),
+             new KeyBinding(new[] { InputKey.Q }, GlobalAction.EditorToggleNewCombo),
+             new KeyBinding(new[] { InputKey.W }, GlobalAction.EditorToggleWhistleSound),
+@@ -635,6 +636,9 @@ public enum GlobalAction
+ 
+         [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.TakeAndUploadScreenshot))]
+         TakeAndUploadScreeshot,
++
++        [System.ComponentModel.Description("Gimmicks mode")]
++        EditorGimmicksMode,
+     }
+ 
+     public enum GlobalActionCategory
+diff --git a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs b/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
+index 377960c9f6..a29f639d14 100644
+--- a/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
++++ b/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs
+@@ -183,9 +183,11 @@ public IEnumerable<DifficultyAttributes> CalculateAllLegacyCombinations(Cancella
+         private void preProcess([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken)
+         {
+             playableMods = mods.Select(m => m.DeepClone()).ToArray();
+-            Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, playableMods, cancellationToken);
++            Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, ApplyGimmickMods(WorkingBeatmap.Beatmap, playableMods), cancellationToken).WithoutFakeNotes();
+         }
+ 
++        protected virtual Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => mods;
++
+         /// <summary>
+         /// Sorts a given set of <see cref="DifficultyHitObject"/>s.
+         /// </summary>
+@@ -421,6 +423,8 @@ public int[] Bookmarks
+                 set => baseBeatmap.Bookmarks = value;
+             }
+ 
++            public Beatmaps.Gimmicks.BeatmapGimmicks Gimmicks { get => baseBeatmap.Gimmicks; set => baseBeatmap.Gimmicks = value; }
++
+             public double[] SliderVelocityPresets
+             {
+                 get => baseBeatmap.SliderVelocityPresets;
+diff --git a/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs b/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
+index 8cacf582e5..8074b1f3c7 100644
+--- a/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
++++ b/osu.Game/Rulesets/Difficulty/Preprocessing/DifficultyHitObject.cs
+@@ -61,15 +61,16 @@ public class DifficultyHitObject
+         /// <param name="clockRate">The rate at which the gameplay clock is run at.</param>
+         /// <param name="objects">The list of <see cref="DifficultyHitObject"/>s in the current beatmap.</param>
+         /// <param name="index">The index of this <see cref="DifficultyHitObject"/> in <paramref name="objects"/> list.</param>
+-        public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
++        /// <param name="startTime">Optional clock-rate-adjusted start time override.</param>
++        public DifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index, double? startTime = null)
+         {
+             difficultyHitObjects = objects;
+             Index = index;
+             BaseObject = hitObject;
+             LastObject = lastObject;
+             DeltaTime = (hitObject.StartTime - lastObject.StartTime) / clockRate;
+-            StartTime = hitObject.StartTime / clockRate;
+-            EndTime = hitObject.GetEndTime() / clockRate;
++            StartTime = startTime ?? hitObject.StartTime / clockRate;
++            EndTime = startTime.HasValue ? startTime.Value + (hitObject.GetEndTime() - hitObject.StartTime) / clockRate : hitObject.GetEndTime() / clockRate;
+             ClockRate = clockRate;
+             HitWindowGreat = HitWindow(HitResult.Great);
+         }
+diff --git a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs b/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
+index cb8fecaa07..742a81118e 100644
+--- a/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
++++ b/osu.Game/Rulesets/Edit/DrawableEditorRulesetWrapper.cs
+@@ -56,8 +56,7 @@ protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+-            beatmap.HitObjectAdded += hitObjectAdded;
+-            beatmap.HitObjectRemoved += hitObjectRemoved;
++            bindBeatmapHitObjects();
+ 
+             if (changeHandler != null)
+             {
+diff --git a/osu.Game/Rulesets/Edit/HitObjectComposer.cs b/osu.Game/Rulesets/Edit/HitObjectComposer.cs
+index ea6da0f655..1fdc9b93ef 100644
+--- a/osu.Game/Rulesets/Edit/HitObjectComposer.cs
++++ b/osu.Game/Rulesets/Edit/HitObjectComposer.cs
+@@ -118,7 +118,7 @@ private void load(OsuConfigManager config, Editor? editor)
+ 
+             try
+             {
+-                DrawableRuleset = CreateDrawableRuleset(Ruleset, EditorBeatmap.PlayableBeatmap, Ruleset.GetAutoplayMod()?.Yield().ToArray() ?? []);
++                DrawableRuleset = CreateDrawableRuleset(Ruleset, CreatePlayfieldBeatmap(), CreatePlayfieldMods());
+                 drawableRulesetWrapper = new DrawableEditorRulesetWrapper<TObject>(DrawableRuleset)
+                 {
+                     Clock = EditorClock,
+@@ -137,6 +137,7 @@ private void load(OsuConfigManager config, Editor? editor)
+             dependencies.CacheAs(Playfield);
+ 
+             createSelectionStateBindables();
++            if (tryLoadCustomSidebars()) return;
+ 
+             InternalChild = new DatabasedKeyBindingContainer<TAction>(Ruleset.RulesetInfo, Ruleset.EDITOR_VARIANT, matchingMode: KeyCombinationMatchingMode.Modifiers)
+             {
+@@ -316,6 +317,7 @@ protected override void LoadComplete()
+ 
+             EditorBeatmap.HasTiming.BindValueChanged(hasTiming =>
+             {
++                if (toolboxCollection == null) return;
+                 foreach (var item in toolboxCollection.Items)
+                 {
+                     item.Selected.Disabled = !hasTiming.NewValue;
+@@ -422,9 +424,9 @@ private void hitObjectUpdated(HitObject _)
+             Scheduler.AddOnce(UpdateTernaryStates);
+         }
+ 
+-        public void SetSelectTool() => toolboxCollection.Items.First().Select();
++        public void SetSelectTool() { if (!trySelectCustomSidebarTool()) toolboxCollection.Items.First().Select(); }
+ 
+-        public void SetLastTool() => (lastTool ?? toolboxCollection.Items.First()).Select();
++        public void SetLastTool() { if (!trySelectCustomSidebarTool()) (lastTool ?? toolboxCollection.Items.First()).Select(); }
+ 
+         private void toolSelected(CompositionTool tool)
+         {
+diff --git a/osu.Game/Rulesets/Mods/ModFlashlight.cs b/osu.Game/Rulesets/Mods/ModFlashlight.cs
+index bebeedbd55..c87d1656f6 100644
+--- a/osu.Game/Rulesets/Mods/ModFlashlight.cs
++++ b/osu.Game/Rulesets/Mods/ModFlashlight.cs
+@@ -28,7 +28,7 @@
+ 
+ namespace osu.Game.Rulesets.Mods
+ {
+-    public abstract class ModFlashlight : Mod
++    public abstract partial class ModFlashlight : Mod
+     {
+         public override string Name => "Flashlight";
+         public override string Acronym => "FL";
+@@ -128,6 +128,7 @@ protected Flashlight(ModFlashlight modFlashlight)
+                 DefaultFlashlightSize = modFlashlight.DefaultFlashlightSize;
+                 sizeMultiplier = modFlashlight.SizeMultiplier.Value;
+                 comboBasedSize = modFlashlight.ComboBasedSize.Value;
++                initGimmick(modFlashlight);
+             }
+ 
+             [BackgroundDependencyLoader]
+@@ -160,7 +161,7 @@ protected override void LoadComplete()
+                     });
+                 }
+ 
+-                UpdateFlashlightSize(GetSize());
++                onGimmickLoadComplete();
+ 
+                 PlayfieldDrawInfoTracker.OnDrawInfoInvalidate += () => Invalidate(Invalidation.DrawNode);
+             }
+@@ -282,7 +283,7 @@ public override void ApplyState()
+ 
+                     // scale the flashlight based on the playfield to match gameplay components scale.
+                     Vector2 drawInfoScale = Source.playfieldDrawInfo.Matrix.ExtractScale().Xy;
+-                    flashlightSize = Source.FlashlightSize * drawInfoScale;
++                    flashlightSize = Source.FlashlightSize * Source.sizeScale * drawInfoScale;
+ 
+                     flashlightDim = Source.FlashlightDim;
+                     flashlightSmoothness = Source.flashlightSmoothness;
+diff --git a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
+index 2e3619ec63..8fa979b815 100644
+--- a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
++++ b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
+@@ -16,3 +16,3 @@ namespace osu.Game.Rulesets.Mods
+     /// </summary>
+-    public abstract class ModWithVisibilityAdjustment : Mod, IReadFromConfig, IApplicableToBeatmap, IApplicableToDrawableHitObject
++    public abstract partial class ModWithVisibilityAdjustment : Mod, IReadFromConfig, IApplicableToBeatmap, IApplicableToDrawableHitObject
+     {
+@@ -80,2 +80,4 @@ public virtual void ApplyToDrawableHitObject(DrawableHitObject dho)
+                 // Increased visibility is applied to the entire first object, including all of its nested hitobjects.
++                if (!IsActive(o)) return;
++
+                 if (IncreaseFirstObjectVisibility.Value && isObjectEqualToOrNestedIn(o.HitObject, FirstObject))
+diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+index 09d9080c54..b7e868adf3 100644
+--- a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
++++ b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
+@@ -98,7 +98,7 @@ public abstract partial class DrawableHitObject : PoolableDrawableWithLifetime<H
+         /// <summary>
+         /// Whether a visual indicator should be displayed when a scoring result occurs.
+         /// </summary>
+-        public virtual bool DisplayResult => true;
++        public virtual bool DisplayResult => HitObject?.IsFakeNote != true;
+ 
+         /// <summary>
+         /// The scoring result of this <see cref="DrawableHitObject"/>.
+@@ -311,11 +311,11 @@ protected sealed override void OnApply(HitObjectLifetimeEntry entry)
+             // If not loaded, the state update happens in LoadComplete().
+             if (IsLoaded)
+             {
+-                updateStateFromResult();
+-
+                 // Combo colour may have been applied via a bindable flow while no object entry was attached.
+-                // Update here to ensure we're in a good state.
++                // Update here to ensure we're in a good state before transforms run.
+                 UpdateComboColour();
++
++                updateStateFromResult();
+             }
+         }
+ 
+@@ -615,6 +615,9 @@ protected double CalculateSamplePlaybackBalance(double position)
+         /// </summary>
+         public virtual void PlaySamples()
+         {
++            if (IsSilentFakeNote)
++                return;
++
+             if (Samples != null)
+             {
+                 Samples.Balance.Value = CalculateSamplePlaybackBalance(SamplePlaybackPosition);
+@@ -728,6 +731,8 @@ protected void ApplyResult<T>(Action<JudgementResult, T> application, T state)
+             if (Result.HasResult)
+                 throw new InvalidOperationException("Cannot apply result on a hitobject that already has a result.");
+ 
++            ensureEntryHasResult();
++
+             application?.Invoke(Result, state);
+ 
+             if (!Result.HasResult)
+@@ -791,6 +796,9 @@ protected virtual void CheckForResult(bool userTriggered, double timeOffset)
+         private void ensureEntryHasResult()
+         {
+             Debug.Assert(Entry != null);
++            if (Entry.Result != null && !Entry.Result.HasResult && Entry.Result.Judgement.GetType() != HitObject.Judgement.GetType())
++                Entry.Result = null;
++
+             Entry.Result ??= CreateResult(HitObject.Judgement)
+                              ?? throw new InvalidOperationException($"{GetType().ReadableName()} must provide a {nameof(JudgementResult)} through {nameof(CreateResult)}.");
+         }
+diff --git a/osu.Game/Rulesets/Objects/HitObject.cs b/osu.Game/Rulesets/Objects/HitObject.cs
+index 61c6c9f46f..a99d378a93 100644
+--- a/osu.Game/Rulesets/Objects/HitObject.cs
++++ b/osu.Game/Rulesets/Objects/HitObject.cs
+@@ -29,7 +29,7 @@ namespace osu.Game.Rulesets.Objects
+     /// HitObjects may contain more properties for which you should be checking through the IHas* types.
+     /// </para>
+     /// </summary>
+-    public class HitObject
++    public partial class HitObject
+     {
+         /// <summary>
+         /// A small adjustment to the start time of control points to account for rounding/precision errors.
+@@ -165,13 +165,17 @@ protected virtual void CreateNestedHitObjects(CancellationToken cancellationToke
+         {
+         }
+ 
+-        protected void AddNested(HitObject hitObject) => nestedHitObjects.Add(hitObject);
++        protected void AddNested(HitObject hitObject)
++        {
++            hitObject.inheritFakeNote(IsFakeNote, IsSilentFakeNote);
++            nestedHitObjects.Add(hitObject);
++        }
+ 
+         /// <summary>
+         /// The <see cref="Judgement"/> that represents the scoring information for this <see cref="HitObject"/>.
+         /// </summary>
+         [JsonIgnore]
+-        public Judgement Judgement => judgement ??= CreateJudgement();
++        public Judgement Judgement => judgement ??= IsFakeNote ? new IgnoreJudgement() : CreateJudgement();
+ 
+         private Judgement judgement;
+ 
+diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
+index 38ba32fbf3..5d03ef3c1d 100644
+--- a/osu.Game/Rulesets/Ruleset.cs
++++ b/osu.Game/Rulesets/Ruleset.cs
+@@ -262,6 +262,11 @@ protected Ruleset()
+         /// <returns>The health processor.</returns>
+         public virtual HealthProcessor CreateHealthProcessor(double drainStartTime) => new DrainingHealthProcessor(drainStartTime);
+ 
++        public virtual bool SupportsGimmicks => false;
++        public virtual Edit.HitObjectComposer? CreateGimmickHitObjectComposer() => null;
++        public virtual Mod[] ApplyGimmickMods(IBeatmap beatmap, Mod[] mods) => mods;
++        public virtual Beatmaps.Gimmicks.GimmickGameplayTimeline? CreateGimmickTimeline(IBeatmap beatmap, IBeatmap playableBeatmap, Mod[] selectedMods) => null;
++
+         /// <summary>
+         /// Creates a <see cref="IBeatmapConverter"/> to convert a <see cref="IBeatmap"/> to one that is applicable for this <see cref="Ruleset"/>.
+         /// </summary>
+diff --git a/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs b/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs
+index e72a8aaf67..1812f5a23e 100644
+--- a/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs
++++ b/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs
+@@ -54,7 +54,7 @@ public partial class DrainingHealthProcessor : HealthProcessor
+         /// <summary>
+         /// The time at which health starts draining.
+         /// </summary>
+-        protected readonly double DrainStartTime;
++        protected double DrainStartTime { get; private set; }
+ 
+         /// <summary>
+         /// An amount of lenience to apply to the drain rate.
+@@ -94,17 +94,18 @@ protected override void Update()
+             double currentGameplayTime = Math.Clamp(Time.Current, DrainStartTime, gameplayEndTime);
+ 
+             if (DrainLenience < 1)
+-                Health.Value -= DrainRate * (currentGameplayTime - lastGameplayTime);
++                Health.Value -= GetDrainRateAt(currentGameplayTime) * (currentGameplayTime - lastGameplayTime);
+         }
+ 
+         public override void ApplyBeatmap(IBeatmap beatmap)
+         {
++            beatmap = prepareDrainBeatmap(beatmap);
+             Beatmap = beatmap;
+ 
+             if (beatmap.HitObjects.Count > 0)
+                 gameplayEndTime = beatmap.HitObjects[^1].GetEndTime();
+ 
+-            noDrainPeriodTracker = new PeriodTracker(
++            noDrainPeriodTracker = new PeriodTracker(mergeOverlapping(
+                 beatmap.Breaks.Select(breakPeriod =>
+                     new Period(
+                         beatmap.HitObjects
+@@ -117,7 +118,7 @@ public override void ApplyBeatmap(IBeatmap beatmap)
+                                .Where(startTime => startTime >= breakPeriod.EndTime)
+                                .DefaultIfEmpty(double.MaxValue)
+                                .First()
+-                    )));
++                    )).Concat(GetNoDrainPeriods(beatmap))));
+ 
+             targetMinimumHealth = IBeatmapDifficultyInfo.DifficultyRange(beatmap.Difficulty.DrainRate, min_health_target, mid_health_target, max_health_target);
+ 
+@@ -155,7 +156,7 @@ protected override void Reset(bool storeResults)
+             base.Reset(storeResults);
+ 
+             if (storeResults)
+-                DrainRate = ComputeDrainRate();
++                storeDrainRates();
+ 
+             healthIncreases.Clear();
+         }
+diff --git a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
+index 5b5056e818..5c7917b14e 100644
+--- a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
++++ b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
+@@ -264,6 +264,10 @@ public override void ApplyBeatmap(IBeatmap beatmap)
+ 
+         protected sealed override void ApplyResultInternal(JudgementResult result)
+         {
++            // Keep the judgement for playback completion, but out of score and hit statistics.
++            if (result.HitObject.IsFakeNote)
++                return;
++
+             result.ComboAtJudgement = Combo.Value;
+             result.HighestComboAtJudgement = HighestCombo.Value;
+ 
+@@ -323,6 +327,9 @@ protected virtual HitEvent CreateHitEvent(JudgementResult result)
+ 
+         protected sealed override void RevertResultInternal(JudgementResult result)
+         {
++            if (result.HitObject.IsFakeNote)
++                return;
++
+             if (!TrackHitEvents)
+                 throw new InvalidOperationException(@$"Rewind is not supported when {nameof(TrackHitEvents)} is disabled.");
+ 
+diff --git a/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs b/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs
+index 568137cce1..7801cc77ed 100644
+--- a/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs
++++ b/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs
+@@ -58,6 +58,7 @@ private void load(OverlayColourProvider colourProvider)
+                     Origin = Anchor.Centre,
+                     RelativeSizeAxes = Axes.Both,
+                 },
++                new GimmickSectionPart { Anchor = Anchor.Centre, Origin = Anchor.Centre, RelativeSizeAxes = Axes.Both },
+                 new KiaiPart
+                 {
+                     Anchor = Anchor.Centre,
+diff --git a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
+index bde98aa3aa..b2ba029833 100644
+--- a/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
++++ b/osu.Game/Screens/Edit/Compose/Components/ComposeBlueprintContainer.cs
+@@ -152,7 +152,8 @@ protected override bool OnMouseMove(MouseMoveEvent e)
+ 
+         protected sealed override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
+         {
+-            var drawable = Composer.HitObjects.FirstOrDefault(d => d.HitObject == item);
++            var playfieldItem = Composer.MapBeatmapToPlayfieldObject(item);
++            var drawable = Composer.HitObjects.FirstOrDefault(d => d.HitObject == playfieldItem);
+ 
+             if (drawable == null)
+                 return null;
+diff --git a/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs b/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
+index e8de1eaad9..fc18233724 100644
+--- a/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
++++ b/osu.Game/Screens/Edit/Compose/Components/EditorBlueprintContainer.cs
+@@ -54,12 +54,10 @@ protected override void LoadComplete()
+             if (Composer != null)
+             {
+                 foreach (var obj in Composer.HitObjects)
+-                    AddBlueprintFor(obj.HitObject);
++                    addPlayfieldBlueprint(obj.HitObject);
+ 
+                 usageEventBuffer = new HitObjectUsageEventBuffer(Composer.Playfield);
+-                usageEventBuffer.HitObjectUsageBegan += AddBlueprintFor;
+-                usageEventBuffer.HitObjectUsageFinished += RemoveBlueprintFor;
+-                usageEventBuffer.HitObjectUsageTransferred += TransferBlueprintFor;
++                bindComposerUsageEvents();
+             }
+         }
+ 
+@@ -138,13 +136,13 @@ private void updateSelectionLifetime(object sender, NotifyCollectionChangedEvent
+             if (e.NewItems != null)
+             {
+                 foreach (HitObject newSelection in e.NewItems)
+-                    Composer.Playfield.SetKeepAlive(newSelection, true);
++                    setKeepAlive(newSelection, true);
+             }
+ 
+             if (e.OldItems != null)
+             {
+                 foreach (HitObject oldSelection in e.OldItems)
+-                    Composer.Playfield.SetKeepAlive(oldSelection, false);
++                    setKeepAlive(oldSelection, false);
+             }
+         }
+ 
+@@ -152,14 +150,14 @@ protected override void OnBlueprintSelected(SelectionBlueprint<HitObject> bluepr
+         {
+             base.OnBlueprintSelected(blueprint);
+ 
+-            Composer.Playfield.SetKeepAlive(blueprint.Item, true);
++            setKeepAlive(blueprint.Item, true);
+         }
+ 
+         protected override void OnBlueprintDeselected(SelectionBlueprint<HitObject> blueprint)
+         {
+             base.OnBlueprintDeselected(blueprint);
+ 
+-            Composer.Playfield.SetKeepAlive(blueprint.Item, false);
++            setKeepAlive(blueprint.Item, false);
+         }
+ 
+         protected override void Dispose(bool isDisposing)
+diff --git a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
+index 9f02800993..34acb7ba4c 100644
+--- a/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
++++ b/osu.Game/Screens/Edit/Compose/Components/Timeline/TimelineHitObjectBlueprint.cs
+@@ -245,6 +245,7 @@ private void updateRepeats(IHasRepeats repeats)
+                 });
+             }
+ 
++            if (gimmickMode) return;
+             // Add node sample pieces
+             sampleComponents.Clear();
+ 
+diff --git a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs b/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
+index 00690c617e..fd3de26e75 100644
+--- a/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
++++ b/osu.Game/Screens/Edit/Compose/ComposeScreen.cs
+@@ -50,7 +50,7 @@ protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnl
+             var dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
+ 
+             ruleset = parent.Get<IBindable<WorkingBeatmap>>().Value.BeatmapInfo.Ruleset.CreateInstance();
+-            composer = ruleset?.CreateHitObjectComposer();
++            composer = CreateHitObjectComposer(ruleset);
+ 
+             // make the composer available to the timeline and other components in this screen.
+             if (composer != null)
+diff --git a/osu.Game/Screens/Edit/Editor.cs b/osu.Game/Screens/Edit/Editor.cs
+index 353585a538..bc3f77509f 100644
+--- a/osu.Game/Screens/Edit/Editor.cs
++++ b/osu.Game/Screens/Edit/Editor.cs
+@@ -797,6 +797,9 @@ public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
+                     screenSwitcher.SelectItem(EditorScreenMode.Verify);
+                     return true;
+ 
++                case GlobalAction.EditorGimmicksMode:
++                    return selectGimmicksMode();
++
+                 case GlobalAction.EditorTestGameplay:
+                     bottomBar.TestGameplayButton.TriggerClick();
+                     return true;
+@@ -1179,7 +1182,8 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
+                         break;
+ 
+                     default:
+-                        throw new InvalidOperationException("Editor menu bar switched to an unsupported mode");
++                        currentScreen = createAdditionalScreen(e.NewValue);
++                        break;
+                 }
+ 
+                 screenContainer.LoadComponentAsync(currentScreen, newScreen =>
+@@ -1188,6 +1192,7 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
+                     {
+                         screenContainer.Add(newScreen);
+                         newScreen.Show();
++                        updateSampleDisabledState();
+                     }
+                 });
+             }
+@@ -1196,7 +1201,7 @@ private void onModeChanged(ValueChangedEvent<EditorScreenMode> e)
+                 if (Mode.Value != EditorScreenMode.Compose)
+                     ComposerFocusMode.Value = false;
+ 
+-                updateSampleDisabledState();
++                updateSamplesAfterScreenChange(lastScreen);
+                 rebindClipboardBindables();
+             }
+         }
+@@ -1223,6 +1228,7 @@ private void updateSampleDisabledState()
+         {
+             bool shouldDisableSamples = clock.SeekingOrStopped.Value
+                                         || currentScreen is not ComposeScreen
++                                        || currentScreen.Parent == null
+                                         || editorBeatmap.UpdateInProgress.Value
+                                         || dialogOverlay?.CurrentDialog != null;
+ 
+diff --git a/osu.Game/Screens/Edit/EditorScreenMode.cs b/osu.Game/Screens/Edit/EditorScreenMode.cs
+index f787fee1e0..60a93dfc9e 100644
+--- a/osu.Game/Screens/Edit/EditorScreenMode.cs
++++ b/osu.Game/Screens/Edit/EditorScreenMode.cs
+@@ -22,5 +22,8 @@ public enum EditorScreenMode
+ 
+         [LocalisableDescription(typeof(EditorStrings), nameof(EditorStrings.VerifyScreen))]
+         Verify,
++
++        [System.ComponentModel.Description("gimmicks")]
++        Gimmicks,
+     }
+ }
+diff --git a/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs b/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
+index 06f2279ce0..6b944da91a 100644
+--- a/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
++++ b/osu.Game/Screens/Edit/LegacyEditorBeatmapPatcher.cs
+@@ -48,6 +48,7 @@ public void Patch(byte[] currentState, byte[] newState)
+             processBreaks(() => newBeatmap ??= readBeatmap(newState));
+             processBookmarks(() => newBeatmap ??= readBeatmap(newState));
+             processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
++            Beatmaps.Gimmicks.BeatmapGimmicks.PatchEditorBeatmap(editorBeatmap, currentState, newState, readString, () => newBeatmap ??= readBeatmap(newState));
+             editorBeatmap.EndChange();
+         }
+ 
+diff --git a/osu.Game/Screens/Play/HUD/ModDisplay.cs b/osu.Game/Screens/Play/HUD/ModDisplay.cs
+index 986bc525cc..446e3e1016 100644
+--- a/osu.Game/Screens/Play/HUD/ModDisplay.cs
++++ b/osu.Game/Screens/Play/HUD/ModDisplay.cs
+@@ -92,7 +92,7 @@ protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+-            Current.BindValueChanged(updateDisplay, true);
++            Current.BindValueChanged(onCurrentChanged, true);
+             updateExpansionMode(0);
+         }
+ 
+diff --git a/osu.Game/Screens/Play/HUDOverlay.cs b/osu.Game/Screens/Play/HUDOverlay.cs
+index 7da996c208..1932dbb59e 100644
+--- a/osu.Game/Screens/Play/HUDOverlay.cs
++++ b/osu.Game/Screens/Play/HUDOverlay.cs
+@@ -227,18 +227,20 @@ protected override void LoadComplete()
+             {
+                 if (e.NewValue)
+                 {
+-                    ModDisplay.FadeIn(1000, FADE_EASING);
++                    if (!hasGimmickModChanges) ModDisplay.FadeIn(1000, FADE_EASING);
+                     InputCountController.Margin = new MarginPadding(10) { Bottom = 30 };
+                 }
+                 else
+                 {
+-                    ModDisplay.Delay(2000).FadeOut(200);
++                    if (!hasGimmickModChanges) ModDisplay.Delay(2000).FadeOut(200);
+                     InputCountController.Margin = new MarginPadding(10);
+                 }
+ 
+                 updateVisibility();
+             }, true);
+ 
++            if (hasGimmickModChanges) return;
++
+             ModDisplay.ExpansionMode = ExpansionMode.AlwaysExpanded;
+             Scheduler.AddDelayed(() => ModDisplay.ExpansionMode = ExpansionMode.ExpandOnHover, 1200);
+         }
+@@ -299,7 +301,7 @@ void processDrawable(ISerialisableDrawable element)
+                 if (drawable.Anchor.HasFlag(Anchor.y0))
+                 {
+                     // health bars are excluded for the sake of hacky legacy skins which extend the health bar to take up the full screen area.
+-                    if (element is LegacyHealthDisplay)
++                    if (element is LegacyHealthDisplay || (element is GameplayGimmickDisplay gimmickDisplay && !gimmickDisplay.IsActiveForLayout))
+                         return;
+ 
+                     // AABB is used here because the drawable can be flipped/rotated arbitrarily,
+diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
+index accf69e1ef..77bc3aeb66 100644
+--- a/osu.Game/Screens/Play/Player.cs
++++ b/osu.Game/Screens/Play/Player.cs
+@@ -283,7 +283,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+             if (game != null)
+                 gameActive.BindTo(game.IsActive);
+ 
+-            DrawableRuleset = ruleset.CreateDrawableRulesetWith(playableBeatmap, gameplayMods);
++            DrawableRuleset = ruleset.CreateDrawableRulesetWith(playableBeatmap, gimmickMods);
+             dependencies.CacheAs(DrawableRuleset);
+ 
+             if (DrawableRuleset is IDrawableScrollingRuleset scrollingRuleset)
+@@ -295,7 +295,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+ 
+             dependencies.CacheAs(ScoreProcessor);
+ 
+-            HealthProcessor = gameplayMods.OfType<IApplicableHealthProcessor>().FirstOrDefault()?.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
++            HealthProcessor = gimmicksNeedRulesetHealth(playableBeatmap) ? null : gameplayMods.OfType<IApplicableHealthProcessor>().FirstOrDefault()?.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
+             HealthProcessor ??= ruleset.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
+             HealthProcessor.ApplyBeatmap(playableBeatmap);
+ 
+@@ -452,13 +452,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+             // this is required for mods that apply transforms to these processors.
+             ScoreProcessor.OnLoadComplete += _ =>
+             {
+-                foreach (var mod in gameplayMods.OfType<IApplicableToScoreProcessor>())
++                foreach (var mod in gimmickMods.OfType<IApplicableToScoreProcessor>())
+                     mod.ApplyToScoreProcessor(ScoreProcessor);
+             };
+ 
+             HealthProcessor.OnLoadComplete += _ =>
+             {
+-                foreach (var mod in gameplayMods.OfType<IApplicableToHealthProcessor>())
++                foreach (var mod in gimmickMods.OfType<IApplicableToHealthProcessor>())
+                     mod.ApplyToHealthProcessor(HealthProcessor);
+             };
+ 
+@@ -514,7 +514,7 @@ private Drawable createOverlayComponents()
+                 Children = new[]
+                 {
+                     DimmableStoryboard.OverlayLayerContainer.CreateProxy(),
+-                    HUDOverlay = new HUDOverlay(DrawableRuleset, GameplayState.Mods, Configuration)
++                    HUDOverlay = new HUDOverlay(DrawableRuleset, GameplayState.Mods, Configuration, gimmickTimeline)
+                     {
+                         HoldToQuit =
+                         {
+@@ -631,7 +631,7 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
+ 
+                 try
+                 {
+-                    playable = Beatmap.Value.GetPlayableBeatmap(ruleset.RulesetInfo, gameplayMods, cancellationToken);
++                    playable = loadPlayableBeatmapWithGimmicks(gameplayMods, cancellationToken);
+                 }
+                 catch (BeatmapInvalidForRulesetException)
+                 {
+@@ -1200,6 +1200,7 @@ public override void OnEntering(ScreenTransitionEvent e)
+ 
+             HUDOverlay.IsPlaying.BindTo(localUserPlaying);
+             ShowingOverlayComponents.BindTo(HUDOverlay.ShowHud);
++            applyGimmickTrackAdjustments();
+ 
+             DimmableStoryboard.IsBreakTime.BindTo(breakTracker.IsBreakTime);
+ 
+diff --git a/osu.Game/Screens/Play/PlayerLoader.cs b/osu.Game/Screens/Play/PlayerLoader.cs
+index a4321403dd..276334f0c5 100644
+--- a/osu.Game/Screens/Play/PlayerLoader.cs
++++ b/osu.Game/Screens/Play/PlayerLoader.cs
+@@ -600,7 +600,7 @@ private void startPreparations(Player player)
+             clearPreparations();
+ 
+             int generation = preparationGeneration;
+-            var mods = player.LoadedBeatmapSuccessfully ? player.GameplayState?.Mods : null;
++            var mods = player.LoadedBeatmapSuccessfully ? player.LoaderPreparationMods : null;
+ 
+             if (mods != null)
+             {
+diff --git a/osu.Game/Skinning/ArgonSkin.cs b/osu.Game/Skinning/ArgonSkin.cs
+index c74410459d..00b280ec70 100644
+--- a/osu.Game/Skinning/ArgonSkin.cs
++++ b/osu.Game/Skinning/ArgonSkin.cs
+@@ -280,6 +280,7 @@ protected override void SetDefaultConfiguration()
+                                     },
+                                     new ArgonSongProgress(),
+                                     new ArgonKeyCounterDisplay(),
++                                    new GameplayGimmickDisplay(new Vector2(14, 102)),
+                                 }
+                             };
+ 
+diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+index 3c610d8b72..d282df3cb3 100644
+--- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
++++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
+@@ -190,6 +190,9 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.Source:
+                     return EditorSetupStrings.Source;
+ 
++                case BeatmapAttribute gimmick when isGimmickAttribute(gimmick):
++                    return getGimmickLabel(gimmick);
++
+                 case BeatmapAttribute.Length:
+                     return ArtistStrings.TracklistLength.ToTitle();
+ 
+@@ -223,6 +226,9 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+                 case BeatmapAttribute.DifficultyName:
+                     return beatmap.Value.BeatmapInfo.DifficultyName;
+ 
++                case BeatmapAttribute gimmick when isGimmickAttribute(gimmick):
++                    return getGimmickValue(gimmick);
++
+                 case BeatmapAttribute.Creator:
+                     return beatmap.Value.BeatmapInfo.Metadata.Author.Username;
+ 
+@@ -297,7 +303,18 @@ public enum BeatmapAttribute
+         Artist,
+         DifficultyName,
+         Creator,
+-        Length,
++
++        // Patchsu: fixed values, so a value upstream adds later can't change what saved skins point at.
++        GimmickSectionMods = 1006,
++        GimmickSectionDifficulty = 1007,
++        GimmickSectionHPRules = 1008,
++        GimmickSectionFailRules = 1009,
++        GimmickSectionTimer = 1010,
++        GimmickSectionProgress = 1011,
++        GimmickSectionName = 1012,
++
++        // Upstream values must keep their numbers.
++        Length = 9,
+         RankedStatus,
+         BPM,
+         Source,
+diff --git a/osu.Game/Skinning/LegacySkin.cs b/osu.Game/Skinning/LegacySkin.cs
+index 6a86bebf58..44200b6447 100644
+--- a/osu.Game/Skinning/LegacySkin.cs
++++ b/osu.Game/Skinning/LegacySkin.cs
+@@ -472,6 +472,7 @@ protected override void ParseConfigurationStream(LegacySkinDecoder decoder, Stre
+                                     // to match stable, health bars are in front of everything else
+                                     // for the sake of hacky full screen area health bars
+                                     new LegacyHealthDisplay(),
++                                    new GameplayGimmickDisplay(new Vector2(14, 65)),
+                                 }
+                             };
+ 
+diff --git a/osu.Game/Skinning/TrianglesSkin.cs b/osu.Game/Skinning/TrianglesSkin.cs
+index b722257eb0..b2d1fdd075 100644
+--- a/osu.Game/Skinning/TrianglesSkin.cs
++++ b/osu.Game/Skinning/TrianglesSkin.cs
+@@ -190,6 +190,7 @@ public TrianglesSkin(SkinInfo skin, IStorageResourceProvider resources)
+                                     new DefaultSongProgress(),
+                                     new DefaultKeyCounterDisplay(),
+                                     new TrianglesPerformancePointsCounter(),
++                                    new GameplayGimmickDisplay(new Vector2(14, 34)),
+                                 }
+                             };
+ 

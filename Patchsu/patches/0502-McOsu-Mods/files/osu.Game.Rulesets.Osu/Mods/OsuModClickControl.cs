@@ -27,6 +27,7 @@ using osu.Game.Rulesets.UI;
 using osu.Game.Scoring;
 using osu.Game.Screens.Play;
 using osu.Game.Skinning;
+using osu.Game.Utils;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Mods
@@ -64,6 +65,11 @@ namespace osu.Game.Rulesets.Osu.Mods
         private static readonly ExtraJudgement extra_judgement = new ExtraJudgement();
 
         public override Type[] IncompatibleMods => incompatible_mods;
+
+        /// <summary>
+        /// Patchsu (0012): the gameplay time ranges Click Control applies in (gimmick sections), or null for the whole beatmap.
+        /// </summary>
+        public IReadOnlyList<Period>? ActivePeriods { get; set; }
 
         private ScoreProcessor? scoreProcessor;
         private HealthProcessor? healthProcessor;
@@ -160,6 +166,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             private readonly Spinner[] spinners;
             private readonly BreakPeriod[] breaks;
+            private readonly PeriodTracker? activePeriods;
 
             private readonly List<Press> pendingPresses = new List<Press>();
             private int dispatchingPressIndex = -1;
@@ -209,6 +216,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 spinners = objects.OfType<Spinner>().ToArray();
                 breaks = drawableRuleset.Beatmap.Breaks.ToArray();
+                activePeriods = mod.ActivePeriods == null ? null : new PeriodTracker(mod.ActivePeriods);
             }
 
             [BackgroundDependencyLoader]
@@ -298,6 +306,9 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             private bool countsAt(double time)
             {
+                if (activePeriods != null && !activePeriods.IsInAny(time))
+                    return false;
+
                 if (time < firstObjectEndTime || time > lastObjectEndTime)
                     return false;
 

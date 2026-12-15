@@ -18,6 +18,8 @@ namespace osu.Game.Rulesets.Osu.Objects
         /// </summary>
         public int? DisplayNumber { get; init; }
 
+        public override bool IsDecoy => true;
+
         public override Judgement CreateJudgement() => new DecoyJudgement();
 
         private class DecoyJudgement : OsuJudgement

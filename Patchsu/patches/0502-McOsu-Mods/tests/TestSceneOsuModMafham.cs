@@ -37,6 +37,7 @@ using osu.Game.Screens.Play;
 using osu.Game.Skinning;
 using osu.Game.Tests.Beatmaps;
 using osu.Game.Tests.Visual;
+using osu.Game.Utils;
 using osuTK;
 using osuTK.Graphics;
 
@@ -1232,6 +1233,131 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             {
                 if (offsetContainer != null)
                     Remove(offsetContainer, true);
+            });
+        }
+
+        [Test]
+        public void TestScopedActivePeriods()
+        {
+            var mafham = new OsuModMafham();
+            mafham.SetSectionConfigs(
+                new[] { new Period(9000, 15000) },
+                new[] { 0.5f },
+                new[] { true },
+                new[] { false },
+                new[] { false });
+
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo = { Difficulty = { ApproachRate = 9, CircleSize = 4, OverallDifficulty = 8 } },
+                HitObjects = new List<HitObject>
+                {
+                    new HitCircle { StartTime = 1000, Position = new Vector2(100, 100), NewCombo = true },
+                    new HitCircle { StartTime = 2000, Position = new Vector2(200, 100) },
+                    new HitCircle { StartTime = 3000, Position = new Vector2(300, 100) },
+                    new HitCircle { StartTime = 10000, Position = new Vector2(150, 200), NewCombo = true },
+                    new HitCircle { StartTime = 12000, Position = new Vector2(250, 200) },
+                    new HitCircle { StartTime = 14000, Position = new Vector2(350, 200) },
+                    new HitCircle { StartTime = 20000, Position = new Vector2(200, 300), NewCombo = true },
+                    new HitCircle { StartTime = 22000, Position = new Vector2(300, 300) },
+                },
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+
+            CreateModTest(new ModTestData
+            {
+                Mod = mafham,
+                CreateBeatmap = () => beatmap,
+                Autoplay = true,
+                PassCondition = () => true,
+            });
+
+            AddUntilStep("wait for scoped layer pages shown", () => layer.AllPagesShown);
+
+            AddAssert("appear time is right at section start", () => layer.AppearTime, () => Is.EqualTo(9000));
+            AddAssert("only objects inside the period are frozen", () => layer.FrozenHitObjects.Select(h => h.StartTime).ToArray(),
+                () => Is.EqualTo(new[] { 10000d, 12000d, 14000d }));
+            AddAssert("gameplay start time was not extended for mid-map section", () => Player.DrawableRuleset.GameplayStartTime, () => Is.EqualTo(-1000));
+            AddAssert("follow points container stays visible globally", () => ((osu.Game.Rulesets.Osu.UI.OsuPlayfield)Player.DrawableRuleset.Playfield).FollowPoints.Alpha, () => Is.EqualTo(1));
+            AddAssert("follow points disabled only for Mafham period", () =>
+            {
+                var entries = ((osu.Game.Rulesets.Osu.UI.OsuPlayfield)Player.DrawableRuleset.Playfield).FollowPoints.Entries;
+                var outside = entries.Single(e => e.Start.StartTime == 1000 && e.End?.StartTime == 2000);
+                var inside = entries.Single(e => e.Start.StartTime == 10000 && e.End?.StartTime == 12000);
+                var after = entries.Single(e => e.Start.StartTime == 20000 && e.End?.StartTime == 22000);
+                return outside.LifetimeEnd > outside.LifetimeStart
+                       && inside.LifetimeEnd == inside.LifetimeStart
+                       && after.LifetimeEnd > after.LifetimeStart;
+            });
+
+            seekTo(1600);
+            AddAssert("layer hidden before section start", () => layer.Alpha, () => Is.EqualTo(0));
+            AddAssert("normal object outside section keeps DimUntilHittable and approach circle", () =>
+            {
+                var circle = Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>().Single(d => d.HitObject.StartTime == 2000);
+                return circle.DimUntilHittable && circle.ApproachCircle.Alpha > 0;
+            });
+
+            seekTo(9500);
+            AddAssert("layer fades in at section start", () => layer.Alpha, () => Is.EqualTo(1));
+            AddAssert("first object in section has DimUntilHittable off and approach circle shown", () =>
+            {
+                var circle = Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>().Single(d => d.HitObject.StartTime == 10000);
+                return !circle.DimUntilHittable && circle.ApproachCircle.Alpha > 0;
+            });
+
+            seekTo(11600);
+            AddAssert("later object in section has DimUntilHittable off and approach circle hidden", () =>
+            {
+                var circle = Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>().Single(d => d.HitObject.StartTime == 12000);
+                return !circle.DimUntilHittable && circle.ApproachCircle.Alpha == 0;
+            });
+
+            seekTo(19600);
+            AddAssert("object after section restores DimUntilHittable and shrinking approach circle", () =>
+            {
+                var circle = Player.DrawableRuleset.Playfield.HitObjectContainer.AliveObjects.OfType<DrawableHitCircle>().Single(d => d.HitObject.StartTime == 20000);
+                return circle.DimUntilHittable && circle.ApproachCircle.Alpha > 0 && circle.ApproachCircle.Scale.X > 2.0f;
+            });
+        }
+
+        [Test]
+        public void TestMultiplePeriodsPrebakeAndCacheTogether()
+        {
+            TestPlayer? loadedPlayer = null;
+
+            AddStep("launch PlayerLoader with two disjoint Mafham periods", () =>
+            {
+                OsuModMafham.ClearPictureCache();
+
+                var mafham = new OsuModMafham();
+                mafham.SetSectionConfigs(
+                    new[] { new Period(4000, 9000), new Period(14000, 19000) },
+                    new[] { 0.5f, 0.8f },
+                    new[] { true, false },
+                    new[] { false, false },
+                    new[] { false, false });
+
+                Beatmap.Value = CreateWorkingBeatmap(createLongBeatmap(22_000));
+                SelectedMods.Value = new Mod[] { mafham };
+                LoadScreen(new PlayerLoader(() => loadedPlayer = new TestPlayer(false, false)));
+            });
+
+            AddUntilStep("wait for player pushed after multi-period prebake", () => loadedPlayer?.IsCurrentScreen() == true);
+
+            AddUntilStep("both period layers shown with prebaked snapshots", () =>
+            {
+                var allLayers = loadedPlayer!.DrawableRuleset.ChildrenOfType<OsuModMafham.MafhamLayer>().ToList();
+                return allLayers.Count == 2 && allLayers.All(l => l.AllPagesShown && l.SnapshotPageCount == l.PageCount && l.PageCount > 0);
+            });
+
+            AddAssert("each layer has its own section start appear time and brightness", () =>
+            {
+                var allLayers = loadedPlayer!.DrawableRuleset.ChildrenOfType<OsuModMafham.MafhamLayer>().OrderBy(l => l.AppearTime).ToList();
+                return allLayers[0].AppearTime == 4000
+                       && allLayers[1].AppearTime == 14000
+                       && Math.Abs(allLayers[0].PictureColour.TopLeft.SRGB.R - 0.5f) < 0.02f
+                       && Math.Abs(allLayers[1].PictureColour.TopLeft.SRGB.R - 0.8f) < 0.02f;
             });
         }
 

@@ -220,7 +220,80 @@ namespace osu.Game.Rulesets.Osu.Mods
             );
         }
 
-        private MafhamLayer? layer;
+        private IReadOnlyList<Period>? activePeriods;
+        private SectionConfig[]? sectionConfigs;
+
+        /// <summary>
+        /// Patchsu (0012): the gameplay time ranges Mafham applies in (gimmick sections), or null for the whole beatmap.
+        /// </summary>
+        public IReadOnlyList<Period>? ActivePeriods
+        {
+            get => activePeriods;
+            set
+            {
+                activePeriods = value;
+                sectionConfigs = null;
+            }
+        }
+
+        /// <summary>
+        /// Patchsu (0012): configures per-section Mafham periods and their individual settings.
+        /// </summary>
+        public void SetSectionConfigs(IReadOnlyList<Period> periods, IReadOnlyList<float> farBrightness, IReadOnlyList<bool> firstApproach,
+                                      IReadOnlyList<bool> afterBreakApproach, IReadOnlyList<bool> afterPauseApproach)
+        {
+            var configs = new SectionConfig[periods.Count];
+
+            for (int i = 0; i < periods.Count; i++)
+            {
+                configs[i] = new SectionConfig(
+                    periods[i],
+                    Math.Clamp(farBrightness[i], FarObjectBrightness.MinValue, FarObjectBrightness.MaxValue),
+                    firstApproach[i],
+                    afterBreakApproach[i],
+                    afterPauseApproach[i]);
+            }
+
+            activePeriods = periods;
+            sectionConfigs = configs;
+        }
+
+        public readonly record struct SectionConfig(Period Period, float FarBrightness, bool FirstApproach, bool AfterBreakApproach, bool AfterPauseApproach);
+
+        public override Mod DeepClone()
+        {
+            var clone = (OsuModMafham)base.DeepClone();
+            clone.activePeriods = activePeriods;
+            clone.sectionConfigs = sectionConfigs;
+            return clone;
+        }
+
+        private SectionConfig[]? resolveSectionConfigs()
+        {
+            if (sectionConfigs != null)
+                return sectionConfigs;
+
+            if (activePeriods == null)
+                return null;
+
+            var configs = new SectionConfig[activePeriods.Count];
+
+            for (int i = 0; i < activePeriods.Count; i++)
+            {
+                configs[i] = new SectionConfig(
+                    activePeriods[i],
+                    FarObjectBrightness.Value,
+                    FirstObjectApproachCircle.Value,
+                    AfterBreakApproachCircle.Value,
+                    AfterPauseApproachCircle.Value);
+            }
+
+            return configs;
+        }
+
+        private static bool isInPeriod(double time, Period period) => time >= period.Start && time <= period.End;
+
+        private readonly List<MafhamLayer> layers = new List<MafhamLayer>();
         private (IBeatmap Beatmap, double Time)? gameplayStartTime;
 
         private static Type[]? incompatible_mods;
@@ -260,10 +333,21 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         public Drawable? CreateLoaderPreparation(Player player, Action onComplete)
         {
-            if (layer == null || !layer.NeedsLoaderPreparation)
+            List<MafhamLayer>? pending = null;
+
+            for (int i = 0; i < layers.Count; i++)
+            {
+                if (!layers[i].NeedsLoaderPreparation)
+                    continue;
+
+                pending ??= new List<MafhamLayer>();
+                pending.Add(layers[i]);
+            }
+
+            if (pending == null)
                 return null;
 
-            return new MafhamLoaderPrebaker(this, player, layer, onComplete);
+            return new MafhamLoaderPrebaker(this, player, pending, onComplete);
         }
 
         public double ApplyToGameplayStartTime(double gameplayStartTime, IBeatmap beatmap, IReadOnlyList<Mod> mods)
@@ -271,19 +355,49 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (this.gameplayStartTime is var (memoBeatmap, memoTime) && memoBeatmap == beatmap)
                 return Math.Min(gameplayStartTime, memoTime);
 
-            var objects = beatmap.HitObjects.OfType<OsuHitObject>().Where(h => h is not Spinner).OrderBy(h => h.StartTime).ToList();
+            var allObjects = beatmap.HitObjects.OfType<OsuHitObject>().Where(h => h is not Spinner).OrderBy(h => h.StartTime).ToList();
 
-            if (objects.Count == 0)
+            if (allObjects.Count == 0)
                 return gameplayStartTime;
 
             double rate = ModUtils.CalculateRateWithMods(mods);
-            double prepareTime = PreparedByLoader || hasCachedPictures(GetPlayKey(beatmap, objects, mods), beatmap)
-                ? RETRY_PREPARE_TIME
-                : GetColdPrepareTime(objects);
-            double time = GetAppearTime(objects, rate) - prepareTime * rate;
 
-            this.gameplayStartTime = (beatmap, time);
-            return Math.Min(gameplayStartTime, time);
+            if (activePeriods == null)
+            {
+                double prepareTime = PreparedByLoader || hasCachedPictures(GetPlayKey(beatmap, allObjects, mods), beatmap)
+                    ? RETRY_PREPARE_TIME
+                    : GetColdPrepareTime(allObjects);
+                double time = GetAppearTime(allObjects, rate) - prepareTime * rate;
+
+                this.gameplayStartTime = (beatmap, time);
+                return Math.Min(gameplayStartTime, time);
+            }
+
+            double minTime = gameplayStartTime;
+
+            for (int i = 0; i < activePeriods.Count; i++)
+            {
+                var period = activePeriods[i];
+                var periodObjects = allObjects.Where(h => isInPeriod(h.StartTime, period)).ToList();
+
+                if (periodObjects.Count == 0)
+                    continue;
+
+                double appear = period.Start <= double.MinValue / 2 ? GetAppearTime(periodObjects, rate) : period.Start;
+                var frozen = periodObjects.Where(h => h.StartTime - h.TimePreempt > appear && FrozenObject.CanCopy(h)).ToList();
+
+                if (frozen.Count == 0)
+                    continue;
+
+                double prepareTime = PreparedByLoader || hasCachedPictures(GetPlayKey(beatmap, frozen, mods), beatmap)
+                    ? RETRY_PREPARE_TIME
+                    : GetColdPrepareTime(frozen);
+
+                minTime = Math.Min(minTime, appear - prepareTime * rate);
+            }
+
+            this.gameplayStartTime = (beatmap, minTime);
+            return Math.Min(gameplayStartTime, minTime);
         }
 
         private static readonly OsuRuleset osu_ruleset_key = new OsuRuleset();
@@ -498,8 +612,12 @@ namespace osu.Game.Rulesets.Osu.Mods
                 return;
 
             EffectsEnabled = enabled;
-            layer?.SetPictureOpacity(enabled ? 1 : REPLAY_OFF_OPACITY);
-            layer?.RefreshLiveObjects();
+
+            for (int i = 0; i < layers.Count; i++)
+            {
+                layers[i].SetPictureOpacity(enabled ? 1 : REPLAY_OFF_OPACITY);
+                layers[i].RefreshLiveObjects();
+            }
         }
 
         public static double GetAppearTime(IReadOnlyList<OsuHitObject> objects, double rate)
@@ -508,39 +626,205 @@ namespace osu.Game.Rulesets.Osu.Mods
         public void ApplyToDrawableRuleset(DrawableRuleset<OsuHitObject> drawableRuleset)
         {
             var osuRuleset = (DrawableOsuRuleset)drawableRuleset;
+            layers.Clear();
 
-            osuRuleset.Playfield.FollowPoints.Hide();
-            osuRuleset.KeyBindingInputManager.Add(layer = new MafhamLayer(this, osuRuleset));
+            var configs = resolveSectionConfigs();
+
+            if (configs == null)
+            {
+                osuRuleset.Playfield.FollowPoints.Hide();
+                var fullLayer = new MafhamLayer(this, osuRuleset);
+                layers.Add(fullLayer);
+                osuRuleset.KeyBindingInputManager.Add(fullLayer);
+                return;
+            }
+
+            for (int i = 0; i < configs.Length; i++)
+            {
+                var periodLayer = new MafhamLayer(this, osuRuleset, sectionConfig: configs[i]);
+                layers.Add(periodLayer);
+                osuRuleset.KeyBindingInputManager.Add(periodLayer);
+            }
+        }
+
+        private static HitObject? getRootHitObject(DrawableHitObject drawable)
+        {
+            switch (drawable)
+            {
+                case DrawableSliderHead head:
+                    return (HitObject?)head.DrawableSlider?.HitObject ?? head.HitObject;
+
+                case DrawableSliderRepeat repeat:
+                    return (HitObject?)repeat.DrawableSlider?.HitObject ?? repeat.HitObject;
+
+                case DrawableSliderTail tail:
+                    return (HitObject?)tail.Slider ?? tail.HitObject;
+
+                case DrawableSliderTick tick:
+                {
+                    for (var p = tick.Parent; p != null; p = p.Parent)
+                    {
+                        if (p is DrawableSlider slider)
+                            return slider.HitObject;
+                    }
+
+                    return tick.HitObject;
+                }
+
+                default:
+                    return drawable.HitObject;
+            }
+        }
+
+        private bool isDrawableInActivePeriods(DrawableHitObject drawable)
+        {
+            if (activePeriods == null)
+                return true;
+
+            var root = getRootHitObject(drawable);
+            if (root == null)
+                return false;
+
+            double time = root.StartTime;
+
+            for (int i = 0; i < activePeriods.Count; i++)
+            {
+                if (isInPeriod(time, activePeriods[i]))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private bool tryGetDrawableLayerAndConfig(DrawableHitObject drawable, out MafhamLayer? matchedLayer, out SectionConfig config)
+        {
+            matchedLayer = null;
+            config = default;
+
+            var root = getRootHitObject(drawable);
+            if (root == null)
+                return false;
+
+            double time = root.StartTime;
+
+            for (int i = 0; i < layers.Count; i++)
+            {
+                if (layers[i].ActiveSectionConfig is SectionConfig cfg && isInPeriod(time, cfg.Period))
+                {
+                    matchedLayer = layers[i];
+                    config = cfg;
+                    return true;
+                }
+            }
+
+            var configs = resolveSectionConfigs();
+
+            if (configs != null)
+            {
+                for (int i = 0; i < configs.Length; i++)
+                {
+                    if (isInPeriod(time, configs[i].Period))
+                    {
+                        config = configs[i];
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         public void ApplyToDrawableHitObject(DrawableHitObject drawable)
         {
-            if (drawable is DrawableOsuHitObject osuDrawable)
-                osuDrawable.DimUntilHittable = false;
+            if (activePeriods == null)
+            {
+                if (drawable is DrawableOsuHitObject osuDrawable)
+                    osuDrawable.DimUntilHittable = false;
+
+                drawable.ApplyCustomUpdateState += (d, state) =>
+                {
+                    var fullLayer = layers.Count > 0 ? layers[0] : null;
+
+                    if (d is DrawableHitCircle circle)
+                    {
+                        if (fullLayer != null && fullLayer.TryGetApproachStart(circle.HitObject, out double approachStart) && !isFrozenCopy(circle))
+                            applyNormalApproachCircle(circle, state, approachStart);
+                        else
+                        {
+                            using (circle.BeginAbsoluteSequence(circle.HitObject.StartTime - circle.HitObject.TimePreempt))
+                                circle.ApproachCircle.Hide();
+                        }
+                    }
+
+                    if (state != ArmedState.Idle)
+                        return;
+
+                    if (d is not DrawableSlider && d is not DrawableSpinner)
+                        disableKiaiFlash(d);
+
+                    float brightness = FarObjectBrightness.Value;
+                    float opacity = EffectsEnabled ? 1 : REPLAY_OFF_OPACITY;
+
+                    if ((brightness < 1 || opacity < 1) && FrozenObject.CanCopy(d))
+                    {
+                        using (d.BeginAbsoluteSequence(d.LifetimeStart))
+                            d.FadeColour(new Color4(brightness, brightness, brightness, opacity)).FadeColour(Color4.White, BRIGHTEN_DURATION);
+                    }
+                };
+
+                return;
+            }
+
+            if (drawable is DrawableOsuHitObject scopedOsu)
+            {
+                // Pooled drawables are reused across Mafham and normal sections; update DimUntilHittable before UpdateInitialTransforms() runs.
+                void syncDim(DrawableHitObject d) => ((DrawableOsuHitObject)d).DimUntilHittable = !isDrawableInActivePeriods(d);
+                scopedOsu.HitObjectApplied += syncDim;
+
+                if (scopedOsu.HitObject != null)
+                    syncDim(scopedOsu);
+            }
+
+            bool kiaiDisabled = false;
 
             drawable.ApplyCustomUpdateState += (d, state) =>
             {
+                if (!tryGetDrawableLayerAndConfig(d, out var matchedLayer, out var cfg))
+                {
+                    if (kiaiDisabled)
+                    {
+                        restoreKiaiFlash(d);
+                        kiaiDisabled = false;
+                    }
+
+                    return;
+                }
+
                 if (d is DrawableHitCircle circle)
                 {
-                    if (layer != null && layer.TryGetApproachStart(circle.HitObject, out double approachStart) && !isFrozenCopy(circle))
+                    if (matchedLayer != null && matchedLayer.TryGetApproachStart(circle.HitObject, out double approachStart) && !isFrozenCopy(circle))
                         applyNormalApproachCircle(circle, state, approachStart);
                     else
                     {
-                        circle.ApproachCircle.ClearTransforms();
-                        circle.ApproachCircle.Alpha = 0;
+                        // Hide via transform (like OsuModHidden) so ApproachCircle's ScaleTo(1f) StartValue (4) stays intact for pool reuse after the section.
+                        using (circle.BeginAbsoluteSequence(circle.HitObject.StartTime - circle.HitObject.TimePreempt))
+                            circle.ApproachCircle.Hide();
                     }
                 }
 
                 if (state != ArmedState.Idle)
                     return;
 
-                if (d is not DrawableSlider && d is not DrawableSpinner)
+                if (d is not DrawableSlider && d is not DrawableSpinner && !kiaiDisabled)
+                {
                     disableKiaiFlash(d);
+                    kiaiDisabled = true;
+                }
 
-                float brightness = FarObjectBrightness.Value;
+                float brightness = cfg.FarBrightness;
                 float opacity = EffectsEnabled ? 1 : REPLAY_OFF_OPACITY;
 
-                if ((brightness < 1 || opacity < 1) && FrozenObject.CanCopy(d))
+                if ((brightness < 1 || opacity < 1) && FrozenObject.CanCopy(d) && (matchedLayer == null || d.LifetimeStart > matchedLayer.AppearTime))
                 {
                     using (d.BeginAbsoluteSequence(d.LifetimeStart))
                         d.FadeColour(new Color4(brightness, brightness, brightness, opacity)).FadeColour(Color4.White, BRIGHTEN_DURATION);
@@ -613,6 +897,15 @@ namespace osu.Game.Rulesets.Osu.Mods
                 flash.FlashingDrawable.Scale = Vector2.Zero;
         }
 
+        private static void restoreKiaiFlash(Drawable drawable)
+        {
+            foreach (var flash in drawable.ChildrenOfType<KiaiFlash>())
+                flash.Alpha = 1;
+
+            foreach (var flash in drawable.ChildrenOfType<LegacyKiaiFlashingDrawable>())
+                flash.FlashingDrawable.Scale = Vector2.One;
+        }
+
         public static void ApplyPreempt(OsuHitObject hitObject, double appearTime)
         {
             if (hitObject is Spinner)
@@ -631,14 +924,17 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             private readonly OsuModMafham mod;
             private readonly Player player;
-            private readonly MafhamLayer targetLayer;
+            private readonly IReadOnlyList<MafhamLayer> targetLayers;
             private readonly Action onComplete;
 
-            public MafhamLoaderPrebaker(OsuModMafham mod, Player player, MafhamLayer targetLayer, Action onComplete)
+            private ScalingContainer scalingContainer = null!;
+            private int nextLayerIndex;
+
+            public MafhamLoaderPrebaker(OsuModMafham mod, Player player, IReadOnlyList<MafhamLayer> targetLayers, Action onComplete)
             {
                 this.mod = mod;
                 this.player = player;
-                this.targetLayer = targetLayer;
+                this.targetLayers = targetLayers;
                 this.onComplete = onComplete;
 
                 RelativeSizeAxes = Axes.Both;
@@ -659,7 +955,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             {
                 var gameplayState = player.GameplayState;
 
-                if (gameplayState == null)
+                if (gameplayState == null || targetLayers.Count == 0)
                 {
                     Schedule(onComplete);
                     return;
@@ -670,12 +966,29 @@ namespace osu.Game.Rulesets.Osu.Mods
                 config.BindWith(OsuSetting.BeatmapColours, rulesetSkinProvider.BeatmapColours);
                 config.BindWith(OsuSetting.BeatmapHitsounds, rulesetSkinProvider.BeatmapHitsounds);
 
-                rulesetSkinProvider.Child = new ScalingContainer(ScalingMode.Gameplay)
-                {
-                    Child = new MafhamLayer(mod, targetLayer.DrawableRuleset, prebakeTarget: targetLayer, onPrebakeComplete: onComplete),
-                };
-
+                rulesetSkinProvider.Child = scalingContainer = new ScalingContainer(ScalingMode.Gameplay);
                 InternalChild = rulesetSkinProvider;
+
+                startNextLayer();
+            }
+
+            private void startNextLayer()
+            {
+                if (IsDisposed)
+                    return;
+
+                while (nextLayerIndex < targetLayers.Count && !targetLayers[nextLayerIndex].NeedsLoaderPreparation)
+                    nextLayerIndex++;
+
+                if (nextLayerIndex >= targetLayers.Count)
+                {
+                    scalingContainer.Clear();
+                    Schedule(onComplete);
+                    return;
+                }
+
+                var target = targetLayers[nextLayerIndex++];
+                scalingContainer.Child = new MafhamLayer(mod, target.DrawableRuleset, prebakeTarget: target, onPrebakeComplete: () => Schedule(startNextLayer));
             }
         }
 
@@ -712,9 +1025,11 @@ namespace osu.Game.Rulesets.Osu.Mods
             private readonly DrawableOsuRuleset drawableRuleset;
             private readonly MafhamLayer? prebakeTarget;
             private readonly Action? onPrebakeComplete;
+            private readonly SectionConfig? sectionConfig;
             private bool prebakeCompleted;
 
             internal DrawableOsuRuleset DrawableRuleset => drawableRuleset;
+            internal SectionConfig? ActiveSectionConfig => sectionConfig;
             public bool NeedsLoaderPreparation => !captureDone && pages.Count > 0;
 
             private readonly List<Page> pages = new List<Page>();
@@ -780,12 +1095,13 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             private bool drawing;
 
-            public MafhamLayer(OsuModMafham mod, DrawableOsuRuleset drawableRuleset, MafhamLayer? prebakeTarget = null, Action? onPrebakeComplete = null)
+            public MafhamLayer(OsuModMafham mod, DrawableOsuRuleset drawableRuleset, MafhamLayer? prebakeTarget = null, Action? onPrebakeComplete = null, SectionConfig? sectionConfig = null)
             {
                 this.mod = mod;
                 this.drawableRuleset = drawableRuleset;
                 this.prebakeTarget = prebakeTarget;
                 this.onPrebakeComplete = onPrebakeComplete;
+                this.sectionConfig = sectionConfig ?? prebakeTarget?.sectionConfig;
 
                 RelativeSizeAxes = Axes.Both;
                 Depth = float.MaxValue / 2;
@@ -815,13 +1131,15 @@ namespace osu.Game.Rulesets.Osu.Mods
             public override bool PropagateNonPositionalInputSubTree => false;
 
             [BackgroundDependencyLoader]
-            private void load(IRenderer renderer, ISkinSource skinSource, SkinManager? skins, OsuConfigManager? config, IRulesetConfigCache? rulesetConfigs)
+            private void load(IRenderer renderer, ISkinSource skinSource, SkinManager? skins, OsuConfigManager? config, IRulesetConfigCache? rulesetConfigs, IGameplayClock? gameplayClock)
             {
                 this.renderer = renderer;
                 osuConfig = config;
                 drawing = renderer is not DummyRenderer;
                 realSkinSource = skinSource;
                 drawableHitObjectMods = drawableRuleset.Mods.Where(m => m is not OsuModMafham).OfType<IApplicableToDrawableHitObject>().ToArray();
+
+                float farBrightness = sectionConfig?.FarBrightness ?? mod.FarObjectBrightness.Value;
 
                 var pictures = drawableRuleset.CreatePlayfieldAdjustmentContainer();
                 pictures.Child = skinIsolator = new SkinIsolatingContainer(new FrozenSkinSource(skinSource))
@@ -832,7 +1150,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                         pageContainer = new Container<Page>
                         {
                             RelativeSizeAxes = Axes.Both,
-                            Colour = new Color4(mod.FarObjectBrightness.Value, mod.FarObjectBrightness.Value, mod.FarObjectBrightness.Value, 1),
+                            Colour = new Color4(farBrightness, farBrightness, farBrightness, 1),
                         },
                         splitContainer = new Container<Page>
                         {
@@ -870,26 +1188,32 @@ namespace osu.Game.Rulesets.Osu.Mods
                     return;
                 }
 
-                var objects = drawableRuleset.Beatmap.HitObjects.OfType<OsuHitObject>().Where(h => h is not Spinner).OrderBy(h => h.StartTime).ToList();
+                var objectQuery = drawableRuleset.Beatmap.HitObjects.OfType<OsuHitObject>().Where(h => h is not Spinner);
+
+                if (sectionConfig is SectionConfig activeCfg)
+                    objectQuery = objectQuery.Where(h => isInPeriod(h.StartTime, activeCfg.Period));
+
+                var objects = objectQuery.OrderBy(h => h.StartTime).ToList();
 
                 if (objects.Count == 0)
                     return;
 
-                string sizeTag = BuildPlayfieldSizeTag(config);
-                playKey = GetPlayKey(drawableRuleset.Beatmap, objects, drawableRuleset.Mods);
-                pictureKey = BuildPictureKey(playKey, skins, config, rulesetConfigs, sizeTag);
-                diskCacheDigest = ComputeDiskDigest(pictureKey, drawableRuleset.Beatmap, renderer);
-
-                appearTime = GetAppearTime(objects, ModUtils.CalculateRateWithMods(drawableRuleset.Mods));
+                double rate = ModUtils.CalculateRateWithMods(drawableRuleset.Mods);
+                appearTime = sectionConfig is SectionConfig cfg && cfg.Period.Start > double.MinValue / 2
+                    ? cfg.Period.Start
+                    : GetAppearTime(objects, rate);
 
                 var frozen = new List<OsuHitObject>(objects.Count);
 
                 foreach (var h in objects)
                 {
-                    liveTimes[h] = h.StartTime - h.TimePreempt;
+                    double normalLiveTime = h.StartTime - h.TimePreempt;
+                    liveTimes[h] = normalLiveTime;
                     ApplyPreempt(h, appearTime);
 
-                    if (FrozenObject.CanCopy(h))
+                    bool needsFrozen = sectionConfig == null || normalLiveTime > appearTime;
+
+                    if (needsFrozen && FrozenObject.CanCopy(h))
                     {
                         frozen.Add(h);
                         objectBounds[h] = FrozenObject.ComputeBounds(h, pathBuffer);
@@ -898,14 +1222,21 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 allObjects = objects.ToArray();
 
-                if (mod.FirstObjectApproachCircle.Value)
+                bool firstApproach = sectionConfig?.FirstApproach ?? mod.FirstObjectApproachCircle.Value;
+                bool afterBreakApproach = sectionConfig?.AfterBreakApproach ?? mod.AfterBreakApproachCircle.Value;
+
+                if (firstApproach)
                     markApproachGroup(0);
 
-                if (mod.AfterBreakApproachCircle.Value)
+                if (afterBreakApproach)
                 {
                     foreach (var breakPeriod in drawableRuleset.Beatmap.Breaks)
                     {
                         if (!breakPeriod.HasEffect)
+                            continue;
+
+                        if (sectionConfig is SectionConfig breakCfg
+                            && (breakPeriod.EndTime < breakCfg.Period.Start || breakPeriod.StartTime > breakCfg.Period.End))
                             continue;
 
                         int nextIndex = findFirstObjectAfter(breakPeriod.StartTime);
@@ -914,6 +1245,31 @@ namespace osu.Game.Rulesets.Osu.Mods
                             markApproachGroup(nextIndex);
                     }
                 }
+
+                // Gameplay can start after the pictures appear (editor test play from the current time). Objects that are already
+                // drawn normally at that time leave the pictures right away, so keep them out of the (prebaked and cached) pages:
+                // removing them later would drop the pages' pictures and draw them again during gameplay.
+                if (gameplayClock != null && gameplayClock.StartTime > appearTime)
+                {
+                    double startTime = gameplayClock.StartTime;
+
+                    frozen.RemoveAll(h =>
+                    {
+                        if (liveTimes[h] > startTime)
+                            return false;
+
+                        passed.Push((h, startTime));
+                        return true;
+                    });
+                }
+
+                if (frozen.Count == 0)
+                    return;
+
+                string sizeTag = BuildPlayfieldSizeTag(config);
+                playKey = GetPlayKey(drawableRuleset.Beatmap, sectionConfig == null ? objects : frozen, drawableRuleset.Mods);
+                pictureKey = BuildPictureKey(playKey, skins, config, rulesetConfigs, sizeTag);
+                diskCacheDigest = ComputeDiskDigest(pictureKey, drawableRuleset.Beatmap, renderer);
 
                 var sizes = getPageSizes(frozen);
                 usedCache = PictureCache.Acquire(pictureKey, playKey, sizes);
@@ -1041,7 +1397,20 @@ namespace osu.Game.Rulesets.Osu.Mods
                         entry.LifetimeStart = liveTime;
                 }
 
-                if (mod.AfterPauseApproachCircle.Value)
+                if (sectionConfig is SectionConfig followCfg)
+                {
+                    foreach (var entry in drawableRuleset.Playfield.FollowPoints.Entries)
+                    {
+                        if (isInPeriod(entry.Start.StartTime, followCfg.Period)
+                            || (entry.End != null && isInPeriod(entry.End.StartTime, followCfg.Period)))
+                        {
+                            entry.UnbindEvents();
+                            entry.LifetimeEnd = entry.LifetimeStart;
+                        }
+                    }
+                }
+
+                if (sectionConfig?.AfterPauseApproach ?? mod.AfterPauseApproachCircle.Value)
                 {
                     isPaused.BindTo(drawableRuleset.IsPaused);
                     isPaused.BindValueChanged(onPausedChanged, true);
@@ -1096,6 +1465,9 @@ namespace osu.Game.Rulesets.Osu.Mods
             private void markNextAfterPause()
             {
                 if (allObjects.Length == 0)
+                    return;
+
+                if (sectionConfig is SectionConfig pauseCfg && !isInPeriod(Time.Current, pauseCfg.Period))
                     return;
 
                 int index = findFirstObjectAfter(Time.Current);
@@ -1680,8 +2052,8 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             private void updateAlpha(double now, bool allShown)
             {
-                if (allShown && readyTime == null)
-                    readyTime = now;
+                if (allShown)
+                    readyTime = readyTime is double existing ? Math.Min(existing, now) : now;
 
                 if (readyTime is not double ready)
                     Alpha = 0;
@@ -1690,7 +2062,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                 else
                     Alpha = (float)Math.Clamp((now - appearTime) / FADE_IN_DURATION, 0, 1);
 
-                AlwaysPresent = Alpha == 0 || !captureDone;
+                AlwaysPresent = Alpha < 1 || !captureDone;
             }
 
             private void updateStableSize()
@@ -3884,15 +4256,17 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         public sealed class PictureCache
         {
+            private const int max_entries = 16;
+
             private static readonly object gate = new object();
-            private static PictureCache? current;
+            private static readonly List<PictureCache> entries = new List<PictureCache>();
 
             public static PictureCache? Current
             {
                 get
                 {
                     lock (gate)
-                        return current;
+                        return entries.Count > 0 ? entries[^1] : null;
                 }
             }
 
@@ -3901,6 +4275,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             public readonly IReadOnlyList<Snapshot> Snapshots;
             public readonly IReadOnlyList<int> PageSizes;
 
+            private readonly string beatmapPrefix;
             private int users;
             private bool retired;
 
@@ -3910,29 +4285,54 @@ namespace osu.Game.Rulesets.Osu.Mods
                 PlayKey = playKey;
                 Snapshots = snapshots;
                 PageSizes = pageSizes;
+                int sep = playKey.IndexOf('|');
+                beatmapPrefix = sep >= 0 ? playKey[..sep] : playKey;
             }
 
             public static bool HasPlay(string playKey)
             {
                 lock (gate)
-                    return current?.PlayKey == playKey;
+                {
+                    for (int i = entries.Count - 1; i >= 0; i--)
+                    {
+                        if (entries[i].PlayKey == playKey)
+                            return true;
+                    }
+
+                    return false;
+                }
             }
 
             public static bool HasKey(string key)
             {
                 lock (gate)
-                    return current?.Key == key;
+                {
+                    for (int i = entries.Count - 1; i >= 0; i--)
+                    {
+                        if (entries[i].Key == key)
+                            return true;
+                    }
+
+                    return false;
+                }
             }
 
             public static PictureCache? Acquire(string key, string playKey, IReadOnlyList<int> pageSizes)
             {
                 lock (gate)
                 {
-                    if (current == null || current.Key != key || current.PlayKey != playKey || !current.PageSizes.SequenceEqual(pageSizes))
-                        return null;
+                    for (int i = entries.Count - 1; i >= 0; i--)
+                    {
+                        var entry = entries[i];
 
-                    current.users++;
-                    return current;
+                        if (entry.Key != key || entry.PlayKey != playKey || !entry.PageSizes.SequenceEqual(pageSizes))
+                            continue;
+
+                        entry.users++;
+                        return entry;
+                    }
+
+                    return null;
                 }
             }
 
@@ -3951,8 +4351,24 @@ namespace osu.Game.Rulesets.Osu.Mods
             {
                 lock (gate)
                 {
-                    retire();
-                    current = cache;
+                    for (int i = entries.Count - 1; i >= 0; i--)
+                    {
+                        var existing = entries[i];
+
+                        if (existing.beatmapPrefix != cache.beatmapPrefix || existing.Key == cache.Key)
+                        {
+                            retire(existing);
+                            entries.RemoveAt(i);
+                        }
+                    }
+
+                    while (entries.Count >= max_entries)
+                    {
+                        retire(entries[0]);
+                        entries.RemoveAt(0);
+                    }
+
+                    entries.Add(cache);
                 }
             }
 
@@ -3960,8 +4376,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             {
                 lock (gate)
                 {
-                    retire();
-                    current = null;
+                    for (int i = 0; i < entries.Count; i++)
+                        retire(entries[i]);
+
+                    entries.Clear();
                 }
             }
 
@@ -3969,23 +4387,21 @@ namespace osu.Game.Rulesets.Osu.Mods
             {
                 lock (gate)
                 {
-                    if (!ReferenceEquals(current, cache))
+                    int idx = entries.IndexOf(cache);
+                    if (idx < 0)
                         return;
 
-                    retire();
-                    current = null;
+                    retire(cache);
+                    entries.RemoveAt(idx);
                 }
             }
 
-            private static void retire()
+            private static void retire(PictureCache cache)
             {
-                if (current == null)
-                    return;
+                cache.retired = true;
 
-                current.retired = true;
-
-                if (current.users == 0)
-                    current.dispose();
+                if (cache.users == 0)
+                    cache.dispose();
             }
 
             private void dispose()
@@ -4076,7 +4492,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                 RelativeSizeAxes = Axes.Both;
                 Depth = (float)hitObject.StartTime;
 
-                double frozenTime = Math.Max(liveTime, appearTime + 600);
+                double frozenTime = Math.Max(liveTime, Math.Min(appearTime + 600, hitObject.StartTime - 1));
                 manualClock = new ManualClock { CurrentTime = frozenTime, IsRunning = false };
                 Clock = new FramedClock(manualClock);
 
@@ -4089,7 +4505,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                 HitObject = hitObject;
                 Depth = (float)hitObject.StartTime;
                 pendingReapplyObject = hitObject;
-                pendingFrozenTime = Math.Max(liveTime, appearTime + 600);
+                pendingFrozenTime = Math.Max(liveTime, Math.Min(appearTime + 600, hitObject.StartTime - 1));
                 modsApplied = false;
             }
 

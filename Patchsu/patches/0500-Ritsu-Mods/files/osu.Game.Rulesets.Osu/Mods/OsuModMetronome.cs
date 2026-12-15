@@ -1,6 +1,7 @@
 //Created for Patchsu. Not affiliated with ppy Pty Ltd
 // Adapted from Modosu (Azuuryy), derived from MOsu (p-720), GPL-3.0.
 // See LICENCE-Modosu.txt in the distribution.
+using System.Collections.Generic;
 #if PATCHSU_REPLAY_MOD_TOGGLES
 using osu.Framework.Audio;
 #endif
@@ -18,6 +19,7 @@ using osu.Game.Overlays.Settings;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.UI;
+using osu.Game.Utils;
 
 namespace osu.Game.Rulesets.Osu.Mods
 {
@@ -50,6 +52,11 @@ namespace osu.Game.Rulesets.Osu.Mods
             MaxValue = 16,
         };
 
+        /// <summary>
+        /// Patchsu (0012): the gameplay time ranges Metronome ticks play in (gimmick sections), or null for the whole beatmap.
+        /// </summary>
+        public IReadOnlyList<Period>? ActivePeriods { get; set; }
+
 #if PATCHSU_REPLAY_MOD_TOGGLES
         // Patchsu (replay mod toggles, built when 0005 is applied): silences the ticks while the mod is switched off in a replay.
         private readonly BindableDouble replayVolume = new BindableDouble(1);
@@ -61,7 +68,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             var hitObjects = drawableRuleset.Beatmap.HitObjects;
             double firstHitTime = hitObjects.Count > 0 ? hitObjects[0].StartTime : 0;
-            var beat = new DividedMetronomeBeat(firstHitTime, TempoScale.Value);
+            var beat = new DividedMetronomeBeat(firstHitTime, TempoScale.Value, ActivePeriods);
 #if PATCHSU_REPLAY_MOD_TOGGLES
             beat.AddAdjustment(AdjustableProperty.Volume, replayVolume);
 #endif
@@ -86,8 +93,9 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             private readonly int beatsPerTick;
             private readonly TimingControlPoint scaledTimingPoint = new();
+            private readonly PeriodTracker? activePeriods;
 
-            public DividedMetronomeBeat(double firstHitTime, int tempoScale)
+            public DividedMetronomeBeat(double firstHitTime, int tempoScale, IReadOnlyList<Period>? activePeriods = null)
                 : base(firstHitTime)
             {
                 // Retain quarter-beat units for existing scores and presets.
@@ -96,6 +104,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                 Divisor = tempoScale / commonFactor;
                 beatsPerTick = 4 / commonFactor;
                 MinimumBeatLength = 0;
+                this.activePeriods = activePeriods == null ? null : new PeriodTracker(activePeriods);
             }
 
             private static int greatestCommonDivisor(int a, int b)
@@ -112,6 +121,9 @@ namespace osu.Game.Rulesets.Osu.Mods
                 ChannelAmplitudes amplitudes)
             {
                 if (beatIndex % beatsPerTick != 0)
+                    return;
+
+                if (activePeriods != null && !activePeriods.IsInAny(BeatSyncSource.Clock.CurrentTime))
                     return;
 
                 if (Divisor == 1)

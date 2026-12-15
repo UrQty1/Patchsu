@@ -35,6 +35,7 @@ Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods 
 | 0009 | No Fail disable | 0002 | |
 | 0010 | Collection folders | 0001a | |
 | 0011 | Practice mode | 0001a | osu!std section looping, live preview, map creation on based setting with .osz, isolated Practice scores with custom score system |
+| 0012 | Map gimmicks | 0001a | osu!std editor sections forcing HD/HR/FL and custom HP / fail rules, DeltaLazer `.osu` format |
 | 0500 | Ritsu mods | 0001a | mods ported from Ritsu custom client |
 | 0501 | Random V2 | 0001a | standalone RandomV2 mod (`0.7x` multiplier), Modosu-derived parts are GPL-3.0 |
 | 0502 | McOsu mods | 0001a | osu! ruleset only |
@@ -89,7 +90,7 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   - `ModUtils.CheckCompatibleSet` flags both sides of any `IncompatibleMods` conflict (avoiding duplicate entries in `invalidMods`) so `UserModSelectOverlay`, `SoloSongSelect`, `SkinEditorOverlay`, etc. drop one-way conflicting mods regardless of selection order; `ModUtils.AreIncompatible(first, second)` checks both directions.
   - `ModPresetPanel.Select` and `DifficultyCalculator.CreateDifficultyAdjustmentModCombinations` use `ModUtils.AreIncompatible`.
   - `IncompatibilityDisplayingTooltip.UpdateDisplay` uses `ModUtils.AreIncompatible` (so hovering vanilla mods like `Hidden` shows conflicting patch mods like `Mafham`) and hides unplayable placeholder system mods (`candidate.HasImplementation && (candidate.Type != ModType.System || candidate.UserPlayable)`, hiding `PMR`, `ECH`, `SWG`, `SV2` while keeping `TD`, `AT`, `CN`).
-- Shared mod/beatmap plumbing: reflection-discovered `IPatchsuOsuModProvider` (`osu.Game.Rulesets.Osu/Patchsu/IPatchsuOsuModProvider.cs`, cached once via `GetExportedTypes()`, supports `Order`, `GetModsFor`, and `GetModsInsertedAfter` including `MultiMod` anchors) wired into `OsuRuleset.GetModsFor` so mod patches (`0011`, `0500`, `0501`, `0502`) register mods from `files/` without editing `OsuRuleset.cs`; `SettingSourceAttribute.HideInSettings`; `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty.InApplicationOrder` (also used in `Ruleset.GetAdjustedDisplayDifficulty`).
+- Shared mod/beatmap plumbing: reflection-discovered `IPatchsuOsuModProvider` (`osu.Game.Rulesets.Osu/Patchsu/IPatchsuOsuModProvider.cs`, cached once via `GetExportedTypes()`, supports `Order`, `GetModsFor`, and `GetModsInsertedAfter` including `MultiMod` anchors) wired into `OsuRuleset.GetModsFor` so mod patches (`0011`, `0500`, `0501`, `0502`) register mods from `files/` without editing `OsuRuleset.cs`; `SettingSourceAttribute.HideInSettings`; `IBeatmapVariant` / `BeatmapConverter` detaching / `IApplicableToDifficulty.InApplicationOrder` (also used in `Ruleset.GetAdjustedDisplayDifficulty`); `OsuHitObject.IsDecoy` (skipped by `OsuDifficultyCalculator`, `OsuAutoGenerator`, `LegacyHitPolicy`, `StartTimeOrderedHitPolicy`) and `Judgement.IsValidResult` (used by `DrawableHitObject.ApplyResult`, allowing decoy judgements to accept `HitResult.Miss` alongside `IgnoreHit`/`IgnoreMiss` without cross-patch coupling between `0012` and `0500`).
 - Shared icons, embedded resources, and game startup hooks: `OsuGameBase` registers `DllResourceStore(typeof(OsuGameBase).Assembly)` once, exposes a thread-safe nested-game stack for `PatchsuDependencies` / `PatchsuCanvasSize`, and runs `IPatchsuGameModule` hooks (`osu.Game/Patchsu/IPatchsuGameModule.cs`, sharing one `PatchsuAssemblyDiscovery` `GetExportedTypes()` scan of `osu.Game` with `PatchsuSection`, used by `0008`). `osu.Game/osu.Game.csproj` embeds `Textures\**\*.png` (excluding `0001`'s `Textures\Patchsu\*.png`). `OsuIcon` is `partial` with `OsuIcon.FromTexture(string path)` (cached via nested `CustomIconCache`, path-normalized, resolved by `OsuIconStore.Get`) so `0003`, `0011`, `0500`, `0501`, `0502` define icons in `files/osu.Game/Graphics/OsuIcon.*.cs`.
 - `IAppliesAfterMods` (`osu.Game/Rulesets/Mods/IAppliesAfterMods.cs`): `WorkingBeatmap.GetPlayableBeatmap` runs the
   `IApplicableAfterBeatmapConversion` and `IApplicableToBeatmap` loops through `IAppliesAfterMods.InApplicationOrder<T>`. A mod with
@@ -495,6 +496,167 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   `Update()` does nothing; shown with zeros outside gameplay, in the skin editor's list (resolves `SkinEditor`) and while `SkinEditorOverlay`
   is open. Groups sort by name, so "Practice" comes after 0004's "Pause reduction patch" (0004's test no longer requires being last).
 
+## 0012 · Map gimmicks
+
+Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! ruleset only, applies alone and with the full stack):
+
+- **Data** (`osu.Game/Beatmaps/Gimmicks/`): `BeatmapGimmicks` (`IBeatmap.Gimmicks`, null when the map has none; sections sorted by start,
+  `ValueAt` with gradual ramps and per-stat `KeepDifficulty`, `GetPeriods(predicate)` merged time ranges) and `GimmickSection`
+  (`EndTime = -1` = map end, force HD/HR/FL/etc., `RemoveSelectedMods`, `RemoveClashingMods`, `KeepDifficulty` / `KeepDiff`, HP rules,
+  No miss, accuracy requirement, max 300/100/50/miss counts, slider routing structs). Stored natively in `[Gimmicks]` (`id,start,end,Key=Value|…`
+  and `O,Index,Key=Value|…`). `DeltaLazerGimmicks` adds read-only import of DeltaLazer's `[BeatmapSectionGimmicks]` and
+  `[BeatmapHitObjectGimmicks]` sections (HP loss fraction converted to percentage gain via `-100x`, `GradualDifficultyChangeEndTimeMs` to `GradualAt`,
+  `FlashlightRadius / 125f` to `FLSize`, `EnableNoMissedSliderEnd` to `NoSliderBreak`, `KeepDifficultyOverridesAfterSection` to `KeepDifficulty`,
+  object matching by `StartTime` + 1-based combo index + stack order, `IsFakeNote` + `FakePunishMode=Miss` (without `FakeAutoHitOnApproachClose=True`) circles to `IsDecoy` and other fake
+  notes/sliders to `IsFakeNote` with `PlayFakeHitsounds` mapped from `FakeAutoHitPlayHitsound` -> `FakePlayHitsound` -> `true`); saving always writes native `[Gimmicks]`. `BeatmapConverter` copies `Gimmicks`, `EditorBeatmap` passes it through to the playable beatmap.
+- **Mods**: `Ruleset.ApplyGimmickMods(beatmap, mods)` (osu!: `OsuGimmickMods.Apply`) is used only by `Player` for `GetPlayableBeatmap`,
+  `CreateDrawableRulesetWith`, the `IApplicableToScoreProcessor` / `IApplicableToHealthProcessor` loops, and gimmick-only `IApplicableToTrack`
+  mods in `OnEntering`, and by `DifficultyCalculator.preProcess` for the beatmap build.
+  Scores, HUD, `GameplayState.Mods` keep the selected mods. A section forces a mod on players without it, or removes it from players who
+  have it when `RemoveSelectedMods` is on. A forced mod a selected one can't be combined with (`IncompatibleMods` either way, the same mod never
+  clashes, NC counts as DT and DC as HT, `SpeedMul` speed never clashes) is dropped from its section, unless the section has "Remove clashing mods
+  from player" (`RemoveClashingMods`, key `RemoveClashing`): then `OsuGimmickMods.resolveClashes` (`OsuGimmickMods.Clashes.cs`, run first by every
+  public entry point) keeps it and adds `ClashRemoval` sections (Invert-only copies over the section) removing the clashing selected mods there.
+  HD↔TC, Mafham over HD/TC/OE, SG↔AL and speed↔speed need no removal section (their own code already turns the selected one off). Selected mods
+  that can't be limited to periods (AT, CN, NF, MH, ST, ...) still block the forced mod. `ClashRemoval` also removes a selected EZ (Invert can't),
+  and `OsuModSectionDifficulty` gets the selected mods without the replaced ones. Selected HD/FL/SG/AL/CC/ME/HS instances are changed in place (`ActiveAt` / `ActivePeriods`) so
+  Classic / 0005 replay toggles keep working; forced ones are new instances (forced FL has fixed size).
+  Hard Rock and optional One Eye (`OE`, when `0500` is present) are applied per object in `OsuModSectionDifficulty` (System mod `GSD`):
+  flips affected objects and re-applies defaults with section CS/AR/OD/tick rate, HR, and OE (applied last) before post-processing, and
+  gives HR/section HP drain via `OsuHealthProcessor.DrainRateAt`.
+  Section / per-object CS, AR, OD and HP ranges come from `GimmickDifficultyLimits` (editor boxes, gameplay, SR/PP, drain table):
+  lazer's (CS/OD 0-11, AR -10-11, HP 0-10), or `0013`'s `PatchsuDifficultyLimits` under `#if PATCHSU_EXTENDED_DIFFICULTY`, always on in gimmicks
+  (osu! OD limits, negative values included; the passive drain table starts at the HP minimum).
+  Optional Patchsu mods (`OE`, `ME` with `METempo`, `HS` with `HSBank`/`HSNoteSamples` from `0500`; `CC`, `MH` with `MHBrightness`/`MHFirstApproach`/`MHBreakApproach`/`MHPauseApproach` from `0502`) are resolved dynamically
+  by type name at runtime: when absent they default to no effect in gameplay and stay hidden in `GimmickModSelectOverlay`, while `GimmickSection`
+  and `GimmickSectionToolboxGroup` preserve their flags/settings in `[Gimmicks]` on load/save.
+  Mafham (`MH`) is forced per section (no `Invert` support; `ForcesInvertibleMods` hides the Invert checkbox when only `MH` is forced), fades in right at `section.StartTime`, overrides forced `HD`/`TC`/`OE` (player-selected ones only with `RemoveClashing`) during the Mafham section (restoring them outside), prebakes via `PlayerLoader` (`Player.LoaderPreparationMods` exposes `gimmickMods` and marks `IPreparesInPlayerLoader.PreparedByLoader`), and zeros per-object `Reading` difficulty inside Mafham sections (`OsuGimmickMods.MafhamAt`).
+  Speed mods (`DT`, `NC`, `HT`, `DC`, `WU`, `WD` with `SpeedRate`, `SpeedStart`, `SpeedEnd`, `SpeedPitch`, `Gradual`/`GradualAt`, and
+  optional `SpeedMul` multiply toggle; a different selected speed mod is overridden only with `RemoveClashing`) run through `OsuModSectionSpeed` (System mod `GSS`): modulates delta `Frequency`
+  and `Tempo` on `AdjustmentsFromMods` without mutating `ScoreInfo.Mods`, clamps multiplied rates to `[0.25, 4.0]`, adds a period-gated
+  `GimmickNightcoreBeatContainer` for forced NC (or mutes a selected NC's drum beat when inverted/overridden without editing `ModNightcore.cs`),
+  and feeds per-object `clockRate` + monotonic cumulative `DifficultyHitObject.StartTime` into `OsuDifficultyCalculator`.
+- **Other mods** (`GimmickSection.Mods`, `.osu` key `Mods=`: an `APIMod` JSON list, `|` written as `\u007c`; `ParsedMods` cached, broken
+  JSON / unknown acronyms ignored but kept on save): `OsuGimmickMods.Extra.cs` forces each mod with its settings where the latest started
+  section having it decides (`extraMods`), or with Invert replaces the selected mod by a copy active outside the removing sections (`Apply`
+  drops the replaced selected mod; NF and EZ can't be inverted). `gateOf(acronym)` says how a mod is limited to its periods, and
+  `GimmickModSelectOverlay.IsExtraMod` offers the same set in the editor: MR/DY/RS/SL/SA/SP wrapped in `GimmickSectionMod` (applies the mod to
+  sub-beatmaps of consecutive objects inside the sections, forwards `IBeatmapVariant`); TR/WG/SI/GR/DF through `ModWithVisibilityAdjustment.ActiveAt`;
+  SO, RX, AP, NF, EZ, BL, BR, NS, BM, MG, RP, DP, AD, FR, SY, MU, BU, AS as `Gimmick<Mod>` subclasses re-implementing the mod's interfaces
+  (per object by `ActiveAt`, per frame by the clock, screen-wide ones faded 200 ms with `GimmickPeriods`); DY/RS/SL/SA/SP only when `0500` is in.
+  Classic (CL) can't be forced. Forced mods implement `IGimmickSectionMod`, so `Player.Gimmicks` applies their `IApplicableToPlayer` / `IApplicableToHUD`.
+  RX/AP sections give no difficulty (`NoDifficultyAt`, skipped like decoys in `CreateDifficultyHitObjects`), forced EZ is per object in
+  `OsuModSectionDifficulty` (states by HR/OE/EZ bits) and the timeline; Muted and Adaptive Speed don't change difficulty.
+  Forced Relax only acts without a replay or with a legacy one (`OsuModRelax.SetGimmickActive`), forced Autopilot plays its own frames.
+  Known limit: seeking back over objects outside a Bubbles section can make Bubbles remove an earlier bubble early.
+- **Classic health**: maps whose sections have HP rules, drain or No Fail keep the ruleset's health processor over Classic's
+  (`Player.gimmicksNeedRulesetHealth`, one line in `Player.cs`).
+- **Files**: `OsuGimmickMods` is split into `OsuGimmickMods.cs` (Apply) and `.Extra`/`.Flashlight`/`.Input`/`.Optional`/`.Speed`/`.Timeline`/`.Visibility`.
+- **Flashlight** fades in/out with absolute-time transforms (200 ms) on the flashlight drawable, no per-frame work, seek safe.
+- **Star rating**: forced HD is per object in `Reading` (`OsuGimmickMods.HiddenAt`), forced Mafham zeros per-object reading difficulty (`OsuGimmickMods.MafhamAt`);
+  forced FL sections add a `GimmickFlashlight` skill counting only objects inside them (`OsuGimmickMods.FlashlightAt`, replaces any `Flashlight`).
+  `BeatmapDifficultyCache.computeDifficulty` builds its cached playable beatmap with `Ruleset.ApplyGimmickMods` (on cloned mods, as `Apply`
+  sets up selected mods) because the calculator reuses that beatmap; before, song select lost section CS/AR/OD/HR (7.93* vs 10.96*).
+- **PP**: `OsuRuleset.CreatePerformanceCalculator` is `OsuGimmickPerformanceCalculator`. `OsuGimmickDifficultyCalculator.CreateDifficultyAttributes`
+  tags attributes of gimmick maps (`ConditionalWeakTable`, `TryGetTiming`) with a `GimmickTiming` (OD, AR, clock rate) giving the objects' average
+  real-time great window and approach time after each section's speed/difficulty (prefix sums, so timed attributes stay O(1) per object).
+  The PP calculator then judges a reused substitute `ScoreInfo` whose speed/difficulty mods are replaced by a private `GimmickClockRate` mod
+  plus that OD/AR, adding `OsuModFlashlight` when `FlashlightDifficulty` exists. Untagged attributes (maps without gimmicks) take the normal path.
+- **HP / fail rules**: `OsuRuleset.CreateHealthProcessor` is always `OsuGimmickHealthProcessor` (does nothing extra without HP rules).
+  Delta semantics: positive HP values drain unless Reverse HP; HP start / cap folded into the increase so rewinding restores health; skipped
+  while simulating; No drain through `DrainingHealthProcessor.GetNoDrainPeriods`. Fail rules use `FailConditions` (No miss, count limits,
+  accuracy checked when the section's last judgement is in), so No Fail skips them like any fail.
+- **Gameplay HUD** (`GimmickGameplayTimeline`, `GameplayGimmickDisplay`, `GimmickModDisplayController`, `HUDOverlay`, `ModDisplay`):
+  `Ruleset.CreateGimmickTimeline` (osu!: `OsuGimmickMods.CreateTimeline`) precomputes merged effective mod intervals, mod-change timestamps,
+  and a zero-allocation section-difficulty evaluator (covering static & gradual CS/AR/OD/HP/TickRate and HR/OE, ignoring per-object overrides).
+  `GameplayGimmickDisplay` is a skinnable `ISerialisableDrawable` in `GlobalSkinnableContainers.MainHUDComponents`, listed in its own
+  `[SkinComponentGroup("Map Gimmicks")]` skin editor section (placed by default in
+  top-left of Argon, Triangles, and Legacy skins via its `GameplayGimmickDisplay(Vector2 defaultPosition)` ctor, draggable/configurable in the Skin Editor with sample preview when editing; hidden and
+  excluded from `TopLeftElements` layout on non-gimmick beatmaps). On gimmick beatmaps it stays persistent: dimmed to 30% opacity when idle
+  (showing the next gimmick title + `Next in: M:SS`, or `Gimmick` + `None` when none remain), and at 100% opacity when active with rows for
+  section name (fallback `Gimmick`), `Mods:` (forced mod acronyms and `-Acronym` for removed selected mods, hidden when none), `Difficulty:`,
+  `HP Rules:`, `Fail on:` (short `GimmickSectionState.FormatFailRules` items: `miss`, `SB`, `sec acc <X%`, `acc <X%`, `>N 100s`, `>N misses`), and `Ends in: M:SS` (fixed-width digits + 140px min panel width so timer ticks never resize the box) plus a bottom
+  section progress bar. An ended section stays shown at full opacity for 1 real second (`GimmickSectionState.HOLD_DURATION`) before
+  dimming, so small gaps between sections bound to notes don't flicker. `GimmickSectionState` holds the section lookup and value formatters,
+  shared with `BeatmapAttributeText.Gimmicks.cs` (hooked by one guarded `case … when isGimmickAttribute(…)` per switch, placed away from the
+  0003/0004/0011 cases so the strict full-stack apply keeps working), which adds Attribute values `GimmickSectionMods`/`Difficulty`/`HPRules`/`FailRules`/`Timer`/
+  `Progress`/`Name` (fixed 1006–1012, declared after `Creator`; `Length = 9` keeps upstream numbers; `GimmickSectionName` is the active section's name,
+  or the next one's while idle): same texts without the panel prefixes, timer
+  label `Gimmick ends in` / `Next gimmick in`, empty without gimmicks; polls via `OnUpdate +=` (no `Update` override, 0004/0011 own those
+  names) and calls `updateText()` only when a shown value changes.
+  `GimmickModDisplayController` independently drives `HUDOverlay.ModDisplay` around mod changes (forced or inverted, including
+  HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and DT/NC/HT/DC/WU/WD): fades in 2.5 real seconds before each change, waits 500ms, then incrementally slides
+  incoming mod icons in via `ModDisplay.TransitionMods` (with smooth `LayoutDuration`/`AutoSizeDuration` reflow and no `Clear()` wipe) and
+  blinks incoming/outgoing icons until activation, slides deactivated icons out at the change timestamp, holds for 2.5 real seconds, then fades
+  out (stays visible and seek-synced in replays without mutating `ScoreInfo.Mods` or `SelectedMods`). Expanded while shown in play and contracted
+  only once faded out (`FadeOut(…).OnComplete`), always expanded while watching, so icons never visibly squeeze together after a change. It reads
+  `GimmickGameplayTimeline.DisplayModIntervals` / `DisplayModChangeTimes` (not the raw intervals): mod on-periods shorter than
+  `MIN_DISPLAY_DURATION` (1s) are extended up to 1s and gaps under 1s between periods of the same mod are bridged (unless another variant of
+  that acronym is in between), then remaining intervals under 1s merge into the next one, so tiny sections don't make icons jitter.
+- **Editor** (`GimmickSectionToolboxGroup`, last group of the osu! right toolbox): section dropdown, Add here / Remove, name, start/end
+  (+ "at current time"), force toggles, "Remove them if selected", HP rules / accuracy / count limit groups. Every edit is one undo step
+  (`BeginChange`/`EndChange` + `EditorBeatmap.NotifyGimmicksChanged()`); undo/redo re-reads the section text in
+  `LegacyEditorBeatmapPatcher` only when it changed. `EditorBeatmap.SelectedGimmickSection` is shared by the toolbox and the timelines.
+  `GimmickSectionListToolboxGroup` summarises each section with every forced mod (HD/TC/HR/FL/SG/AL/OE/CC/ME/HS/MH and the speed mod) and
+  difficulty values.
+- **Timelines**: `TimelineGimmickSectionDisplay` / `TimelineGimmickSection` in the gimmicks tab timeline (like `TimelineBreakDisplay`: only
+  visible sections, low-alpha coloured box, drag handles for start/end snapped, click selects and still lets hit object clicks through, no
+  context menu so right-clicking objects inside a section keeps working), `GimmickSectionPart` in the summary timeline (thin bar above kiai).
+  On the gimmicks tab timeline (`TimelineBlueprintContainer(composer, gimmickMode: true)`), `TimelineHitObjectBlueprint` replaces the pink
+  hitsound markers (`SamplePointPiece` / `NodeSamplePointPiece`) with a plain 12x12 green `GimmickPointPiece` dot (`colours.Green1`) shown
+  only under notes with a non-empty `HitObject.Gimmick`. Clicking the dot opens `GimmickPointPiece.GimmickEditPopover`, which shares
+  `HitObjectGimmickSettingsFlow` with `HitObjectGimmickToolboxGroup` to edit that note (or the current selection if the note is selected).
+- **Per-object gimmicks** (`HitObjectGimmick`, stored in `[Gimmicks]` as `O,Index,Key=Value|…`): `HideApproachCircle` (`NoApproach`),
+  `ForceHidden` (`HD`, circles and sliders, applies full Hidden fade-out per object including on fake sliders, in gameplay, reading difficulty, and editor preview),
+  `IsFakeNote` (`Fake`, circles and sliders, mutually exclusive with `IsDecoy` and `RequiredKey`; visual-only normal-coloured note that ignores
+  player input and hit policies so stacked real notes remain hittable, uses `IgnoreJudgement`, auto-hits at approach close with optional hitsounds
+  controlled by `PlayFakeHitsounds` — default on, serialized as `FakeHitsounds=0` when muted, gated in `DrawableHitObject.PlaySamples()` and inherited by nested slider objects, with an expanding `Play hitsounds` checkbox under `Fake note (auto-hit)` in `HitObjectGimmickSettingsFlow` — and is skipped
+  by combo numbering, stacking, scoring, health/drain, autoplay, Relax, InputBlockingMod, and difficulty calculation),
+  `IsDecoy` (`Decoy`, circles only; normal circle appearance that holds red for the first 15% of `TimePreempt` then smoothly eases into
+  its real combo colour over 95% of `TimePreempt` with `Easing.InOutSine` via `AccentColour` transforms in `DrawableHitCircle`, with
+  matching preview in `SuppressHitAnimations`; clicking counts as `Miss`, ignoring fades out safely), `RequiredKey` (`Key=Left` / `Key=Right`,
+  circles and slider heads only, mutually exclusive with `IsDecoy`; restricts clicking to `OsuAction.LeftButton` (K1/M1) or
+  `OsuAction.RightButton` (K2/M2) and turns wrong-key presses into `r.Judgement.MinResult` while leaving slider body tracking unaffected;
+  renders a vertical 50/50 split with green on the allowed side and red on the miss side across Argon, Triangles and Legacy hit circles,
+  slider heads and approach circles via `RequiredKeyVisuals` (`Apply` swaps a normal sprite for a lazily created `SplitTextureSprite`) without
+  splitting combo numbers or overlays; both approach circles derive from `RequiredKeyApproachCircle` (stands in for their `Sprite` base:
+  `Texture` and a hiding `new Colour` go to the inner normal sprite, so upstream's accent colour line stays unchanged). Autoplay
+  (`OsuAutoGenerator.Gimmicks.cs`) and Relax (`OsuModRelax.Gimmicks.cs`) press the required key through one-line hooks, and `InputBlockingMod` (Alternate/SingleTap) allows the note's mapped key without breaking the mod's
+  `LastAcceptedAction`), per-note `CS`/`AR`/`OD` overrides,
+  and `HPLoss` (`-100` to `100` percent of full HP on hit; positive drains, negative heals while respecting section `HPCap`). Builds and
+  tests standalone without `0500`.
+- **Editor live preview** (`osu.Game.Rulesets.Osu/Edit/OsuGimmickEditorPreview.cs`, enabled via `HitObjectComposer.PreviewGimmicks = true`
+  in `GimmicksScreen` only; Compose stays unmodded): clones `EditorBeatmap.PlayableBeatmap` hit objects 1-to-1 into a preview `OsuBeatmap`
+  so saving, undo/redo and switching tabs never mutate `EditorBeatmap`. Reuses `OsuGimmickMods.Apply` and `OsuModSectionDifficulty` to
+  preview section mods (HD, No approach, TC, HR vertical flip + CS/AR scaling, FL at `OverlayAlpha = 0.3f` following the invisible autoplay
+  cursor with `FLSize` / `FLFadeIn` / gradual ramps; forced Blinds at 30% too, `PreviewOsuModBlinds` adding its overlay once the preview has objects; sections with "Invert if player has it" (`RemoveSelectedMods`) are previewed without their forced mods through `GimmickSection.WithoutInvertibleMods()` copies), section difficulty (`CS`, `AR`, `SliderTickRate`, gradual ramps) and per-object
+  `CS` / `AR` / `NoApproach` / `Decoy` / `RequiredKey` (all per-note visuals are gated by `HitObjectComposer.ShowsHitObjectGimmicks`, true only
+  for `OsuGimmickHitObjectComposer`, so the Compose tab shows notes like vanilla) live on `GimmicksChanged` / `BeatmapReprocessed` / object edits without recreating the drawable
+  ruleset. `EditorBlueprintContainer` / `ComposeBlueprintContainer` map between playfield preview objects and real `EditorBeatmap` objects,
+  selection blueprints track the preview object's position/scale while keeping playfield dragging/slider editing disabled on the Gimmicks
+  tab, and editor hit-marker alpha overrides are skipped on objects under HD/TC. Both osu! gimmick blueprints use
+  `GimmickHitCircleOverlapMarker` (upstream `HitCircleOverlapMarker` logic plus a ring split into K1/K2 halves via
+  `RequiredKeyVisuals.GetHalfColours`), so the post-hit ring of required-key notes keeps the split instead of the combo colour.
+- Tests: `tests/MapGimmicksTest.cs` (format round trip, lookup/periods, forced/removed mods, HR flip + CS/AR, HD fade, star rating, No miss,
+  count limit + rewind, accuracy, HP values, undo patcher, per-object gimmicks including negative `HPLoss` healing + `HPCap`, forced FL/DT
+  PP equal to selecting FL/DT, no timing for maps without gimmicks), `tests/TestSceneGimmickDifficultyCache.cs` (headless: song select
+  star rating through `BeatmapDifficultyCache` equals the calculator's on a CS 9 section map),
+  `tests/TestSceneGimmickPointPiece.cs` (Compose keeps hitsound markers, Gimmicks tab shows green dots only on modified notes, clicking opens
+  the gimmick settings popover for single/selected notes, decoy red-to-combo-colour approach animation), and
+  `tests/TestSceneGimmickEditorPreview.cs` (live section CS/AR/tick rate, per-object CS/AR, gradual CS, HR flip + blueprint selection without
+  mutating `EditorBeatmap`, HD/NoApproach/TC visibility & hit-marker suppression, Invert sections not previewing their HD, 30%-dimmed FL schedule and Blinds, object add/remove, `RequiredKey`
+  split preview and mutual exclusion with `Decoy`),
+  `tests/TestSceneRequiredKeySkins.cs` (split circle + approach circle in every `OsuSkinnableTestScene` skin, plain circles unsplit),
+  `tests/TestSceneRequiredKeyGimmick.cs` (circle & slider head hit/miss by key, Classic slider head `LargeTickMiss`, early wrong-key press
+  safety, Autoplay, Relax, Alternate, SingleTap), and
+  `tests/TestSceneGameplayGimmickDisplay.cs` (skinnable registration/roundtrip, 30% idle next-gimmick state, fixed width across timer ticks,
+  `Mods:`/difficulty/HP/fail/Ends-in readout, live gradual ramps, per-object isolation, 500ms-delayed `ModDisplay` slide-in/blink/slide-out,
+  0-mod transitions, invert/speed mods, overlapping sections). Test beatmaps
+  built from `HitCircle`s share objects between `GetPlayableBeatmap` calls, so each build uses a new beatmap.
+  `tests/GimmickExtraModsTest.cs` (`Mods=` round trip, broken/unknown mods, MR + HR + Invert, decoys, RS keeps the working beatmap, SL/SA/SP,
+  RX/AP and EZ star rating, timeline EZ/MR, FR) and `tests/TestSceneGimmickExtraMods.cs` (each drawable / per-frame mod only in its section,
+  NF and Classic health; replays rather than Autoplay where a mod can't be forced with it, headless gameplay time jumps ~200 ms per test frame).
+
 ## 0500 · Ritsu mods
 
 Gameplay mods ported from [Ritsu](https://github.com/Azuuryy/ritsu) (by Azuuryy; Modosu by Azuuryy, MOsu by p-720). osu! ruleset only,
@@ -512,7 +674,7 @@ Patchsu additions: No Sliding length threshold, and scores saved with an unresol
 resolve to the real mod, as do old acronyms of renamed mods (DCY, HST, HFR, RDV2, RSL, SOT). Own mod icons for Decoy Circles, Miss Challenge and No Sliding (`ritsu-*.png`). Not ported: Directional Flicks, Spacing Adjust replay panel. `0500` looks up `OsuModRandomV2` (`0501`) and `OsuModMafham` (`0502`) dynamically via `OsuModBeatmapVariant.OptionalTypes` so `0500` builds cleanly with or without `0501`/`0502`/`0005`. Compatibility (2026-12-04 pass): `OsuModBeatmapVariant` only excludes `CircleGeneration` and `TargetPractice` (they replace the map) plus the order-dependent variant pairs in `conflicting_variant_pairs`; Mirror, Random, Spacing Adjust/Overtime, Random V2 and No Sliding are allowed with every variant. Order is fixed through `IAppliesAfterMods` (0001a): variants apply after `NoSliding` (same stage), `DecoyCircles` after `OsuModRandom` / `SpacingAdjust` / `SpacingOvertime` / `OsuModRandomV2`, `HitSounder` after `CircleGeneration` / `TargetPractice` (their new circles get key-press hitsounds too). `LegacyHitPolicy` (Classic note lock) skips `DrawableDecoyCircle` like `StartTimeOrderedHitPolicy`, so `DecoyCircles` + Classic is allowed. Still excluded: `DecoyCircles` + Relax / Traceable / Mafham, `CircleGeneration` + `StrictTracking` (kickslider tails are not `StrictTrackingDrawableSliderTail`, `.First()` throws), `NoSliding` + Target Practice, `MissChallenge` + Perfect / Sudden Death / Target Practice, `HitSounder` + Autoplay (Cinema) / Relax, `SpacingAdjust` + `SpacingOvertime`, both + `OsuModRandomV2`. `CircleGeneration` + Hard Rock and Pitch Adjust + Adaptive Speed are allowed now. Kept compatible by earlier maintainer decision (`ModCompatibilitySyncTest`): Circle Generation with Target Practice / Random / Random V2 / No Sliding / Mirror / Spacing Adjust/Overtime / Hit Sounder, Spacing Adjust/Overtime + Target Practice, Random V2 + Random, Mafham + Target Practice.
 The Modosu-derived files are **GPL-3.0** (`LICENCE-Modosu.txt` is added by the patch).
 
-Also includes **Hit Sounder** (HS, osu!) and **Pitch Adjust** (PA, all rulesets), with their own mod icons (`ritsu-*.png`, embedded in osu.Game). Hit Sounder plays hitsounds on key presses and takes them off what you click: `HitCircle.Samples` and, for sliders, `Slider.HeadCircle.Samples` (the head plays `NodeSamples[0]`, so clearing `Slider.Samples` would not mute it). `Slider.Samples` is kept so slider ticks and the sliding sound still play; repeats and slider ends keep their own hitsounds. Its `HitSoundPlayer` sits in `KeyBindingInputManager` (outside the playfield), so it caches the playfield as `IPooledSampleProvider` to reuse pooled samples instead of creating one per press.
+Also includes **Hit Sounder** (HS, osu!) and **Pitch Adjust** (PA, all rulesets), with their own mod icons (`ritsu-*.png`, embedded in osu.Game). Hit Sounder plays hitsounds on key presses and takes them off what you click: `HitCircle.Samples` and, for sliders, `Slider.HeadCircle.Samples` (the head plays `NodeSamples[0]`, so clearing `Slider.Samples` would not mute it). `Slider.Samples` is kept so slider ticks and the sliding sound still play; repeats and slider ends keep their own hitsounds. Its `HitSoundPlayer` sits in `KeyBindingInputManager` (outside the playfield), so it caches the playfield as `IPooledSampleProvider` to reuse pooled samples instead of creating one per press. Both `OsuModMetronome` and `OsuModHitSounder` expose an optional `IReadOnlyList<Period>? ActivePeriods` property (using vanilla `osu.Game.Utils.Period`, so `0500` builds with or without `0012`) to support per-section gimmick gating.
 
 **Streamline** (`OsuModHalfStream`, SL) cuts runs of 1/4, 1/6, or 1/8 circles (at least `max(7, burst + skips + 1)` notes, using proportional step tolerance `min(step * 0.12, clamp(step * 0.1, 3, 10))` and per-interval midpoint timing point lookup so integer-rounded timestamps and mid-stream redlines including BPM rescaling do not split runs; trailing sliders stay attached) into
 groups: "Burst size" notes kept, then "Beat skips" notes removed, repeating. Burst size 0-16, 0 = Auto (default): the map's
@@ -600,8 +762,9 @@ Two mods from McOsu, osu! ruleset only. Mod select shows a green "from McOsu" pl
   clicking its icon fades those objects to 10% (each fades in when it becomes playable). Doesn't combine with mods that
   animate or move objects or need approach circles (Hidden, Traceable, Approach Different, Freeze Frame, Transform, Wiggle,
   Spin In, Grow/Deflate, Magnetised, Repel, Depth, Barrel Roll; plus Decoy Circles and One Eye via optional type lookup when `0500` is applied),
-  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures).
+  and Strict Tracking (`FrozenObject.CanCopy` takes exact `HitCircle` / `Slider` types only, so its sliders would be missing from the pictures). Exposes `ActivePeriods` (`IReadOnlyList<Period>?`) and `SetSectionConfigs(...)` for per-section gimmick gating in `0012`: spawns one `MafhamLayer` per period appearing right at `period.Start`, scopes `DimUntilHittable`/approach circles/kiai flash/`FollowPointLifetimeEntry` disabling to active periods, prebakes all pending layers sequentially in `MafhamLoaderPrebaker`, and stores up to 16 same-beatmap entries in `PictureCache` so multi-section maps keep all periods cached. When gameplay starts after a layer appears (editor test play from inside a section), `MafhamLayer.load` moves snapshots whose live time is already past `IGameplayClock.StartTime` onto the `passed` stack instead of dropping the prebaked pictures.
 - **Click Control** (CC, Difficulty Increase), McOsu's "Jigsaw 1": a click that doesn't hit anything counts as a miss. It breaks
   combo, lowers accuracy and health and can fail Sudden Death / Perfect. There's no limit (more misses than objects is possible),
   but the map's max combo stays the same. Clicks before the first object, after the last one, in breaks and in gaps over 5 s don't
-  count, and a spinner takes your first click. Doesn't combine with Relax, Alternate and Single Tap.
+  count, and a spinner takes your first click. Doesn't combine with Relax, Alternate and Single Tap. Exposes an optional
+  `IReadOnlyList<Period>? ActivePeriods` property (vanilla `osu.Game.Utils.Period`) for per-section gimmick gating in `0012`.
