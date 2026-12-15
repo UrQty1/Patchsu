@@ -7,7 +7,7 @@
   and wraps it in a UDIF UDZO (.dmg) container with valid CRC32 checksums and koly trailer.
 
 Usage:
-  make_dmg.py <publish_dir> <output.dmg> --logo <logo.png> [--version 1.5] [--rcodesign /path/to/rcodesign]
+  make_dmg.py <publish_dir> <output.dmg> --logo <logo.png> [--version 1.6] [--rcodesign /path/to/rcodesign]
 """
 import argparse
 import base64
@@ -272,7 +272,7 @@ def main() -> None:
     ap.add_argument("publish_dir", help="Published osx-x64 or osx-arm64 directory")
     ap.add_argument("output_dmg", help="Output .dmg path")
     ap.add_argument("--logo", required=True, help="Path to Patchsu logo.png")
-    ap.add_argument("--version", default="1.5", help="App version string")
+    ap.add_argument("--version", default="1.6", help="App version string")
     ap.add_argument("--volname", default="Patchsu", help="DMG volume name")
     ap.add_argument("--rcodesign", default=None, help="Path to rcodesign binary on Linux")
     args = ap.parse_args()
