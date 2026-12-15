@@ -693,17 +693,17 @@ index 2857e731ba..1a8fe84e41 100644
              }
  
 diff --git a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
-index d1bd3cf3a1..6e28805664 100644
+index d2e1ec8c6c..4b6aba5f42 100644
 --- a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
 +++ b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
-@@ -348,7 +348,9 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
-                     }
-                 }
+@@ -308,7 +308,9 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
  
+                 PlayableCachedWorkingBeatmap workingBeatmap = new PlayableCachedWorkingBeatmap(beatmapManager.GetWorkingBeatmap(key.BeatmapInfo));
+                 Mod[] calculationMods = prepareCalculationMods(key.OrderedMods);
 -                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset.RulesetInfo, calculationMods, cancellationToken);
-+                // Patchsu (0012): build it with the map's gimmick mods (on copies, they set up the selected mods), the same as the difficulty calculator,
-+                // which reuses this beatmap.
-+                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset.RulesetInfo, ruleset.ApplyGimmickMods(((IWorkingBeatmap)workingBeatmap).Beatmap, calculationMods.Select(m => m.DeepClone()).ToArray()), cancellationToken);
++                // Gimmicks can modify the selected mods. Keep the cache key and calculator inputs intact.
++                var playableMods = ruleset.ApplyGimmickMods(((IWorkingBeatmap)workingBeatmap).Beatmap, calculationMods.Select(m => m.DeepClone()).ToArray());
++                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset.RulesetInfo, playableMods, cancellationToken);
  
                  var difficulty = ruleset.CreateDifficultyCalculator(workingBeatmap).Calculate(calculationMods, cancellationToken);
                  cancellationToken.ThrowIfCancellationRequested();
@@ -1132,10 +1132,10 @@ index e72a8aaf67..1812f5a23e 100644
              healthIncreases.Clear();
          }
 diff --git a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
-index 5b5056e818..5c7917b14e 100644
+index 441b00cf49..976db424fa 100644
 --- a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
 +++ b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
-@@ -264,6 +264,10 @@ public override void ApplyBeatmap(IBeatmap beatmap)
+@@ -239,6 +239,10 @@ public override void ApplyBeatmap(IBeatmap beatmap)
  
          protected sealed override void ApplyResultInternal(JudgementResult result)
          {
@@ -1146,7 +1146,7 @@ index 5b5056e818..5c7917b14e 100644
              result.ComboAtJudgement = Combo.Value;
              result.HighestComboAtJudgement = HighestCombo.Value;
  
-@@ -323,6 +327,9 @@ protected virtual HitEvent CreateHitEvent(JudgementResult result)
+@@ -297,6 +301,9 @@ protected virtual HitEvent CreateHitEvent(JudgementResult result)
  
          protected sealed override void RevertResultInternal(JudgementResult result)
          {
@@ -1383,10 +1383,10 @@ index 7da996c208..1932dbb59e 100644
  
                      // AABB is used here because the drawable can be flipped/rotated arbitrarily,
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index accf69e1ef..77bc3aeb66 100644
+index 274cdd9e78..89b2804eae 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -283,7 +283,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -255,7 +255,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              if (game != null)
                  gameActive.BindTo(game.IsActive);
  
@@ -1395,7 +1395,7 @@ index accf69e1ef..77bc3aeb66 100644
              dependencies.CacheAs(DrawableRuleset);
  
              if (DrawableRuleset is IDrawableScrollingRuleset scrollingRuleset)
-@@ -295,7 +295,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -267,7 +267,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
  
              dependencies.CacheAs(ScoreProcessor);
  
@@ -1404,7 +1404,7 @@ index accf69e1ef..77bc3aeb66 100644
              HealthProcessor ??= ruleset.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
              HealthProcessor.ApplyBeatmap(playableBeatmap);
  
-@@ -452,13 +452,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -424,13 +424,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              // this is required for mods that apply transforms to these processors.
              ScoreProcessor.OnLoadComplete += _ =>
              {
@@ -1420,7 +1420,7 @@ index accf69e1ef..77bc3aeb66 100644
                      mod.ApplyToHealthProcessor(HealthProcessor);
              };
  
-@@ -514,7 +514,7 @@ private Drawable createOverlayComponents()
+@@ -486,7 +486,7 @@ private Drawable createOverlayComponents()
                  Children = new[]
                  {
                      DimmableStoryboard.OverlayLayerContainer.CreateProxy(),
@@ -1429,7 +1429,7 @@ index accf69e1ef..77bc3aeb66 100644
                      {
                          HoldToQuit =
                          {
-@@ -631,7 +631,7 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
+@@ -603,7 +603,7 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
  
                  try
                  {
@@ -1438,7 +1438,7 @@ index accf69e1ef..77bc3aeb66 100644
                  }
                  catch (BeatmapInvalidForRulesetException)
                  {
-@@ -1200,6 +1200,7 @@ public override void OnEntering(ScreenTransitionEvent e)
+@@ -1148,6 +1148,7 @@ public override void OnEntering(ScreenTransitionEvent e)
  
              HUDOverlay.IsPlaying.BindTo(localUserPlaying);
              ShowingOverlayComponents.BindTo(HUDOverlay.ShowHud);
@@ -1446,11 +1446,11 @@ index accf69e1ef..77bc3aeb66 100644
  
              DimmableStoryboard.IsBreakTime.BindTo(breakTracker.IsBreakTime);
  
-diff --git a/osu.Game/Screens/Play/PlayerLoader.cs b/osu.Game/Screens/Play/PlayerLoader.cs
-index a4321403dd..276334f0c5 100644
---- a/osu.Game/Screens/Play/PlayerLoader.cs
-+++ b/osu.Game/Screens/Play/PlayerLoader.cs
-@@ -600,7 +600,7 @@ private void startPreparations(Player player)
+diff --git a/osu.Game/Screens/Play/PlayerLoader.Patchsu.cs b/osu.Game/Screens/Play/PlayerLoader.Patchsu.cs
+index 5028de6f10..daa70d1c6d 100644
+--- a/osu.Game/Screens/Play/PlayerLoader.Patchsu.cs
++++ b/osu.Game/Screens/Play/PlayerLoader.Patchsu.cs
+@@ -55,7 +55,7 @@ private void startPreparations(Player player)
              clearPreparations();
  
              int generation = preparationGeneration;
@@ -1472,10 +1472,10 @@ index c74410459d..00b280ec70 100644
                              };
  
 diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
-index 3c610d8b72..d282df3cb3 100644
+index 9e1a6da3b9..8ff598e51f 100644
 --- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 +++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
-@@ -190,6 +190,9 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+@@ -175,6 +175,9 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
                  case BeatmapAttribute.Source:
                      return EditorSetupStrings.Source;
  
@@ -1485,7 +1485,7 @@ index 3c610d8b72..d282df3cb3 100644
                  case BeatmapAttribute.Length:
                      return ArtistStrings.TracklistLength.ToTitle();
  
-@@ -223,6 +226,9 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+@@ -208,6 +211,9 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
                  case BeatmapAttribute.DifficultyName:
                      return beatmap.Value.BeatmapInfo.DifficultyName;
  
@@ -1495,7 +1495,7 @@ index 3c610d8b72..d282df3cb3 100644
                  case BeatmapAttribute.Creator:
                      return beatmap.Value.BeatmapInfo.Metadata.Author.Username;
  
-@@ -297,7 +303,18 @@ public enum BeatmapAttribute
+@@ -282,7 +288,18 @@ public enum BeatmapAttribute
          Artist,
          DifficultyName,
          Creator,

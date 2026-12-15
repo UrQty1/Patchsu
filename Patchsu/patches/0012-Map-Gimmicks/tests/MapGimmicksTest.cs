@@ -869,6 +869,21 @@ namespace osu.Game.Rulesets.Osu.Tests
 
 #if PATCHSU_EXTENDED_DIFFICULTY
         [Test]
+        public void TestExtendedMapAndSectionRoundTrip()
+        {
+            var beatmap = decode(string.Empty);
+            beatmap.Difficulty.ApproachRate = 12.5f;
+            beatmap.Gimmicks = gimmicks(new GimmickSection { StartTime = 500, EndTime = 1500, ApproachRate = -15 });
+
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(encode(beatmap)));
+            using var reader = new LineBufferedReader(stream);
+            var decoded = new LegacyBeatmapDecoder().Decode(reader);
+
+            Assert.That(decoded.Difficulty.ApproachRate, Is.EqualTo(12.5f));
+            Assert.That(decoded.Gimmicks!.Sections.Single().ApproachRate, Is.EqualTo(-15));
+        }
+
+        [Test]
         public void TestSectionDifficultyUsesExtendedLimits()
         {
             // patch 13 built in: sections and per-object gimmicks go past lazer's ranges.
