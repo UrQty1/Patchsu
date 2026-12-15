@@ -35,9 +35,9 @@ set "OLD_SHORTCUT=%APPDATA%\Microsoft\Windows\Start Menu\Programs\osu! (local-pr
 
 set "RID=win-x64"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "RID=win-arm64"
-rem Runtime performance options baked into the build (written to osu!.runtimeconfig.json): server GC (parallel, much shorter
-rem pauses), concurrent GC, memory kept for reuse, profile-guided JIT, and ReadyToRun (precompiled code, no JIT stalls on first use).
-set "PERF_OPTIONS=-p:ServerGarbageCollection=true -p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true"
+rem Runtime performance options baked into the build (written to osu!.runtimeconfig.json): concurrent GC
+rem (no server GC: it ignores lazer's LowLatency gameplay mode and freezes every thread for 40-100 ms mid-map), memory kept for reuse, profile-guided JIT, and ReadyToRun (precompiled code, no JIT stalls on first use).
+set "PERF_OPTIONS=-p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true"
 
 set "PRESET="
 :parse_args

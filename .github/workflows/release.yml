@@ -100,7 +100,6 @@ jobs:
             -c Release -r linux-x64 --self-contained true \
             -o ../out/linux-x64 \
             -p:DebugType=None \
-            -p:ServerGarbageCollection=true \
             -p:ConcurrentGarbageCollection=true \
             -p:RetainVMGarbageCollection=true \
             -p:TieredPGO=true \
@@ -172,7 +171,6 @@ jobs:
             -c Release -r win-x64 --self-contained true \
             -o ../out/win-x64 \
             -p:DebugType=None \
-            -p:ServerGarbageCollection=true \
             -p:ConcurrentGarbageCollection=true \
             -p:RetainVMGarbageCollection=true \
             -p:TieredPGO=true \
@@ -244,7 +242,6 @@ jobs:
             -c Release -r "${{ matrix.rid }}" --self-contained true \
             -o "../out/${{ matrix.rid }}" \
             -p:DebugType=None \
-            -p:ServerGarbageCollection=true \
             -p:ConcurrentGarbageCollection=true \
             -p:RetainVMGarbageCollection=true \
             -p:TieredPGO=true \

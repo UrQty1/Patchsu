@@ -18,9 +18,9 @@ set "SRC_DIR=%SCRIPT_DIR%\work\clean-src"
 if defined LP_PREFIX (set "PREFIX=%LP_PREFIX%") else (set "PREFIX=%LOCALAPPDATA%\osu-clean-app")
 set "RID=win-x64"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "RID=win-arm64"
-rem Runtime performance options baked into the build (written to osu!.runtimeconfig.json): server GC (parallel, much shorter
-rem pauses), concurrent GC, memory kept for reuse, profile-guided JIT, and ReadyToRun (precompiled code, no JIT stalls on first use).
-set "PERF_OPTIONS=-p:ServerGarbageCollection=true -p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true"
+rem Runtime performance options baked into the build (written to osu!.runtimeconfig.json): concurrent GC
+rem (no server GC: it ignores lazer's LowLatency gameplay mode and freezes every thread for 40-100 ms mid-map), memory kept for reuse, profile-guided JIT, and ReadyToRun (precompiled code, no JIT stalls on first use).
+set "PERF_OPTIONS=-p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true"
 
 if /i "%~1"=="run" if exist "%PREFIX%\osu!.exe" goto :start
 

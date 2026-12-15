@@ -29,12 +29,13 @@ case "$(uname -m)" in
 esac
 
 # Runtime performance options baked into the build (written to "osu!.runtimeconfig.json"):
-#   ServerGarbageCollection  one GC heap per core, collected in parallel: much shorter pauses when changing beatmaps
+#   (no ServerGarbageCollection: the default workstation GC is what lazer uses. Server GC ignores lazer's LowLatency
+#    gameplay mode and its large heaps freeze every thread for 40-100 ms mid-map.)
 #   ConcurrentGarbageCollection  full collections run in the background (the default, kept explicit)
 #   RetainVMGarbageCollection  freed memory is kept for reuse instead of returned to the OS after every collection
 #   TieredPGO                 the JIT optimises hot code using what it saw at runtime (the default, kept explicit)
 #   PublishReadyToRun         game code is precompiled, so first use of a screen / beatmap doesn't stall on JIT compilation
-PERF_OPTIONS=(-p:ServerGarbageCollection=true -p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true)
+PERF_OPTIONS=(-p:ConcurrentGarbageCollection=true -p:RetainVMGarbageCollection=true -p:TieredPGO=true -p:PublishReadyToRun=true)
 
 while [ $# -gt 0 ]; do
     case "$1" in

@@ -23,9 +23,9 @@ import (
 )
 
 // Runtime performance options baked into the build, the same as build-patchsu.sh:
-// server GC, concurrent GC, memory kept for reuse, profile-guided JIT, ReadyToRun (precompiled, no JIT stalls).
+// workstation GC (lazer's default; server GC ignores LowLatency gameplay mode and causes 40-100 ms freezes), concurrent GC, memory kept for reuse, profile-guided JIT, ReadyToRun (precompiled, no JIT stalls).
 var perfOptions = []string{
-	"-p:ServerGarbageCollection=true", "-p:ConcurrentGarbageCollection=true", "-p:RetainVMGarbageCollection=true",
+	"-p:ConcurrentGarbageCollection=true", "-p:RetainVMGarbageCollection=true",
 	"-p:TieredPGO=true", "-p:PublishReadyToRun=true",
 }
 
