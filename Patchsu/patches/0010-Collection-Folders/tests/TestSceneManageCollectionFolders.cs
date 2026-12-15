@@ -155,13 +155,11 @@ namespace osu.Game.Tests.Visual.SongSelect
             }));
             assertRows(("a", 0), ("b", 0));
 
-            AddStep("press right on a", () =>
+            AddStep("right click a", () =>
             {
                 InputManager.MoveMouseTo(rowTextBoxes()[0]);
-                InputManager.PressButton(MouseButton.Right);
+                InputManager.Click(MouseButton.Right);
             });
-            AddAssert("no menu while held", () => menuItem("Rename") == null);
-            AddStep("release", () => InputManager.ReleaseButton(MouseButton.Right));
             AddUntilStep("menu shown", () => menuItem("Merge into") != null && menuItem("Rename") != null && menuItem("New sub-collection") != null);
 
             AddStep("click rename", () =>
@@ -239,7 +237,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         }
 
         [Test]
-        public void TestHoldRightAndDragMerges()
+        public void TestHoldLeftAndDragMerges()
         {
             AddStep("add collections", () => Realm.Write(r =>
             {
@@ -249,12 +247,13 @@ namespace osu.Game.Tests.Visual.SongSelect
             }));
             assertRows(("a", 0), ("x", 1), ("b", 0));
 
-            AddStep("hold right on a", () =>
+            AddStep("hold left on a", () =>
             {
                 InputManager.MoveMouseTo(rowTextBoxes()[0]);
-                InputManager.PressButton(MouseButton.Right);
+                InputManager.PressButton(MouseButton.Left);
             });
             AddUntilStep("drag started after hold", () => rows()[0].Alpha < 1);
+            AddAssert("name not focused", () => rowTextBoxes()[0].HasFocus, () => Is.False);
 
             AddStep("move over own sub-collection", () => InputManager.MoveMouseTo(rowTextBoxes()[1]));
             AddAssert("not a target", () => rows()[1].IsMergeTarget, () => Is.False);
@@ -263,7 +262,7 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddUntilStep("b highlighted", () => rows()[2].IsMergeTarget);
             AddAssert("menu not shown", () => menuItem("Rename") == null);
 
-            AddStep("release", () => InputManager.ReleaseButton(MouseButton.Right));
+            AddStep("release", () => InputManager.ReleaseButton(MouseButton.Left));
             AddUntilStep("a merged into b", () => Realm.Run(r => r.All<BeatmapCollection>().AsEnumerable().Select(c => $"{c.Name}:{string.Join(",", c.BeatmapMD5Hashes.OrderBy(h => h))}").ToArray()),
                 () => Is.EqualTo(new[] { "b:1,2,3" }));
             AddAssert("menu not shown", () => menuItem("Rename") == null);
@@ -280,10 +279,10 @@ namespace osu.Game.Tests.Visual.SongSelect
             }));
             assertRows(("a", 0), ("x", 1), ("b", 0));
 
-            holdRight(0);
+            holdLeft(0);
             AddStep("move to bottom edge of b", () => InputManager.MoveMouseTo(edgeOf(2, bottom: true)));
             AddUntilStep("line shown, b not a merge target", () => moveLineShown() && !rows()[2].IsMergeTarget);
-            AddStep("release", () => InputManager.ReleaseButton(MouseButton.Right));
+            AddStep("release", () => InputManager.ReleaseButton(MouseButton.Left));
 
             AddUntilStep("a moved inside b with its sub-collection", () => names(), () => Is.EqualTo(new[] { "b", "b/a", "b/a/x" }));
             AddAssert("beatmaps kept", () => Realm.Run(r => r.All<BeatmapCollection>().AsEnumerable().Single(c => c.Name == "b/a").BeatmapMD5Hashes.Single()), () => Is.EqualTo("1"));
@@ -301,22 +300,22 @@ namespace osu.Game.Tests.Visual.SongSelect
             }));
             assertRows(("a", 0), ("x", 1), ("b", 0));
 
-            holdRight(1);
+            holdLeft(1);
             AddStep("move to bottom edge of its own parent", () => InputManager.MoveMouseTo(edgeOf(0, bottom: true)));
             AddAssert("no line where it already is", () => !moveLineShown());
             AddStep("move to top edge of b", () => InputManager.MoveMouseTo(edgeOf(2, bottom: false)));
             AddUntilStep("line shown", moveLineShown);
-            AddStep("release", () => InputManager.ReleaseButton(MouseButton.Right));
+            AddStep("release", () => InputManager.ReleaseButton(MouseButton.Left));
 
             AddUntilStep("x moved to top level", () => names(), () => Is.EqualTo(new[] { "a", "b", "x" }));
         }
 
-        private void holdRight(int row)
+        private void holdLeft(int row)
         {
-            AddStep($"hold right on row {row}", () =>
+            AddStep($"hold left on row {row}", () =>
             {
                 InputManager.MoveMouseTo(rowTextBoxes()[row]);
-                InputManager.PressButton(MouseButton.Right);
+                InputManager.PressButton(MouseButton.Left);
             });
             AddUntilStep("drag started after hold", () => rows()[row].Alpha < 1);
         }
@@ -332,6 +331,24 @@ namespace osu.Game.Tests.Visual.SongSelect
         private string[] names() => Realm.Run(r => r.All<BeatmapCollection>().AsEnumerable().Select(c => c.Name).OrderBy(n => n).ToArray());
 
         [Test]
+        public void TestShortLeftClickFocusesName()
+        {
+            AddStep("add collections", () => Realm.Write(r => r.Add(new BeatmapCollection("a"))));
+            assertRows(("a", 0));
+
+            double clickTime = 0;
+            AddStep("click a", () =>
+            {
+                InputManager.MoveMouseTo(rowTextBoxes()[0]);
+                InputManager.Click(MouseButton.Left);
+                clickTime = Time.Current;
+            });
+            AddUntilStep("wait past the hold", () => Time.Current > clickTime + DrawableCollectionListItem.MERGE_HOLD_DURATION + 100);
+            AddAssert("name focused", () => rowTextBoxes()[0].HasFocus);
+            AddAssert("no drag", () => rows()[0].Alpha, () => Is.EqualTo(1));
+        }
+
+        [Test]
         public void TestDragReleasedOutsideCancels()
         {
             AddStep("add collections", () => Realm.Write(r =>
@@ -341,16 +358,16 @@ namespace osu.Game.Tests.Visual.SongSelect
             }));
             assertRows(("a", 0), ("b", 0));
 
-            AddStep("hold right on a", () =>
+            AddStep("hold left on a", () =>
             {
                 InputManager.MoveMouseTo(rowTextBoxes()[0]);
-                InputManager.PressButton(MouseButton.Right);
+                InputManager.PressButton(MouseButton.Left);
             });
             AddUntilStep("drag started after hold", () => rows()[0].Alpha < 1);
             AddStep("move away and release", () =>
             {
                 InputManager.MoveMouseTo(dialog.ScreenSpaceDrawQuad.TopLeft + new osuTK.Vector2(5));
-                InputManager.ReleaseButton(MouseButton.Right);
+                InputManager.ReleaseButton(MouseButton.Left);
             });
             AddUntilStep("a back to full opacity", () => rows()[0].Alpha, () => Is.EqualTo(1));
             AddAssert("nothing merged", () => Realm.Run(r => r.All<BeatmapCollection>().Count()), () => Is.EqualTo(2));

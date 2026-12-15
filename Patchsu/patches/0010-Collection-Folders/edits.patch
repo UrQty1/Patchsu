@@ -43,16 +43,16 @@ Elsewhere:
 - Manage collections dialog: listed as a tree (sub-collections indented under their parent, which shows only the
   rest of the name), a "+" button per collection adds "New collection" inside it and focuses its name. Renaming a
   parent renames its sub-collections too. The dialog's delete button still deletes only that one collection.
-- Manage collections, right-click a collection (the menu opens on release): "Merge into" (nested like the beatmap
-  menus; a parent's submenu starts with the parent itself; not itself or its own sub-collections), "Rename" (focuses
-  the name), "New sub-collection" (same as "+"). Merging moves the beatmaps of the collection and all its
+- Manage collections, right-click a collection: "Merge into" (nested like the beatmap menus; a parent's submenu
+  starts with the parent itself; not itself or its own sub-collections), "Rename" (focuses the name), "New
+  sub-collection" (same as "+"). Merging moves the beatmaps of the collection and all its
   sub-collections into the target (flattened) and removes them, straight away.
-- Holding the right mouse button on a collection for 500 ms drags it: a see-through copy of its name box follows the
-  cursor. Over the middle of a row, that row gets a yellow border and releasing merges into it. Over a row's top edge a
+- Holding the left mouse button on a collection's name for 500 ms drags it (moving first selects text as usual, the
+  name loses focus once the drag starts): a see-through copy of its name box follows the cursor. Over the middle of a row, that row gets a yellow border and releasing merges into it. Over a row's top edge a
   yellow line above it moves the collection next to that row (into the row's parent, top level for top level rows);
   over its bottom edge a line one level deeper moves it inside that row as a sub-collection. Sub-collections move along.
   Nothing shows for a spot that would put it inside itself or where it already is. Released anywhere else cancels.
-  Released before 500 ms it's a normal right click.
+  Released before 500 ms it's a normal click into the name.
 
 How it works (for later patches):
 - New files: Collections/CollectionFolders.cs (path parsing, tree, nested menus, create / rename / move / merge / delete),
@@ -619,10 +619,10 @@ index 6372c31110..930cb92f29 100644
              Current.BindValueChanged(selectionChanged);
          }
 diff --git a/osu.Game/Screens/Select/FilterControl.cs b/osu.Game/Screens/Select/FilterControl.cs
-index a8202987de..2bac88060e 100644
+index 4d45dbcf2d..42a5e21d5c 100644
 --- a/osu.Game/Screens/Select/FilterControl.cs
 +++ b/osu.Game/Screens/Select/FilterControl.cs
-@@ -266,7 +266,8 @@ void debouncedUpdateCriteria()
+@@ -269,7 +269,8 @@ void debouncedUpdateCriteria()
              configCollectionFilter.BindValueChanged(_ => updateCriteria());
              collectionsSubscription = realm.RegisterForNotifications(r => r.All<BeatmapCollection>(), (_, changeSet) =>
              {
@@ -632,7 +632,7 @@ index a8202987de..2bac88060e 100644
                      updateCriteria();
              });
  
-@@ -292,9 +293,11 @@ public FilterCriteria CreateCriteria()
+@@ -295,9 +296,11 @@ public FilterCriteria CreateCriteria()
              bool isValidUser = localUser.Value.Id > 1;
  
              IEnumerable<string>? collectionBeatmapMD5Hashes = null;
@@ -645,7 +645,7 @@ index a8202987de..2bac88060e 100644
  
              var criteria = new FilterCriteria
              {
-@@ -309,6 +312,8 @@ public FilterCriteria CreateCriteria()
+@@ -312,6 +315,8 @@ public FilterCriteria CreateCriteria()
                  LocalUserUsername = isValidUser ? localUser.Value.Username : null,
              };
  

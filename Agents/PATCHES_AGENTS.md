@@ -458,8 +458,9 @@ collections and removing the patch loses nothing.
   collection), manage, delete (with its sub-collections).
 - Nested submenus in beatmap collection menus (a parent is still clickable), a tree with "+" and delete buttons in Manage collections.
 - The song select Collection dropdown lists only top level collections.
-- Manage collections: right-click a collection (menu opens on release) for "Merge into" (nested, a parent's submenu starts with
-  itself), "Rename", "New sub-collection". Holding right-click 500 ms drags a see-through copy: middle of a row = merge into it
+- Manage collections: right-click a collection for "Merge into" (nested, a parent's submenu starts with itself), "Rename",
+  "New sub-collection". Holding the left button 500 ms on a name box (without moving; moving first selects text) drags a
+  see-through copy and drops the name's focus (the row takes the drag so the list doesn't scroll): middle of a row = merge into it
   (yellow border), top edge = move next to it, bottom edge = move inside it (yellow line, indented where it lands).
   Merging flattens the collection and its sub-collections into the target, without asking; moving keeps sub-collections.
 

@@ -15,7 +15,7 @@ using osuTK.Input;
 
 namespace osu.Game.Collections
 {
-    // Patchsu patch 10: a row dragged with the right mouse button merges into the row it's dropped on (middle of the row),
+    // Patchsu patch 10: a row dragged with the left mouse button merges into the row it's dropped on (middle of the row),
     // or moves next to it (top edge) / inside it (bottom edge), shown by a line where it would go.
     public partial class DrawableCollectionList
     {
@@ -111,7 +111,7 @@ namespace osu.Game.Collections
         {
             var mouse = GetContainingInputManager()!.CurrentState.Mouse;
 
-            if (!mouse.IsPressed(MouseButton.Right) || mergeSource?.Parent == null)
+            if (!mouse.IsPressed(MouseButton.Left) || mergeSource?.Parent == null)
             {
                 endMergeDrag();
                 return;

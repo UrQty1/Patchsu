@@ -15,7 +15,6 @@ using osu.Framework.Threading;
 using osu.Game.Database;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
-using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.UserInterface;
 using osuTK;
 using osuTK.Graphics;
@@ -24,11 +23,11 @@ using osuTK.Input;
 namespace osu.Game.Collections
 {
     // Patchsu patch 10: right-click menu (merge into, rename, new sub-collection).
-    // Holding the right mouse button drags the row onto another one to merge them.
+    // Holding the left mouse button on the name box drags the row onto another one to merge or move it.
     public partial class DrawableCollectionListItem : IHasContextMenu
     {
         /// <summary>
-        /// How long the right mouse button is held before the row starts dragging.
+        /// How long the left mouse button is held on the name box before the row starts dragging.
         /// </summary>
         public const double MERGE_HOLD_DURATION = 500;
 
@@ -77,7 +76,7 @@ namespace osu.Game.Collections
         });
 
         /// <summary>
-        /// Starts dragging this row to merge it into another one. Null keeps the vanilla right click.
+        /// Starts dragging this row to merge it into another one. Null turns the hold off.
         /// </summary>
         public Action<DrawableCollectionListItem>? BeginMergeDrag { get; init; }
 
@@ -95,39 +94,66 @@ namespace osu.Game.Collections
         [Resolved]
         private RealmAccess realm { get; set; } = null!;
 
-        [Resolved]
-        private OsuContextMenuContainer? contextMenuContainer { get; set; }
-
         private ScheduledDelegate? mergeHoldDelegate;
+        private Vector2 mergeHoldPosition;
+        private bool isMergeDragging;
+
+        /// <summary>
+        /// How far the cursor moves before the hold counts as a text selection instead.
+        /// </summary>
+        private const float merge_hold_tolerance = 10;
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
-            if (e.Button != MouseButton.Right || BeginMergeDrag == null || !Model.IsManaged)
-                return base.OnMouseDown(e);
-
-            mergeHoldDelegate?.Cancel();
-            mergeHoldDelegate = Scheduler.AddDelayed(() =>
+            if (e.Button == MouseButton.Left && BeginMergeDrag != null && Model.IsManaged && TextBox.ReceivePositionalInputAt(e.ScreenSpaceMousePosition))
             {
-                mergeHoldDelegate = null;
-                BeginMergeDrag(this);
-            }, MERGE_HOLD_DURATION);
+                mergeHoldDelegate?.Cancel();
+                mergeHoldPosition = e.ScreenSpaceMousePosition;
+                mergeHoldDelegate = Scheduler.AddDelayed(() =>
+                {
+                    mergeHoldDelegate = null;
 
-            // the context menu opens on release instead (when released before the drag starts).
-            return true;
+                    if (Vector2.Distance(GetContainingInputManager()!.CurrentState.Mouse.Position, mergeHoldPosition) > merge_hold_tolerance)
+                        return;
+
+                    // the press focused the name box, the row is dragged instead.
+                    if (TextBox.HasFocus)
+                        GetContainingFocusManager()?.ChangeFocus(null);
+
+                    isMergeDragging = true;
+                    BeginMergeDrag(this);
+                }, MERGE_HOLD_DURATION);
+            }
+
+            return base.OnMouseDown(e);
         }
+
+        protected override bool OnMouseMove(MouseMoveEvent e)
+        {
+            if (mergeHoldDelegate != null && Vector2.Distance(e.ScreenSpaceMousePosition, mergeHoldPosition) > merge_hold_tolerance)
+                cancelMergeHold();
+
+            return base.OnMouseMove(e);
+        }
+
+        // takes the drag while the row is dragged, so the list doesn't scroll and the name box doesn't select text.
+        protected override bool OnDragStart(DragStartEvent e) => isMergeDragging || base.OnDragStart(e);
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            if (e.Button == MouseButton.Right && mergeHoldDelegate != null)
+            if (e.Button == MouseButton.Left)
             {
-                mergeHoldDelegate.Cancel();
-                mergeHoldDelegate = null;
-
-                if (IsHovered)
-                    contextMenuContainer?.TriggerEvent(new MouseDownEvent(e.CurrentState, MouseButton.Right));
+                cancelMergeHold();
+                isMergeDragging = false;
             }
 
             base.OnMouseUp(e);
+        }
+
+        private void cancelMergeHold()
+        {
+            mergeHoldDelegate?.Cancel();
+            mergeHoldDelegate = null;
         }
 
         /// <summary>
@@ -199,6 +225,12 @@ namespace osu.Game.Collections
         {
             mergeHoldDelegate?.Cancel();
             base.Dispose(isDisposing);
+        }
+
+        private partial class ItemTextBox
+        {
+            // the row takes the drag while it's dragged (see OnDragStart above).
+            protected override bool OnDragStart(DragStartEvent e) => this.FindClosestParent<DrawableCollectionListItem>()?.isMergeDragging != true && base.OnDragStart(e);
         }
 
         private partial class ItemContent
