@@ -274,6 +274,10 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
 - Skip button in breaks (solo plays and replays only): skips to 3 seconds before the break ends, shown when at least 1 s can be
   skipped. Settings → Patchsu → "Patch 3. Interface Improvements" → "Allow skipping breaks longer than 3 seconds" (on by
   default, `PatchsuSettings` "Interface"/"SkipBreaks"). Files: `Patchsu/LocalInterfaceSettings.cs`, `Screens/Play/Player.cs`.
+  "Press twice to skip breaks" (on by default, "Interface"/"DoublePressBreakSkip") sets `SkipOverlay.RequireDoublePress` on the break
+  skip only (intro/outro stay vanilla): `Button.OnClick` (mouse and `SkipCutscene` key via `TriggerClick`) arms on the first press and
+  skips on a second within 400 ms. The box is taller (0.85 instead of 0.6) with a wrapped 12px hint "PRESS 2 TIMES QUICKLY TO SKIP",
+  "PRESS AGAIN TO SKIP" while armed; it disarms in `Update` after the window or when the button gets disabled.
 - Live Star Rating HUD skin components (`LiveStarRating`, `ArgonLiveStarRating`, `LegacyLiveStarRating`): shows the cumulative star rating
   of the beatmap up to the current point in the play (2 decimals, invariant dot separator, rolling counter animation). `ArgonLiveStarRating`
   uses `ArgonCounterTextComponent` with label `"SR"` (`WireframeOpacity` / `ShowLabel` settings, `"##.##"` wireframe); `LegacyLiveStarRating`

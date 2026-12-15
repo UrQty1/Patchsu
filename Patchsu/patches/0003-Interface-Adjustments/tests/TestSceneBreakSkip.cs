@@ -38,13 +38,18 @@ namespace osu.Game.Tests.Visual.Gameplay
         };
 
         [TearDown]
-        public void TearDown() => LocalInterfaceSettings.GetSkipBreaks().SetDefault();
+        public void TearDown()
+        {
+            LocalInterfaceSettings.GetSkipBreaks().SetDefault();
+            LocalInterfaceSettings.GetDoublePressBreakSkip().SetDefault();
+        }
 
         private SkipOverlay? breakSkip => Player.ChildrenOfType<SkipOverlay>().FirstOrDefault(o => o.IsAlive && o.IsButtonVisible);
 
         [Test]
         public void TestSkipBreak()
         {
+            AddStep("single press skips", () => LocalInterfaceSettings.GetDoublePressBreakSkip().Value = false);
             CreateTest();
             AddUntilStep("wait for break", () => Player.IsBreakTime.Value && Player.GameplayClockContainer.CurrentTime > break_start);
             AddUntilStep("skip button shown", () => breakSkip != null);
@@ -55,6 +60,38 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddAssert("frame stable again", () => Player.DrawableRuleset.FrameStablePlayback);
             AddAssert("still in break", () => Player.IsBreakTime.Value);
             AddUntilStep("skip button gone", () => breakSkip == null);
+        }
+
+        [Test]
+        public void TestDoublePress()
+        {
+            AddStep("require double press", () => LocalInterfaceSettings.GetDoublePressBreakSkip().Value = true);
+            CreateTest();
+            AddUntilStep("wait for break", () => Player.IsBreakTime.Value && Player.GameplayClockContainer.CurrentTime > break_start);
+            AddUntilStep("skip button shown", () => breakSkip != null);
+            AddStep("press skip once", () => InputManager.Key(Key.Space));
+            AddAssert("not skipped", () => Player.GameplayClockContainer.CurrentTime < break_end - 8000);
+            AddStep("press skip again", () => InputManager.Key(Key.Space));
+            AddAssert("3s of the break left", () => Player.GameplayClockContainer.CurrentTime >= break_end - BreakOverlay.BREAK_FADE_DURATION - 3000 - 100);
+        }
+
+        [Test]
+        public void TestDoublePressTooSlow()
+        {
+            double pressTime = 0;
+
+            AddStep("require double press", () => LocalInterfaceSettings.GetDoublePressBreakSkip().Value = true);
+            CreateTest();
+            AddUntilStep("wait for break", () => Player.IsBreakTime.Value && Player.GameplayClockContainer.CurrentTime > break_start);
+            AddUntilStep("skip button shown", () => breakSkip != null);
+            AddStep("press skip once", () =>
+            {
+                InputManager.Key(Key.Space);
+                pressTime = Player.Clock.CurrentTime;
+            });
+            AddUntilStep("wait past the window", () => Player.Clock.CurrentTime > pressTime + 600);
+            AddStep("press skip again", () => InputManager.Key(Key.Space));
+            AddAssert("not skipped", () => Player.GameplayClockContainer.CurrentTime < break_end - 7000);
         }
 
         [Test]
