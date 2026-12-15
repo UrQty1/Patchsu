@@ -5,6 +5,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Overlays;
@@ -29,6 +30,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
         private OsuSpriteText emptyHint = null!;
         private HitObjectGimmickSettingsFlow settings = null!;
+        private GimmickContractedSummary summary = null!;
 
         public HitObjectGimmickToolboxGroup()
             : base("hit object")
@@ -38,7 +40,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         [BackgroundDependencyLoader]
         private void load()
         {
-            Child = new FillFlowContainer
+            Child = (summary = new GimmickContractedSummary(new FillFlowContainer
             {
                 RelativeSizeAxes = Axes.X,
                 AutoSizeAxes = Axes.Y,
@@ -54,7 +56,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                     },
                     settings = new HitObjectGimmickSettingsFlow(() => editorBeatmap.SelectedHitObjects),
                 },
-            };
+            }, HitObjectComposer.GIMMICK_RIGHT_TOOLBOX_WIDTH)).CreateHolder();
         }
 
         protected override void LoadComplete()
@@ -76,6 +78,54 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
             if (hasSelection)
                 settings.Refresh();
+
+            updateSummary();
+        }
+
+        // the labels shown while the sidebar is contracted: values all selected notes share.
+        private void updateSummary()
+        {
+            summary.Begin();
+
+            var targets = editorBeatmap.SelectedHitObjects;
+
+            if (targets.Count > 0)
+            {
+                var first = targets[0].Gimmick;
+                bool approach = true, decoy = true, fake = true, hidden = true, sameKey = true;
+                float cs = first?.CircleSize ?? float.NaN, ar = first?.ApproachRate ?? float.NaN, od = first?.OverallDifficulty ?? float.NaN, hp = first?.HPLoss ?? float.NaN;
+
+                foreach (var obj in targets)
+                {
+                    var g = obj.Gimmick;
+                    approach &= g?.HideApproachCircle == true;
+                    decoy &= g?.IsDecoy == true;
+                    fake &= g?.IsFakeNote == true;
+                    hidden &= g?.ForceHidden == true;
+                    sameKey &= (g?.RequiredKey ?? HitObjectRequiredKey.None) == (first?.RequiredKey ?? HitObjectRequiredKey.None);
+                    cs = same(cs, g?.CircleSize);
+                    ar = same(ar, g?.ApproachRate);
+                    od = same(od, g?.OverallDifficulty);
+                    hp = same(hp, g?.HPLoss);
+                }
+
+                if (approach) summary.AddLine("No AC");
+                if (decoy) summary.AddLine("Decoy");
+                if (fake) summary.AddLine("Fake");
+                if (hidden) summary.AddLine("HD");
+
+                if (sameKey && first?.RequiredKey is HitObjectRequiredKey key && key != HitObjectRequiredKey.None)
+                    summary.AddLine(key == HitObjectRequiredKey.Left ? "Key: K1" : "Key: K2");
+
+                summary.AddNumber("CS", cs);
+                summary.AddNumber("AR", ar);
+                summary.AddNumber("OD", od);
+                summary.AddNumber("HP", hp, "%");
+            }
+
+            summary.Commit();
+
+            static float same(float value, float? other) => float.IsNaN(value) || value != (other ?? float.NaN) ? float.NaN : value;
         }
 
         protected override void Dispose(bool isDisposing)

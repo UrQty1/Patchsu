@@ -879,6 +879,20 @@ index cb8fecaa07..742a81118e 100644
  
              if (changeHandler != null)
              {
+diff --git a/osu.Game/Rulesets/Edit/ExpandingToolboxContainer.cs b/osu.Game/Rulesets/Edit/ExpandingToolboxContainer.cs
+index 55449ff4d9..f557a73d9d 100644
+--- a/osu.Game/Rulesets/Edit/ExpandingToolboxContainer.cs
++++ b/osu.Game/Rulesets/Edit/ExpandingToolboxContainer.cs
+@@ -62,7 +62,8 @@ protected override void LoadComplete()
+                     // hovered children if we used the mouse position directly
+                     var position = new Vector2(ScreenSpaceDrawQuad.Centre.X, inputManager.CurrentState.Mouse.Position.Y);
+ 
+-                    scrollContainer.TargetDrawable = Children.FirstOrDefault(it => it.Contains(position));
++                    var target = Children.FirstOrDefault(it => it.Contains(position));
++                    scrollContainer.TargetDrawable = (target as IHasScrollAnchor)?.GetScrollAnchor(position) ?? target; // Patchsu (0012)
+                 });
+             }
+         }
 diff --git a/osu.Game/Rulesets/Edit/HitObjectComposer.cs b/osu.Game/Rulesets/Edit/HitObjectComposer.cs
 index ea6da0f655..1fdc9b93ef 100644
 --- a/osu.Game/Rulesets/Edit/HitObjectComposer.cs

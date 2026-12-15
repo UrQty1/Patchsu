@@ -68,9 +68,9 @@ namespace osu.Game.Rulesets.Edit
                                 Colour = colourProvider.Background5,
                                 RelativeSizeAxes = Axes.Both,
                             },
-                            LeftToolbox = new ExpandingToolboxContainer(TOOLBOX_CONTRACTED_SIZE_RIGHT, 250)
+                            LeftToolbox = new ExpandingToolboxContainer(TOOLBOX_CONTRACTED_SIZE_RIGHT, GIMMICK_LEFT_TOOLBOX_WIDTH)
                             {
-                                Children = CreateLeftSidebar != null ? new[] { CreateLeftSidebar() } : Array.Empty<Drawable>()
+                                Children = CreateLeftSidebar?.Invoke() ?? Array.Empty<Drawable>()
                             },
                         }
                     },
@@ -87,9 +87,9 @@ namespace osu.Game.Rulesets.Edit
                                 Colour = colourProvider.Background5,
                                 RelativeSizeAxes = Axes.Both,
                             },
-                            RightToolbox = new ExpandingToolboxContainer(TOOLBOX_CONTRACTED_SIZE_RIGHT, 250)
+                            RightToolbox = new ExpandingToolboxContainer(TOOLBOX_CONTRACTED_SIZE_RIGHT, GIMMICK_RIGHT_TOOLBOX_WIDTH)
                             {
-                                Children = CreateRightSidebar != null ? new[] { CreateRightSidebar() } : Array.Empty<Drawable>()
+                                Children = CreateRightSidebar?.Invoke() ?? Array.Empty<Drawable>()
                             }
                         }
                     },
@@ -117,9 +117,17 @@ namespace osu.Game.Rulesets.Edit
 
     public abstract partial class HitObjectComposer
     {
+        /// <summary>
+        /// Patchsu (0012): expanded widths of the Gimmicks tab sidebars (left matches the Compose tab).
+        /// </summary>
+        public const float GIMMICK_LEFT_TOOLBOX_WIDTH = 200;
+
+        public const float GIMMICK_RIGHT_TOOLBOX_WIDTH = 250;
+
         // Patchsu (0012): lets another editor screen (GimmicksScreen) reuse a ruleset's composer in select-only mode with custom sidebars.
-        public Func<Drawable>? CreateLeftSidebar { get; set; }
-        public Func<Drawable>? CreateRightSidebar { get; set; }
+        // The groups go straight into the toolbox (like the Compose tab), so it keeps the hovered group in place when expanding.
+        public Func<Drawable[]>? CreateLeftSidebar { get; set; }
+        public Func<Drawable[]>? CreateRightSidebar { get; set; }
         protected bool UseCustomSidebars => CreateLeftSidebar != null || CreateRightSidebar != null;
 
         /// <summary>

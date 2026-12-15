@@ -602,6 +602,15 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   difficulty values.
   The Gimmicks tab is `EditorScreenMode.Gimmicks`, opened with F6 (`GlobalAction.EditorGimmicksMode = 10000`, fixed far from the enum end
   because realm stores bindings by number and forks like Ritsu append their own actions there; editor bindings win over Now Playing's F6).
+- **Gimmicks tab sidebars** (`GimmicksScreen` → `HitObjectComposer.CreateLeftSidebar` / `CreateRightSidebar`, which return the groups
+  themselves so `ExpandingToolboxContainer` anchors the hovered group like Compose): left is 200 px expanded (same as Compose) with "create"
+  (`GimmickSectionListToolboxGroup(buttons: true)`, two Compose-style icon buttons, "Add"/"Remove" when contracted), "duration" (Basics part)
+  and "list"; right is 250 px. Both contract to 120 px (`TOOLBOX_CONTRACTED_SIZE_RIGHT`) when "contract sidebars" is on or the window is
+  narrower than 1.7:1. Contracted, each settings group swaps its fields for `GimmickContractedSummary` lines (like lazer's
+  `ExpandableSlider.ContractedLabelText`: only set values, e.g. `CS: 4.7`, `Miss: -5%`, `No SB`, dimmed `none` otherwise; rebuilt only on
+  refresh, labels reused). The full settings keep their expanded width (`toolboxWidth - 20`) while hidden, because text boxes only re-scroll
+  on text change and would stay scrolled if filled while narrow. List rows show number + name when contracted, and the list implements
+  `ExpandingToolboxContainer.IHasScrollAnchor` (one-line hook in `ExpandingToolboxContainer`) so the hovered row, not the group top, stays put.
 - **Timelines**: `TimelineGimmickSectionDisplay` / `TimelineGimmickSection` in the gimmicks tab timeline (like `TimelineBreakDisplay`: only
   visible sections, low-alpha coloured box, drag handles for start/end snapped, click selects and still lets hit object clicks through, no
   context menu so right-clicking objects inside a section keeps working), `GimmickSectionPart` in the summary timeline (thin bar above kiai).

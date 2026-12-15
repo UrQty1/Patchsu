@@ -52,6 +52,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
         private OsuSpriteText emptyHint = null!;
         private FillFlowContainer settings = null!;
+        private GimmickContractedSummary summary = null!;
         private Container forcedModsContainer = null!;
         private ModFlowDisplay forcedModsDisplay = null!;
         private OsuSpriteText noForcedModsText = null!;
@@ -95,7 +96,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         public GimmickSectionToolboxGroup(GimmickSettingsPart part, GimmickModSelectOverlay? modSelectOverlay = null)
             : base(part switch
             {
-                GimmickSettingsPart.Basics => "gimmick settings",
+                GimmickSettingsPart.Basics => "duration",
                 GimmickSettingsPart.Mods => "mods",
                 GimmickSettingsPart.Difficulty => "difficulty",
                 GimmickSettingsPart.HP => "hp",
@@ -119,7 +120,18 @@ namespace osu.Game.Screens.Edit.Gimmicks
                 hasMafhamMod = ruleset.CreateModFromAcronym("MH") != null;
             }
 
-            Children = new Drawable[]
+            var content = new FillFlowContainer
+            {
+                RelativeSizeAxes = Axes.X,
+                AutoSizeAxes = Axes.Y,
+                Direction = FillDirection.Vertical,
+            };
+
+            Child = (summary = new GimmickContractedSummary(content, part == GimmickSettingsPart.Basics
+                ? HitObjectComposer.GIMMICK_LEFT_TOOLBOX_WIDTH
+                : HitObjectComposer.GIMMICK_RIGHT_TOOLBOX_WIDTH)).CreateHolder();
+
+            content.Children = new Drawable[]
             {
                 emptyHint = new TruncatingSpriteText
                 {
@@ -300,6 +312,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
             emptyHint.Alpha = section == null ? 1 : 0;
             settings.Alpha = section != null ? 1 : 0;
 
+            updateSummary(section);
+
             if (section == null)
                 return;
 
@@ -329,6 +343,86 @@ namespace osu.Game.Screens.Edit.Gimmicks
             }
 
             refreshing = false;
+        }
+
+        // the labels shown while the sidebar is contracted, only for values that are set.
+        private void updateSummary(GimmickSection? s)
+        {
+            summary.Begin();
+
+            if (s == null)
+            {
+                summary.Commit();
+                return;
+            }
+
+            switch (part)
+            {
+                case GimmickSettingsPart.Basics:
+                    summary.AddLine(FormatTimecode(s.StartTime));
+                    summary.AddLine(s.EndTime < 0 ? "end" : FormatTimecode(s.EndTime));
+                    break;
+
+                case GimmickSettingsPart.Mods:
+                    summary.AddForcedMods(s);
+                    if (s.RemoveSelectedMods && s.ForcesInvertibleMods) summary.AddLine("Invert");
+                    if (s.RemoveClashingMods && s.ForcesMods) summary.AddLine("Clashing");
+                    break;
+
+                case GimmickSettingsPart.Difficulty:
+                    summary.AddNumber("CS", s.CircleSize);
+                    summary.AddNumber("AR", s.ApproachRate);
+                    summary.AddNumber("OD", s.OverallDifficulty);
+                    summary.AddNumber("HP", s.DrainRate);
+                    summary.AddNumber("Tick", s.SliderTickRate);
+
+                    if (s.ChangesDifficulty)
+                    {
+                        if (s.Gradual) summary.AddLine("Gradual");
+                        if (s.KeepDifficulty) summary.AddLine("Keep");
+                    }
+
+                    break;
+
+                case GimmickSettingsPart.HP:
+                    summary.AddNumber("300", s.HP300, "%", true);
+                    summary.AddNumber("100", s.HP100, "%", true);
+                    summary.AddNumber("50", s.HP50, "%", true);
+                    summary.AddNumber("Miss", s.HPMiss, "%", true);
+                    if (!float.IsNaN(s.OffBeatWindow)) summary.AddNumber("Off-beat", s.OffBeatHP, "%", true);
+                    summary.AddNumber("Start", s.HPStart, "%");
+                    summary.AddNumber("Cap", s.HPCap, "%");
+                    if (s.NoDrain) summary.AddLine("No drain");
+                    break;
+
+                case GimmickSettingsPart.FailRules:
+                    if (s.NoMiss) summary.AddLine("No miss");
+                    if (s.NoSliderBreak) summary.AddLine("No SB");
+
+                    if (s.EnableAccuracy)
+                    {
+                        summary.AddNumber("Acc", s.SectionAccuracy, "%");
+                        summary.AddNumber("Play acc", s.PlayAccuracy, "%");
+                    }
+
+                    if (s.EnableCountLimits)
+                    {
+                        addLimit("300s", s.Max300s);
+                        addLimit("100s", s.Max100s);
+                        addLimit("50s", s.Max50s);
+                        addLimit("Misses", s.MaxMisses);
+                    }
+
+                    break;
+            }
+
+            summary.Commit();
+
+            void addLimit(string name, CountLimit limit)
+            {
+                if (limit.Value != null)
+                    summary.AddLine($"{name}: {limit}");
+            }
         }
 
         private void refreshMods(GimmickSection section)

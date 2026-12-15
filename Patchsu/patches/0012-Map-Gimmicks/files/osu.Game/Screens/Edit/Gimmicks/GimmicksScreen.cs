@@ -13,7 +13,6 @@ using osu.Game.Rulesets;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Screens.Edit.Compose;
 using osu.Game.Screens.Edit.Compose.Components.Timeline;
-using osuTK;
 
 namespace osu.Game.Screens.Edit.Gimmicks
 {
@@ -67,33 +66,19 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (composer == null)
                 return null;
 
-            composer.CreateLeftSidebar = () => new FillFlowContainer
+            composer.CreateLeftSidebar = () => new Drawable[]
             {
-                RelativeSizeAxes = Axes.X,
-                AutoSizeAxes = Axes.Y,
-                Direction = FillDirection.Vertical,
-                Spacing = new Vector2(5),
-                Children = new Drawable[]
-                {
-                    new GimmickSectionListToolboxGroup(buttons: true),
-                    new GimmickSectionToolboxGroup(GimmickSettingsPart.Basics),
-                    new GimmickSectionListToolboxGroup(buttons: false),
-                },
+                new GimmickSectionListToolboxGroup(buttons: true),
+                new GimmickSectionToolboxGroup(GimmickSettingsPart.Basics),
+                new GimmickSectionListToolboxGroup(buttons: false),
             };
-            composer.CreateRightSidebar = () => new FillFlowContainer
+            composer.CreateRightSidebar = () => new Drawable[]
             {
-                RelativeSizeAxes = Axes.X,
-                AutoSizeAxes = Axes.Y,
-                Direction = FillDirection.Vertical,
-                Spacing = new Vector2(5),
-                Children = new Drawable[]
-                {
-                    new GimmickSectionToolboxGroup(GimmickSettingsPart.Mods, ModSelectOverlay),
-                    new GimmickSectionToolboxGroup(GimmickSettingsPart.Difficulty),
-                    new GimmickSectionToolboxGroup(GimmickSettingsPart.HP),
-                    new HitObjectGimmickToolboxGroup(),
-                    new GimmickSectionToolboxGroup(GimmickSettingsPart.FailRules),
-                },
+                new GimmickSectionToolboxGroup(GimmickSettingsPart.Mods, ModSelectOverlay),
+                new GimmickSectionToolboxGroup(GimmickSettingsPart.Difficulty),
+                new GimmickSectionToolboxGroup(GimmickSettingsPart.HP),
+                new HitObjectGimmickToolboxGroup(),
+                new GimmickSectionToolboxGroup(GimmickSettingsPart.FailRules),
             };
             return composer;
         }
