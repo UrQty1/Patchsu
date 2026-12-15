@@ -159,6 +159,11 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public GradualTarget GradualAt { get; set; }
 
+        /// <summary>
+        /// Keeps this section's difficulty overrides active after <see cref="EndTime"/> until a later section overrides the same stat.
+        /// </summary>
+        public bool KeepDifficulty { get; set; }
+
         // changes in percent of full HP, positive gives HP.
         public float HP300 { get; set; } = float.NaN;
         public float HP100 { get; set; } = float.NaN;
@@ -385,6 +390,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             number("TickRate", s => s.SliderTickRate, (s, v) => s.SliderTickRate = v),
             flag("Gradual", s => s.Gradual, (s, v) => s.Gradual = v),
             ("GradualAt", s => s.GradualAt.ToString(), (s, v) => s.GradualAt = GradualTarget.Parse(v)),
+            flag("KeepDiff", s => s.KeepDifficulty, (s, v) => s.KeepDifficulty = v),
             number("HP300", s => s.HP300, (s, v) => s.HP300 = v),
             number("HP100", s => s.HP100, (s, v) => s.HP100 = v),
             number("HP50", s => s.HP50, (s, v) => s.HP50 = v),

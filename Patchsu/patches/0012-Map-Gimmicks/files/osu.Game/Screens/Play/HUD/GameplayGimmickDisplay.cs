@@ -84,6 +84,7 @@ namespace osu.Game.Screens.Play.HUD
         private bool hasInitialModsCheck;
         private float lastProgress = -1f;
         private DifficultyKey? lastDifficultyKey;
+        private double lastIdleSectionEnd;
 
         internal bool IsActiveForLayout => displayMode is DisplayMode.Active or DisplayMode.Idle or DisplayMode.Preview;
         internal bool IsPanelVisible => displayMode is DisplayMode.Active or DisplayMode.Idle or DisplayMode.Preview;
@@ -344,9 +345,15 @@ namespace osu.Game.Screens.Play.HUD
                 {
                     resetCachedLines();
                     setOptionalLine(modsText, null, ref modsVisible, immediate);
-                    setOptionalLine(difficultyText, null, ref difficultyVisible, immediate);
                     setOptionalLine(hpRulesText, null, ref hpRulesVisible, immediate);
                     setOptionalLine(failRulesText, null, ref failRulesVisible, immediate);
+                }
+
+                // Kept values are constant between sections, including when seeking across a section.
+                if (enteringIdle || lastIdleSectionEnd != state.LastEndedTime)
+                {
+                    lastIdleSectionEnd = state.LastEndedTime;
+                    updateDifficulty(timeline.GetDifficultyAt(time), immediate);
                 }
 
                 setContentAlpha(isSkinEditorOpen ? skin_editor_idle_alpha : IDLE_ALPHA, immediate);
@@ -391,20 +398,7 @@ namespace osu.Game.Screens.Play.HUD
             }
 
             // 3. Difficulty line (current section difficulty values, including gradual ramps, ignoring per-object overrides).
-            var diff = timeline.GetDifficultyAt(time);
-            int csKey = GimmickSectionState.QuantiseDifficulty(diff.CircleSize, diff.IsGradual);
-            int arKey = GimmickSectionState.QuantiseDifficulty(diff.ApproachRate, diff.IsGradual);
-            int odKey = GimmickSectionState.QuantiseDifficulty(diff.OverallDifficulty, diff.IsGradual);
-            int hpKey = GimmickSectionState.QuantiseDifficulty(diff.DrainRate, diff.IsGradual);
-            int trKey = diff.ModifiesSliderTickRate ? GimmickSectionState.QuantiseDifficulty(diff.SliderTickRate, diff.IsGradual) : int.MinValue;
-
-            var diffKey = new DifficultyKey(diff.ModifiesDifficulty, diff.ModifiesSliderTickRate, diff.IsGradual, csKey, arKey, odKey, hpKey, trKey);
-            if (!lastDifficultyKey.HasValue || !lastDifficultyKey.Value.Equals(diffKey))
-            {
-                lastDifficultyKey = diffKey;
-                string? diffText = diff.ModifiesDifficulty ? "Difficulty: " + GimmickSectionState.FormatDifficulty(builder, diff) : null;
-                setOptionalLine(difficultyText, diffText, ref difficultyVisible, immediate);
-            }
+            updateDifficulty(timeline.GetDifficultyAt(time), immediate);
 
             // 4. HP Rules line (latest started active section with HP rules).
             var hpSection = state.HPSection;
@@ -431,6 +425,23 @@ namespace osu.Game.Screens.Play.HUD
             // 6. Ends in line + bottom section progress bar (tracking earliest ending active section).
             setTimer("Ends in: ", state.RemainingSeconds(time, rate));
             setProgress(state.Progress(time), animate: false);
+        }
+
+        private void updateDifficulty(GimmickDifficultySnapshot diff, bool immediate)
+        {
+            int csKey = GimmickSectionState.QuantiseDifficulty(diff.CircleSize, diff.IsGradual);
+            int arKey = GimmickSectionState.QuantiseDifficulty(diff.ApproachRate, diff.IsGradual);
+            int odKey = GimmickSectionState.QuantiseDifficulty(diff.OverallDifficulty, diff.IsGradual);
+            int hpKey = GimmickSectionState.QuantiseDifficulty(diff.DrainRate, diff.IsGradual);
+            int trKey = diff.ModifiesSliderTickRate ? GimmickSectionState.QuantiseDifficulty(diff.SliderTickRate, diff.IsGradual) : int.MinValue;
+
+            var diffKey = new DifficultyKey(diff.ModifiesDifficulty, diff.ModifiesSliderTickRate, diff.IsGradual, csKey, arKey, odKey, hpKey, trKey);
+            if (!lastDifficultyKey.HasValue || !lastDifficultyKey.Value.Equals(diffKey))
+            {
+                lastDifficultyKey = diffKey;
+                string? diffText = diff.ModifiesDifficulty ? "Difficulty: " + GimmickSectionState.FormatDifficulty(builder, diff) : null;
+                setOptionalLine(difficultyText, diffText, ref difficultyVisible, immediate);
+            }
         }
 
         private void resetCachedLines()

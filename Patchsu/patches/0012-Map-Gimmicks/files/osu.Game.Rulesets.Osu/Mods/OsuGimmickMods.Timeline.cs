@@ -418,21 +418,13 @@ namespace osu.Game.Rulesets.Osu.Mods
                 bool sectionChangesTickRate = false;
                 bool isGradual = false;
 
-                var sections = gimmicks.Sections;
-                for (int i = 0; i < sections.Count && sections[i].StartTime <= time; i++)
+                float stat(Func<GimmickSection, float> get, float baseValue, bool tickRate = false)
                 {
-                    var s = sections[i];
-                    if (!s.Contains(time))
-                        continue;
-
-                    if (s.ChangesDifficulty)
-                    {
-                        sectionChangesDiff = true;
-                        if (!float.IsNaN(s.SliderTickRate))
-                            sectionChangesTickRate = true;
-                        if (s.Gradual && time < s.GradualEndTime(mapEnd))
-                            isGradual = true;
-                    }
+                    float value = gimmicks.DifficultyAt(get, time, baseValue, mapEnd, out var source);
+                    sectionChangesDiff |= source != null;
+                    sectionChangesTickRate |= tickRate && source != null;
+                    isGradual |= source is { Gradual: true } && time < source.GradualEndTime(mapEnd);
+                    return value;
                 }
 
                 bool hr = hardRockAt(time);
@@ -441,13 +433,11 @@ namespace osu.Game.Rulesets.Osu.Mods
                 for (int i = 0; i < easyPeriods.Length && !ez; i++)
                     ez = time >= easyPeriods[i].Start && time <= easyPeriods[i].End;
 
-                bool modifiesDiff = sectionChangesDiff || hr != hardRockSelected || oe != oneEyeSelected || ez;
-
-                scratch.CircleSize = Math.Clamp(gimmicks.ValueAt(get_cs, time, unmodifiedDifficulty.CircleSize, mapEnd), GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE);
-                scratch.ApproachRate = Math.Clamp(gimmicks.ValueAt(get_ar, time, unmodifiedDifficulty.ApproachRate, mapEnd), GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE);
-                scratch.OverallDifficulty = Math.Clamp(gimmicks.ValueAt(get_od, time, unmodifiedDifficulty.OverallDifficulty, mapEnd), GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY);
-                scratch.DrainRate = Math.Clamp(gimmicks.ValueAt(get_dr, time, unmodifiedDifficulty.DrainRate, mapEnd), GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE);
-                scratch.SliderTickRate = Math.Clamp(gimmicks.ValueAt(get_tr, time, (float)unmodifiedDifficulty.SliderTickRate, mapEnd), 0.1f, 8);
+                scratch.CircleSize = Math.Clamp(stat(get_cs, unmodifiedDifficulty.CircleSize), GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE);
+                scratch.ApproachRate = Math.Clamp(stat(get_ar, unmodifiedDifficulty.ApproachRate), GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE);
+                scratch.OverallDifficulty = Math.Clamp(stat(get_od, unmodifiedDifficulty.OverallDifficulty), GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY);
+                scratch.DrainRate = Math.Clamp(stat(get_dr, unmodifiedDifficulty.DrainRate), GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE);
+                scratch.SliderTickRate = Math.Clamp(stat(get_tr, (float)unmodifiedDifficulty.SliderTickRate, tickRate: true), 0.1f, 8);
 
                 var mods = modsByState[OsuModSectionDifficulty.StateOf(hr, oe, ez)];
 
@@ -461,7 +451,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                     OverallDifficulty = scratch.OverallDifficulty,
                     DrainRate = scratch.DrainRate,
                     SliderTickRate = (float)scratch.SliderTickRate,
-                    ModifiesDifficulty = modifiesDiff,
+                    ModifiesDifficulty = sectionChangesDiff || hr != hardRockSelected || oe != oneEyeSelected || ez,
                     ModifiesSliderTickRate = sectionChangesTickRate,
                     IsGradual = isGradual,
                 };

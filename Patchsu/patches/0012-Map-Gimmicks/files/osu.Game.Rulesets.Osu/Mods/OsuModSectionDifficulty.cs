@@ -106,9 +106,6 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         private static readonly Func<GimmickSection, float> getDrainRate = s => s.DrainRate;
 
-        private static bool changesObjectDifficulty(GimmickSection s)
-            => !float.IsNaN(s.CircleSize) || !float.IsNaN(s.ApproachRate) || !float.IsNaN(s.OverallDifficulty) || !float.IsNaN(s.SliderTickRate);
-
         public void ApplyToHitObject(HitObject hitObject) => ApplyToHitObjectIfModified(hitObject);
 
         internal bool ApplyToHitObjectIfModified(HitObject hitObject)
@@ -119,7 +116,13 @@ namespace osu.Game.Rulesets.Osu.Mods
             bool easy = easyAt?.Invoke(time) == true;
             var objGimmick = hitObject.Gimmick;
 
-            if (!hardRockChanged && !oneEyeChanged && !easy && objGimmick is not { ChangesDifficulty: true } && !gimmicks.Sections.Any(s => changesObjectDifficulty(s) && s.Contains(time)))
+            bool modified = hardRockChanged || oneEyeChanged || easy || objGimmick is { ChangesDifficulty: true };
+            float cs = objectOrSection(objGimmick?.CircleSize ?? float.NaN, s => s.CircleSize, unmodifiedDifficulty.CircleSize);
+            float ar = objectOrSection(objGimmick?.ApproachRate ?? float.NaN, s => s.ApproachRate, unmodifiedDifficulty.ApproachRate);
+            float od = objectOrSection(objGimmick?.OverallDifficulty ?? float.NaN, s => s.OverallDifficulty, unmodifiedDifficulty.OverallDifficulty);
+            float ticks = objectOrSection(float.NaN, s => s.SliderTickRate, (float)unmodifiedDifficulty.SliderTickRate);
+
+            if (!modified)
                 return false;
 
             var osuObject = (OsuHitObject)hitObject;
@@ -131,10 +134,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             var difficulty = unmodifiedDifficulty.Clone();
 
             // lazer's ranges (patch 13's extended ones when built in). Per-object values win over section values.
-            difficulty.CircleSize = objectOrSection(objGimmick?.CircleSize ?? float.NaN, s => s.CircleSize, difficulty.CircleSize, GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE);
-            difficulty.ApproachRate = objectOrSection(objGimmick?.ApproachRate ?? float.NaN, s => s.ApproachRate, difficulty.ApproachRate, GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE);
-            difficulty.OverallDifficulty = objectOrSection(objGimmick?.OverallDifficulty ?? float.NaN, s => s.OverallDifficulty, difficulty.OverallDifficulty, GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY);
-            difficulty.SliderTickRate = valueAt(s => s.SliderTickRate, (float)difficulty.SliderTickRate, 0.1f, 8);
+            difficulty.CircleSize = Math.Clamp(cs, GimmickDifficultyLimits.MIN_CIRCLE_SIZE, GimmickDifficultyLimits.MAX_CIRCLE_SIZE);
+            difficulty.ApproachRate = Math.Clamp(ar, GimmickDifficultyLimits.MIN_APPROACH_RATE, GimmickDifficultyLimits.MAX_APPROACH_RATE);
+            difficulty.OverallDifficulty = Math.Clamp(od, GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY);
+            difficulty.SliderTickRate = Math.Clamp(ticks, 0.1f, 8);
 
             var mods = modsByState[StateOf(hardRockSelected != hardRockChanged, oneEyeSelected != oneEyeChanged, easy)];
             for (int i = 0; i < mods.Length; i++)
@@ -143,11 +146,15 @@ namespace osu.Game.Rulesets.Osu.Mods
             osuObject.ApplyDefaults(beatmap.ControlPointInfo, difficulty);
             return true;
 
-            float objectOrSection(float objValue, Func<GimmickSection, float> sectionValue, float baseValue, float min, float max)
-                => !float.IsNaN(objValue) ? Math.Clamp(objValue, min, max) : valueAt(sectionValue, baseValue, min, max);
+            float objectOrSection(float objValue, Func<GimmickSection, float> sectionValue, float baseValue)
+            {
+                if (!float.IsNaN(objValue))
+                    return objValue;
 
-            float valueAt(Func<GimmickSection, float> value, float baseValue, float min, float max)
-                => Math.Clamp(gimmicks.ValueAt(value, time, baseValue, mapEnd), min, max);
+                float value = gimmicks.DifficultyAt(sectionValue, time, baseValue, mapEnd, out var source);
+                modified |= source != null;
+                return value;
+            }
         }
 
         public void ApplyToHealthProcessor(HealthProcessor healthProcessor)
@@ -163,17 +170,18 @@ namespace osu.Game.Rulesets.Osu.Mods
             osuHealthProcessor.DrainRateAt = t =>
             {
                 bool hardRockChanged = hardRockChangedAt?.Invoke(t) == true;
-                bool sectionSetsDrain = hasSectionDrain && sectionChangesDrainAt(t);
+                GimmickSection? source = null;
+                float drainRate = hasSectionDrain ? gimmicks.DifficultyAt(getDrainRate, t, unmodifiedDifficulty.DrainRate, mapEnd, out source) : unmodifiedDifficulty.DrainRate;
                 bool easy = easyAt?.Invoke(t) == true;
 
-                if (!hardRockChanged && !sectionSetsDrain && !easy)
+                if (!hardRockChanged && source == null && !easy)
                     return null;
 
                 scratch.CircleSize = unmodifiedDifficulty.CircleSize;
                 scratch.ApproachRate = unmodifiedDifficulty.ApproachRate;
                 scratch.OverallDifficulty = unmodifiedDifficulty.OverallDifficulty;
-                scratch.DrainRate = sectionSetsDrain
-                    ? Math.Clamp(gimmicks.ValueAt(getDrainRate, t, unmodifiedDifficulty.DrainRate, mapEnd), GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE)
+                scratch.DrainRate = source != null
+                    ? Math.Clamp(drainRate, GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE)
                     : unmodifiedDifficulty.DrainRate;
 
                 // a selected One Eye stays (sections changing it don't change HP).
@@ -183,19 +191,6 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 return scratch.DrainRate;
             };
-        }
-
-        private bool sectionChangesDrainAt(double time)
-        {
-            var sections = gimmicks.Sections;
-
-            for (int i = 0; i < sections.Count && sections[i].StartTime <= time; i++)
-            {
-                if (!float.IsNaN(sections[i].DrainRate) && sections[i].Contains(time))
-                    return true;
-            }
-
-            return false;
         }
     }
 }

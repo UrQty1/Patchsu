@@ -92,7 +92,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 current = to;
 
-                float sizeAt(double t) => Math.Clamp(gimmicks.ValueAt(s => s.ForceFlashlight ? s.FlashlightSize : float.NaN, t, 1, mapEnd, probe), 0.1f, 4);
+                float sizeAt(double t) => Math.Clamp(gimmicks.FlashlightSizeAt(t, mapEnd, probe), 0.1f, 4);
             }
 
             return changes;

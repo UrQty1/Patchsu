@@ -184,16 +184,17 @@ namespace osu.Game.Skinning.Components
                     string? name = gimmickActive ? state.ActiveName : state.NextSection?.Name;
                     gimmickName = string.IsNullOrWhiteSpace(name) ? string.Empty : name;
 
+                    var builder = gimmickBuilder!;
+                    gimmickDifficulty = diff.ModifiesDifficulty ? GimmickSectionState.FormatDifficulty(builder, diff) : string.Empty;
+
                     if (gimmickActive)
                     {
-                        var builder = gimmickBuilder!;
                         gimmickMods = GimmickSectionState.FormatMods(builder, timeline, modIntervalIdx, state.ActiveSections) ?? string.Empty;
-                        gimmickDifficulty = diff.ModifiesDifficulty ? GimmickSectionState.FormatDifficulty(builder, diff) : string.Empty;
                         gimmickHPRules = state.HPSection != null ? GimmickSectionState.FormatHPRules(builder, state.HPSection) ?? string.Empty : string.Empty;
                         gimmickFailRules = state.ActiveFailSections.Count > 0 ? GimmickSectionState.FormatFailRules(builder, state.ActiveFailSections) ?? string.Empty : string.Empty;
                     }
                     else
-                        gimmickMods = gimmickDifficulty = gimmickHPRules = gimmickFailRules = string.Empty;
+                        gimmickMods = gimmickHPRules = gimmickFailRules = string.Empty;
                 }
             }
 

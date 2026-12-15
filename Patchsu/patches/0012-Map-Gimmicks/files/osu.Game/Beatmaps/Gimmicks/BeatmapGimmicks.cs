@@ -80,33 +80,60 @@ namespace osu.Game.Beatmaps.Gimmicks
         }
 
         /// <summary>
-        /// A value at a time: the one of the latest started section containing <paramref name="probe"/> (default: the time) that sets it (isn't NaN),
-        /// or <paramref name="baseValue"/>. <see cref="GimmickSection.Gradual"/> sections go from the value before them to theirs, reached at
+        /// The latest override for this stat at <paramref name="probe"/> (defaulting to the time), or <paramref name="baseValue"/>.
+        /// Only the latest override may persist after its section ends. Gradual changes reach their target at
         /// <see cref="GimmickSection.GradualEndTime"/> (<paramref name="mapEnd"/> for sections without an end), then hold.
         /// </summary>
         public float ValueAt(Func<GimmickSection, float> value, double time, float baseValue, double mapEnd, double? probe = null)
-            => valueAt(value, time, probe ?? time, Sections.Count, baseValue, mapEnd);
+            => valueAt(value, time, probe ?? time, Sections.Count, baseValue, mapEnd, true, out _);
 
-        private float valueAt(Func<GimmickSection, float> value, double time, double probe, int below, float baseValue, double mapEnd)
+        public float DifficultyAt(Func<GimmickSection, float> value, double time, float baseValue, double mapEnd, out GimmickSection? source)
+            => valueAt(value, time, time, Sections.Count, baseValue, mapEnd, true, out source);
+
+        public float FlashlightSizeAt(double time, double mapEnd, double probe)
+            => valueAt(s => s.ForceFlashlight ? s.FlashlightSize : float.NaN, time, probe, Sections.Count, 1, mapEnd, false, out _);
+
+        private float valueAt(Func<GimmickSection, float> value, double time, double probe, int below, float baseValue, double mapEnd, bool difficulty, out GimmickSection? source)
         {
+            bool allowKept = difficulty;
+
             for (int i = below - 1; i >= 0; i--)
             {
                 var section = Sections[i];
-                float target = value(section);
-
-                if (float.IsNaN(target) || !section.Contains(probe))
+                if (section.StartTime > probe)
                     continue;
 
+                float target = value(section);
+                if (float.IsNaN(target))
+                    continue;
+
+                if (!section.Contains(probe))
+                {
+                    // Only the most recent override can persist. Still look for an active outer section.
+                    if (!allowKept || !section.KeepDifficulty)
+                    {
+                        allowKept = false;
+                        continue;
+                    }
+
+                    source = section;
+                    return target;
+                }
+
+                source = section;
                 if (!section.Gradual)
                     return target;
 
                 double rampEnd = section.GradualEndTime(mapEnd);
-                float from = valueAt(value, section.StartTime, section.StartTime, i, baseValue, mapEnd);
-                double progress = rampEnd > section.StartTime ? Math.Clamp((time - section.StartTime) / (rampEnd - section.StartTime), 0, 1) : 1;
+                if (time >= rampEnd || rampEnd <= section.StartTime)
+                    return target;
 
+                float from = valueAt(value, section.StartTime, section.StartTime, i, baseValue, mapEnd, difficulty, out _);
+                double progress = Math.Max(0, (time - section.StartTime) / (rampEnd - section.StartTime));
                 return from + (target - from) * (float)progress;
             }
 
+            source = null;
             return baseValue;
         }
 

@@ -188,6 +188,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
                             odBox = number("Overall difficulty", s => s.OverallDifficulty, (s, v) => s.OverallDifficulty = clamp(v, GimmickDifficultyLimits.MIN_OVERALL_DIFFICULTY, GimmickDifficultyLimits.MAX_OVERALL_DIFFICULTY), default, string.Empty),
                             hpDrainBox = number("HP drain", s => s.DrainRate, (s, v) => s.DrainRate = clamp(v, GimmickDifficultyLimits.MIN_DRAIN_RATE, GimmickDifficultyLimits.MAX_DRAIN_RATE), default, string.Empty),
                             tickRateBox = number("Slider tick rate", s => s.SliderTickRate, (s, v) => s.SliderTickRate = clamp(v, 0.1f, 8), default, string.Empty),
+                            check("Keep after section", s => s.KeepDifficulty, (s, v) => s.KeepDifficulty = v,
+                                "Keeps each difficulty override until another section changes it."),
                             check("Change gradually", s => s.Gradual, (s, v) => s.Gradual = v,
                                 "Difficulty and flashlight size go from the values before the section to these by its end."),
                             gradualAtBox = gradualTarget("Full value at", s => s.GradualAt, (s, v) => s.GradualAt = v,
