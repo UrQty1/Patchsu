@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): the song-select leaderboard's right-click menu of a saved score without a replay
 // (e.g. a play fetched from osu!'s top 200) offers moving, PP exclusion and Delete; an online score (not in the database) doesn't.
 // Copy into osu.Game.Tests/Visual/SongSelect and run `dotnet test --filter TestSceneLeaderboardReplaylessScoreMenu`.

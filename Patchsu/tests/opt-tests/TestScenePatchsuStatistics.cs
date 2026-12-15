@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu optimisation pass local test (not part of any patch): profile statistics after the 0002 changes
 // (mods worked out once per combination, PP history, PP with/without a score, PerformanceRevision).
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestScenePatchsuStatistics`.

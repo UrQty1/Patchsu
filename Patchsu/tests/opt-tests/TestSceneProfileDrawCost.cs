@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu optimisation pass local test (not part of any patch): how much of the local profile page is actually drawn.
 // Rows scrolled out of view must not be drawn (masked away). Counts drawn rows and drawn leaf drawables (sprites, boxes, text),
 // a stand-in for draw calls (headless tests have no GPU). Copy into osu.Game.Tests/Visual/Navigation, run

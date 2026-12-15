@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Copy into osu.Game.Tests/NonVisual and run: dotnet test --filter LocalAutoSwitchConditionTest
 using System.Collections.Generic;
 using Newtonsoft.Json;

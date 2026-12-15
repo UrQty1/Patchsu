@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of any patch): Hit Sounder takes the clicked hitsound off circles and slider heads only,
 // so hits don't play it on top of the key press, while slider ticks and the sliding sound stay. Needs 0500.
 // Copy into osu.Game.Rulesets.Osu.Tests/Mods and run `dotnet test --filter OsuModHitSounderSamplesTest`.

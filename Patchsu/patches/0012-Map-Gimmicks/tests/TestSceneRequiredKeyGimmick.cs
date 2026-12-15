@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0012 local test (not part of the patch).
 
 using System.Collections.Generic;

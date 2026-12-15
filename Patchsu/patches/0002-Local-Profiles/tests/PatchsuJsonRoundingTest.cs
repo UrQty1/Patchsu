@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch). Copy into osu.Game.Tests/NonVisual and run:
 //   dotnet test osu.Game.Tests --filter PatchsuJsonRoundingTest
 

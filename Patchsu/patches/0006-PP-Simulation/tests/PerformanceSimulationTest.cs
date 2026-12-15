@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of the patch). Copy into osu.Game.Rulesets.Osu.Tests and run:
 //   dotnet test osu.Game.Rulesets.Osu.Tests --filter PerformanceSimulationTest
 

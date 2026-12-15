@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of any patch): mods that must follow others (IAppliesAfterMods, 0001a) give the same map in any selection order,
 // and selections without such a pair keep their order. Needs 0500 (and 0501 for the Random V2 case).
 // Copy into osu.Game.Rulesets.Osu.Tests/Mods and run `dotnet test --filter ModApplicationOrderTest`.

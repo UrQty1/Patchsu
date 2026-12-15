@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0005 + 0500 local test (replay toggles of the Ritsu mods, old 0007b) (not part of the patch).
 
 using System.Linq;

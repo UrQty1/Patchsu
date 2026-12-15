@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;

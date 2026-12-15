@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of any patch): 0001's mod swap in UserModSelectOverlay. Patch mods list vanilla mods as incompatible
 // without the vanilla mod listing them back; clicking the other mod must still replace them.
 // Copy into osu.Game.Rulesets.Osu.Tests/Mods and run `dotnet test --filter TestOneWayIncompatibleSwap`.

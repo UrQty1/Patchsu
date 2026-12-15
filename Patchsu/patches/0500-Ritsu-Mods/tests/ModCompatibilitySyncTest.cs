@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of any patch): symmetric mod compatibility across 0001a, 0008, 0500, 0501, 0502.
 // Copy into osu.Game.Rulesets.Osu.Tests/Mods and run `dotnet test --filter ModCompatibilitySyncTest`.
 

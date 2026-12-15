@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): switching profiles must not move the profile page's scroll position.
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestSceneProfileSwitchScroll`.
 

@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): a dying Sudden Death / Perfect Death profile's best scores fade away one by one
 // during its last look (5 s to look, then lowest PP first, shuffled among near neighbours; the top 10 with the last 10 countdown ticks,
 // #1 last). Runs with the default 30-second timer and with Settings → Patchsu "Extend SD/PF death timer to 1 minute".

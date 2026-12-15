@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0004 local test (not part of the patch): Settings → Patchsu → Patch 4 → "Reduce PP for pauses" animates the toolbar PP.
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestScenePausePenaltyToolbar`.
 

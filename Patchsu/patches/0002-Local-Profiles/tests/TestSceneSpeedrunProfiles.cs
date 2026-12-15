@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): Speedrun profiles ("⋮" → New 'Speedrun' profile, goal window, greenish timer).
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestSceneSpeedrunProfiles`.
 

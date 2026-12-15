@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0001a local test (not part of the patch): seeded mod star rating consistency across BeatmapDifficultyCache,
 // BeatmapMetadataDisplay (PlayerLoader) and BeatmapAttributeText (in-game HUD).
 // Copy into osu.Game.Tests/Visual/Gameplay and run `dotnet test --filter TestSceneSeededStarRatingSync`.

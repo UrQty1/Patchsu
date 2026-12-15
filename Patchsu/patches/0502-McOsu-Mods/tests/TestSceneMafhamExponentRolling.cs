@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu patch 502 test (not part of the patch): the brightness exponent after −∞ rolls like the value (mod select footer
 // and song select wedge share AttributeExponentCounter). Copy into osu.Game.Tests/Visual/UserInterface and run
 // dotnet test osu.Game.Tests --filter "FullyQualifiedName~TestSceneMafhamExponentRolling"

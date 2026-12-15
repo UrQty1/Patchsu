@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu test (0004): Patchsu's BeatmapAttribute values don't shift upstream ones (saved skins store the number) and are listed last.
 
 using System;

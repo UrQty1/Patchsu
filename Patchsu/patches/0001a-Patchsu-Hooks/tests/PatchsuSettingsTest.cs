@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0001 local test (not part of the patch): PatchsuSettings.json, the "osu-local" → "patchsu-osu" rename and taking over game.ini values.
 // Copy into osu.Game.Tests/NonVisual and run `dotnet test --filter PatchsuSettingsTest`.
 

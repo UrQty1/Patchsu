@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0012 local test (not part of the patch): mods forced through GimmickSection.Mods in gameplay.
 
 using System.Collections.Generic;

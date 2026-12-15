@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Scratch tool (not part of any patch): measures patch 502's Mafham on a real renderer.
 // Usage: dotnet run -p:Tree=<work clone> -- <mode: none|mafham|naive> <out.txt> [skin: argon|classic]
 using System;

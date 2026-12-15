@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Scratch test (not part of any patch): picking patterns must not move the settings the player is looking at.
 
 using System.Linq;

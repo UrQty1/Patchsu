@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu test (0011): Argon / Legacy Practice loop counters follow the gameplay clock, hide outside Practice and show in the skin editor.
 
 using System;
