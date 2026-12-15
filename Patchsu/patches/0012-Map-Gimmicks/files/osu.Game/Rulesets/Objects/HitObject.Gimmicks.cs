@@ -26,10 +26,16 @@ namespace osu.Game.Rulesets.Objects
         [JsonIgnore]
         public virtual bool IsFakeNote => inheritedFakeNote;
 
-        private bool inheritedFakeNote;
+        [JsonIgnore]
+        public bool IsSilentFakeNote => IsFakeNote && (inheritedSilentFakeNote || Gimmick?.PlayFakeHitsounds == false);
 
-        private void inheritFakeNote(bool isFake)
+        private bool inheritedFakeNote;
+        private bool inheritedSilentFakeNote;
+
+        private void inheritFakeNote(bool isFake, bool isSilent)
         {
+            inheritedSilentFakeNote = isSilent;
+
             if (inheritedFakeNote == isFake)
                 return;
 

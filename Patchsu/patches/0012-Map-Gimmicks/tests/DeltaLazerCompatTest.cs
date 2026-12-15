@@ -216,6 +216,42 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestFakeAutoHitDropsPunishmentAndMapsHitsounds()
+        {
+            var beatmap = decode("[BeatmapHitObjectGimmicks]\n"
+                                 + "1000,1,IsFakeNote=True|FakePunishMode=Miss|FakePlayHitsound=True|FakeAutoHitOnApproachClose=True|FakeAutoHitPlayHitsound=True\n"
+                                 + "2000,1,IsFakeNote=True|FakeAutoHitOnApproachClose=True|FakeAutoHitPlayHitsound=False\n"
+                                 + "3000,1,IsFakeNote=True|FakePlayHitsound=False\n"
+                                 + "4000,1,IsFakeNote=True|FakePlayHitsound=False|FakeAutoHitPlayHitsound=True\n"
+                                 + "5000,1,IsFakeNote=True|FakePunishMode=Miss\n",
+                                 "256,192,1000,1,0\n256,192,2000,1,0\n256,192,3000,1,0\n256,192,4000,1,0\n256,192,5000,1,0\n");
+
+            var objects = beatmap.HitObjects;
+            Assert.That(objects[0].Gimmick, Is.Not.Null);
+            Assert.That(objects[0].Gimmick.IsFakeNote, Is.True);
+            Assert.That(objects[0].Gimmick.IsDecoy, Is.False);
+            Assert.That(objects[0].Gimmick.PlayFakeHitsounds, Is.True);
+            Assert.That(objects[0].Gimmick.ToLegacyString(0), Is.EqualTo("O,0,Fake"));
+
+            Assert.That(objects[1].Gimmick.IsFakeNote, Is.True);
+            Assert.That(objects[1].Gimmick.PlayFakeHitsounds, Is.False);
+            Assert.That(objects[1].Gimmick.ToLegacyString(1), Is.EqualTo("O,1,Fake|FakeHitsounds=0"));
+
+            Assert.That(objects[2].Gimmick.IsFakeNote, Is.True);
+            Assert.That(objects[2].Gimmick.PlayFakeHitsounds, Is.False);
+
+            Assert.That(objects[3].Gimmick.IsFakeNote, Is.True);
+            Assert.That(objects[3].Gimmick.PlayFakeHitsounds, Is.True);
+
+            Assert.That(objects[4].Gimmick.IsDecoy, Is.True);
+            Assert.That(objects[4].Gimmick.IsFakeNote, Is.False);
+
+            var roundTripped = decodeText(encode(beatmap)).HitObjects;
+            Assert.That(roundTripped[0].Gimmick.PlayFakeHitsounds, Is.True);
+            Assert.That(roundTripped[1].Gimmick.PlayFakeHitsounds, Is.False);
+        }
+
+        [Test]
         public void TestTimeToleranceAndClosestMatch()
         {
             var objects = decode("[BeatmapHitObjectGimmicks]\n"

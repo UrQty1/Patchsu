@@ -114,6 +114,9 @@ namespace osu.Game.Beatmaps.Gimmicks
             bool difficulty = false;
             bool fake = false;
             bool punish = false;
+            bool autoHit = false;
+            bool? autoHitPlayHitsound = null;
+            bool? fakePlayHitsound = null;
             float cs = float.NaN;
             float ar = float.NaN;
             float od = float.NaN;
@@ -162,6 +165,18 @@ namespace osu.Game.Beatmaps.Gimmicks
                     case "FakePunishMode":
                         punish = value.Equals("Miss", StringComparison.OrdinalIgnoreCase);
                         break;
+
+                    case "FakeAutoHitOnApproachClose":
+                        autoHit = isTrue(value.ToString());
+                        break;
+
+                    case "FakeAutoHitPlayHitsound":
+                        autoHitPlayHitsound = isTrue(value.ToString());
+                        break;
+
+                    case "FakePlayHitsound":
+                        fakePlayHitsound = isTrue(value.ToString());
+                        break;
                 }
             }
 
@@ -174,8 +189,10 @@ namespace osu.Game.Beatmaps.Gimmicks
 
             if (fake)
             {
-                gimmick.IsDecoy = punish && target is not IHasDuration;
+                gimmick.IsDecoy = punish && !autoHit && target is not IHasDuration;
                 gimmick.IsFakeNote = !gimmick.IsDecoy;
+                if (gimmick.IsFakeNote)
+                    gimmick.PlayFakeHitsounds = autoHitPlayHitsound ?? fakePlayHitsound ?? true;
             }
 
             if (!gimmick.IsEmpty)

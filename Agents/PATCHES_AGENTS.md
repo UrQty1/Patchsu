@@ -488,8 +488,8 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   and `O,Index,Key=Value|…`). `DeltaLazerGimmicks` adds read-only import of DeltaLazer's `[BeatmapSectionGimmicks]` and
   `[BeatmapHitObjectGimmicks]` sections (HP loss fraction converted to percentage gain via `-100x`, `GradualDifficultyChangeEndTimeMs` to `GradualAt`,
   `FlashlightRadius / 125f` to `FLSize`, `EnableNoMissedSliderEnd` to `NoSliderBreak`, `KeepDifficultyOverridesAfterSection` to `KeepDifficulty`,
-  object matching by `StartTime` + 1-based combo index + stack order, `IsFakeNote` + `FakePunishMode=Miss` circles to `IsDecoy` and other fake
-  notes/sliders to `IsFakeNote`); saving always writes native `[Gimmicks]`. `BeatmapConverter` copies `Gimmicks`, `EditorBeatmap` passes it through to the playable beatmap.
+  object matching by `StartTime` + 1-based combo index + stack order, `IsFakeNote` + `FakePunishMode=Miss` (without `FakeAutoHitOnApproachClose=True`) circles to `IsDecoy` and other fake
+  notes/sliders to `IsFakeNote` with `PlayFakeHitsounds` mapped from `FakeAutoHitPlayHitsound` -> `FakePlayHitsound` -> `true`); saving always writes native `[Gimmicks]`. `BeatmapConverter` copies `Gimmicks`, `EditorBeatmap` passes it through to the playable beatmap.
 - **Mods**: `Ruleset.ApplyGimmickMods(beatmap, mods)` (osu!: `OsuGimmickMods.Apply`) is used only by `Player` for `GetPlayableBeatmap`,
   `CreateDrawableRulesetWith`, the `IApplicableToScoreProcessor` / `IApplicableToHealthProcessor` loops, and gimmick-only `IApplicableToTrack`
   mods in `OnEntering`, and by `DifficultyCalculator.preProcess` for the beatmap build.
@@ -590,7 +590,8 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
 - **Per-object gimmicks** (`HitObjectGimmick`, stored in `[Gimmicks]` as `O,Index,Key=Value|…`): `HideApproachCircle` (`NoApproach`),
   `ForceHidden` (`HD`, circles and sliders, applies full Hidden fade-out per object including on fake sliders, in gameplay, reading difficulty, and editor preview),
   `IsFakeNote` (`Fake`, circles and sliders, mutually exclusive with `IsDecoy` and `RequiredKey`; visual-only normal-coloured note that ignores
-  player input and hit policies so stacked real notes remain hittable, uses `IgnoreJudgement`, auto-hits at approach close with hitsounds, and is skipped
+  player input and hit policies so stacked real notes remain hittable, uses `IgnoreJudgement`, auto-hits at approach close with optional hitsounds
+  controlled by `PlayFakeHitsounds` — default on, serialized as `FakeHitsounds=0` when muted, gated in `DrawableHitObject.PlaySamples()` and inherited by nested slider objects, with an expanding `Play hitsounds` checkbox under `Fake note (auto-hit)` in `HitObjectGimmickSettingsFlow` — and is skipped
   by combo numbering, stacking, scoring, health/drain, autoplay, Relax, InputBlockingMod, and difficulty calculation),
   `IsDecoy` (`Decoy`, circles only; normal circle appearance that holds red for the first 15% of `TimePreempt` then smoothly eases into
   its real combo colour over 95% of `TimePreempt` with `Easing.InOutSine` via `AccentColour` transforms in `DrawableHitCircle`, with

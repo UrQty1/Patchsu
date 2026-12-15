@@ -28,6 +28,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private readonly Func<IReadOnlyList<HitObject>> getTargets;
         private readonly List<Action<IReadOnlyList<HitObject>>> refreshActions = new List<Action<IReadOnlyList<HitObject>>>();
 
+        private FillFlowContainer fakeNoteSettings = null!;
         private RequiredKeyDropdown requiredKeyDropdown = null!;
         private FormTextBox csBox = null!;
         private FormTextBox arBox = null!;
@@ -59,6 +60,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                     if (v)
                     {
                         g.IsFakeNote = false;
+                        g.PlayFakeHitsounds = true;
                         g.RequiredKey = HitObjectRequiredKey.None;
                     }
                 }, "Starts red and turns into its combo colour on approach. Clicking causes a miss; ignoring is safe. Circles only.", isCircle),
@@ -70,7 +72,22 @@ namespace osu.Game.Screens.Edit.Gimmicks
                         g.IsDecoy = false;
                         g.RequiredKey = HitObjectRequiredKey.None;
                     }
+                    else
+                    {
+                        g.PlayFakeHitsounds = true;
+                    }
                 }, "Plays automatically without taking clicks or affecting score or health.", supportsRequiredKey),
+                fakeNoteSettings = new FillFlowContainer
+                {
+                    RelativeSizeAxes = Axes.X,
+                    AutoSizeAxes = Axes.Y,
+                    Direction = FillDirection.Vertical,
+                    Spacing = new Vector2(5),
+                    Padding = new MarginPadding { Left = 10 },
+                    Alpha = 0,
+                    Child = check("Play hitsounds", g => g?.PlayFakeHitsounds != false, (g, v) => g.PlayFakeHitsounds = v,
+                        "Plays this note's hitsounds when it auto-hits.", isFakeNoteTarget),
+                },
                 check("Force Hidden", g => g?.ForceHidden == true, (g, v) => g.ForceHidden = v,
                     "Fades out the selected circles and sliders as with Hidden.", supportsRequiredKey),
                 requiredKeyDropdown = createRequiredKeyDropdown(),
@@ -101,6 +118,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
             foreach (var action in refreshActions)
                 action(targets);
 
+            fakeNoteSettings.Alpha = targets.Any(isFakeNoteTarget) ? 1 : 0;
             requiredKeyDropdown.Current.Disabled = !targets.Any(supportsRequiredKey);
 
             refreshing = false;
@@ -132,6 +150,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
 
         private static bool supportsRequiredKey(HitObject hitObject) => hitObject is not IHasDuration || hitObject is IHasPath;
 
+        private static bool isFakeNoteTarget(HitObject hitObject) => supportsRequiredKey(hitObject) && hitObject.Gimmick?.IsFakeNote == true;
+
         private RequiredKeyDropdown createRequiredKeyDropdown()
         {
             var dropdown = new RequiredKeyDropdown
@@ -156,6 +176,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
                     {
                         g.IsDecoy = false;
                         g.IsFakeNote = false;
+                        g.PlayFakeHitsounds = true;
                     }
                 });
             });

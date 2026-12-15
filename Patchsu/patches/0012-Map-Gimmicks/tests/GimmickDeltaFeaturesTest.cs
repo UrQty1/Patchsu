@@ -3,8 +3,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using osu.Framework.Testing;
+using osu.Game.Audio;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Gimmicks;
@@ -12,6 +14,7 @@ using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Difficulty;
@@ -25,6 +28,7 @@ using osu.Game.Rulesets.Replays;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Gimmicks;
+using osu.Game.Skinning;
 using osu.Game.Tests.Beatmaps;
 using osu.Game.Tests.Visual;
 using osuTK;
@@ -214,6 +218,30 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(frames.Where(f => f.Actions.Count > 0).Select(f => f.Time), Is.EqualTo(new[] { 2000d, 3000d }));
         }
 
+        [Test]
+        public void TestFakeHitsoundsFlagAndInheritance()
+        {
+            Assert.That(HitObjectGimmick.TryParse("O,0,Fake", out _, out var audible), Is.True);
+            Assert.That(audible!.PlayFakeHitsounds, Is.True);
+            Assert.That(audible.ToLegacyString(0), Is.EqualTo("O,0,Fake"));
+
+            Assert.That(HitObjectGimmick.TryParse("O,0,Fake|FakeHitsounds=0", out _, out var silent), Is.True);
+            Assert.That(silent!.IsFakeNote, Is.True);
+            Assert.That(silent.PlayFakeHitsounds, Is.False);
+            Assert.That(silent.ToLegacyString(0), Is.EqualTo("O,0,Fake|FakeHitsounds=0"));
+            Assert.That(silent.Clone().PlayFakeHitsounds, Is.False);
+
+            Assert.That(HitObjectGimmick.TryParse("O,0,FakeHitsounds=0", out _, out _), Is.False);
+
+            var slider = CreateSlider();
+            slider.Gimmick!.PlayFakeHitsounds = false;
+            slider.ApplyDefaults(new ControlPointInfo(), new BeatmapDifficulty { SliderMultiplier = 1 });
+
+            Assert.That(slider.IsSilentFakeNote, Is.True);
+            Assert.That(slider.NestedHitObjects, Is.Not.Empty);
+            Assert.That(slider.NestedHitObjects.All(h => h.IsSilentFakeNote), Is.True);
+        }
+
         internal static Slider CreateSlider() => new Slider
         {
             StartTime = 1000, Position = new Vector2(200, 150), RepeatCount = 1,
@@ -248,12 +276,17 @@ namespace osu.Game.Rulesets.Osu.Tests
                 EditorBeatmap.SelectedHitObjects.Add(EditorBeatmap.HitObjects[1]);
             });
             AddUntilStep("show settings", () => flow()?.IsPresent == true && sliderHead()?.Alpha > 0.5f);
+            AddAssert("play hitsounds hidden before fake enabled", () => !checkBox("Play hitsounds").Parent!.IsPresent);
             AddStep("enable fake and hidden", () =>
             {
                 toggle("Fake note (auto-hit)");
                 toggle("Force Hidden");
             });
-            AddUntilStep("head hidden and auto-judged", () => sliderHead() is { Alpha: < 0.05f, Result.Judgement: IgnoreJudgement });
+            AddUntilStep("head hidden, auto-judged and hitsounds option visible", () =>
+                sliderHead() is { Alpha: < 0.05f, Result.Judgement: IgnoreJudgement }
+                && checkBox("Play hitsounds") is { Parent.IsPresent: true, Current.Value: true });
+            AddStep("mute fake hitsounds", () => toggle("Play hitsounds"));
+            AddAssert("fake hitsounds muted", () => EditorBeatmap.SelectedHitObjects.Single().Gimmick is { IsFakeNote: true, PlayFakeHitsounds: false });
             AddStep("disable hidden and require left key", () =>
             {
                 toggle("Force Hidden");
@@ -261,14 +294,16 @@ namespace osu.Game.Rulesets.Osu.Tests
             });
             AddUntilStep("head visible and playable again", () =>
                 sliderHead() is { Alpha: > 0.5f, Result.Judgement: not IgnoreJudgement }
-                && EditorBeatmap.SelectedHitObjects.Single().Gimmick is { IsFakeNote: false, RequiredKey: HitObjectRequiredKey.Left });
+                && !checkBox("Play hitsounds").Parent!.IsPresent
+                && EditorBeatmap.SelectedHitObjects.Single().Gimmick is { IsFakeNote: false, PlayFakeHitsounds: true, RequiredKey: HitObjectRequiredKey.Left });
 
             GimmicksScreen? screen() => Editor.ChildrenOfType<GimmicksScreen>().SingleOrDefault();
             HitObjectGimmickSettingsFlow? flow() => screen()?.ChildrenOfType<HitObjectGimmickSettingsFlow>().SingleOrDefault();
             DrawableSliderHead? sliderHead() => screen()?.ChildrenOfType<DrawableSliderHead>().FirstOrDefault(d => d.HitObject != null);
+            FormCheckBox checkBox(string name) => flow()!.ChildrenOfType<FormCheckBox>().Single(c => c.Caption.ToString() == name);
             void toggle(string name)
             {
-                var check = flow()!.ChildrenOfType<FormCheckBox>().Single(c => c.Caption.ToString() == name);
+                var check = checkBox(name);
                 check.Current.Value = !check.Current.Value;
             }
         }
@@ -276,14 +311,81 @@ namespace osu.Game.Rulesets.Osu.Tests
 
     public partial class TestSceneGimmickDeltaFeaturesTest : OsuModTestScene
     {
+        private static readonly PropertyInfo samples_property = typeof(DrawableHitObject).GetProperty("Samples", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
         private readonly List<JudgementResult> results = new List<JudgementResult>();
+        private readonly List<(HitObject HitObject, bool RequestedPlaying)> samplePlayback = new List<(HitObject, bool)>();
 
         protected override TestPlayer CreateModPlayer(Ruleset ruleset)
         {
             results.Clear();
+            samplePlayback.Clear();
             var player = base.CreateModPlayer(ruleset);
-            player.OnLoadComplete += _ => player.ScoreProcessor.NewJudgement += results.Add;
+            player.OnLoadComplete += _ =>
+            {
+                player.ScoreProcessor.NewJudgement += results.Add;
+                player.DrawableRuleset.Playfield.NewResult += (dho, _) =>
+                {
+                    if (dho is DrawableSliderTail)
+                        return;
+
+                    var samples = (PausableSkinnableSound?)samples_property.GetValue(dho);
+                    samplePlayback.Add((dho.HitObject, samples?.RequestedPlaying == true));
+                };
+            };
             return player;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TestFakeNoteHitsoundPlayback(bool playHitsounds)
+        {
+            var position = new Vector2(200, 150);
+            CreateModTest(new ModTestData
+            {
+                Autoplay = false,
+                CreateBeatmap = () =>
+                {
+                    var fakeSlider = GimmickDeltaFeaturesTest.CreateSlider();
+                    fakeSlider.Gimmick!.PlayFakeHitsounds = playHitsounds;
+                    fakeSlider.Samples = new List<HitSampleInfo> { new HitSampleInfo(HitSampleInfo.HIT_NORMAL) };
+
+                    var map = new Beatmap
+                    {
+                        Difficulty = { SliderMultiplier = 1 },
+                        HitObjects =
+                        {
+                            new HitCircle
+                            {
+                                StartTime = 800,
+                                Position = position,
+                                Samples = new List<HitSampleInfo> { new HitSampleInfo(HitSampleInfo.HIT_NORMAL) },
+                                Gimmick = new HitObjectGimmick { IsFakeNote = true, PlayFakeHitsounds = playHitsounds },
+                            },
+                            fakeSlider,
+                            new HitCircle
+                            {
+                                StartTime = 3500,
+                                Position = position,
+                                Samples = new List<HitSampleInfo> { new HitSampleInfo(HitSampleInfo.HIT_NORMAL) },
+                            },
+                        }
+                    };
+                    map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+                    return map;
+                },
+                ReplayFrames = new List<ReplayFrame>
+                {
+                    new OsuReplayFrame(3450, position),
+                    new OsuReplayFrame(3500, position, OsuAction.LeftButton),
+                    new OsuReplayFrame(3550, position),
+                },
+                PassCondition = () =>
+                    results.Count == 8
+                    && samplePlayback.Count == 7
+                    && samplePlayback.Where(p => p.HitObject.IsFakeNote).All(p => p.RequestedPlaying == playHitsounds)
+                    && samplePlayback.Single(p => !p.HitObject.IsFakeNote).RequestedPlaying,
+            });
         }
 
         [TestCase(false)]

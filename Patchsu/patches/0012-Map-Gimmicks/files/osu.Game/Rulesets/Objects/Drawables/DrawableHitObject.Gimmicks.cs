@@ -12,6 +12,8 @@ namespace osu.Game.Rulesets.Objects.Drawables
 {
     public abstract partial class DrawableHitObject
     {
+        protected bool IsSilentFakeNote => HitObject?.IsSilentFakeNote == true || ParentHitObject?.HitObject?.IsSilentFakeNote == true;
+
         protected bool CheckFakeNoteResult(bool userTriggered, double timeOffset)
         {
             if (!HitObject.IsFakeNote)

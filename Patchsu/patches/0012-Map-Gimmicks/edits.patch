@@ -974,7 +974,7 @@ index 2e3619ec63..8fa979b815 100644
 +
                  if (IncreaseFirstObjectVisibility.Value && isObjectEqualToOrNestedIn(o.HitObject, FirstObject))
 diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
-index 09d9080c54..2f6a967ce1 100644
+index 09d9080c54..b7e868adf3 100644
 --- a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
 +++ b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
 @@ -98,7 +98,7 @@ public abstract partial class DrawableHitObject : PoolableDrawableWithLifetime<H
@@ -1001,7 +1001,17 @@ index 09d9080c54..2f6a967ce1 100644
              }
          }
  
-@@ -728,6 +728,8 @@ protected void ApplyResult<T>(Action<JudgementResult, T> application, T state)
+@@ -615,6 +615,9 @@ protected double CalculateSamplePlaybackBalance(double position)
+         /// </summary>
+         public virtual void PlaySamples()
+         {
++            if (IsSilentFakeNote)
++                return;
++
+             if (Samples != null)
+             {
+                 Samples.Balance.Value = CalculateSamplePlaybackBalance(SamplePlaybackPosition);
+@@ -728,6 +731,8 @@ protected void ApplyResult<T>(Action<JudgementResult, T> application, T state)
              if (Result.HasResult)
                  throw new InvalidOperationException("Cannot apply result on a hitobject that already has a result.");
  
@@ -1010,7 +1020,7 @@ index 09d9080c54..2f6a967ce1 100644
              application?.Invoke(Result, state);
  
              if (!Result.HasResult)
-@@ -791,6 +793,9 @@ protected virtual void CheckForResult(bool userTriggered, double timeOffset)
+@@ -791,6 +796,9 @@ protected virtual void CheckForResult(bool userTriggered, double timeOffset)
          private void ensureEntryHasResult()
          {
              Debug.Assert(Entry != null);
@@ -1021,7 +1031,7 @@ index 09d9080c54..2f6a967ce1 100644
                               ?? throw new InvalidOperationException($"{GetType().ReadableName()} must provide a {nameof(JudgementResult)} through {nameof(CreateResult)}.");
          }
 diff --git a/osu.Game/Rulesets/Objects/HitObject.cs b/osu.Game/Rulesets/Objects/HitObject.cs
-index 61c6c9f46f..765ea1be45 100644
+index 61c6c9f46f..a99d378a93 100644
 --- a/osu.Game/Rulesets/Objects/HitObject.cs
 +++ b/osu.Game/Rulesets/Objects/HitObject.cs
 @@ -29,7 +29,7 @@ namespace osu.Game.Rulesets.Objects
@@ -1040,7 +1050,7 @@ index 61c6c9f46f..765ea1be45 100644
 -        protected void AddNested(HitObject hitObject) => nestedHitObjects.Add(hitObject);
 +        protected void AddNested(HitObject hitObject)
 +        {
-+            hitObject.inheritFakeNote(IsFakeNote);
++            hitObject.inheritFakeNote(IsFakeNote, IsSilentFakeNote);
 +            nestedHitObjects.Add(hitObject);
 +        }
  
