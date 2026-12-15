@@ -60,6 +60,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         public override IconUsage? Icon => OsuIcon.ModClickControl;
         public override LocalisableString Description => "Click only when needed, or else...";
         public override ModType Type => ModType.DifficultyIncrease;
+        public override bool Ranked => true;
 
         private static readonly Type[] incompatible_mods = { typeof(OsuModRelax), typeof(InputBlockingMod) };
         private static readonly ExtraJudgement extra_judgement = new ExtraJudgement();

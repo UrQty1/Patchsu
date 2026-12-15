@@ -28,6 +28,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         public override string Acronym => "MC";
         public override LocalisableString Description => "Fail if the miss limit is exceeded.";
         public override ModType Type => ModType.DifficultyIncrease;
+        public override bool Ranked => true;
         public override bool ValidForMultiplayer => false;
         public override bool ValidForMultiplayerAsFreeMod => false;
         private static Type[]? incompatible_mods;

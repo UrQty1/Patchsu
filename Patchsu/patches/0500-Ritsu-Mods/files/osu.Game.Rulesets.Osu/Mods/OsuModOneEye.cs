@@ -20,6 +20,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         public override string Acronym => "OE";
         public override IconUsage? Icon => OsuIcon.ModOneEye;
         public override ModType Type => ModType.DifficultyIncrease;
+        public override bool Ranked => true;
         public override LocalisableString Description => "Halve approach rate.";
         public override bool ValidForMultiplayer => false;
         public override bool ValidForMultiplayerAsFreeMod => false;
