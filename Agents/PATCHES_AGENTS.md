@@ -508,6 +508,11 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   "SECTION"/"TOTAL" labels, Wireframe opacity + Show label settings). In gameplay without Practice the content is hidden (alpha 0) and
   `Update()` does nothing; shown with zeros outside gameplay, in the skin editor's list (resolves `SkinEditor`) and while `SkinEditorOverlay`
   is open. Groups sort by name, so "Practice" comes after 0004's "Pause reduction patch" (0004's test no longer requires being last).
+- Offset sync: `BeatmapOffsetControl` calls `PracticeBeatmapSaver.SyncOffset` inside its realm write, which copies the offset between saved
+  `[Practice]` difficulties (`patchsu-practice-source:` tag) and their original (+ the original's same-audio difficulties). A new practice
+  difficulty always starts with the original's offset. Settings → Patchsu → "Patch 11. Practice mode" (`PracticeSettings`) has
+  "Sync [Practice] maps offset with their parent" (`Practice.SyncOffsetWithParent`, default on); off = a change made on a practice
+  difficulty stays on it, changes on the original still reach its practice difficulties.
 
 ## 0012 · Map gimmicks
 

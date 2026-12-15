@@ -19,6 +19,7 @@ using osu.Game.Beatmaps.Formats;
 using osu.Game.Database;
 using osu.Game.Extensions;
 using osu.Game.Models;
+using osu.Game.Patchsu;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Utils;
@@ -36,6 +37,7 @@ namespace osu.Game.Practice
         public const string SETUP_TAG_PREFIX = @"patchsu-practice-setup:";
         public const string SOURCE_TAG_PREFIX = @"patchsu-practice-source:";
         public const string TITLE_SUFFIX = @" [Practice]";
+        public const string SYNC_OFFSET_KEY = @"SyncOffsetWithParent";
 
         private const int copy_buffer_size = 256 * 1024;
         private const float ogg_quality = 0.5f;
@@ -341,10 +343,14 @@ namespace osu.Game.Practice
         /// <summary>
         /// Copies an audio offset change between practice difficulties and their original difficulty (and the original's same-audio difficulties).
         /// Called from <c>BeatmapOffsetControl</c> inside its realm write. Difficulties saved before the source tag existed are skipped.
+        /// With <see cref="SYNC_OFFSET_KEY"/> off, a change made on a practice difficulty stays on it; changes on the original still sync.
         /// </summary>
         public static void SyncOffset(Realm r, BeatmapInfo changed, double offset)
         {
             string? changedSource = findTagWithPrefix(changed.Metadata.Tags, SOURCE_TAG_PREFIX);
+
+            if (changedSource != null && !PatchsuSettings.Current.GetBindable(PracticeScoreHelper.SETTINGS_SECTION, SYNC_OFFSET_KEY, true).Value)
+                return;
             var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             BeatmapInfo? root = changed;

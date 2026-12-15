@@ -14,7 +14,7 @@ Adds an in-game Practice mode (osu!std) accessed from Song Select's beatmap opti
   and excluded from PP totals, local profiles, PP simulation, and PP carousel sorting.
 
 diff --git a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
-index d1bd3cf3a1..1b33ee0bd7 100644
+index d2e1ec8c6c..2462197ab8 100644
 --- a/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
 +++ b/osu.Game/Beatmaps/BeatmapDifficultyCache.cs
 @@ -67,6 +67,8 @@ public partial class BeatmapDifficultyCache : MemoryCachingComponent<BeatmapDiff
@@ -136,7 +136,7 @@ index d1bd3cf3a1..1b33ee0bd7 100644
                  }
              }
          }
-@@ -402,6 +454,7 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
+@@ -362,6 +414,7 @@ private void updateBindable(BindableStarDifficulty bindable, IRulesetInfo? rules
          protected override void Dispose(bool isDisposing)
          {
              base.Dispose(isDisposing);
@@ -144,7 +144,7 @@ index d1bd3cf3a1..1b33ee0bd7 100644
  
              modSettingChangeTracker?.Dispose();
  
-@@ -409,6 +462,9 @@ protected override void Dispose(bool isDisposing)
+@@ -369,6 +422,9 @@ protected override void Dispose(bool isDisposing)
              updateScheduler.Dispose();
          }
  
@@ -492,7 +492,7 @@ index c9db6009d0..276d9d74fd 100644
          {
              // here we are trying to find the time to start playback from the "zero" point.
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index accf69e1ef..d3dc3af741 100644
+index 9dae08aa0a..b233f6cfb1 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -11,6 +11,7 @@
@@ -519,7 +519,7 @@ index accf69e1ef..d3dc3af741 100644
  using osu.Game.Users;
  using osu.Game.Utils;
  using osuTK.Graphics;
-@@ -238,7 +241,7 @@ protected virtual void PrepareReplay()
+@@ -226,7 +229,7 @@ protected virtual void PrepareReplay()
          }
  
          [BackgroundDependencyLoader(true)]
@@ -528,7 +528,7 @@ index accf69e1ef..d3dc3af741 100644
          {
              var gameplayMods = Mods.Value.Select(m => m.DeepClone()).ToArray();
  
-@@ -269,6 +272,9 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -241,6 +244,9 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              if (Beatmap.Value is DummyWorkingBeatmap)
                  return;
  
@@ -538,7 +538,7 @@ index accf69e1ef..d3dc3af741 100644
              IBeatmap playableBeatmap = loadPlayableBeatmap(gameplayMods, cancellationToken);
  
              if (playableBeatmap == null)
-@@ -301,10 +307,25 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -273,10 +279,25 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
  
              dependencies.CacheAs(HealthProcessor);
  
@@ -568,7 +568,7 @@ index accf69e1ef..d3dc3af741 100644
  
              AddInternal(screenSuspension = new ScreenSuspensionHandler(GameplayClockContainer));
  
-@@ -312,11 +333,14 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -284,11 +305,14 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
  
              // ensure the score is in a consistent state with the current player.
              Score.ScoreInfo.BeatmapInfo = Beatmap.Value.BeatmapInfo;
@@ -585,7 +585,7 @@ index accf69e1ef..d3dc3af741 100644
  
              var rulesetSkinProvider = new RulesetSkinProvidingContainer(ruleset, playableBeatmap, Beatmap.Value.Skin);
              config.BindWith(OsuSetting.BeatmapSkins, rulesetSkinProvider.BeatmapSkins);
-@@ -328,7 +352,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -300,7 +324,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              // needs to exist in frame stable content, but is used by underlay layers so make sure assigned early.
              breakTracker = new BreakTracker(DrawableRuleset.GameplayStartTime, ScoreProcessor)
              {
@@ -594,7 +594,7 @@ index accf69e1ef..d3dc3af741 100644
              };
  
              // load the skinning hierarchy first.
-@@ -466,7 +490,12 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -438,7 +462,12 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              IsBreakTime.BindValueChanged(onBreakTimeChanged, true);
          }
  
@@ -608,7 +608,7 @@ index accf69e1ef..d3dc3af741 100644
  
          private Drawable createUnderlayComponents(WorkingBeatmap working)
          {
-@@ -540,9 +569,9 @@ private Drawable createOverlayComponents()
+@@ -512,9 +541,9 @@ private Drawable createOverlayComponents()
                      },
                      // display the cursor above some HUD elements.
                      DrawableRuleset.Cursor?.CreateProxy() ?? new Container(),
@@ -620,7 +620,7 @@ index accf69e1ef..d3dc3af741 100644
                      }),
                      skipOutroOverlay = new SkipOverlay(GameplayState.Storyboard.LatestEventTime ?? 0)
                      {
-@@ -1247,6 +1276,8 @@ public override void OnSuspending(ScreenTransitionEvent e)
+@@ -1195,6 +1224,8 @@ public override void OnSuspending(ScreenTransitionEvent e)
              retryOverlay?.RemoveAndDisposeImmediately();
              exitOverlay?.RemoveAndDisposeImmediately();
  
@@ -629,7 +629,7 @@ index accf69e1ef..d3dc3af741 100644
              fadeOut();
              base.OnSuspending(e);
          }
-@@ -1273,7 +1304,10 @@ public override bool OnExiting(ScreenExitEvent e)
+@@ -1221,7 +1252,10 @@ public override bool OnExiting(ScreenExitEvent e)
  
              // GameplayClockContainer performs seeks / start / stop operations on the beatmap's track.
              // as we are no longer the current screen, we cannot guarantee the track is still usable.
@@ -641,7 +641,7 @@ index accf69e1ef..d3dc3af741 100644
  
              musicController.ResetTrackAdjustments();
  
-@@ -1282,6 +1316,8 @@ public override bool OnExiting(ScreenExitEvent e)
+@@ -1230,6 +1264,8 @@ public override bool OnExiting(ScreenExitEvent e)
              return base.OnExiting(e);
          }
  
@@ -1289,10 +1289,10 @@ index 623b78b8bf..e5e0a8390f 100644
              return false;
          }
 diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
-index 3c610d8b72..f5a11fbbe6 100644
+index 9e1a6da3b9..7fd923024a 100644
 --- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 +++ b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
-@@ -175,6 +175,18 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
+@@ -160,6 +160,18 @@ private LocalisableString getLabelString(BeatmapAttribute attribute)
                  case BeatmapAttribute.StarRating:
                      return BeatmapsetsStrings.ShowStatsStars;
  
@@ -1311,7 +1311,7 @@ index 3c610d8b72..f5a11fbbe6 100644
                  case BeatmapAttribute.Title:
                      return EditorSetupStrings.Title;
  
-@@ -238,6 +250,12 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
+@@ -223,6 +235,12 @@ private LocalisableString getValueString(BeatmapAttribute attribute)
                  case BeatmapAttribute.BPM:
                      return FormatUtils.RoundBPM(beatmap.Value.BeatmapInfo.BPM, ModUtils.CalculateRateWithMods(activeMods)).ToLocalisableString(@"0.##");
  
@@ -1324,7 +1324,7 @@ index 3c610d8b72..f5a11fbbe6 100644
                  case BeatmapAttribute.CircleSize:
                      return computeDifficulty().CircleSize.ToLocalisableString(@"0.##");
  
-@@ -293,7 +311,15 @@ public enum BeatmapAttribute
+@@ -278,7 +296,15 @@ public enum BeatmapAttribute
          Accuracy,
          ApproachRate,
          StarRating,
