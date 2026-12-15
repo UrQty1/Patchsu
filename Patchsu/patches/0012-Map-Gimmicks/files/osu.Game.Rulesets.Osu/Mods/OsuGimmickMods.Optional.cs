@@ -65,7 +65,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks)
                 return null;
 
-            var configAt = createMafhamConfigAt(gimmicks, mods);
+            var configAt = createMafhamConfigAt(resolveClashes(gimmicks, mods), mods);
             return configAt != null ? t => configAt(t).HasValue : null;
         }
 
@@ -76,7 +76,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             var selected = mods.FirstOrDefault(m => click_control_type.IsInstanceOfType(m));
 
-            if (!gimmicks.Sections.Any(s => s.ForceClickControl && (selected == null ? canForce((Mod)Activator.CreateInstance(click_control_type)!, mods) : s.RemoveSelectedMods)))
+            if (!gimmicks.Sections.Any(s => s.ForceClickControl && (selected == null || s.RemoveSelectedMods)))
                 return;
 
             var periods = gimmicks.GetPeriods(t => levelWith(forcedAt(gimmicks, t, s => s.ForceClickControl ? 1 : 0, selected != null), selected != null ? 1 : 0) > 0);
@@ -134,9 +134,6 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             // Player-selected Mafham already covers the full map (Invert is not supported for Mafham).
             if (mods.Any(m => mafham_type.IsInstanceOfType(m)))
-                return null;
-
-            if (!canForce((Mod)Activator.CreateInstance(mafham_type)!, mods))
                 return null;
 
             return time =>
@@ -208,9 +205,6 @@ namespace osu.Game.Rulesets.Osu.Mods
             var selected = mods.FirstOrDefault(m => metronome_type.IsInstanceOfType(m));
             int selectedScale = selected != null ? (get_metronome_tempo(selected)?.Value ?? 4) : 0;
 
-            if (selected == null && !canForce((Mod)Activator.CreateInstance(metronome_type)!, mods))
-                return;
-
             if (!gimmicks.Sections.Any(s => s.ForceMetronome && (selected == null || s.RemoveSelectedMods || (s.MetronomeTempoScale > 0 && s.MetronomeTempoScale != selectedScale))))
                 return;
 
@@ -276,9 +270,6 @@ namespace osu.Game.Rulesets.Osu.Mods
             HitSounderConfig? selectedConfig = selected != null
                 ? new HitSounderConfig(getEnumBindableValue(get_hit_sounder_bank_bindable(selected)) ?? "Auto", get_hit_sounder_use_note_samples(selected)?.Value ?? true)
                 : null;
-
-            if (selected == null && !canForce((Mod)Activator.CreateInstance(hit_sounder_type)!, mods))
-                return;
 
             if (!gimmicks.Sections.Any(s => s.ForceHitSounder && (selected == null || s.RemoveSelectedMods || overridesSelected(s, selectedConfig!.Value))))
                 return;

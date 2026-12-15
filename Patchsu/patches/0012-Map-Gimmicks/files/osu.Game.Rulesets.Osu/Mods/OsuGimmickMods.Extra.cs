@@ -51,10 +51,9 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 if (selected != null)
                 {
-                    if (!canInvert(acronym))
-                        continue;
-
-                    Func<double, bool> removedAt = t => sectionsAt(t).Any(i => sections[i].RemoveSelectedMods && sectionMods[i].Any(m => m.Acronym == acronym));
+                    // clashing mods are removed even where Invert can't (Easy).
+                    Func<double, bool> removedAt = t => sectionsAt(t).Any(i => sections[i].RemoveSelectedMods && (canInvert(acronym) || sections[i] is ClashRemoval)
+                                                                              && sectionMods[i].Any(m => m.Acronym == acronym));
                     var removed = gimmicks.GetPeriods(removedAt);
 
                     if (removed.Count > 0)
@@ -66,7 +65,7 @@ namespace osu.Game.Rulesets.Osu.Mods
                 foreach (var (_, key, apiMod) in sectionMods.SelectMany(m => m).Where(m => m.Acronym == acronym).DistinctBy(m => m.Key))
                 {
                     var mod = apiMod.ToMod(osu_ruleset);
-                    if (mod is UnknownMod || !canForce(mod, mods))
+                    if (mod is UnknownMod)
                         continue;
 
                     var periods = gimmicks.GetPeriods(t => keyAt(t) == key);
@@ -143,7 +142,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks || !gimmicks.Sections.Any(s => s.Mods.Length > 0))
                 return null;
 
-            var forced = extraMods(gimmicks, mods).Where(e => e.Selected == null && e.Mod.Acronym is "RX" or "AP").SelectMany(e => e.Periods).ToArray();
+            var forced = extraMods(resolveClashes(gimmicks, mods), mods).Where(e => e.Selected == null && e.Mod.Acronym is "RX" or "AP").SelectMany(e => e.Periods).ToArray();
             if (forced.Length == 0)
                 return null;
 

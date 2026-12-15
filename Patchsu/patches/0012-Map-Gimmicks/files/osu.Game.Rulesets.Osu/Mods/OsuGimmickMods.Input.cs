@@ -17,9 +17,6 @@ namespace osu.Game.Rulesets.Osu.Mods
             var selected = mods.OfType<InputBlockingMod>().FirstOrDefault();
             int selectedLevel = level(selected);
 
-            if (selected == null && !canForce(new OsuModAlternate(), mods))
-                return;
-
             if (!gimmicks.Sections.Any(s => inputLevel(s) > 0 && (selected == null || s.RemoveSelectedMods || inputLevel(s) != selectedLevel)))
                 return;
 

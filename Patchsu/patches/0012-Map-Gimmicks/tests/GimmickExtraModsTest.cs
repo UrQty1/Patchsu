@@ -219,6 +219,64 @@ namespace osu.Game.Rulesets.Osu.Tests
         }
 
         [Test]
+        public void TestClashingEasyRemovedForHardRock()
+        {
+            var section = new GimmickSection { StartTime = 1000, EndTime = 3000, ForceHardRock = true };
+            var easyPlain = Build(Stream(), Array.Empty<GimmickSection>(), new OsuModEasy());
+            var hardRockPlain = Build(Stream(), Array.Empty<GimmickSection>(), new OsuModHardRock());
+
+            // selected Easy blocks forcing Hard Rock.
+            Assert.That(Build(Stream(), new[] { section }, new OsuModEasy()).Select(h => h.Scale), Is.EqualTo(easyPlain.Select(h => h.Scale)));
+
+            // removing clashing mods: Hard Rock in the section, Easy around it.
+            section.RemoveClashingMods = true;
+            var removed = Build(Stream(), new[] { section }, new OsuModEasy());
+
+            for (int i = 0; i < removed.Length; i++)
+            {
+                var expected = Inside(removed[i].StartTime) ? hardRockPlain[i] : easyPlain[i];
+                Assert.That(removed[i].Scale, Is.EqualTo(expected.Scale).Within(0.0001f), $"scale at {removed[i].StartTime}");
+            }
+
+            var working = Stream();
+            working.Beatmap.Gimmicks = Gimmicks(section);
+            var timeline = OsuGimmickMods.CreateTimeline(working.Beatmap, working.Beatmap, new Mod[] { new OsuModEasy() })!;
+            Assert.That(timeline.ModIntervals[timeline.GetModIntervalIndexAt(2000)].Mods.Select(m => m.Acronym), Is.EquivalentTo(new[] { "HR" }));
+            Assert.That(timeline.ModIntervals[timeline.GetModIntervalIndexAt(3500)].Mods.Select(m => m.Acronym), Is.EquivalentTo(new[] { "EZ" }));
+        }
+
+        [Test]
+        public void TestRemovingClashingMods()
+        {
+            var working = Stream();
+            working.Beatmap.Gimmicks = Gimmicks(new GimmickSection { StartTime = 1000, EndTime = 3000, ForceSingleTap = true, RemoveClashingMods = true });
+
+            // Relax is removed where Single tap is forced.
+            var mods = OsuGimmickMods.Apply(working.Beatmap, new Mod[] { new OsuModRelax() });
+            Assert.That(mods.OfType<OsuModSingleTap>().Single().ActivePeriods!.Select(p => (p.Start, p.End)), Is.EqualTo(new[] { (1000d, 3000d) }));
+            var relax = mods.OfType<GimmickRelax>().Single();
+            Assert.That(new[] { 500, 2000, 3500 }.Select(t => relax.ActiveAt(t)), Is.EqualTo(new[] { true, false, true }));
+
+            // Autoplay can't be removed for a part of the beatmap, Single tap isn't forced.
+            Assert.That(OsuGimmickMods.Apply(working.Beatmap, new Mod[] { new OsuModAutoplay() }).OfType<InputBlockingMod>(), Is.Empty);
+
+            // selected Double Time is removed where Adaptive Speed is forced.
+            working.Beatmap.Gimmicks = Gimmicks(Section(1000, 3000, new ModAdaptiveSpeed()));
+            Assert.That(OsuGimmickMods.Apply(working.Beatmap, new Mod[] { new OsuModDoubleTime() }).Any(m => m is GimmickAdaptiveSpeed), Is.False);
+
+            working.Beatmap.Gimmicks.Sections[0].RemoveClashingMods = true;
+            mods = OsuGimmickMods.Apply(working.Beatmap, new Mod[] { new OsuModDoubleTime() });
+            Assert.That(mods.OfType<GimmickAdaptiveSpeed>().Count(), Is.EqualTo(1));
+            var speed = mods.OfType<OsuModSectionSpeed>().Single();
+            speed.ApplyToBeatmap(working.Beatmap);
+            Assert.That(speed.EffectiveRateAt(500), Is.EqualTo(1.5).Within(1e-4));
+            Assert.That(speed.EffectiveRateAt(2000), Is.EqualTo(1.0).Within(1e-4));
+
+            // the flag round-trips through the .osu line.
+            Assert.That(GimmickSection.Parse(GimmickSection.Parse("1,1000,3000,RemoveClashing")!.ToLegacyString())?.RemoveClashingMods, Is.True);
+        }
+
+        [Test]
         public void TestTimelineShowsForcedMods()
         {
             var working = Stream();

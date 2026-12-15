@@ -46,6 +46,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (!hasAnyEffect)
                 return null;
 
+            gimmicks = resolveClashes(gimmicks, selectedMods);
             double mapEnd = beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0;
             double lastObjectEndTime = playableBeatmap.HitObjects.Count > 0 ? playableBeatmap.GetLastObjectTime() : mapEnd;
 
@@ -58,10 +59,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             int selectedHiddenLevel = selectedHidden == null ? 0 : selectedHidden.OnlyFadeApproachCircles.Value ? hidden_approach_circles : hidden_full;
 
             var selectedFlashlight = selectedMods.OfType<OsuModFlashlight>().FirstOrDefault();
-            bool canApplyFlashlight = selectedFlashlight != null || canForce(new OsuModFlashlight(), selectedMods);
-            Func<double, bool> flashlightAt = canApplyFlashlight
-                ? t => levelWith(forcedAt(gimmicks, t, s => s.ForceFlashlight ? 1 : 0, selectedFlashlight != null), selectedFlashlight != null ? 1 : 0) > 0
-                : _ => false;
+            Func<double, bool> flashlightAt = t => levelWith(forcedAt(gimmicks, t, s => s.ForceFlashlight ? 1 : 0, selectedFlashlight != null), selectedFlashlight != null ? 1 : 0) > 0;
 
             var selectedInput = selectedMods.OfType<InputBlockingMod>().FirstOrDefault();
             int selectedInputLevel = selectedInput switch
@@ -70,38 +68,29 @@ namespace osu.Game.Rulesets.Osu.Mods
                 OsuModSingleTap => 1,
                 _ => 0,
             };
-            bool canApplyInput = selectedInput != null || canForce(new OsuModAlternate(), selectedMods);
-            Func<double, int> inputAt = canApplyInput
-                ? t =>
-                {
-                    int forced = forcedAt(gimmicks, t, s => s.ForceAlternate ? 2 : s.ForceSingleTap ? 1 : 0, selectedInput != null, selectedInputLevel);
-                    return forced < 0 ? 0 : forced > 0 ? forced : selectedInputLevel;
-                }
-                : _ => selectedInputLevel;
+            Func<double, int> inputAt = t =>
+            {
+                int forced = forcedAt(gimmicks, t, s => s.ForceAlternate ? 2 : s.ForceSingleTap ? 1 : 0, selectedInput != null, selectedInputLevel);
+                return forced < 0 ? 0 : forced > 0 ? forced : selectedInputLevel;
+            };
 
             bool hardRockSelected = selectedMods.Any(m => m is OsuModHardRock);
-            bool canApplyHardRock = hardRockSelected || canForce(new OsuModHardRock(), selectedMods);
-            Func<double, bool> hardRockAt = canApplyHardRock
-                ? t => levelWith(forcedAt(gimmicks, t, s => s.ForceHardRock ? 1 : 0, hardRockSelected), hardRockSelected ? 1 : 0) > 0
-                : _ => hardRockSelected;
+            Func<double, bool> hardRockAt = t => levelWith(forcedAt(gimmicks, t, s => s.ForceHardRock ? 1 : 0, hardRockSelected), hardRockSelected ? 1 : 0) > 0;
 
             bool oneEyeSelected = one_eye_type != null && selectedMods.Any(m => one_eye_type.IsInstanceOfType(m));
-            bool canApplyOneEye = one_eye_type != null && (oneEyeSelected || canForce((Mod)Activator.CreateInstance(one_eye_type)!, selectedMods));
-            Func<double, bool> oneEyeAt = canApplyOneEye
+            Func<double, bool> oneEyeAt = one_eye_type != null
                 ? t => mafhamAt?.Invoke(t) != true && levelWith(forcedAt(gimmicks, t, s => s.ForceOneEye ? 1 : 0, oneEyeSelected), oneEyeSelected ? 1 : 0) > 0
                 : _ => oneEyeSelected;
 
             var selectedClickControl = click_control_type != null ? selectedMods.FirstOrDefault(m => click_control_type.IsInstanceOfType(m)) : null;
-            bool canApplyClickControl = click_control_type != null && set_click_control_periods != null
-                                        && (selectedClickControl != null || canForce((Mod)Activator.CreateInstance(click_control_type)!, selectedMods));
+            bool canApplyClickControl = click_control_type != null && set_click_control_periods != null;
             Func<double, bool> clickControlAt = canApplyClickControl
                 ? t => levelWith(forcedAt(gimmicks, t, s => s.ForceClickControl ? 1 : 0, selectedClickControl != null), selectedClickControl != null ? 1 : 0) > 0
                 : _ => selectedClickControl != null;
 
             var selectedMetronome = metronome_type != null ? selectedMods.FirstOrDefault(m => metronome_type.IsInstanceOfType(m)) : null;
             int selectedMetronomeScale = selectedMetronome != null ? (get_metronome_tempo?.Invoke(selectedMetronome)?.Value ?? 4) : 0;
-            bool canApplyMetronome = metronome_type != null && set_metronome_periods != null && get_metronome_tempo != null
-                                     && (selectedMetronome != null || canForce((Mod)Activator.CreateInstance(metronome_type)!, selectedMods));
+            bool canApplyMetronome = metronome_type != null && set_metronome_periods != null && get_metronome_tempo != null;
 
             int metronomeScaleAt(double time)
             {
@@ -131,8 +120,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             HitSounderConfig? selectedHitSounderConfig = selectedHitSounder != null && get_hit_sounder_bank_bindable != null && get_hit_sounder_use_note_samples != null
                 ? new HitSounderConfig(getEnumBindableValue(get_hit_sounder_bank_bindable(selectedHitSounder)) ?? "Auto", get_hit_sounder_use_note_samples(selectedHitSounder)?.Value ?? true)
                 : null;
-            bool canApplyHitSounder = hit_sounder_type != null && set_hit_sounder_periods != null && get_hit_sounder_bank_bindable != null && get_hit_sounder_use_note_samples != null
-                                      && (selectedHitSounder != null || canForce((Mod)Activator.CreateInstance(hit_sounder_type)!, selectedMods));
+            bool canApplyHitSounder = hit_sounder_type != null && set_hit_sounder_periods != null && get_hit_sounder_bank_bindable != null && get_hit_sounder_use_note_samples != null;
 
             HitSounderConfig? hitSounderConfigAt(double time)
             {
@@ -164,13 +152,9 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             var selectedSpeed = selectedMods.FirstOrDefault(m => m is ModRateAdjust or ModTimeRamp);
             var selectedSpeedKind = classifySpeedMod(selectedSpeed);
-            bool canApplySpeed = selectedSpeed != null || canForce(new OsuModDoubleTime(), selectedMods);
 
             SpeedStateKey speedStateAt(double time)
             {
-                if (!canApplySpeed)
-                    return new SpeedStateKey(KeepSelected: selectedSpeed != null, ForcedKind: GimmickSpeedMod.None, RateTenths: 0, InitTenths: 0, FinalTenths: 0);
-
                 var sections = gimmicks.Sections;
                 for (int i = sections.Count - 1; i >= 0; i--)
                 {

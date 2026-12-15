@@ -21,9 +21,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks)
                 return null;
 
+            gimmicks = resolveClashes(gimmicks, mods);
             bool selected = mods.Any(m => m is OsuModFlashlight);
 
-            if (!gimmicks.Sections.Any(s => s.ForceFlashlight && (selected ? s.RemoveSelectedMods : canForce(new OsuModFlashlight(), mods))))
+            if (!gimmicks.Sections.Any(s => s.ForceFlashlight && (!selected || s.RemoveSelectedMods)))
                 return null;
 
             return t => levelWith(forcedAt(gimmicks, t, s => s.ForceFlashlight ? 1 : 0, selected), selected ? 1 : 0) > 0;
@@ -33,7 +34,7 @@ namespace osu.Game.Rulesets.Osu.Mods
         {
             var selected = mods.OfType<OsuModFlashlight>().FirstOrDefault();
 
-            if (!gimmicks.Sections.Any(s => s.ForceFlashlight && (selected == null ? canForce(new OsuModFlashlight(), mods) : s.RemoveSelectedMods)))
+            if (!gimmicks.Sections.Any(s => s.ForceFlashlight && (selected == null || s.RemoveSelectedMods)))
                 return;
 
             var periods = gimmicks.GetPeriods(t => levelWith(forcedAt(gimmicks, t, s => s.ForceFlashlight ? 1 : 0, selected != null), selected != null ? 1 : 0) > 0);

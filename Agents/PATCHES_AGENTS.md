@@ -491,7 +491,13 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   `CreateDrawableRulesetWith`, the `IApplicableToScoreProcessor` / `IApplicableToHealthProcessor` loops, and gimmick-only `IApplicableToTrack`
   mods in `OnEntering`, and by `DifficultyCalculator.preProcess` for the beatmap build.
   Scores, HUD, `GameplayState.Mods` keep the selected mods. A section forces a mod on players without it, or removes it from players who
-  have it when `RemoveSelectedMods` is on. Selected HD/FL/SG/AL/CC/ME/HS instances are changed in place (`ActiveAt` / `ActivePeriods`) so
+  have it when `RemoveSelectedMods` is on. A forced mod a selected one can't be combined with (`IncompatibleMods` either way, the same mod never
+  clashes, NC counts as DT and DC as HT, `SpeedMul` speed never clashes) is dropped from its section, unless the section has "Remove clashing mods
+  from player" (`RemoveClashingMods`, key `RemoveClashing`): then `OsuGimmickMods.resolveClashes` (`OsuGimmickMods.Clashes.cs`, run first by every
+  public entry point) keeps it and adds `ClashRemoval` sections (Invert-only copies over the section) removing the clashing selected mods there.
+  HD↔TC, Mafham over HD/TC/OE, SG↔AL and speed↔speed need no removal section (their own code already turns the selected one off). Selected mods
+  that can't be limited to periods (AT, CN, NF, MH, ST, ...) still block the forced mod. `ClashRemoval` also removes a selected EZ (Invert can't),
+  and `OsuModSectionDifficulty` gets the selected mods without the replaced ones. Selected HD/FL/SG/AL/CC/ME/HS instances are changed in place (`ActiveAt` / `ActivePeriods`) so
   Classic / 0005 replay toggles keep working; forced ones are new instances (forced FL has fixed size).
   Hard Rock and optional One Eye (`OE`, when `0500` is present) are applied per object in `OsuModSectionDifficulty` (System mod `GSD`):
   flips affected objects and re-applies defaults with section CS/AR/OD/tick rate, HR, and OE (applied last) before post-processing, and
@@ -502,9 +508,9 @@ Our own small take on DeltaLazer's editor "gimmicks" (needs `0001a`, osu! rulese
   Optional Patchsu mods (`OE`, `ME` with `METempo`, `HS` with `HSBank`/`HSNoteSamples` from `0500`; `CC`, `MH` with `MHBrightness`/`MHFirstApproach`/`MHBreakApproach`/`MHPauseApproach` from `0502`) are resolved dynamically
   by type name at runtime: when absent they default to no effect in gameplay and stay hidden in `GimmickModSelectOverlay`, while `GimmickSection`
   and `GimmickSectionToolboxGroup` preserve their flags/settings in `[Gimmicks]` on load/save.
-  Mafham (`MH`) is forced per section (no `Invert` support; `ForcesInvertibleMods` hides the Invert checkbox when only `MH` is forced), fades in right at `section.StartTime`, overrides both forced and player-selected `HD`/`TC`/`OE` during the Mafham section (restoring them outside), prebakes via `PlayerLoader` (`Player.LoaderPreparationMods` exposes `gimmickMods` and marks `IPreparesInPlayerLoader.PreparedByLoader`), and zeros per-object `Reading` difficulty inside Mafham sections (`OsuGimmickMods.MafhamAt`).
+  Mafham (`MH`) is forced per section (no `Invert` support; `ForcesInvertibleMods` hides the Invert checkbox when only `MH` is forced), fades in right at `section.StartTime`, overrides forced `HD`/`TC`/`OE` (player-selected ones only with `RemoveClashing`) during the Mafham section (restoring them outside), prebakes via `PlayerLoader` (`Player.LoaderPreparationMods` exposes `gimmickMods` and marks `IPreparesInPlayerLoader.PreparedByLoader`), and zeros per-object `Reading` difficulty inside Mafham sections (`OsuGimmickMods.MafhamAt`).
   Speed mods (`DT`, `NC`, `HT`, `DC`, `WU`, `WD` with `SpeedRate`, `SpeedStart`, `SpeedEnd`, `SpeedPitch`, `Gradual`/`GradualAt`, and
-  optional `SpeedMul` multiply toggle; override by default) run through `OsuModSectionSpeed` (System mod `GSS`): modulates delta `Frequency`
+  optional `SpeedMul` multiply toggle; a different selected speed mod is overridden only with `RemoveClashing`) run through `OsuModSectionSpeed` (System mod `GSS`): modulates delta `Frequency`
   and `Tempo` on `AdjustmentsFromMods` without mutating `ScoreInfo.Mods`, clamps multiplied rates to `[0.25, 4.0]`, adds a period-gated
   `GimmickNightcoreBeatContainer` for forced NC (or mutes a selected NC's drum beat when inverted/overridden without editing `ModNightcore.cs`),
   and feeds per-object `clockRate` + monotonic cumulative `DifficultyHitObject.StartTime` into `OsuDifficultyCalculator`.

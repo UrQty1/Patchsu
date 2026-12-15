@@ -14,8 +14,8 @@ namespace osu.Game.Rulesets.Osu.Mods
     /// <summary>
     /// Patchsu (0012): turns a beatmap's gimmick sections into the mods gameplay and the star rating build the beatmap with.
     /// A section forces mods on players who didn't select them, or removes them from players who did (<see cref="GimmickSection.RemoveSelectedMods"/>).
-    /// Every section containing an object applies. A forced mod wins over a selected one it can't be combined with (Hidden / Traceable, Single tap / Alternate),
-    /// but isn't forced at all when another selected mod can't be combined with it (Hard Rock with Easy, input mods with Autoplay...).
+    /// Every section containing an object applies. A forced mod a selected one can't be combined with is skipped in its section,
+    /// unless the section removes clashing mods (<see cref="GimmickSection.RemoveClashingMods"/>, see <see cref="resolveClashes"/>).
     /// Selected mods stay what scores are saved with. Gameplay may get a selected mod replaced by one limited to periods (Invert of <see cref="GimmickSection.Mods"/>).
     /// </summary>
     public static partial class OsuGimmickMods
@@ -29,7 +29,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (!hasSectionEffects && !hasObjectDifficulty)
                 return mods;
 
-            gimmicks ??= new BeatmapGimmicks();
+            gimmicks = gimmicks == null ? new BeatmapGimmicks() : resolveClashes(gimmicks, mods);
             var added = new List<Mod>();
             double mapEnd = beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0;
 
@@ -45,11 +45,12 @@ namespace osu.Game.Rulesets.Osu.Mods
             applyMafham(gimmicks, mafhamConfigAt, added);
             applySpeed(gimmicks, mods, added, mapEnd);
             var replaced = applyExtraMods(gimmicks, mods, added);
+            var kept = replaced == null ? mods : mods.Except(replaced).ToArray();
 
             bool hardRock = mods.Any(m => m is OsuModHardRock);
             Func<double, bool>? hardRockChangedAt = null;
 
-            if (gimmicks.Sections.Any(s => s.ForceHardRock && (!hardRock || s.RemoveSelectedMods)) && (hardRock || canForce(new OsuModHardRock(), mods)))
+            if (gimmicks.Sections.Any(s => s.ForceHardRock && (!hardRock || s.RemoveSelectedMods)))
                 hardRockChangedAt = t => (levelWith(forcedAt(gimmicks, t, s => s.ForceHardRock ? 1 : 0, hardRock), hardRock ? 1 : 0) > 0) != hardRock;
 
             bool oneEye = one_eye_type != null && mods.Any(m => one_eye_type.IsInstanceOfType(m));
@@ -57,8 +58,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             if (one_eye_type != null
                 && ((oneEye && mafhamAt != null)
-                    || (gimmicks.Sections.Any(s => s.ForceOneEye && (!oneEye || s.RemoveSelectedMods))
-                        && (oneEye || canForce((Mod)Activator.CreateInstance(one_eye_type)!, mods)))))
+                    || gimmicks.Sections.Any(s => s.ForceOneEye && (!oneEye || s.RemoveSelectedMods))))
             {
                 oneEyeChangedAt = t =>
                 {
@@ -71,12 +71,12 @@ namespace osu.Game.Rulesets.Osu.Mods
             var easyAt = easyAtOf(added.OfType<GimmickEasy>().ToArray());
 
             if (hardRockChangedAt != null || oneEyeChangedAt != null || easyAt != null || hasObjectDifficulty || gimmicks.Sections.Any(s => s.ChangesDifficulty))
-                added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, mods, mapEnd, oneEyeChangedAt, oneEye, one_eye_type, easyAt));
+                added.Add(new OsuModSectionDifficulty(gimmicks, hardRockChangedAt, hardRock, kept, mapEnd, oneEyeChangedAt, oneEye, one_eye_type, easyAt));
 
             if (added.Count == 0)
                 return mods;
 
-            return (replaced == null ? mods : mods.Except(replaced)).Concat(added).ToArray();
+            return kept.Concat(added).ToArray();
         }
 
         private static Action<Mod, IReadOnlyList<Period>?>? createActivePeriodsSetter(Type? modType)
@@ -112,18 +112,6 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (Enum.TryParse(valueProp.PropertyType, name, out object? parsed))
                 valueProp.SetValue(bindable, parsed);
         }
-
-        /// <summary>
-        /// Whether a mod (a family of mods) can be forced next to the selected mods.
-        /// </summary>
-        private static bool canForce(Mod mod, Mod[] selected)
-            => !selected.Any(m => (mod.IncompatibleMods.Any(t => t.IsInstanceOfType(m)) || m.IncompatibleMods.Any(t => t.IsInstanceOfType(mod))) && !canOverrideSelected(mod, m));
-
-        private static bool canOverrideSelected(Mod forced, Mod selected)
-            => (forced is OsuModHidden or OsuModTraceable && selected is OsuModHidden or OsuModTraceable)
-               || (isMafham(forced) && (selected is OsuModHidden or OsuModTraceable || isOneEye(selected)))
-               || (forced is InputBlockingMod && selected is InputBlockingMod)
-               || ((forced is ModRateAdjust or ModTimeRamp) && (selected is ModRateAdjust or ModTimeRamp));
 
         /// <summary>
         /// What the sections containing a time force of a mod: the highest level forced, 0 for nothing, or -1 if they remove the selected mod.

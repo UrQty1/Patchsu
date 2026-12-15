@@ -25,7 +25,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks || !gimmicks.Sections.Any(s => s.SpeedMod != GimmickSpeedMod.None))
                 return null;
 
-            var speedMod = createSectionSpeed(gimmicks, mods, beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0);
+            var speedMod = createSectionSpeed(resolveClashes(gimmicks, mods), mods, beatmap.HitObjects.Count > 0 ? beatmap.HitObjects[^1].StartTime : 0);
             if (speedMod == null)
                 return null;
 
@@ -44,13 +44,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (!gimmicks.Sections.Any(s => s.SpeedMod != GimmickSpeedMod.None))
                 return null;
 
-            var selectedSpeed = mods.FirstOrDefault(m => m is ModRateAdjust or ModTimeRamp);
-
-            // Incompatible non-speed mods (e.g. Adaptive Speed) block forcing speed sections.
-            if (selectedSpeed == null && !canForce(new OsuModDoubleTime(), mods))
-                return null;
-
-            return new OsuModSectionSpeed(gimmicks, selectedSpeed, mapEnd);
+            return new OsuModSectionSpeed(gimmicks, mods.FirstOrDefault(isSpeedMod), mapEnd);
         }
 
         private static GimmickSpeedMod classifySpeedMod(Mod? mod) => mod switch

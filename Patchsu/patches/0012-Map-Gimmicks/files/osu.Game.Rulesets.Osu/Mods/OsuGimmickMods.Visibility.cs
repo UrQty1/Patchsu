@@ -24,6 +24,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (beatmap.Gimmicks is not BeatmapGimmicks gimmicks)
                 return null;
 
+            gimmicks = resolveClashes(gimmicks, mods);
             var mafhamConfigAt = createMafhamConfigAt(gimmicks, mods);
             Func<double, bool>? mafhamAt = mafhamConfigAt != null ? t => mafhamConfigAt(t).HasValue : null;
 
@@ -83,11 +84,8 @@ namespace osu.Game.Rulesets.Osu.Mods
             int hiddenSelected = selectedHidden == null ? 0 : selectedHidden.OnlyFadeApproachCircles.Value ? hidden_approach_circles : hidden_full;
             bool traceableSelected = mods.Any(m => m is OsuModTraceable);
 
-            bool forcesHidden = selectedHidden != null || canForce(new OsuModHidden(), mods);
-            bool forcesTraceable = traceableSelected || canForce(new OsuModTraceable(), mods);
-
-            Func<GimmickSection, int> hiddenLevel = s => !forcesHidden ? 0 : s.ForceHidden ? hidden_full : s.HideApproachCircles ? hidden_approach_circles : 0;
-            Func<GimmickSection, int> traceableLevel = s => forcesTraceable && s.ForceTraceable ? 1 : 0;
+            Func<GimmickSection, int> hiddenLevel = s => s.ForceHidden ? hidden_full : s.HideApproachCircles ? hidden_approach_circles : 0;
+            Func<GimmickSection, int> traceableLevel = s => s.ForceTraceable ? 1 : 0;
 
             return (hidden, traceable);
 

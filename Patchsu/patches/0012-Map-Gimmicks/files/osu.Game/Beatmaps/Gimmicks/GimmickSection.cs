@@ -114,6 +114,12 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool RemoveSelectedMods { get; set; }
 
         /// <summary>
+        /// Players who selected a mod that can't be combined with a mod this section forces get theirs removed here, so the forced one applies.
+        /// Without it, such a forced mod is skipped in this section.
+        /// </summary>
+        public bool RemoveClashingMods { get; set; }
+
+        /// <summary>
         /// The forced flashlight's size multiplier.
         /// </summary>
         public float FlashlightSize { get; set; } = float.NaN;
@@ -239,12 +245,14 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public bool ForcesInvertibleMods => ForceHidden || HideApproachCircles || ForceTraceable || ForceHardRock || ForceFlashlight || ForceSingleTap || ForceAlternate || ForceOneEye || ForceClickControl || ForceMetronome || ForceHitSounder || SpeedMod != GimmickSpeedMod.None || Mods.Length > 0;
 
+        public GimmickSection Clone() => (GimmickSection)MemberwiseClone();
+
         /// <summary>
         /// A copy that forces none of the mods <see cref="RemoveSelectedMods"/> applies to.
         /// </summary>
         public GimmickSection WithoutInvertibleMods()
         {
-            var copy = (GimmickSection)MemberwiseClone();
+            var copy = Clone();
             copy.ForceHidden = copy.HideApproachCircles = copy.ForceTraceable = copy.ForceHardRock = copy.ForceFlashlight = false;
             copy.ForceSingleTap = copy.ForceAlternate = copy.ForceOneEye = copy.ForceClickControl = copy.ForceMetronome = copy.ForceHitSounder = false;
             copy.SpeedMod = GimmickSpeedMod.None;
@@ -368,6 +376,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             ("SpeedPitch", s => s.SpeedAdjustPitch is bool p ? (p ? "1" : "0") : null, (s, v) => s.SpeedAdjustPitch = v == "1" ? true : v == "0" ? false : null),
             flag("SpeedMul", s => s.MultiplySpeed, (s, v) => s.MultiplySpeed = v),
             flag("Invert", s => s.RemoveSelectedMods, (s, v) => s.RemoveSelectedMods = v),
+            flag("RemoveClashing", s => s.RemoveClashingMods, (s, v) => s.RemoveClashingMods = v),
             number("FLSize", s => s.FlashlightSize, (s, v) => s.FlashlightSize = v),
             flag("FLFadeIn", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v),
             number("CS", s => s.CircleSize, (s, v) => s.CircleSize = v),

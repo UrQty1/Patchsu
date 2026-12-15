@@ -282,6 +282,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
             if (speed != null) parts.Add(speed);
             foreach (var mod in s.ParsedMods) parts.Add(mod.Acronym);
             if (s.RemoveSelectedMods && s.ForcesMods) parts.Add("Invert");
+            if (s.RemoveClashingMods && s.ForcesMods) parts.Add("Remove clashing");
 
             if (!float.IsNaN(s.CircleSize)) parts.Add($"CS {format(s.CircleSize)}");
             if (!float.IsNaN(s.ApproachRate)) parts.Add($"AR {format(s.ApproachRate)}");

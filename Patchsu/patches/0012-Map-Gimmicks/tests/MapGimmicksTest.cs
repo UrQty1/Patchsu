@@ -251,9 +251,9 @@ namespace osu.Game.Rulesets.Osu.Tests
         public void TestHiddenLevelsAndTraceable()
         {
             var beatmap = beatmapWith(
-                new GimmickSection { StartTime = 1000, EndTime = 2000, HideApproachCircles = true },
-                new GimmickSection { StartTime = 3000, EndTime = 4000, ForceTraceable = true },
-                new GimmickSection { StartTime = 5000, EndTime = 6000, ForceHidden = true });
+                new GimmickSection { StartTime = 1000, EndTime = 2000, HideApproachCircles = true, RemoveClashingMods = true },
+                new GimmickSection { StartTime = 3000, EndTime = 4000, ForceTraceable = true, RemoveClashingMods = true },
+                new GimmickSection { StartTime = 5000, EndTime = 6000, ForceHidden = true, RemoveClashingMods = true });
 
             // nothing selected: one Hidden per level and Traceable.
             var mods = OsuGimmickMods.Apply(beatmap, Array.Empty<Mod>());
@@ -276,6 +276,20 @@ namespace osu.Game.Rulesets.Osu.Tests
             OsuGimmickMods.Apply(beatmap, new Mod[] { selectedTraceable });
             Assert.That(new[] { 500, 1500, 3500, 5500 }.Select(t => selectedTraceable.ActiveAt!(t)), Is.EqualTo(new[] { true, false, true, false }));
 
+            // without removing clashing mods, the selected one stays and the forced one is skipped.
+            foreach (var section in beatmap.Gimmicks!.Sections)
+                section.RemoveClashingMods = false;
+
+            hidden = new OsuModHidden();
+            mods = OsuGimmickMods.Apply(beatmap, new Mod[] { hidden });
+            Assert.That(new[] { 500, 1500, 3500, 5500 }.Select(t => hidden.ActiveAt!(t)), Is.EqualTo(new[] { true, true, true, true }));
+            Assert.That(mods.OfType<OsuModTraceable>(), Is.Empty);
+
+            selectedTraceable = new OsuModTraceable();
+            mods = OsuGimmickMods.Apply(beatmap, new Mod[] { selectedTraceable });
+            Assert.That(new[] { 500, 1500, 3500, 5500 }.Select(t => selectedTraceable.ActiveAt!(t)), Is.EqualTo(new[] { true, true, true, true }));
+            Assert.That(mods.OfType<OsuModHidden>(), Is.Empty);
+
             // and Reading counts full Hidden only.
             var hiddenAt = OsuGimmickMods.HiddenAt(beatmap, Array.Empty<Mod>())!;
             Assert.That(new[] { 1500, 3500, 5500 }.Select(t => hiddenAt(t)), Is.EqualTo(new[] { false, false, true }));
@@ -295,7 +309,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         [Test]
         public void TestForcedInputModReplacesSelected()
         {
-            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceSingleTap = true });
+            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceSingleTap = true, RemoveClashingMods = true });
 
             var alternate = new OsuModAlternate();
             var mods = OsuGimmickMods.Apply(beatmap, new Mod[] { alternate });
@@ -363,7 +377,7 @@ namespace osu.Game.Rulesets.Osu.Tests
         public void TestRemovingOtherInputModForcesIt()
         {
             // the player has Single tap, the section removes Alternate: Alternate is forced, as the player doesn't have it.
-            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceAlternate = true, RemoveSelectedMods = true });
+            var beatmap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, ForceAlternate = true, RemoveSelectedMods = true, RemoveClashingMods = true });
 
             var singleTap = new OsuModSingleTap();
             var mods = OsuGimmickMods.Apply(beatmap, new Mod[] { singleTap });
@@ -578,14 +592,18 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(wuMid.Frequency, Is.EqualTo(1.25).Within(1e-3));
             Assert.That(wuMid.Tempo, Is.EqualTo(1.0).Within(1e-3));
 
-            // Override (default) vs Multiply with selected DT 1.5x.
+            // Override (removing clashing mods) vs Multiply with selected DT 1.5x.
             var dt = new OsuModDoubleTime();
             var overrideMap = beatmapWith(new GimmickSection { StartTime = 1000, EndTime = 2000, SpeedMod = GimmickSpeedMod.HalfTime });
+            Assert.That(OsuGimmickMods.Apply(overrideMap, new Mod[] { dt }).OfType<OsuModSectionSpeed>(), Is.Empty);
+
+            overrideMap.Gimmicks!.Sections[0].RemoveClashingMods = true;
             var overrideSpeed = OsuGimmickMods.Apply(overrideMap, new Mod[] { dt }).OfType<OsuModSectionSpeed>().Single();
             Assert.That(overrideSpeed.EffectiveRateAt(500), Is.EqualTo(1.5).Within(1e-4));
             Assert.That(overrideSpeed.EffectiveRateAt(1500), Is.EqualTo(0.75).Within(1e-4));
 
-            overrideMap.Gimmicks!.Sections[0].MultiplySpeed = true;
+            overrideMap.Gimmicks.Sections[0].MultiplySpeed = true;
+            overrideMap.Gimmicks.Sections[0].RemoveClashingMods = false;
             var mulSpeed = OsuGimmickMods.Apply(overrideMap, new Mod[] { dt }).OfType<OsuModSectionSpeed>().Single();
             Assert.That(mulSpeed.EffectiveRateAt(1500), Is.EqualTo(1.125).Within(1e-4));
 
@@ -1482,6 +1500,7 @@ namespace osu.Game.Rulesets.Osu.Tests
                 ForceMafham = true,
                 MafhamFarBrightness = 0.45f,
                 MafhamFirstApproach = true,
+                RemoveClashingMods = true,
             };
             var hdSection = new GimmickSection
             {
@@ -1544,7 +1563,12 @@ namespace osu.Game.Rulesets.Osu.Tests
             Assert.That(selectedTc.ActiveAt!(1500), Is.True);
             Assert.That(selectedTc.ActiveAt!(2500), Is.False);
 
-            // Non-visibility incompatible selected mods (e.g. Strict Tracking) still block forcing Mafham.
+            // Without removing clashing mods, selected Hidden blocks forcing Mafham.
+            mhSection.RemoveClashingMods = false;
+            Assert.That(OsuGimmickMods.Apply(mhOnlyMap, new Mod[] { new OsuModHidden() }).Any(m => m.Acronym == "MH"), Is.False);
+            mhSection.RemoveClashingMods = true;
+
+            // Selected mods that can't be removed for a part of the beatmap (e.g. Strict Tracking) still block forcing Mafham.
             var withStrictTracking = OsuGimmickMods.Apply(mhOnlyMap, new Mod[] { new OsuModStrictTracking() });
             Assert.That(withStrictTracking.Any(m => m.Acronym == "MH"), Is.False);
 

@@ -57,6 +57,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
         private ModFlowDisplay forcedModsDisplay = null!;
         private OsuSpriteText noForcedModsText = null!;
         private FormCheckBox invertForcedMods = null!;
+        private FormCheckBox removeClashingMods = null!;
         private FormCheckBox flashlightFadeIn = null!;
         private FormCheckBox multiplySpeed = null!;
         private FormTextBox gradualAtBox = null!;
@@ -174,6 +175,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
                             },
                             invertForcedMods = check("Invert if player has it", s => s.RemoveSelectedMods, (s, v) => s.RemoveSelectedMods = v,
                                 "If a player enters a map with mod from Force Mods beforehand, it will remove it from them instead"),
+                            removeClashingMods = check("Remove clashing mods from player", s => s.RemoveClashingMods, (s, v) => s.RemoveClashingMods = v,
+                                "If a player's mod can't be combined with a forced mod, it's removed in this section. Otherwise the forced mod is skipped."),
                             flashlightFadeIn = check("Fade in over the section", s => s.FlashlightFadeIn, (s, v) => s.FlashlightFadeIn = v,
                                 "Forced flashlight fades in over the whole section."),
                             multiplySpeed = check("Multiply with player speed", s => s.MultiplySpeed, (s, v) => s.MultiplySpeed = v,
@@ -341,6 +344,7 @@ namespace osu.Game.Screens.Edit.Gimmicks
             }
 
             invertForcedMods.Alpha = section.ForcesInvertibleMods ? 1 : 0;
+            removeClashingMods.Alpha = section.ForcesMods ? 1 : 0;
             flashlightFadeIn.Alpha = section.ForceFlashlight ? 1 : 0;
             multiplySpeed.Alpha = section.SpeedMod != GimmickSpeedMod.None ? 1 : 0;
         }
