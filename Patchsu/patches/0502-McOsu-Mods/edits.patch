@@ -155,6 +155,33 @@ index 20fb166dce..4eeff5422b 100644
                  ]
              };
  
+diff --git a/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs b/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs
+index a197fe697b..609953f1c4 100644
+--- a/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs
++++ b/osu.Game.Rulesets.Osu/Scoring/OsuScoreMultiplierCalculatorV2.cs
+@@ -98,6 +98,8 @@ public OsuScoreMultiplierCalculatorV2(ScoreMultiplierContext context)
+             Single<OsuModSynesthesia>(hasMultiplier: 0.99);
+             // Depth (1.0x)
+             // Bloom (1.0x)
++            // Patchsu (patch 502): Mafham.
++            Single<OsuModMafham>(hasMultiplier: mafhamMultiplier);
+ 
+             #endregion
+ 
+@@ -196,5 +198,13 @@ private static double timeRampMultiplier(ModTimeRamp timeRamp)
+ 
+         private static double deflateMultiplier(OsuModDeflate deflate)
+             => 1.0 - Math.Max(0, 0.02 * (deflate.StartScale.Value - deflate.StartScale.Default));
++
++        private static double mafhamMultiplier(OsuModMafham mafham)
++        {
++            // 1.00x at 0.1 brightness (plays like a normal map), growing exponentially to 1.25x at full brightness.
++            double t = (mafham.FarObjectBrightness.Value - mafham.FarObjectBrightness.MinValue)
++                       / (double)(mafham.FarObjectBrightness.MaxValue - mafham.FarObjectBrightness.MinValue);
++            return Math.Pow(1.25, t);
++        }
+     }
+ }
 diff --git a/osu.Game.Rulesets.Osu/UI/DrawableOsuRuleset.cs b/osu.Game.Rulesets.Osu/UI/DrawableOsuRuleset.cs
 index 12d5363469..664db99c32 100644
 --- a/osu.Game.Rulesets.Osu/UI/DrawableOsuRuleset.cs
@@ -401,10 +428,10 @@ index 0e90330651..bcaf390712 100644
              RevertResultInternal(result);
  
 diff --git a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
-index 5b5056e818..48653c4120 100644
+index 441b00cf49..eff26d4e5d 100644
 --- a/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
 +++ b/osu.Game/Rulesets/Scoring/ScoreProcessor.cs
-@@ -306,7 +306,10 @@ protected sealed override void ApplyResultInternal(JudgementResult result)
+@@ -280,7 +280,10 @@ protected sealed override void ApplyResultInternal(JudgementResult result)
                  if (TrackHitEvents)
                  {
                      hitEvents.Add(CreateHitEvent(result));

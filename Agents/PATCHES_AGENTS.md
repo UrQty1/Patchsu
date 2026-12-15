@@ -590,7 +590,8 @@ Two mods from McOsu, osu! ruleset only. Mod select shows a green "from McOsu" pl
   within 1 px and aligns to current top-left so `ScalingPositionX/Y` shifts reuse cached `.mhc`; atomic rename, 512 MB global LRU, max 2 playfield sizes/map,
   auto-pruning corrupt/stale files), so retries and restarts appear in 1 s (~430 ms prep on 20-minute maps). Song select and the mod select footer show AR as −∞. "Not active brightness" (`FarObjectBrightness`) in Customise
   darkens the objects that aren't within the normal approach rate yet, so active objects stand out; below 100% it's shown as a
-  small exponent on that −∞ (−∞^.5 at 50%, down to −∞^.1 at the 10% minimum) that rolls to its new value like the AR number does. Both
+  small exponent on that −∞ (−∞^.5 at 50%, down to −∞^.1 at the 10% minimum) that rolls to its new value like the AR number does.
+  Score multiplier (`OsuScoreMultiplierCalculatorV2`) is `1.25^((brightness-0.1)/0.9)`: `1.00x` at 0.1 up to `1.25x` at full brightness (slightly above Flashlight's `1.20x` / Blinds's `1.24x`). Both
   "Not active brightness" and "First object approach circle" show a live `ModPreviewTooltip` (`IHasModSettingPreview`) illustrating note 1
   ("First" when approach circle is enabled, "Next" when off) and dimmed "Not active" notes 2–5. Three
   separate Customise toggles (all off by default) restore the normal-AR approach circle on the map's first object ("First object approach circle"),
