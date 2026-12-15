@@ -267,6 +267,12 @@ namespace osu.Game.LocalProfiles
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
+                    Caption = @"Hide estimated global rank",
+                    HintText = @"Shows PP in its place on the profile page and only the PP change on the toolbar after a play.",
+                    Current = manager.HideEstimatedRank,
+                }),
+                new SettingsItemV2(new FormCheckBox
+                {
                     Caption = @"Count every map and play as ranked",
                     Current = manager.CountEverythingAsRanked,
                 }),

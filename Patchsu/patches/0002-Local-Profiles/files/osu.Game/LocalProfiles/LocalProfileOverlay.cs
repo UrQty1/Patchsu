@@ -104,6 +104,7 @@ namespace osu.Game.LocalProfiles
         private IBindable<ScoringMode> scoringMode = null!;
 
         private readonly IBindable<int> revision = new Bindable<int>();
+        private readonly IBindable<bool> hideEstimatedRank = new Bindable<bool>();
         private readonly IBindable<LocalProfile?> activeProfile = new Bindable<LocalProfile?>();
 
         /// <summary>
@@ -254,6 +255,10 @@ namespace osu.Game.LocalProfiles
             // Score display mode (Settings → Gameplay) changes how every score on the page is shown.
             scoringMode = config.GetBindable<ScoringMode>(OsuSetting.ScoreDisplayMode);
             scoringMode.BindValueChanged(_ => refreshIfVisible());
+
+            // Shown from the remembered statistics (see refresh): nothing is recalculated.
+            hideEstimatedRank.BindTo(manager.HideEstimatedRank);
+            hideEstimatedRank.BindValueChanged(_ => refreshIfVisible());
 
             manager.ShowLastScores += showLastScores;
             manager.ProfileDeathFinished += onProfileDeathFinished;
@@ -3275,6 +3280,7 @@ namespace osu.Game.LocalProfiles
                 var plays = stats?.Plays ?? new LocalPlayStatistics();
                 var time = TimeSpan.FromSeconds(plays.PlayTimeSeconds);
                 bool mania = ruleset?.ShortName == @"mania";
+                bool hideRank = manager.HideEstimatedRank.Value;
 
                 // The statistics (rankings, PP graph, judgements, grades, the statistics box) as one cached picture (see CachedDrawBuffer).
                 InternalChild = new CachedDrawBuffer
@@ -3319,12 +3325,15 @@ namespace osu.Game.LocalProfiles
                                                 Spacing = new Vector2(40, 0),
                                                 Children = new Drawable[]
                                                 {
-                                                    // Like the website's "Global Ranking" / "Country Ranking".
-                                                    bigValue(@"Estimated Global Ranking",
-                                                        stats?.EstimatedGlobalRank != null ? $@"#{stats.EstimatedGlobalRank:N0}" : @"-",
-                                                        ruleset != null && LocalProfilePolicy.HasRankEstimate(ruleset.ShortName)
-                                                            ? @"Estimate based on top 10000 and 10000 random accounts grabbed."
-                                                            : @"Not estimated for this ruleset."),
+                                                    // Like the website's "Global Ranking" / "Country Ranking" (PP there while the estimate is hidden).
+                                                    hideRank
+                                                        ? new PerformanceValue(profile, manager,
+                                                            bigValue(@"Performance", stats == null ? @"…" : $@"{stats.PP:N0}pp", performanceTooltip()))
+                                                        : new EstimatedRankValue(manager, bigValue(@"Estimated Global Ranking",
+                                                            stats?.EstimatedGlobalRank != null ? $@"#{stats.EstimatedGlobalRank:N0}" : @"-",
+                                                            ruleset != null && LocalProfilePolicy.HasRankEstimate(ruleset.ShortName)
+                                                                ? @"Estimate based on top 10000 and 10000 random accounts grabbed. Hidable."
+                                                                : @"Not estimated for this ruleset. Hidable.")),
                                                     bigValue(@"Local Ranking", localRank != null ? $@"#{localRank}" : @"-"),
                                                 },
                                             },
@@ -3356,11 +3365,14 @@ namespace osu.Game.LocalProfiles
                                                             Origin = Anchor.BottomLeft,
                                                             Direction = FillDirection.Full,
                                                             Spacing = new Vector2(30, 8),
-                                                            Children = new Drawable[]
+                                                            // PP sits up top instead while the estimated rank is hidden (left out, so play time takes its place).
+                                                            Children = new Drawable?[]
                                                             {
                                                                 // Like the website's "Medals / pp / Total Play Time" row (right-click pp for the ranking options).
-                                                                new PerformanceValue(profile, manager,
-                                                                    value(@"pp", stats == null ? @"…" : $@"{stats.PP:N0}", performanceTooltip())),
+                                                                hideRank
+                                                                    ? null
+                                                                    : new PerformanceValue(profile, manager,
+                                                                        value(@"pp", stats == null ? @"…" : $@"{stats.PP:N0}", performanceTooltip())),
                                                                 value(@"Total Play Time", playTime(time), playTimeTooltip(time)),
                                                                 // Judgement titles in their judgement's colour, like the numbers on the score rows.
                                                                 judgement(@"300", mania ? plays.Count(HitResult.Perfect) + plays.Count(HitResult.Great) : plays.Count(HitResult.Great),
@@ -3368,7 +3380,7 @@ namespace osu.Game.LocalProfiles
                                                                 judgement(@"100", plays.Count(HitResult.Ok) + plays.Count(HitResult.Good), osuColour.ForHitResult(HitResult.Ok)),
                                                                 judgement(@"50", plays.Count(HitResult.Meh), osuColour.ForHitResult(HitResult.Meh)),
                                                                 judgement(@"Miss", plays.Count(HitResult.Miss), osuColour.ForHitResult(HitResult.Miss)),
-                                                            },
+                                                            }.OfType<Drawable>().ToArray(),
                                                         },
                                                         new FillFlowContainer
                                                         {
@@ -3551,7 +3563,35 @@ namespace osu.Game.LocalProfiles
                 {
                     State = { Value = profile.CountAllAsRanked },
                 },
+                HideEstimatedRankItem(manager),
             };
+
+            /// <summary>
+            /// The "Hide estimated global rank" setting, on the right-click menus of the estimated rank and PP.
+            /// </summary>
+            public static MenuItem HideEstimatedRankItem(LocalProfileManager manager) =>
+                new ToggleMenuItem(@"Hide estimated global rank", MenuItemType.Standard, v => manager.HideEstimatedRank.Value = v)
+                {
+                    State = { Value = manager.HideEstimatedRank.Value },
+                };
+        }
+
+        /// <summary>
+        /// The estimated global rank: right click to hide it (PP takes its place).
+        /// </summary>
+        private partial class EstimatedRankValue : Container, IHasContextMenu
+        {
+            private readonly LocalProfileManager manager;
+
+            public EstimatedRankValue(LocalProfileManager manager, Drawable content)
+            {
+                this.manager = manager;
+
+                AutoSizeAxes = Axes.Both;
+                Child = content;
+            }
+
+            public MenuItem[] ContextMenuItems => new[] { PerformanceValue.HideEstimatedRankItem(manager) };
         }
 
         private partial class CompactValue : CompositeDrawable, IHasTooltip

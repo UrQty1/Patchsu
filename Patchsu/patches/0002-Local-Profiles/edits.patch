@@ -619,7 +619,7 @@ index 08b4b8a100..3d9055608c 100644
              foreach (var overlay in singleDisplaySideOverlays)
              {
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index f507ec37ea..34ba25ffef 100644
+index 04c4259e88..6fbc31fa84 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -47,6 +47,7 @@
@@ -639,7 +639,7 @@ index f507ec37ea..34ba25ffef 100644
          private IBeatmapUpdater beatmapUpdater;
          private OnlineAssetCachingStore onlineAssetStore;
  
-@@ -323,6 +326,14 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -325,6 +328,14 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
  
              CurrentLanguage.BindValueChanged(val => frameworkLocale.Value = val.NewValue.ToCultureCode());
  
@@ -654,7 +654,7 @@ index f507ec37ea..34ba25ffef 100644
              dependencies.CacheAs(API ??= new APIAccess(this, LocalConfig, endpoints, VersionHash));
  
              var defaultBeatmap = new DummyWorkingBeatmap(Audio, Textures);
-@@ -390,6 +401,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -395,6 +406,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
              if (API is APIAccess apiAccess)
                  base.Content.Add(apiAccess);
  
@@ -720,7 +720,7 @@ index 84336319b7..6cec7cbcc4 100644
  
          protected override Colour4 BackgroundColour => incompatible.Value ? ColourProvider.Background6 : base.BackgroundColour;
 diff --git a/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs b/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs
-index 7c99799a94..c60251364f 100644
+index d2b422ea70..cca8595f31 100644
 --- a/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs
 +++ b/osu.Game/Overlays/Mods/ModCustomisationPanel.Patchsu.cs
 @@ -2,6 +2,8 @@

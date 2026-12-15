@@ -152,6 +152,11 @@ A fully local profile system with its own profile page, laid out like the websit
 - Per-profile play count, play time, hits, PP and an estimated global rank (all four rulesets). Total Play Time reads like the website's / lazer's
   ("5h 12m", "3d 4h 12m" from 24 hours on), with the total in hours (or minutes under 2 hours) on hover. Optional Relax / Autopilot PP, "Ignore 'Unranked' mod
   status", and "Count everything as ranked" (per profile or for all). PP / rank changes animate on the toolbar like lazer's.
+- "Hide estimated global rank" (Settings → Patchsu → Patch 2, or right click the estimated rank / PP on the profile page; `LocalProfileManager.HideEstimatedRank`,
+  `LocalProfiles.HideEstimatedRank` in `PatchsuSettings.json`, outside `LocalProfileOptions` so toggling never recalculates statistics — the overlay repopulates
+  from its cached statistics). On: a big "Performance" value (wrapped in `PerformanceValue`, so it keeps the ranking-options menu) takes the estimate's place,
+  the small "pp" is left out of the row so Total Play Time and the judgements move up, and `toUserStatistics` leaves `GlobalRank` null so the toolbar shows PP only.
+  Speedrun goals are unaffected.
 - Plays saved under a profile's name (online account, guest, older profile, osu!stable imports) can be synced to it.
 - Profiles with mod rules (block / only allow / only allow with exact settings / select on switch).
 - Auto-switch rules per profile: tags, star rating, BPM, length, mapper, name, selected mods. Number fields take

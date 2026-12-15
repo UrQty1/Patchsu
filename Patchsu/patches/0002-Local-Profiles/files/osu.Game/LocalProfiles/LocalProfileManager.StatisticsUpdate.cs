@@ -208,11 +208,11 @@ namespace osu.Game.LocalProfiles
             }
         }
 
-        private static UserStatistics toUserStatistics(double pp, RulesetInfo ruleset) => new UserStatistics
+        private UserStatistics toUserStatistics(double pp, RulesetInfo ruleset) => new UserStatistics
         {
             PP = (decimal)pp,
-            // Same estimate as the profile page, only once there is any PP.
-            GlobalRank = pp > 0 ? LocalProfilePolicy.EstimateGlobalRank(ruleset.ShortName, pp) : null,
+            // Same estimate as the profile page, only once there is any PP (none while it's hidden: the toolbar then shows PP only).
+            GlobalRank = pp > 0 && !HideEstimatedRank.Value ? LocalProfilePolicy.EstimateGlobalRank(ruleset.ShortName, pp) : null,
         };
     }
 

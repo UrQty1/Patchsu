@@ -20,6 +20,7 @@ using osu.Game.Extensions;
 using osu.Game.Online.API;
 using osu.Game.Online.Leaderboards;
 using osu.Game.Overlays;
+using osu.Game.Patchsu;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
@@ -142,6 +143,12 @@ namespace osu.Game.LocalProfiles
         public Bindable<bool> ShowTotalAccuracy { get; } = new Bindable<bool>(true);
 
         /// <summary>
+        /// Settings → Patchsu (or right click on the profile page): no estimated global rank on the profile page or the toolbar, PP in its place.
+        /// Kept apart from the options, so changing it doesn't recalculate any statistics.
+        /// </summary>
+        public Bindable<bool> HideEstimatedRank { get; } = new Bindable<bool>();
+
+        /// <summary>
         /// Settings → Patchsu: plays on beatmaps marked LOCAL (changed in the editor) can give PP. When off, profiles leave them out entirely.
         /// </summary>
         public Bindable<bool> LocalMapsGivePerformance { get; } = new Bindable<bool>();
@@ -243,6 +250,7 @@ namespace osu.Game.LocalProfiles
             activeProfile.Value = store.ActiveProfile;
             LocalProfilesUseOnlineAccount.Value = store.LocalProfilesUseOnlineAccount;
             readOptions();
+            PatchsuSettings.Current.BindWith(@"LocalProfiles", @"HideEstimatedRank", false, HideEstimatedRank);
         }
 
         /// <summary>
