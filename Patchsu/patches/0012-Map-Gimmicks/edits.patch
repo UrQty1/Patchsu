@@ -24,7 +24,7 @@ index ced184299b..1ad2b10f88 100644
              // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
              AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
-index 99190a0220..5feabbf12b 100644
+index 99190a0220..457b14e341 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/Skills/Reading.cs
 @@ -18,11 +18,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
@@ -44,7 +44,7 @@ index 99190a0220..5feabbf12b 100644
          }
  
          private double currentStrain;
-@@ -55,7 +59,10 @@ protected override double ObjectDifficultyOf(DifficultyHitObject current)
+@@ -55,7 +59,11 @@ protected override double ObjectDifficultyOf(DifficultyHitObject current)
  
          private double calculateAdjustedDifficulty(DifficultyHitObject current)
          {
@@ -52,7 +52,8 @@ index 99190a0220..5feabbf12b 100644
 +            if (mafhamAt?.Invoke(current.BaseObject.StartTime) == true)
 +                return 0;
 +
-+            double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hiddenAt?.Invoke(current.BaseObject.StartTime) ?? hasHiddenMod);
++            bool hidden = current.BaseObject.Gimmick?.ForceHidden == true || (hiddenAt?.Invoke(current.BaseObject.StartTime) ?? hasHiddenMod);
++            double difficulty = ReadingEvaluator.EvaluateDifficultyOf(current, hidden);
  
              if (Mods.Any(m => m is OsuModTouchDevice))
                  difficulty = DiffUtils.Pow(difficulty, 0.89);
@@ -109,7 +110,7 @@ index 0e3f972d41..2fd8b20d9f 100644
  
          public void ApplyToDrawableHitObject(DrawableHitObject obj)
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
-index d3ac5ce50c..b9892023f4 100644
+index d3ac5ce50c..b8c977d904 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModHidden.cs
 @@ -36,7 +36,7 @@ public override void ApplyToBeatmap(IBeatmap beatmap)
@@ -117,7 +118,7 @@ index d3ac5ce50c..b9892023f4 100644
              base.ApplyToBeatmap(beatmap);
  
 -            foreach (var obj in beatmap.HitObjects.OfType<OsuHitObject>())
-+            foreach (var obj in beatmap.HitObjects.OfType<OsuHitObject>().Where(h => ActiveAt?.Invoke(h.StartTime) != false)) // Patchsu (0012): gimmick sections.
++            foreach (var obj in beatmap.HitObjects.OfType<OsuHitObject>().Where(IsActiveFor)) // Patchsu (0012): gimmick sections.
                  applyFadeInAdjustment(obj);
  
              static void applyFadeInAdjustment(OsuHitObject osuObject)
@@ -714,17 +715,30 @@ index bebeedbd55..c87d1656f6 100644
                      flashlightDim = Source.FlashlightDim;
                      flashlightSmoothness = Source.flashlightSmoothness;
 diff --git a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
-index 2e3619ec63..f4763a6360 100644
+index 2e3619ec63..24e6a239fc 100644
 --- a/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
 +++ b/osu.Game/Rulesets/Mods/ModWithVisibilityAdjustment.cs
-@@ -28,2 +28,6 @@ public abstract class ModWithVisibilityAdjustment : Mod, IReadFromConfig, IAppli
+@@ -28,2 +28,19 @@ public abstract class ModWithVisibilityAdjustment : Mod, IReadFromConfig, IAppli
  
 +        public System.Func<double, bool>? ActiveAt { get; set; }
 +
-+        protected bool IsActive(DrawableHitObject drawable) => Beatmaps.Gimmicks.BeatmapGimmicks.IsVisibilityActive(ActiveAt, drawable);
++        public System.Func<HitObject, bool>? ActiveFor { get; set; }
++
++        public bool IsActiveFor(HitObject hitObject) => ActiveFor?.Invoke(hitObject) ?? ActiveAt?.Invoke(hitObject.StartTime) ?? true;
++
++        protected bool IsActive(DrawableHitObject drawable)
++        {
++            if (ActiveFor == null && ActiveAt == null)
++                return true;
++
++            while (drawable.ParentHitObject != null)
++                drawable = drawable.ParentHitObject;
++
++            return IsActiveFor(drawable.HitObject);
++        }
 +
          /// <summary>
-@@ -80,2 +84,4 @@ public virtual void ApplyToDrawableHitObject(DrawableHitObject dho)
+@@ -80,2 +97,4 @@ public virtual void ApplyToDrawableHitObject(DrawableHitObject dho)
                  // Increased visibility is applied to the entire first object, including all of its nested hitobjects.
 +                if (!IsActive(o)) return;
 +

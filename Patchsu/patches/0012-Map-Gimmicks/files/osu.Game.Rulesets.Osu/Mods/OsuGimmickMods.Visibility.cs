@@ -6,7 +6,9 @@ using System.Linq;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Gimmicks;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Skinning.Default;
 
@@ -40,12 +42,17 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         private static bool changesVisibility(GimmickSection s) => s.ForceHidden || s.HideApproachCircles || s.ForceTraceable;
 
-        private static void applyVisibility(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added, Func<double, bool>? mafhamAt = null)
+        private static void applyVisibility(BeatmapGimmicks gimmicks, Mod[] mods, List<Mod> added, bool hasObjectHidden, Func<double, bool>? mafhamAt)
         {
-            if (mafhamAt == null && !gimmicks.Sections.Any(changesVisibility))
+            if (!hasObjectHidden && mafhamAt == null && !gimmicks.Sections.Any(changesVisibility))
                 return;
 
             var (hiddenAt, traceableAt) = visibilityAt(gimmicks, mods, mafhamAt);
+
+            if (hasObjectHidden && mafham_type != null && mods.Any(mafham_type.IsInstanceOfType))
+                hasObjectHidden = false;
+
+            static bool forceHidden(HitObject h) => h.Gimmick?.ForceHidden == true && h is HitCircle or Slider;
 
             // one Hidden per level, the selected one keeps its own.
             var selectedHidden = mods.OfType<OsuModHidden>().FirstOrDefault();
@@ -57,11 +64,20 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 if (hidden != null)
                     hidden.ActiveAt = activeAt;
-                else if (occurs(gimmicks, activeAt))
+                else if ((hasObjectHidden && level == hidden_full) || occurs(gimmicks, activeAt))
                 {
                     hidden = new OsuModHidden { ActiveAt = activeAt };
                     hidden.OnlyFadeApproachCircles.Value = level == hidden_approach_circles;
                     added.Add(hidden);
+                }
+
+                if (hidden != null)
+                {
+                    hidden.ActiveFor = hasObjectHidden ? activeFor : null;
+
+                    bool activeFor(HitObject h) => forceHidden(h)
+                        ? level == hidden_full && mafhamAt?.Invoke(h.StartTime) != true
+                        : activeAt(h.StartTime);
                 }
             }
 
@@ -70,7 +86,10 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (traceable != null)
                 traceable.ActiveAt = traceableAt;
             else if (occurs(gimmicks, traceableAt))
-                added.Add(new OsuModTraceable { ActiveAt = traceableAt });
+                added.Add(traceable = new OsuModTraceable { ActiveAt = traceableAt });
+
+            if (traceable != null)
+                traceable.ActiveFor = hasObjectHidden ? h => !forceHidden(h) && traceableAt(h.StartTime) : null;
         }
 
         /// <summary>

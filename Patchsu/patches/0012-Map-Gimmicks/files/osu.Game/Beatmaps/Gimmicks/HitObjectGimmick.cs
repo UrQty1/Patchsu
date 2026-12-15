@@ -28,6 +28,11 @@ namespace osu.Game.Beatmaps.Gimmicks
         public bool HideApproachCircle { get; set; }
 
         /// <summary>
+        /// Applies Hidden fade-out to this hit object even outside a Hidden section.
+        /// </summary>
+        public bool ForceHidden { get; set; }
+
+        /// <summary>
         /// Turns a hit circle into a decoy (starts red and fades to its combo colour during approach; clicking causes a miss, ignoring is safe).
         /// </summary>
         public bool IsDecoy { get; set; }
@@ -47,7 +52,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         /// </summary>
         public float HPLoss { get; set; } = float.NaN;
 
-        public bool IsEmpty => !HideApproachCircle && !IsDecoy && RequiredKey == HitObjectRequiredKey.None
+        public bool IsEmpty => !HideApproachCircle && !ForceHidden && !IsDecoy && RequiredKey == HitObjectRequiredKey.None
                                && float.IsNaN(CircleSize) && float.IsNaN(ApproachRate)
                                && float.IsNaN(OverallDifficulty) && float.IsNaN(HPLoss);
 
@@ -56,6 +61,7 @@ namespace osu.Game.Beatmaps.Gimmicks
         public HitObjectGimmick Clone() => new HitObjectGimmick
         {
             HideApproachCircle = HideApproachCircle,
+            ForceHidden = ForceHidden,
             IsDecoy = IsDecoy,
             RequiredKey = RequiredKey,
             CircleSize = CircleSize,
@@ -88,6 +94,10 @@ namespace osu.Game.Beatmaps.Gimmicks
                 {
                     case "NoApproach":
                         parsed.HideApproachCircle = value == null || value == "1";
+                        break;
+
+                    case "HD":
+                        parsed.ForceHidden = value == null || value == "1";
                         break;
 
                     case "Decoy":
@@ -139,6 +149,7 @@ namespace osu.Game.Beatmaps.Gimmicks
             bool first = true;
 
             if (HideApproachCircle) append("NoApproach", string.Empty);
+            if (ForceHidden) append("HD", string.Empty);
             if (IsDecoy) append("Decoy", string.Empty);
             else if (RequiredKey != HitObjectRequiredKey.None) append("Key", RequiredKey == HitObjectRequiredKey.Left ? "Left" : "Right");
             if (!float.IsNaN(CircleSize)) append("CS", CircleSize.ToString(CultureInfo.InvariantCulture));

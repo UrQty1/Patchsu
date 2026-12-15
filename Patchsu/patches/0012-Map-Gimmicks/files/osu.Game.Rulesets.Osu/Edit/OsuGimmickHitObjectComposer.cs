@@ -75,8 +75,8 @@ namespace osu.Game.Rulesets.Osu.Edit
         public override HitObject MapPlayfieldToBeatmapObject(HitObject playfieldObject)
             => gimmickPreview?.MapPlayfieldToBeatmapObject(playfieldObject) ?? playfieldObject;
 
-        internal bool IsVisibilityModActiveAt(double time)
-            => gimmickPreview?.IsVisibilityModActiveAt(time) == true;
+        internal bool IsVisibilityModActiveAt(HitObject hitObject)
+            => gimmickPreview?.IsVisibilityModActiveAt(hitObject) == true;
 
         [BackgroundDependencyLoader]
         private void load()
@@ -192,7 +192,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                 var displayObject = DrawableObject?.HitObject as HitCircle ?? HitObject;
                 circlePiece.UpdateFrom(displayObject);
 
-                bool suppressHitAnimations = ShowHitMarkers.Value && !composer.IsVisibilityModActiveAt(HitObject.StartTime);
+                bool suppressHitAnimations = ShowHitMarkers.Value && !composer.IsVisibilityModActiveAt(HitObject);
                 marker.Alpha = suppressHitAnimations ? 1 : 0;
 
                 if (suppressHitAnimations)
@@ -276,7 +276,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                 headPiece.UpdateFrom(slider.HeadCircle);
                 tailPiece.UpdateFrom(slider.RepeatCount % 2 == 0 ? slider.TailCircle : slider.LastRepeat!);
 
-                bool suppressHitAnimations = ShowHitMarkers.Value && !composer.IsVisibilityModActiveAt(HitObject.StartTime);
+                bool suppressHitAnimations = ShowHitMarkers.Value && !composer.IsVisibilityModActiveAt(HitObject);
                 headMarker.Alpha = suppressHitAnimations ? 1 : 0;
 
                 if (suppressHitAnimations)

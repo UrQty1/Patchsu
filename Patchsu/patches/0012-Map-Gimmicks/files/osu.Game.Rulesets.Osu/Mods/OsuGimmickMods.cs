@@ -22,10 +22,21 @@ namespace osu.Game.Rulesets.Osu.Mods
         public static Mod[] Apply(IBeatmap beatmap, Mod[] mods)
         {
             var gimmicks = beatmap.Gimmicks;
-            bool hasObjectDifficulty = beatmap.HitObjects.Any(h => h.Gimmick is { ChangesDifficulty: true });
+            bool hasObjectDifficulty = false;
+            bool hasObjectHidden = false;
+
+            for (int i = 0; i < beatmap.HitObjects.Count && !(hasObjectDifficulty && hasObjectHidden); i++)
+            {
+                if (beatmap.HitObjects[i].Gimmick is not { } g)
+                    continue;
+
+                hasObjectDifficulty |= g.ChangesDifficulty;
+                hasObjectHidden |= g.ForceHidden;
+            }
+
             bool hasSectionEffects = gimmicks != null && gimmicks.Sections.Any(s => s.ForcesMods || s.ChangesDifficulty);
 
-            if (!hasSectionEffects && !hasObjectDifficulty)
+            if (!hasSectionEffects && !hasObjectDifficulty && !hasObjectHidden)
                 return mods;
 
             gimmicks = gimmicks == null ? new BeatmapGimmicks() : resolveClashes(gimmicks, mods);
@@ -35,7 +46,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             var mafhamConfigAt = createMafhamConfigAt(gimmicks, mods);
             Func<double, bool>? mafhamAt = mafhamConfigAt != null ? t => mafhamConfigAt(t).HasValue : null;
 
-            applyVisibility(gimmicks, mods, added, mafhamAt);
+            applyVisibility(gimmicks, mods, added, hasObjectHidden, mafhamAt);
             applyFlashlight(gimmicks, mods, added, mapEnd);
             applyInput(gimmicks, mods, added);
             applyClickControl(gimmicks, mods, added);

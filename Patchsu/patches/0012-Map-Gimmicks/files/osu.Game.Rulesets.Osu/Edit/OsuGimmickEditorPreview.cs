@@ -134,8 +134,8 @@ namespace osu.Game.Rulesets.Osu.Edit
         public HitObject MapPlayfieldToBeatmapObject(HitObject playfieldObject)
             => previewToReal.TryGetValue(playfieldObject, out var real) ? real : playfieldObject;
 
-        public bool IsVisibilityModActiveAt(double time)
-            => fullHiddenActiveAt(time) || traceableActiveAt(time);
+        public bool IsVisibilityModActiveAt(HitObject hitObject)
+            => fullHidden.IsActiveFor(hitObject) || traceable.IsActiveFor(hitObject);
 
         private void onHitObjectUpdated(HitObject _) => requestRefresh();
 
@@ -262,6 +262,10 @@ namespace osu.Game.Rulesets.Osu.Edit
             fullHiddenActiveAt = hdFull != null ? (hdFull.ActiveAt ?? always_true) : always_false;
             approachOnlyHiddenActiveAt = hdApproach != null ? (hdApproach.ActiveAt ?? always_true) : always_false;
             traceableActiveAt = tc != null ? (tc.ActiveAt ?? always_true) : always_false;
+
+            fullHidden.ActiveFor = hdFull?.ActiveFor;
+            approachOnlyHidden.ActiveFor = hdApproach?.ActiveFor;
+            traceable.ActiveFor = tc?.ActiveFor;
 
             sectionDiff?.ApplyToBeatmap(PreviewBeatmap);
 

@@ -54,6 +54,8 @@ namespace osu.Game.Screens.Edit.Gimmicks
             {
                 check("Remove approach circle", g => g?.HideApproachCircle == true, (_, g, v) => g.HideApproachCircle = v,
                     "Hides the approach circle on the selected note(s)."),
+                check("Force Hidden", g => g?.ForceHidden == true, (_, g, v) => g.ForceHidden = v,
+                    "Applies Hidden fade-out to the selected note(s)."),
                 decoyCheck = check("Turn into a decoy", g => g?.IsDecoy == true, (obj, g, v) =>
                 {
                     if (isCircle(obj))
