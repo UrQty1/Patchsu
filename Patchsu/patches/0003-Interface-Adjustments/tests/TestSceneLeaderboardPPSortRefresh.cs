@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu patch 3 test (not part of the patch): PP calculated for the PP sort is calculated again when the same leaderboard is
 // fetched again (a PP option like 0009's "Remove 'No Fail' from PP calculation" changed), instead of keeping the old value.
 // Copy into osu.Game.Tests/Visual/SongSelect and run `dotnet test --filter TestSceneLeaderboardPPSortRefresh`.

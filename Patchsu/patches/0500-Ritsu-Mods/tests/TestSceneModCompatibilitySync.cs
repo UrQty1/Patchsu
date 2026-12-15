@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of any patch): tooltip filtering, ModPresetPanel & ModSelectOverlay symmetric incompatibility.
 // Copy into osu.Game.Rulesets.Osu.Tests/Mods and run `dotnet test --filter TestSceneModCompatibilitySync`.
 

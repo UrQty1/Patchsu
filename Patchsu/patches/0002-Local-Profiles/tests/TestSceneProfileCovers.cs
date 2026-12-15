@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): profile covers (upload, shared recent covers, file cleanup, profile page, results covers).
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestSceneProfileCovers`.
 

@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu patch 3b test (not part of the patch): parsing and matching of the "playdate" search keyword.
 
 using System;

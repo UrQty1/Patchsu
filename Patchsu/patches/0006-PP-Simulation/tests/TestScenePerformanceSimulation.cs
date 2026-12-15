@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of the patch). Copy into osu.Game.Tests/Visual/Navigation and run:
 //   dotnet test osu.Game.Tests --filter TestScenePerformanceSimulation
 

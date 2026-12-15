@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu test (0011): live Practice loop counters in BeatmapAttributeText follow the gameplay clock.
 
 using System;

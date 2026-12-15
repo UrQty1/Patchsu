@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002b local test (not part of any patch): P2P lobby codes and joining over loopback.
 // Copy into osu.Game.Tests/NonVisual and run `dotnet test --filter P2PLobbyTest`.
 

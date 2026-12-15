@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Scratch tool (not part of any patch): measures GPU draw statistics of the local profile page on a real renderer.
 using System;
 using System.Collections.Generic;

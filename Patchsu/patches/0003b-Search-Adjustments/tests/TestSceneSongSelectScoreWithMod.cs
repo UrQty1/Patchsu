@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu patch 3b test (not part of the patch): the "scorewithmod" and "playdate" search keywords in song select, with real local scores.
 
 using System;

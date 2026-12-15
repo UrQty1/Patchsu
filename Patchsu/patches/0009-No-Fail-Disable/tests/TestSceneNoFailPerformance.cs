@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0009 local test (not part of the patch): Settings → Patchsu → Patch 9 → "Remove 'No Fail' from PP calculation".
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestSceneNoFailPerformance`.
 

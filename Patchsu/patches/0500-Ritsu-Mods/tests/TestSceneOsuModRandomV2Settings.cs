@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu local test (not part of any patch): RandomV2 settings layout (0500). Copy into osu.Game.Rulesets.Osu.Tests/Mods
 // and run `dotnet test --filter TestSceneOsuModRandomV2Settings`.
 

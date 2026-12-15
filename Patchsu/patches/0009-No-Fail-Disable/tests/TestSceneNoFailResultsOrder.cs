@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0009 local test (not part of the patch): with "Also remove 'No Fail' score reduction" on, the results screen's
 // score panels are ordered by the score as shown (a No Fail play shown at 1,000,000 goes before a 600,000 play).
 // Copy into osu.Game.Tests/Visual/Ranking and run `dotnet test --filter TestSceneNoFailResultsOrder`.

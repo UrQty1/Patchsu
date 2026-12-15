@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu test (0004): pauses before the first hit object, in breaks or after the last hit object don't cost PP.
 
 using NUnit.Framework;

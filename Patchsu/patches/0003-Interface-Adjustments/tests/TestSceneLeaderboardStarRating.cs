@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu patch 3 test (not part of the patch): the star rating sits left of the statistics, in the same spot on every
 // row, whatever the date's width.
 

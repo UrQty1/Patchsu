@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): failed / quit plays in Recent Plays (rank F rows). They have no results or replay to
 // open, so a left click goes to song select on the beatmap they were played on; a row whose beatmap is gone does nothing.
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestSceneProfileUnfinishedPlays`.

@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): each profile's own page colour (cover popover), not on SD / PF profiles.
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestSceneProfileColours`.
 

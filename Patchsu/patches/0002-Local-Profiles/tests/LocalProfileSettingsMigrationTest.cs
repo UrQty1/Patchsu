@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0002 local test (not part of the patch): Patch 2's settings move from profiles.json to PatchsuSettings.json.
 // Copy into osu.Game.Tests/NonVisual and run `dotnet test --filter LocalProfileSettingsMigrationTest`.
 

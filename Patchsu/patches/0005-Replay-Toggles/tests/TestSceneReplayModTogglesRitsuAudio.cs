@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0005 + 0500 local test (replay toggles of Hit Sounder and Pitch Adjust, old 0007c) (not part of the patch).
 
 using System.Linq;

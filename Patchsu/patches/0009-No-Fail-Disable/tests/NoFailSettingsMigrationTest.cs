@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0009 local test (not part of the patch): the old patch12.json is taken over into PatchsuSettings.json and deleted.
 // Copy into osu.Game.Tests/NonVisual and run `dotnet test --filter NoFailSettingsMigrationTest`.
 

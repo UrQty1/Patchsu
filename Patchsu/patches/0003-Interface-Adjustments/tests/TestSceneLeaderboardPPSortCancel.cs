@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu patch 3 test (not part of the patch): a PP sort that is cancelled while a play's PP is being calculated (the
 // leaderboard is fetched again) doesn't leave that play without PP, sorted last, for the rest of the session.
 // Copy into osu.Game.Tests/Visual/SongSelect and run `dotnet test --filter TestSceneLeaderboardPPSortCancel`.

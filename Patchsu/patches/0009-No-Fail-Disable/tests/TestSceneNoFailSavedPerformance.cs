@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0009 local test (not part of the patch): the results screen and the leaderboard tooltip don't show a No Fail play's
 // saved PP (it has No Fail in it) while "Remove 'No Fail' from PP calculation" is on.
 // Copy into osu.Game.Tests/Visual/Navigation and run `dotnet test --filter TestSceneNoFailSavedPerformance`.

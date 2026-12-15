@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu optimisation pass local test (not part of any patch): 0002 store / exclusions / tags, 0007 perfect-play PP cache and session.
 // Copy into osu.Game.Tests/NonVisual and run `dotnet test --filter PatchsuOptimisationTest`.
 

@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu test for 0003: the skip button in breaks (Settings → Patchsu → "Patch 3. Interface Improvements").
 
 using System.Linq;

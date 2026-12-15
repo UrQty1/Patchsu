@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 using System;
 using System.IO;
 using osu.Framework.Allocation;

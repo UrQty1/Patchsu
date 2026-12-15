@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu 0001a local test (not part of the patch): OsuIcon.FromTexture and IPatchsuOsuModProvider ordering/insertion.
 
 using System;

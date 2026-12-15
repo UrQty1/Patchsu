@@ -1,3 +1,5 @@
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Scratch measurement harness for Random V2 literal streams. Not part of any patch.
 
 using System;
