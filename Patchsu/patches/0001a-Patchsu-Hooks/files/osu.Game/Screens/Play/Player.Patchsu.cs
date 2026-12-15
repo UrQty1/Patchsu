@@ -47,7 +47,8 @@ namespace osu.Game.Screens.Play
 
         /// <inheritdoc cref="Restart(bool)"/>
         /// <param name="quickRestart">Whether a quick restart was requested (skipping intro etc.).</param>
-        /// <param name="keepSeed">Whether every <see cref="IRetrySeededMod"/> keeps its rolled state ("Retry same seed").</param>
+        /// <param name="keepSeed">Whether every <see cref="IRetrySeededMod"/> keeps its rolled state ("Retry same seed").
+        /// Otherwise only those with <see cref="IRetrySeededMod.KeepSeedOnEarlyRetry"/> do, and only on an early quick retry.</param>
         public bool Restart(bool quickRestart, bool keepSeed)
         {
             retryKeepSeed = keepSeed;
@@ -68,12 +69,16 @@ namespace osu.Game.Screens.Play
         private bool canRetryKeepingSeed => this is SoloPlayer && Configuration.AllowRestart && GameplayState.Mods.Any(m => m is IRetrySeededMod);
 
         [CanBeNull]
-        private Mod[] getKeptRetryMods(bool keepSeed)
+        private Mod[] getKeptRetryMods(bool keepSeed, bool quickRestart)
         {
-            if (!keepSeed || GameplayState == null || !canRetryKeepingSeed)
+            if (GameplayState == null || !canRetryKeepingSeed)
                 return null;
 
-            return GameplayState.Mods.Where(m => m is IRetrySeededMod).ToArray();
+            var hitObjects = GameplayState.Beatmap.HitObjects;
+            bool early = quickRestart && (hitObjects.Count == 0 || GameplayClockContainer.CurrentTime < hitObjects[0].StartTime + IRetrySeededMod.EARLY_RETRY_WINDOW);
+
+            var kept = GameplayState.Mods.Where(m => m is IRetrySeededMod seeded && (keepSeed || (early && seeded.KeepSeedOnEarlyRetry))).ToArray();
+            return kept.Length > 0 ? kept : null;
         }
     }
 }

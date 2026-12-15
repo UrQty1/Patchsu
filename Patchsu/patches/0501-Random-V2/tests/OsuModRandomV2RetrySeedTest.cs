@@ -8,6 +8,7 @@ using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Online.Leaderboards;
+using osu.Game.Patchsu;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Mods;
@@ -21,6 +22,9 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
     [TestFixture]
     public class OsuModRandomV2RetrySeedTest
     {
+        [TearDown]
+        public void TearDown() => RandomV2Settings.GetKeepSeedOnEarlyRetry().SetDefault();
+
         [Test]
         public void TestKeptStateGivesSameMapWithoutTouchingSongSelectMod()
         {
@@ -49,6 +53,17 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
 
             Assert.That(songSelectMod.Seed.Value, Is.Null, "Song select keeps rolling a new seed on the next play.");
             Assert.That(songSelectMod.AutoRandomizeJumps.Value, Is.True);
+        }
+
+        [Test]
+        public void TestEarlyRetrySetting()
+        {
+            IRetrySeededMod mod = new OsuModRandomV2();
+
+            Assert.That(mod.KeepSeedOnEarlyRetry, Is.True, "On by default.");
+
+            RandomV2Settings.GetKeepSeedOnEarlyRetry().Value = false;
+            Assert.That(mod.KeepSeedOnEarlyRetry, Is.False);
         }
 
         private static OsuBeatmap createBeatmap()
@@ -88,6 +103,14 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             Add(leaderboardManager);
         }
 
+        [SetUpSteps]
+        public override void SetUpSteps()
+        {
+            base.SetUpSteps();
+
+            AddStep("reset setting", () => RandomV2Settings.GetKeepSeedOnEarlyRetry().SetDefault());
+        }
+
         [Test]
         public void TestRetrySeeds()
         {
@@ -101,19 +124,30 @@ namespace osu.Game.Rulesets.Osu.Tests.Mods
             AddAssert("same seed", currentSeed, () => Is.EqualTo(seed));
 
             restart("early quick retry", () => currentPlayer!.Restart(true));
+            AddAssert("same seed", currentSeed, () => Is.EqualTo(seed));
+
+            restart("early normal retry", () => currentPlayer!.Restart());
             AddAssert("new seed", currentSeed, () => Is.Not.EqualTo(seed));
             AddStep("store seed", () => seed = currentSeed());
 
-            restart("early retry", () => currentPlayer!.Restart());
+            restart("late quick retry", () =>
+            {
+                currentPlayer!.Seek(currentPlayer.GameplayState.Beatmap.HitObjects[0].StartTime + IRetrySeededMod.EARLY_RETRY_WINDOW + 1000);
+                currentPlayer.Restart(true);
+            });
             AddAssert("new seed", currentSeed, () => Is.Not.EqualTo(seed));
             AddStep("store seed", () => seed = currentSeed());
 
             restart("late retry same seed", () =>
             {
-                currentPlayer!.Seek(currentPlayer.GameplayState.Beatmap.HitObjects[0].StartTime + 15000);
+                currentPlayer!.Seek(currentPlayer.GameplayState.Beatmap.HitObjects[0].StartTime + IRetrySeededMod.EARLY_RETRY_WINDOW + 1000);
                 currentPlayer.Restart(false, true);
             });
             AddAssert("same seed", currentSeed, () => Is.EqualTo(seed));
+
+            AddStep("turn setting off", () => RandomV2Settings.GetKeepSeedOnEarlyRetry().Value = false);
+            restart("early retry with setting off", () => currentPlayer!.Restart(true));
+            AddAssert("new seed", currentSeed, () => Is.Not.EqualTo(seed));
 
             AddAssert("song select seed untouched", () => SelectedMods.Value.OfType<OsuModRandomV2>().Single().Seed.Value == null);
         }
