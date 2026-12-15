@@ -13,6 +13,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 {
     public partial class DrawableHitCircle
     {
+        public partial class HitReceptor
+        {
+            internal OsuAction? LastPressedAction { get; private set; }
+        }
+
         private static readonly Color4 decoy_red = new Color4(235, 55, 55, 255);
 
         [Resolved]

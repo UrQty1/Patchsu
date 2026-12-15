@@ -2,19 +2,21 @@
 
 #nullable disable
 
-using osu.Game.Rulesets.Edit;
+using osu.Game.Rulesets.Objects;
 
 namespace osu.Game.Screens.Edit.Compose.Components
 {
     public abstract partial class EditorBlueprintContainer
     {
+        private void setKeepAlive(HitObject item, bool keepAlive)
+            => Composer.Playfield.SetKeepAlive(Composer.MapBeatmapToPlayfieldObject(item), keepAlive);
+
+        private void addPlayfieldBlueprint(HitObject item)
+            => AddBlueprintFor(Composer.MapPlayfieldToBeatmapObject(item));
+
         private void bindComposerUsageEvents()
         {
-            foreach (var obj in Composer.HitObjects)
-                AddBlueprintFor(Composer.MapPlayfieldToBeatmapObject(obj.HitObject));
-
-            usageEventBuffer = new HitObjectUsageEventBuffer(Composer.Playfield);
-            usageEventBuffer.HitObjectUsageBegan += h => AddBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h));
+            usageEventBuffer.HitObjectUsageBegan += addPlayfieldBlueprint;
             usageEventBuffer.HitObjectUsageFinished += h => RemoveBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h));
             usageEventBuffer.HitObjectUsageTransferred += (h, d) => TransferBlueprintFor(Composer.MapPlayfieldToBeatmapObject(h), d);
         }

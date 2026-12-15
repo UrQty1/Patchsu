@@ -20,8 +20,21 @@ namespace osu.Game.Rulesets.Scoring
         private HealthIncrease[] simulatedHealthIncreases;
         private double[] passiveDrainRateTable;
 
-        private void captureGimmickDrainState()
+        private IBeatmap prepareDrainBeatmap(IBeatmap beatmap)
         {
+            var filtered = beatmap.WithoutFakeNotes();
+
+            if (filtered.HitObjects.Count == 0)
+                gameplayEndTime = DrainStartTime;
+            else if (beatmap.HitObjects[0].IsFakeNote)
+                DrainStartTime = filtered.HitObjects[0].StartTime;
+
+            return filtered;
+        }
+
+        private void storeDrainRates()
+        {
+            DrainRate = ComputeDrainRate();
             simulatedHealthIncreases = Beatmap?.Gimmicks?.Sections.Any(s => !float.IsNaN(s.DrainRate) || s.ForceHardRock) == true
                 ? healthIncreases.ToArray()
                 : null;

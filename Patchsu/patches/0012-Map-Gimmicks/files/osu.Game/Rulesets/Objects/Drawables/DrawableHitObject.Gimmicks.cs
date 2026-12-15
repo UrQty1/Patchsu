@@ -12,6 +12,17 @@ namespace osu.Game.Rulesets.Objects.Drawables
 {
     public abstract partial class DrawableHitObject
     {
+        protected bool CheckFakeNoteResult(bool userTriggered, double timeOffset)
+        {
+            if (!HitObject.IsFakeNote)
+                return false;
+
+            if (!userTriggered && timeOffset >= 0)
+                ApplyMaxResult();
+
+            return true;
+        }
+
         protected Color4 GetComboColour()
         {
             if (!(HitObject is IHasComboInformation combo))

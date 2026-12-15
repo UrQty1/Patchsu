@@ -14,6 +14,16 @@ namespace osu.Game.Rulesets.Osu.Replays
     {
         private double? requiredKeyReleaseTime;
 
+        private bool tryAddInitialFrame()
+        {
+            var first = Beatmap.HitObjects.Find(h => !h.IsFakeNote);
+            if (first == null)
+                return false;
+
+            AddFrameToReplay(new OsuReplayFrame(first.StartTime - 1500, new Vector2(256, 500)));
+            return true;
+        }
+
         private static HitObjectRequiredKey requiredKeyOf(OsuHitObject h)
             => h.Gimmick is { IsDecoy: false } g ? g.RequiredKey : HitObjectRequiredKey.None;
 
