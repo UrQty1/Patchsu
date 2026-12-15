@@ -283,6 +283,8 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
   skip only (intro/outro stay vanilla): `Button.OnClick` (mouse and `SkipCutscene` key via `TriggerClick`) arms on the first press and
   skips on a second within 2 s. The box is taller (0.85 instead of 0.6) with a wrapped 12px hint "PRESS 2 TIMES QUICKLY TO SKIP",
   "PRESS AGAIN TO SKIP" while armed; it disarms in `Update` after the window or when the button gets disabled.
+  Arming calls `Button.Armed`, which runs `FadeContainer.TriggerShow(2000)` (it keeps the later pending hide time), so the box
+  stays visible for the whole window, also when the press came from the keyboard.
 - Live Star Rating HUD skin components (`LiveStarRating`, `ArgonLiveStarRating`, `LegacyLiveStarRating`): shows the cumulative star rating
   of the beatmap up to the current point in the play (2 decimals, invariant dot separator, rolling counter animation). `ArgonLiveStarRating`
   uses `ArgonCounterTextComponent` with label `"SR"` (`WireframeOpacity` / `ShowLabel` settings, `"##.##"` wireframe); `LegacyLiveStarRating`
