@@ -1,9 +1,4 @@
-// Patched for fun and personal needs. I suggest playing osu!lazer instead of this client. All modifications are done with AI from personal interest.
-// Peppy openly stated that he does not like using AI and we completely respect it. I only do it for research purposes and to see what features I would love in lazer.
-// To use it you'll need to compile it on your PC using provided .sh / .cmd files.
-// This client modification does not break any osu! rules or terms of service and do not conflict with osu! rules for account banning
-// However, I do not take any liablity if your account will be banned for accessing beatmap, leaderboard and metadata downloading
-// Use responsibly and preferably local-only.
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 
 using System.Linq;
 using osu.Framework.Bindables;

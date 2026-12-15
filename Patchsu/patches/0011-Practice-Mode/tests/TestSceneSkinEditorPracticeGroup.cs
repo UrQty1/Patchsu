@@ -1,3 +1,7 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+//Patched for Patchsu. Not affiliated with ppy Pty Ltd
+
 // Patchsu test (0011): the Practice loop counters get their own skin editor section.
 
 using System.Linq;

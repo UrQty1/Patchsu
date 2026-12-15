@@ -1,4 +1,4 @@
-// Added by Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 
 // Patchsu: perfect-play PP for sorting / grouping / filtering (ported from Ritsu).
 

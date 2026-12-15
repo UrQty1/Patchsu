@@ -1,5 +1,4 @@
-// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
-// See the LICENCE file in the repository root for full licence text.
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 
 // Patchsu 0003 tests (not part of the patch). Copy into osu.Game.Tests/Visual/UserInterface.
 // The right/middle-click rules live in ShearedRangeSlider, so the star rating bar and the PP bar (0007) both get them.

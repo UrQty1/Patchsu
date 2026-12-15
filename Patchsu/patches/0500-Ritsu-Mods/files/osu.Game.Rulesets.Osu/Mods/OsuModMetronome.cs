@@ -1,4 +1,4 @@
-//Patched for Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 // Adapted from Modosu (Azuuryy), derived from MOsu (p-720), GPL-3.0.
 // See LICENCE-Modosu.txt in the distribution.
 using System.Collections.Generic;

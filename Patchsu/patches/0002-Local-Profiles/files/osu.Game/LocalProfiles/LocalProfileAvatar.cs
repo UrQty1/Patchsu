@@ -1,4 +1,4 @@
-//Patched for Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;

@@ -1,4 +1,4 @@
-//Patched for Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 // Adapted from Modosu (Azuuryy), GPL-3.0. See LICENCE-Modosu-RandomV2.txt.
 
 using System;

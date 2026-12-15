@@ -1,4 +1,4 @@
-// Added by Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 
 // Patchsu (patch 3b): the "scorewithmod" and "playdate" search keywords. Uses the local scores osu! already keeps (no cache of its own on disk).
 
