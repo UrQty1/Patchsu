@@ -2107,7 +2107,7 @@ namespace osu.Game.LocalProfiles
                 coverPopover?.RefreshColours();
             }
 
-            public override LocalisableString TooltipText => @"Change profile cover";
+            public override LocalisableString TooltipText => @"Customize profile";
 
             protected override HoverSounds CreateHoverSounds(HoverSampleSet sampleSet) => new HoverClickSounds();
 
@@ -3097,6 +3097,7 @@ namespace osu.Game.LocalProfiles
                 Masking = true;
                 CornerRadius = 18;
                 Action = toggle;
+                TooltipText = @"Special local profiles";
             }
 
             private Popover? popover;
