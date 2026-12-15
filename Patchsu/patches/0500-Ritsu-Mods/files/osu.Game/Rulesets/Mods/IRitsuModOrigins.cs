@@ -1,4 +1,4 @@
-//Patched for Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 // Copyright (c) 2026 Ritsu contributors. Licensed under the MIT Licence.
 namespace osu.Game.Rulesets.Mods
 {

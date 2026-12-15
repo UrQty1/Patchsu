@@ -1,4 +1,4 @@
-// Added by Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 
 using System;
 using System.Linq;

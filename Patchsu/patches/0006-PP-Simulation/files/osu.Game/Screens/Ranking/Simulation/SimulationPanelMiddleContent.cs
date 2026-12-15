@@ -1,4 +1,6 @@
-//Patched for Patchsu
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+//Patched for Patchsu. Not affiliated with ppy Pty Ltd
 
 using System;
 using System.Collections.Generic;

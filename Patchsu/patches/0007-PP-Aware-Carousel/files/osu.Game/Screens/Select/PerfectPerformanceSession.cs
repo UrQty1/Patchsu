@@ -1,4 +1,4 @@
-// Added by Patchsu
+//Created for Patchsu. Not affiliated with ppy Pty Ltd
 
 // Patchsu: ported from Ritsu's PerfectPerformanceSession (Ritsu contributors, MIT).
 
