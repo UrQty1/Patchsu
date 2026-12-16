@@ -76,10 +76,9 @@ namespace osu.Game.Rulesets.Osu.Mods
             }
         }
 
-        public const float MAX_SEAM_BLEND_DISTANCE = 100f;
+        public const float MAX_SEAM_BLEND_DISTANCE = 175f;
+        private const float max_connected_spacing = 100f;
         private const int max_seam_blend_window = 5;
-        private const int max_seam_smooth_window = 2;
-        private const int seam_smooth_iterations = 4;
         private const float min_stream_spacing = 12f;
         private const float max_stream_spacing = 80f;
         private const float already_smooth_ratio = 1.15f;
@@ -107,7 +106,7 @@ namespace osu.Game.Rulesets.Osu.Mods
             int beforeIdx = seam.AfterIndex - 1;
             int afterIdx = seam.AfterIndex;
 
-            if (beforeIdx < 0 || afterIdx >= objects.Count)
+            if (seam.SmoothingStrength <= 0 || beforeIdx < 0 || afterIdx >= objects.Count)
                 return;
 
             var prev = objects[beforeIdx];
@@ -128,152 +127,196 @@ namespace osu.Game.Rulesets.Osu.Mods
             if (!float.IsFinite(seamDist) || seamDist < 1e-3f || seamDist > MAX_SEAM_BLEND_DISTANCE)
                 return;
 
-            int maxBefore = Math.Min(seam.MaxBeforeCount, max_seam_blend_window);
-            int maxAfter = Math.Min(seam.MaxAfterCount, max_seam_blend_window);
-            if (maxBefore <= 0 || maxAfter <= 0)
-                return;
+            int beforeCount = windowSize(objects, beatmap, beforeIdx, -1, seam.MaxBeforeCount);
+            int afterCount = windowSize(objects, beatmap, afterIdx, 1, seam.MaxAfterCount);
 
-            int beforeCount = 1;
-            while (beforeCount < maxBefore)
+            Vector2 approach = beforeCount > 1 ? prev.Position - objects[beforeIdx - 1].EndPosition : Vector2.Zero;
+            Vector2 departure = afterCount > 1 ? objects[afterIdx + 1].Position - next.EndPosition : Vector2.Zero;
+            double speed = 0;
+            int samples = 0;
+
+            // Estimate travel over the actual gap. A slider's own velocity is a fallback
+            // when there are no nearby circle steps, including at slider-to-slider joins.
+            if (approach.LengthSquared > 1)
             {
-                int cur = beforeIdx - beforeCount + 1;
-                int earlier = cur - 1;
-                if (earlier < 0 || objects[earlier] is Spinner)
-                    break;
-
-                double dt = objects[cur].StartTime - GetObjectEndTimeBeforeDefaults(objects[earlier], beatmap);
-                if (!isStreamGap(dt, beatmap, objects[cur].StartTime))
-                    break;
-
-                beforeCount++;
+                speed += approach.Length / (prev.StartTime - GetObjectEndTimeBeforeDefaults(objects[beforeIdx - 1], beatmap));
+                samples++;
             }
 
-            int afterCount = 1;
-            while (afterCount < maxAfter)
+            if (departure.LengthSquared > 1)
             {
-                int cur = afterIdx + afterCount - 1;
-                int later = cur + 1;
-                if (later >= objects.Count || objects[later] is Spinner)
-                    break;
-
-                double dt = objects[later].StartTime - GetObjectEndTimeBeforeDefaults(objects[cur], beatmap);
-                if (!isStreamGap(dt, beatmap, objects[later].StartTime))
-                    break;
-
-                afterCount++;
+                speed += departure.Length / (objects[afterIdx + 1].StartTime - GetObjectEndTimeBeforeDefaults(next, beatmap));
+                samples++;
             }
 
-            float targetSpacing = estimateStreamSpacing(objects, beatmap, beforeIdx, beforeCount, afterIdx, afterCount);
-            Vector2 chordDir = seamVec / seamDist;
-            Vector2 targetDir = computeTargetSeamDirection(objects, beatmap, beforeIdx, afterIdx, chordDir, out bool hasKink);
+            if (prev is Slider ending)
+                approach = sliderDirection(ending, atEnd: true);
 
-            bool distanceNeedsBlend = seamDist > targetSpacing * already_smooth_ratio;
-            if (!distanceNeedsBlend && !hasKink)
-                return;
+            if (next is Slider starting)
+                departure = sliderDirection(starting, atEnd: false);
 
-            // Step 1: close any excess seam distance along the blended flow direction across the stream window.
-            if (seamDist > targetSpacing)
+            if (samples == 0)
             {
-                Vector2 excess = seamVec - targetDir * targetSpacing;
-                int totalIntervals = beforeCount + afterCount + 1;
-
-                for (int k = 0; k < beforeCount; k++)
+                if (prev is Slider from)
                 {
-                    float weight = (float)(beforeCount - k) / totalIntervals;
-                    shiftObjectClamped(objects[beforeIdx - k], excess * weight);
+                    speed += sliderSpeed(from, beatmap);
+                    samples++;
                 }
 
-                for (int k = 0; k < afterCount; k++)
+                if (next is Slider to)
                 {
-                    float weight = (float)(afterCount - k) / totalIntervals;
-                    shiftObjectClamped(objects[afterIdx + k], -excess * weight);
+                    speed += sliderSpeed(to, beatmap);
+                    samples++;
                 }
             }
 
-            // Step 2: locally relax the closest notes across the seam to iron out S-kinks and angle snaps.
-            smoothSeamCurve(objects, beatmap, beforeIdx, beforeCount, afterIdx, afterCount, targetSpacing);
+            if (samples == 0 || !double.IsFinite(speed) || speed <= 0)
+                return;
+
+            float spacing = Math.Clamp((float)(speed / samples * seamDt), min_stream_spacing, max_stream_spacing);
+            Vector2 incoming = approach.LengthSquared > 1 ? Vector2.Normalize(approach) : Vector2.Zero;
+            Vector2 outgoing = departure.LengthSquared > 1 ? Vector2.Normalize(departure) : Vector2.Zero;
+            Vector2 direction = incoming + outgoing;
+            Vector2 chord = seamVec / seamDist;
+
+            // Extend the reach only for abrupt reversals. A long step continuing
+            // in the mapped direction is likely an intentional jump.
+            bool reversal = Vector2.Dot(incoming, chord) < -0.5f || Vector2.Dot(outgoing, chord) < -0.5f;
+            float reach = Math.Max(80f, spacing * (reversal ? 3.6f : 3f));
+            if (seamDist > reach || (!reversal && seamDist > max_connected_spacing))
+                return;
+
+            // Opposing tangents have no useful bisector. Preserve tight rings.
+            if (direction.LengthSquared < 0.01f)
+            {
+                if (seamDist <= spacing * already_smooth_ratio)
+                    return;
+
+                direction = chord;
+            }
+            else
+                direction.Normalize();
+
+            if (seamDist <= spacing * already_smooth_ratio && Vector2.Dot(direction, chord) >= kink_dot_threshold)
+                return;
+
+            Vector2 shift = direction * Math.Min(spacing, seamDist) - seamVec;
+            float startShare = seam.AdjustObjects == AdjustmentSide.SectionEnd ? 0 : seam.AdjustObjects == AdjustmentSide.Both ? 0.5f : 1;
+            float endShare = 1 - startShare;
+
+            // Keep a correction from simply moving a jump to the next note.
+            // Limit both sides together so the strength slider remains proportional.
+            float scale = 1;
+            if (startShare > 0)
+                scale = Math.Min(scale, shiftLimit(objects, afterIdx, 1, afterCount, seam.MaxAfterCount, shift * startShare, spacing));
+            if (endShare > 0)
+                scale = Math.Min(scale, shiftLimit(objects, beforeIdx, -1, beforeCount, seam.MaxBeforeCount, -shift * endShare, spacing));
+
+            shift *= scale * (seam.SmoothingStrength / 100f);
+            if (startShare > 0)
+                shiftWindow(objects, afterIdx, 1, afterCount, shift * startShare);
+            if (endShare > 0)
+                shiftWindow(objects, beforeIdx, -1, beforeCount, -shift * endShare);
         }
 
-        private static void smoothSeamCurve(
-            IReadOnlyList<OsuHitObject> objects,
-            IBeatmap beatmap,
-            int beforeIdx,
-            int beforeCount,
-            int afterIdx,
-            int afterCount,
-            float targetSpacing)
+        private static Vector2 sliderDirection(Slider slider, bool atEnd)
         {
-            int smoothBefore = Math.Min(beforeCount, max_seam_smooth_window);
-            int smoothAfter = Math.Min(afterCount, max_seam_smooth_window);
+            // Sample a short piece of the curve even on long sliders. The final
+            // span of a reversing slider approaches the head from the other side.
+            double step = Math.Min(0.1, 12 / Math.Max(1, slider.Path.Distance));
+            bool atTail = atEnd && slider.RepeatCount % 2 == 0;
+            Vector2 point = slider.Path.PositionAt(atTail ? 1 - step : step);
+            return atEnd ? slider.EndPosition - slider.Position - point : point - slider.Path.PositionAt(0);
+        }
 
-            // Shrink each side until its fixed outer anchor is a real stream-connected non-spinner note.
-            while (smoothBefore > 0)
+        private static double sliderSpeed(Slider slider, IBeatmap beatmap)
+        {
+            double duration = GetObjectEndTimeBeforeDefaults(slider, beatmap) - slider.StartTime;
+            return duration > 0 ? slider.Path.Distance * (slider.RepeatCount + 1) / duration : 0;
+        }
+
+        private static int windowSize(IReadOnlyList<OsuHitObject> objects, IBeatmap beatmap, int start, int stride, int available)
+        {
+            int count = 1;
+            while (count < Math.Min(max_seam_blend_window, available))
             {
-                int anchor = beforeIdx - smoothBefore;
-                if (anchor >= 0 && objects[anchor] is not Spinner
-                    && isStreamGap(objects[anchor + 1].StartTime - GetObjectEndTimeBeforeDefaults(objects[anchor], beatmap), beatmap, objects[anchor + 1].StartTime))
+                int right = start + count * stride + (stride < 0 ? 1 : 0);
+                if (!connected(objects[right - 1], objects[right], beatmap))
                     break;
 
-                smoothBefore--;
+                count++;
             }
 
-            while (smoothAfter > 0)
+            return count;
+        }
+
+        private static float weight(int step, int count)
+        {
+            float t = (float)step / count;
+            return 1 - t * t * (3 - 2 * t);
+        }
+
+        private static float shiftLimit(IReadOnlyList<OsuHitObject> objects, int start, int stride, int count, int available, Vector2 shift, float spacing)
+        {
+            float limit = 1;
+            float previous = 1;
+            for (int i = 1; i <= count && i < available; i++)
             {
-                int anchor = afterIdx + smoothAfter;
-                if (anchor < objects.Count && objects[anchor] is not Spinner
-                    && isStreamGap(objects[anchor].StartTime - GetObjectEndTimeBeforeDefaults(objects[anchor - 1], beatmap), beatmap, objects[anchor].StartTime))
+                int right = start + i * stride + (stride < 0 ? 1 : 0);
+                if (objects[right - 1] is Spinner || objects[right] is Spinner)
                     break;
 
-                smoothAfter--;
-            }
-
-            if (smoothBefore == 0 && smoothAfter == 0)
-                return;
-
-            int anchorBefore = beforeIdx - smoothBefore;
-            int anchorAfter = afterIdx + smoothAfter;
-            int movableCount = smoothBefore + smoothAfter;
-            int intervalCount = anchorAfter - anchorBefore;
-
-            if (anchorBefore < 0 || anchorAfter >= objects.Count || movableCount <= 0 || movableCount > max_seam_smooth_window * 2)
-                return;
-
-            Vector2 totalSliderTravel = Vector2.Zero;
-            for (int idx = anchorBefore + 1; idx < anchorAfter; idx++)
-                totalSliderTravel += objects[idx].EndPosition - objects[idx].Position;
-
-            float anchorSpan = (objects[anchorAfter].Position - objects[anchorBefore].EndPosition - totalSliderTravel).Length;
-            float avgSpanSpacing = anchorSpan / intervalCount;
-
-            // Guard against hairpin reversals / tight rings: only relax when the anchor span supports natural stream spacing.
-            float strength = Math.Clamp((avgSpanSpacing / targetSpacing - 0.55f) / 0.35f, 0f, 1f);
-            if (strength <= 0.01f)
-                return;
-
-            int firstMovable = anchorBefore + 1;
-            Span<Vector2> nextPositions = stackalloc Vector2[movableCount];
-
-            for (int iter = 0; iter < seam_smooth_iterations; iter++)
-            {
-                for (int idx = firstMovable; idx < anchorAfter; idx++)
+                Vector2 gap = objects[right].Position - objects[right - 1].EndPosition;
+                float distance = gap.Length;
+                if (distance <= 1)
                 {
-                    int distFromSeam = idx <= beforeIdx ? beforeIdx - idx : idx - afterIdx;
-                    int sideLen = idx <= beforeIdx ? smoothBefore : smoothAfter;
-                    float t = 1f - distFromSeam / (sideLen + 0.5f);
-                    float alpha = 0.85f * MathF.Pow(t, 1.3f) * strength;
+                    if (i == count)
+                        return 0; // Never split a stack at the edge of the window.
 
-                    Vector2 prevEnd = objects[idx - 1].EndPosition;
-                    Vector2 nextStart = objects[idx + 1].Position;
-                    Vector2 selfOffset = objects[idx].EndPosition - objects[idx].Position;
-                    Vector2 targetPos = 0.5f * (prevEnd + nextStart - selfOffset);
-
-                    nextPositions[idx - firstMovable] = Vector2.Lerp(objects[idx].Position, targetPos, alpha);
+                    continue;
                 }
 
-                for (int idx = firstMovable; idx < anchorAfter; idx++)
-                    shiftObjectClamped(objects[idx], nextPositions[idx - firstMovable] - objects[idx].Position);
+                float current = weight(i, count);
+                Vector2 change = shift * ((current - previous) * stride);
+                float maxDistance = distance + Math.Max(spacing, distance * 0.55f);
+                float moved = (gap + change).Length;
+                if (moved > maxDistance)
+                    limit = Math.Min(limit, (maxDistance - distance) / (moved - distance));
+
+                // Avoid folding a fast run back over itself.
+                float along = Vector2.Dot(change, gap);
+                if (along < 0 && i < count)
+                    limit = Math.Min(limit, 0.65f * gap.LengthSquared / -along);
+
+                previous = current;
+            }
+
+            return limit;
+        }
+
+        private static void shiftWindow(IReadOnlyList<OsuHitObject> objects, int start, int stride, int count, Vector2 shift)
+        {
+            // Work towards the seam so stack checks use the original positions.
+            for (int i = count - 1; i >= 0; i--)
+            {
+                int step = i;
+                while (step > 0)
+                {
+                    int right = start + step * stride + (stride < 0 ? 1 : 0);
+                    if ((objects[right].Position - objects[right - 1].EndPosition).LengthSquared > 1)
+                        break;
+
+                    step--;
+                }
+
+                shiftObjectClamped(objects[start + i * stride], shift * weight(step, count));
             }
         }
+
+        private static bool connected(OsuHitObject first, OsuHitObject second, IBeatmap beatmap) =>
+            first is not Spinner && second is not Spinner
+            && (second.Position - first.EndPosition).LengthSquared <= max_connected_spacing * max_connected_spacing
+            && isStreamGap(second.StartTime - GetObjectEndTimeBeforeDefaults(first, beatmap), beatmap, second.StartTime);
 
         private static bool isStreamGap(double dt, IBeatmap beatmap, double time)
         {
@@ -289,124 +332,6 @@ namespace osu.Game.Rulesets.Osu.Mods
             return dt <= maxDt;
         }
 
-        private static float estimateStreamSpacing(
-            IReadOnlyList<OsuHitObject> objects,
-            IBeatmap beatmap,
-            int beforeIdx,
-            int beforeCount,
-            int afterIdx,
-            int afterCount)
-        {
-            float sum = 0f;
-            int count = 0;
-
-            // Include up to one extra stream step past the movable window so short windows still know the local spacing.
-            int beforeScan = Math.Min(beforeCount, beforeIdx);
-            for (int k = 0; k < beforeScan; k++)
-            {
-                int cur = beforeIdx - k;
-                int earlier = cur - 1;
-                if (earlier < 0 || objects[earlier] is Spinner)
-                    break;
-
-                double dt = objects[cur].StartTime - GetObjectEndTimeBeforeDefaults(objects[earlier], beatmap);
-                if (!isStreamGap(dt, beatmap, objects[cur].StartTime))
-                    break;
-
-                float dist = (objects[cur].Position - objects[earlier].EndPosition).Length;
-                if (float.IsFinite(dist) && dist > 1f)
-                {
-                    sum += dist;
-                    count++;
-                }
-            }
-
-            int afterScan = Math.Min(afterCount, objects.Count - 1 - afterIdx);
-            for (int k = 0; k < afterScan; k++)
-            {
-                int cur = afterIdx + k;
-                int later = cur + 1;
-                if (later >= objects.Count || objects[later] is Spinner)
-                    break;
-
-                double dt = objects[later].StartTime - GetObjectEndTimeBeforeDefaults(objects[cur], beatmap);
-                if (!isStreamGap(dt, beatmap, objects[later].StartTime))
-                    break;
-
-                float dist = (objects[later].Position - objects[cur].EndPosition).Length;
-                if (float.IsFinite(dist) && dist > 1f)
-                {
-                    sum += dist;
-                    count++;
-                }
-            }
-
-            if (count > 0)
-                return Math.Clamp(sum / count, min_stream_spacing, max_stream_spacing);
-
-            float radius = OsuHitObject.OBJECT_RADIUS * (1f - 0.7f * (beatmap.Difficulty.CircleSize - 5f) / 5f);
-            return Math.Clamp(radius * 0.9f, 20f, 40f);
-        }
-
-        private static Vector2 computeTargetSeamDirection(
-            IReadOnlyList<OsuHitObject> objects,
-            IBeatmap beatmap,
-            int beforeIdx,
-            int afterIdx,
-            Vector2 chordDir,
-            out bool hasKink)
-        {
-            hasKink = false;
-            Vector2 flowSum = Vector2.Zero;
-
-            if (beforeIdx > 0 && objects[beforeIdx - 1] is not Spinner)
-            {
-                double dt = objects[beforeIdx].StartTime - GetObjectEndTimeBeforeDefaults(objects[beforeIdx - 1], beatmap);
-                if (isStreamGap(dt, beatmap, objects[beforeIdx].StartTime))
-                {
-                    Vector2 vIn = objects[beforeIdx].Position - objects[beforeIdx - 1].EndPosition;
-                    if (vIn.LengthSquared > 1f)
-                    {
-                        Vector2 dirIn = Vector2.Normalize(vIn);
-                        flowSum += dirIn;
-                        if (Vector2.Dot(dirIn, chordDir) < kink_dot_threshold)
-                            hasKink = true;
-                    }
-                }
-            }
-
-            if (afterIdx + 1 < objects.Count && objects[afterIdx + 1] is not Spinner)
-            {
-                double dt = objects[afterIdx + 1].StartTime - GetObjectEndTimeBeforeDefaults(objects[afterIdx], beatmap);
-                if (isStreamGap(dt, beatmap, objects[afterIdx + 1].StartTime))
-                {
-                    Vector2 vOut = objects[afterIdx + 1].Position - objects[afterIdx].EndPosition;
-                    if (vOut.LengthSquared > 1f)
-                    {
-                        Vector2 dirOut = Vector2.Normalize(vOut);
-                        flowSum += dirOut;
-                        if (Vector2.Dot(chordDir, dirOut) < kink_dot_threshold)
-                            hasKink = true;
-                    }
-                }
-            }
-
-            if (flowSum.LengthSquared > 1e-4f)
-            {
-                Vector2 flowDir = Vector2.Normalize(flowSum);
-                float alignment = Vector2.Dot(chordDir, flowDir);
-
-                if (alignment > 0.15f)
-                {
-                    Vector2 blended = Vector2.Lerp(chordDir, flowDir, Math.Min(0.85f, alignment * 0.85f));
-                    if (blended.LengthSquared > 1e-4f)
-                        return Vector2.Normalize(blended);
-                }
-            }
-
-            return chordDir;
-        }
-
         private static void shiftObjectClamped(OsuHitObject obj, Vector2 shift)
         {
             if (!float.IsFinite(shift.X) || !float.IsFinite(shift.Y))
@@ -418,11 +343,11 @@ namespace osu.Game.Rulesets.Osu.Mods
             {
                 Vector2 minOff = Vector2.Zero;
                 Vector2 maxOff = Vector2.Zero;
-                const int samples = 8;
+                var path = slider.Path.CalculatedPath;
 
-                for (int i = 1; i <= samples; i++)
+                for (int i = 0; i < path.Count; i++)
                 {
-                    Vector2 p = slider.Path.PositionAt((double)i / samples);
+                    Vector2 p = path[i];
                     minOff = Vector2.ComponentMin(minOff, p);
                     maxOff = Vector2.ComponentMax(maxOff, p);
                 }

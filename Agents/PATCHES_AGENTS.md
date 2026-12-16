@@ -502,11 +502,14 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   Turning smoothing off keeps those values. Undo, redo, autosave, preview and star rating caches include them.
   `ExtraParts` keeps the optional sixth field for `BlendSeam` and appends strength and side only for non-default values.
   Old setups default to Section start at 100%. The score digest includes non-default strength and side only when smoothing is enabled.
-- In `OsuModPractice.BlendSeams`, artificial seams
-  (loop-to-loop, or direct part-to-part when `PlayGaps` is off) with a 1/4-beat or faster gap and raw distance `<= 100 px` (skipping spinners
-  and already-smooth seams) close excess spacing along the blended flow direction across up to 5 consecutive 1/4 notes per side and locally relax
-  the closest 2 notes per side to iron out S-kinks (guarded against hairpin collapse, translating sliders rigidly by `Position`, and clamping all
-  objects inside 512x384).
+- `OsuModPractice.BlendSeams` adjusts loop restarts and direct jumps between parts with Play gaps off. If both parts enable
+  smoothing, the outgoing part supplies the settings. The gap from the previous end to the next start must be positive and
+  at most a quarter beat, allowing for timestamp rounding. Spinners and already smooth transitions are skipped.
+  Local speed and gap duration set the target spacing. Only abrupt reversals can exceed 100 osu! pixels, up to 175.
+  Slider directions follow the first and final spans, including reverses. Sliders move as a unit within playfield bounds.
+  Corrections taper across up to five connected objects on the selected side or sides and account for the next step.
+  Short loops reserve half the kept objects for each end regardless of preview repeat count. Preview cache keys retain
+  fractional section times. Set `LOOP_MAP` to difficulty 5153815's `.osu` file to exercise its three regression cases.
 - Keys while no text field is focused (`PracticeSetupOverlay.OnKeyDown`): Space play/pause, Left/Right move the playhead one beat,
   Ctrl+Left/Right to the previous/next hit object start (`tryFindAdjacentTime` over `hitObjectStartTimes`), Shift+Left/Right to the
   previous/next visible difficulty bar edge (same grid as Shift-dragging, finer when zoomed), Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo/redo.

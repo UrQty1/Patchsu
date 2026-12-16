@@ -277,7 +277,7 @@ namespace osu.Game.Rulesets.Mods
             public double Length => EndTime - StartTime;
         }
 
-        public readonly record struct SeamBoundary(int AfterIndex, int MaxBeforeCount, int MaxAfterCount);
+        public readonly record struct SeamBoundary(int AfterIndex, int MaxBeforeCount, int MaxAfterCount, int SmoothingStrength = 100, AdjustmentSide AdjustObjects = AdjustmentSide.SectionStart);
 
         public enum PracticeSegmentKind
         {
@@ -1692,8 +1692,21 @@ namespace osu.Game.Rulesets.Mods
                                 int maxBefore = prevLoopHadStartSeam ? prevLoopCount / 2 : prevLoopCount;
                                 int maxAfter = hasEndSeam ? passCount / 2 : passCount;
 
+                                // The preview may unroll more passes than gameplay. Reserve the same space at
+                                // both ends of short loops even on the first and last passes.
+                                if (hasLoopSeam)
+                                {
+                                    int half = keptCounts[seg.PartIndex] / 2;
+                                    maxBefore = Math.Min(maxBefore, half);
+                                    maxAfter = Math.Min(maxAfter, half);
+                                }
+
                                 if (maxBefore > 0 && maxAfter > 0)
-                                    seams.Add(new SeamBoundary(unrolled.Count, maxBefore, maxAfter));
+                                {
+                                    // On a direct jump the outgoing part owns the seam if both parts enable smoothing.
+                                    var settings = parts[hasJumpSeam && prevLoopPartBlends ? seg.PartIndex - 1 : seg.PartIndex];
+                                    seams.Add(new SeamBoundary(unrolled.Count, maxBefore, maxAfter, settings.SmoothingStrength, settings.AdjustObjects));
+                                }
                             }
 
                             int emitted = 0;

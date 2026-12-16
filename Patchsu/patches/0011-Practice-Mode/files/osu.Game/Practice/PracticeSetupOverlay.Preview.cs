@@ -493,8 +493,8 @@ namespace osu.Game.Practice
                 var pa = a.Parts[i];
                 var pb = b.Parts[i];
 
-                if (Math.Abs(pa.StartTime - pb.StartTime) > 0.5
-                    || Math.Abs(pa.EndTime - pb.EndTime) > 0.5
+                if (pa.StartTime != pb.StartTime
+                    || pa.EndTime != pb.EndTime
                     || pa.LoopCount != pb.LoopCount
                     || pa.FadeIn != pb.FadeIn
                     || pa.EndSkip != pb.EndSkip
@@ -1563,8 +1563,8 @@ namespace osu.Game.Practice
             int cacheModRevision = previewModRevision;
             PreviewBuildCacheKey cacheKey = canCacheSectionBuild
                 ? new PreviewBuildCacheKey(
-                    (int)Math.Round(previewSection.Parts[0].StartTime),
-                    (int)Math.Round(previewSection.Parts[0].EndTime),
+                    previewSection.Parts[0].StartTime,
+                    previewSection.Parts[0].EndTime,
                     previewSection.Parts[0].LoopCount,
                     previewSection.Parts[0].EndSkip,
                     previewSection.Parts[0].BlendSeam,

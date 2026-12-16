@@ -213,7 +213,7 @@ namespace osu.Game.Practice
         private Score? builtOriginalAutoplayScore;
         private Mod[]? builtOriginalMods;
 
-        private readonly record struct PreviewBuildCacheKey(int StartMs, int EndMs, int Loops, int EndSkip, bool BlendSeam, int Strength, ModPractice.AdjustmentSide Side, int ModRevision);
+        private readonly record struct PreviewBuildCacheKey(double StartMs, double EndMs, int Loops, int EndSkip, bool BlendSeam, int Strength, ModPractice.AdjustmentSide Side, int ModRevision);
         private readonly BoundedLruCache<PreviewBuildCacheKey, (IBeatmap Beatmap, Score? Score)> previewBuildCache = new BoundedLruCache<PreviewBuildCacheKey, (IBeatmap, Score?)>(ModPractice.MAX_PARTS);
         private int previewModRevision;
 

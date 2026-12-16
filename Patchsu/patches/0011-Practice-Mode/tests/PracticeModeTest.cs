@@ -2339,6 +2339,151 @@ namespace osu.Game.Tests.NonVisual
             Assert.That(blendedMod.SettingDescription.Any(d => d.value.ToString().Contains("blend seam", StringComparison.Ordinal)), Is.True);
         }
 
+        [TestCase(106373, 148, 272)]
+        [TestCase(106446, 142, 226)]
+        [TestCase(106519, 136, 180)]
+        public void TestBlendSeamIncomingSlider5153815(int end, int x, int y)
+        {
+            string? path = Environment.GetEnvironmentVariable("LOOP_MAP");
+            if (!File.Exists(path))
+                Assert.Ignore("Set LOOP_MAP to the 5153815 beatmap file.");
+
+            var map = decodeBeatmap(path!);
+            var ruleset = new OsuRuleset();
+            map.BeatmapInfo.Ruleset = ruleset.RulesetInfo;
+            var mod = new OsuModPractice
+            {
+                PlayIntro = { Value = false },
+                ContinueAfterLoop = { Value = false },
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+            };
+            mod.SetParts(new[] { new ModPractice.PracticePart(85446, end, 2, BlendSeam: true) });
+            var objects = new TestWorkingBeatmap(map).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
+            int i = objects.Count / 2;
+            var first = (Slider)objects[0];
+            var next = (Slider)objects[i];
+            var last = objects[i - 1];
+            var v = next.Position - last.Position;
+            Assert.That(last.Position, Is.EqualTo(new Vector2(x, y)));
+            Assert.That(objects[i - 2].Position, Is.EqualTo(new Vector2(x + 6, y + 46)));
+            Assert.That(next.StartTime, Is.EqualTo(end));
+            Assert.That(v.Length, Is.EqualTo(46.39f).Within(0.1f));
+            Assert.That(next.Duration, Is.EqualTo(first.Duration).Within(0.001));
+            Assert.That(next.EndPosition - next.Position, Is.EqualTo(first.EndPosition - first.Position).Using<Vector2>((x,y) => (x-y).Length < 0.001f));
+            Assert.That(Vector2.Dot(v.Normalized(), (last.Position - objects[i - 2].Position).Normalized()), Is.GreaterThan(0.6f));
+            Assert.That(Vector2.Dot(v.Normalized(), next.Path.PositionAt(0.1).Normalized()), Is.GreaterThan(0.6f));
+            Assert.That(objects[i + 1].Position, Is.EqualTo(objects[1].Position));
+        }
+
+        [Test]
+        public void TestShortLoopPreviewAndGameplayMoveTheSameNotes()
+        {
+            var ruleset = new OsuRuleset();
+            var map = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+            for (int i = 0; i < 6; i++)
+                map.HitObjects.Add(new HitCircle { StartTime = 1000 + i * 125, Position = new Vector2(150 + (i % 3) * 30, i < 3 ? 100 : 150) });
+
+            var working = new TestWorkingBeatmap(map);
+
+            OsuHitObject[] build(int loops)
+            {
+                var mod = new OsuModPractice();
+                mod.SetParts(new[] { new ModPractice.PracticePart(1000, 1750, loops, BlendSeam: true) });
+                return working.GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToArray();
+            }
+
+            var gameplay = build(2);
+            var preview = build(PracticeSetupOverlay.ComputePreviewLoopCount(1000, 1750, 2000));
+            Assert.That(gameplay[6].Position, Is.Not.EqualTo(gameplay[0].Position));
+            for (int i = 0; i < gameplay.Length; i++)
+                Assert.That(preview[i].Position, Is.EqualTo(gameplay[i].Position));
+        }
+
+        [TestCase(0, 125, 35)]
+        [TestCase(1, 125, -35)]
+        [TestCase(1, 75, -21)]
+        public void TestIsolatedSliderJoinUsesFinalSpanAndGap(int repeats, int gap, int travel)
+        {
+            var ruleset = new OsuRuleset();
+            var map = new Beatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                Difficulty = new BeatmapDifficulty { SliderMultiplier = 1.4 },
+            };
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+            Slider slider(int time, int x, int length) => new Slider
+            {
+                StartTime = time,
+                Position = new Vector2(x, 150),
+                Path = new SliderPath(new[]
+                {
+                    new PathControlPoint(Vector2.Zero, PathType.LINEAR),
+                    new PathControlPoint(new Vector2(length, 0)),
+                }),
+            };
+
+            var last = slider(1000, 200, 35);
+            last.RepeatCount = repeats;
+            map.HitObjects.Add(last);
+            map.HitObjects.Add(slider(3000, repeats == 0 ? 180 : 260, repeats == 0 ? 35 : -35));
+            var mod = new OsuModPractice { PlayGaps = { Value = false } };
+            mod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(1000, 1000 + 125 * (repeats + 1) + gap, 1, BlendSeam: true),
+                new ModPractice.PracticePart(3000, 3500, 1),
+            });
+
+            var result = new TestWorkingBeatmap(map).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+            var from = (Slider)result.HitObjects[0];
+            var to = (Slider)result.HitObjects[1];
+            Assert.That(to.Position.X - from.EndPosition.X, Is.EqualTo(travel).Within(0.01));
+            Assert.That(to.Duration, Is.EqualTo(125).Within(0.01));
+            Assert.That(to.StartTime - from.EndTime, Is.EqualTo(gap).Within(0.01));
+        }
+
+        [TestCase(120, true)]
+        [TestCase(360, false)]
+        public void TestTransitionProtectsNeighbouringJump(int headX, bool shouldMove)
+        {
+            var ruleset = new OsuRuleset();
+            var map = new Beatmap
+            {
+                BeatmapInfo = { Ruleset = ruleset.RulesetInfo },
+                Difficulty = new BeatmapDifficulty { SliderMultiplier = 1.4 },
+            };
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+            map.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(200, 150) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1125, Position = new Vector2(240, 150) });
+            map.HitObjects.Add(new Slider
+            {
+                StartTime = 3000,
+                Position = new Vector2(headX, 150),
+                Path = new SliderPath(new[]
+                {
+                    new PathControlPoint(Vector2.Zero, PathType.LINEAR),
+                    new PathControlPoint(new Vector2(35, 0)),
+                }),
+            });
+            map.HitObjects.Add(new HitCircle { StartTime = 3250, Position = new Vector2(headX - 75, 150) });
+
+            var mod = new OsuModPractice { PlayGaps = { Value = false } };
+            mod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(1000, 1250, 1, BlendSeam: true),
+                new ModPractice.PracticePart(3000, 3500, 1),
+            });
+
+            var result = new TestWorkingBeatmap(map).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod });
+            var slider = (Slider)result.HitObjects[2];
+            var following = (HitCircle)result.HitObjects[3];
+            Assert.That(slider.Position.X > headX, Is.EqualTo(shouldMove));
+            if (!shouldMove)
+                Assert.That(slider.Position.X, Is.EqualTo(headX));
+            Assert.That(following.Position.X, Is.EqualTo(headX - 75));
+            Assert.That((following.Position - slider.EndPosition).Length, Is.LessThan(171));
+        }
+
         [Test]
         public void TestBlendSeamNudgesFastStreamAndPreservesAnchors()
         {
@@ -2439,7 +2584,7 @@ namespace osu.Game.Tests.NonVisual
                 Assert.That(playable[6].Position, Is.EqualTo(new Vector2(100, 150)));
             }
 
-            // 2) 1/4 beat (125ms at 120 BPM) with 120px seam gap (> 100px cap) -> must NOT blend.
+            // 2) 1/4 beat (125ms at 120 BPM) with 120px seam gap (four times the local spacing) -> must NOT blend.
             {
                 var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
                 beatmap.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
@@ -2579,8 +2724,11 @@ namespace osu.Game.Tests.NonVisual
             Assert.That(mod.AdjustObjects.Value, Is.EqualTo(ModPractice.AdjustmentSide.SectionStart));
         }
 
-        [Test]
-        public void TestBlendSeamWorksAcrossDirectPartJumpWhenPlayGapsOff()
+        [TestCase(100, ModPractice.AdjustmentSide.SectionStart, true, 150, 150)]
+        [TestCase(50, ModPractice.AdjustmentSide.SectionEnd, true, 190, 230)]
+        [TestCase(50, ModPractice.AdjustmentSide.Both, false, 170, 210)]
+        [TestCase(0, ModPractice.AdjustmentSide.Both, true, 150, 230)]
+        public void TestBlendSeamWorksAcrossDirectPartJumpWhenPlayGapsOff(int strength, ModPractice.AdjustmentSide side, bool outgoing, int endY, int startY)
         {
             var ruleset = new OsuRuleset();
             var beatmap = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
@@ -2606,15 +2754,15 @@ namespace osu.Game.Tests.NonVisual
             };
             mod.SetParts(new[]
             {
-                new ModPractice.PracticePart(1_000, 1_500, 1, BlendSeam: true),
-                new ModPractice.PracticePart(3_000, 3_500, 1, BlendSeam: false),
+                new ModPractice.PracticePart(1_000, 1_500, 1, BlendSeam: outgoing, SmoothingStrength: strength, AdjustObjects: side),
+                new ModPractice.PracticePart(3_000, 3_500, 1, BlendSeam: true, SmoothingStrength: outgoing ? 100 : strength, AdjustObjects: outgoing ? ModPractice.AdjustmentSide.SectionStart : side),
             });
 
             var playable = new TestWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToList();
             Assert.That(playable.Count, Is.EqualTo(8));
 
-            float blendedSeam = (playable[4].Position - playable[3].Position).Length;
-            Assert.That(blendedSeam, Is.LessThan(50f));
+            Assert.That(playable[3].Position, Is.EqualTo(new Vector2(190, endY)));
+            Assert.That(playable[4].Position, Is.EqualTo(new Vector2(220, startY)));
         }
 
         [Test]
