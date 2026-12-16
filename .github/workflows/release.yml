@@ -1,9 +1,6 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -34,13 +31,8 @@ jobs:
         id: info
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            TAG="${GITHUB_REF_NAME}"
-            DRAFT="true"
-          else
-            TAG="${{ inputs.tag }}"
-            DRAFT="${{ inputs.draft }}"
-          fi
+          TAG="${{ inputs.tag }}"
+          DRAFT="${{ inputs.draft }}"
           VERSION="${TAG#v}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
