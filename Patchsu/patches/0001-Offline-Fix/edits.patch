@@ -1,4 +1,4 @@
-Patchsu patch 1: online restrictions and Patchsu branding (made against osu! commit 8cb6e6e68d).
+Patchsu patch 1: online restrictions and Patchsu branding (made against osu! commit 670af6679e).
 
 - Only read-only requests reach osu! servers (allow-list inside APIRequest): logging in, beatmaps (lookup / search / download),
   beatmap tags, leaderboards, player profiles and replay downloads. Everything else fails before touching the network.
@@ -107,7 +107,7 @@ index 38b0ec7b89..df2044d2ab 100644
  
              if (isFailing) return;
 diff --git a/osu.Game/Online/PersistentEndpointClientConnector.cs b/osu.Game/Online/PersistentEndpointClientConnector.cs
-index 64c5cc3ecf..6a15264711 100644
+index 7064906be4..45a09fc7a0 100644
 --- a/osu.Game/Online/PersistentEndpointClientConnector.cs
 +++ b/osu.Game/Online/PersistentEndpointClientConnector.cs
 @@ -56,12 +56,24 @@ public void Start()

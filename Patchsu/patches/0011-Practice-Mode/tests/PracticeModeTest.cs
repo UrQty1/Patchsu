@@ -1065,7 +1065,7 @@ namespace osu.Game.Tests.NonVisual
                 var realmConfig = new RealmConfiguration(realmCopy)
                 {
                     IsReadOnly = true,
-                    SchemaVersion = 52,
+                    SchemaVersion = 53,
                 };
 
                 using (var realm = Realm.GetInstance(realmConfig))

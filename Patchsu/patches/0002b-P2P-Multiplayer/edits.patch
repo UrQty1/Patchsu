@@ -1,6 +1,6 @@
 Patchsu patch 2b (optional, very early test): P2P multiplayer lobby, LAN only for now.
 
-Needs 0002 (applies to plain osu!lazer 8cb6e6e68d + 0001 + 0002).
+Needs 0002 (applies to osu!lazer 670af6679e + 0001 + 0001a + 0002).
 
 - Main menu -> Play -> "multi" opens Multiplayer · P2P (0001 removed the online multiplayer buttons).
 - Entering the screen opens a lobby on this machine (TCP port 13381). "Create Code" shows its 8 symbol code

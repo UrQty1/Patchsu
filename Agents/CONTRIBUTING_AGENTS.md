@@ -16,7 +16,7 @@ vanilla lazer might already be suggested for official lazer build via 'Discussio
 
 ## Writing a patch
 
-A patch is a folder `Patchsu/patches/<id>-<Name>/` made against the upstream commit in `Patchsu/osu-lazer` (`8cb6e6e68d`) plus whatever it needs:
+A patch is a folder `Patchsu/patches/<id>-<Name>/` made against the upstream commit in `Patchsu/osu-lazer` (`670af6679e`) plus whatever it needs:
 
 - `files/`: new files (C#, assets) as plain files, copied over the source tree as-is. Most Patchsu code lives here.
 - `edits.patch`: `git diff --binary` of existing upstream (or earlier-patch) files only, with the plain-text header above the first `diff --git`.

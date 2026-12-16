@@ -15,7 +15,7 @@ type Manifest struct {
 	Release   string   `json:"release"`
 	MinCLI    string   `json:"minCli,omitempty"`
 	OsuCommit string   `json:"osuCommit"`
-	OsuBase   string   `json:"osuBase,omitempty"` // closest osu! release before OsuCommit + commits since, e.g. "2026.1117.0+6"
+	OsuBase   string   `json:"osuBase,omitempty"` // osu! release, e.g. "2026.1215.0", with +N for commits after a release
 	OsuRepo   string   `json:"osuRepo,omitempty"` // defaults to https://github.com/ppy/osu
 	DotnetSDK string   `json:"dotnetSdk"`         // major.minor channel, e.g. "10.0"
 	Patches   []Patch  `json:"patches"`

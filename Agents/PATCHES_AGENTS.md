@@ -1,6 +1,6 @@
 # Patches
 
-Every patch is made against upstream osu!lazer commit [`8cb6e6e68d`](https://github.com/ppy/osu/commit/8cb6e6e68db6ad3387004c004ed2eb5f9728be37)
+Every patch is made against osu!lazer `2026.1215.0-lazer` at commit [`670af6679e`](https://github.com/ppy/osu/commit/670af6679e8effa40d08fde85ab6344343d09f19)
 (the `Patchsu/osu-lazer` submodule) and is applied in file-name order. Every patch is a folder in
 [`Patchsu/patches/`](Patchsu/patches/) (since v1.5, 2026-12-09):
 
@@ -29,7 +29,7 @@ Numbering: **0001–0499** are Patchsu's own patches, **0500–0999** port mods 
 | 0003b | Search adjustments | 0001a | `scorewithmod=` (play mods) and `playdate=` (play date) search keywords |
 | 0004 | Pause PP penalty | 0002 | Taken from Ritsu client |
 | 0005 | Replay toggles | 0001a | Applies to plain osu!lazer as well |
-| 0006 | PP simulation | 0001a | also applies to plain osu!lazer |
+| 0006 | PP simulation | 0001a | |
 | 0007 | PP aware carousel | 0001a | |
 | 0008 | Mod compatability | 0001a | |
 | 0009 | No Fail disable | 0002 | |
@@ -83,8 +83,8 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
 - Settings footer (`SettingsFooter`): reads `patchsu-build.json` (written by Patchsu-CLI next to the game binary,
   `AppContext.BaseDirectory`) once when settings load. With it: "Patchsu V<cliVersion>" and "osu! <osuBase> · <osuCommit[..10]>"
   (LMB opens `osuTree` on GitHub, RMB copies the line). Without it (`build-patchsu.sh`, dev builds): vanilla name + version line.
-  `osuBase` comes from `patches.meta.json`: `git describe` of the osu! commit as "<last release>+<commits since>"
-  (2026.1117.0-lazer-6-g8cb6e6e68d → "2026.1117.0+6"). **Update it whenever `osuCommit` changes.**
+  `osuBase` in `patches.meta.json` is the release number (`2026.1215.0` for `2026.1215.0-lazer`). Append `+N` only for commits after the tag.
+  **Update it whenever `osuCommit` changes.**
 - Shared menu colour: `MenuItemType.Positive` → `OsuColour.Green1` in `DrawableOsuMenuItem`, for items that undo a destructive one (0002's
   "Include ... in PP again"). 0003's `External` is added after it, so 0003's hunks have `Positive` as context.
 - Symmetric mod compatibility (`ModUtils`, `IncompatibilityDisplayingTooltip`, `ModPresetPanel`, `DifficultyCalculator`):

@@ -1,6 +1,6 @@
 Patchsu patch 7 (optional): perfect-play PP in song select (forked from Ritsu).
 
-Needs only 0001 (applies to plain osu!lazer 8cb6e6e68d + 0001). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
 
 Ported from Ritsu's "sort and group beatmaps by perfect-play PP" (Ritsu contributors, MIT), with its later fixes.
 
@@ -21,7 +21,7 @@ Ported from Ritsu's "sort and group beatmaps by perfect-play PP" (Ritsu contribu
   current screen. Beatmaps still being calculated sort last and aren't hidden by the PP range yet.
 - Values are cached in <data>/patchsu-osu/perfect-pp-cache-v2.json (key: ruleset, difficulty calculator version,
   beatmap hash, mods).
-- "PP step" and "PP calc" are kept in the "PPAwareCarousel" section of PatchsuSettings.json (from 0001); values
+- "PP step" and "PP calc" are kept in the "PPAwareCarousel" section of PatchsuSettings.json (from 0001a); values
   from older builds are taken over from game.ini once.
 - Not ported: Ritsu's "PP earned" grouping (needs Ritsu's profiles) and its middle-click reverse sort (0003 has
   right-click reverse, which also works for the new sorts).

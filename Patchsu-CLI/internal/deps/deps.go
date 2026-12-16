@@ -131,7 +131,7 @@ func Check(ctx context.Context, info *sysinfo.Info, src *release.Source, data pa
 	pa := r.checkPatches()
 	r.Items = []Item{dn, gi, so, pa}
 
-	// Space estimate from what's already there (measured on a Linux x64 build of osu! 8cb6e6e68d):
+	// Space estimate from what's already there (measured on a Linux x64 build of osu!):
 	// install ~360 MB, .NET SDK ~630 MB, source + build output ~700 MB, NuGet packages ~1.6 GB.
 	const mb = int64(1) << 20
 	part := func(name string, n int64) {

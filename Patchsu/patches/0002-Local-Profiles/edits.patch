@@ -97,7 +97,7 @@ Patchsu patch 2 of 2: local profiles (apply after 0001).
   <osu! data>/patchsu-osu/ (LocalProfileStore.DIRECTORY = PatchsuSettings.DIRECTORY; the folder used to be "osu-local").
 
 diff --git a/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs b/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs
-index e15de7ec02..b531a6472b 100644
+index 159ebe52cb..7a464131f5 100644
 --- a/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs
 +++ b/osu.Game/Beatmaps/APIBeatmapMetadataSource.cs
 @@ -21,7 +21,7 @@ public APIBeatmapMetadataSource(IAPIProvider api)
@@ -110,7 +110,7 @@ index e15de7ec02..b531a6472b 100644
          public bool TryLookup(BeatmapInfo beatmapInfo, out OnlineBeatmapMetadata? onlineMetadata)
          {
 diff --git a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
-index 18bdc442e1..94c46cdd86 100644
+index 4753556d10..0ad4f32fc2 100644
 --- a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
 +++ b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
 @@ -12,6 +12,7 @@
@@ -1689,7 +1689,7 @@ index 87a85cf85d..ddb7a0b9cd 100644
                  return items.ToArray();
              }
 diff --git a/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs b/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
-index 023e9f73c3..57ad1772eb 100644
+index 137f376124..e674617fb1 100644
 --- a/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
 +++ b/osu.Game/Screens/Select/RealmPopulatingOnlineLookupSource.cs
 @@ -40,6 +40,11 @@ public partial class RealmPopulatingOnlineLookupSource : Component

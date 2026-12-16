@@ -1,6 +1,6 @@
 Patchsu patch 10 (optional): collection folders.
 
-Needs only 0001 (applies to plain osu!lazer 8cb6e6e68d + 0001). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
 
 A collection named "Parent/Child" is a sub-collection of "Parent". Nothing else is stored, so vanilla osu! and
 collection exports keep seeing ordinary collections with longer names, and removing the patch loses nothing.

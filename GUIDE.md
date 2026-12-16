@@ -24,7 +24,7 @@ cd Patchsu/Patchsu
 ```
 
 `Patchsu/osu-lazer` is upstream [ppy/osu](https://github.com/ppy/osu) at the exact commit the patches are made for
-(`8cb6e6e68d`). **Don't update it**: the patches only apply to that commit. The scripts never edit it either; they clone it into
+([`2026.1215.0-lazer`](https://github.com/ppy/osu/releases/tag/2026.1215.0-lazer), `670af6679e`). Keep it at that commit. The scripts clone it into
 `Patchsu/work/` and apply the patches there.
 
 ## 2. Choose the patches

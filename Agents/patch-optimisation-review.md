@@ -1,6 +1,6 @@
 # Patchsu patch optimisation review (2026-11-24)
 
-Scope: all 13 patches in `Patchsu/patches` at the time (old numbers 0001–0012, including 0007a/b/c; renumbered on 2026-11-26, the numbers below use the new scheme), applied together on upstream `8cb6e6e68d`.
+Scope: all 13 patches in `Patchsu/patches` at the time (old numbers 0001–0012, including 0007a/b/c; renumbered on 2026-11-26, the numbers below use the new scheme), applied together on the upstream revision pinned at the time.
 Nothing was changed. Every item here is a proposal. Unless a line says "measured", the speed numbers are estimates.
 Line numbers point at the **patched tree** (the file as it is after the patches are applied).
 

@@ -1,6 +1,6 @@
-Patchsu patch 6 (optional, standalone): PP simulation.
+Patchsu patch 6 (optional): PP simulation.
 
-Applies on its own to plain osu!lazer (commit 8cb6e6e68d), and also together with every other patch.
+Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
 
 A results-screen panel (same layout as the expanded score panel) where every number can be typed into, to see
 what a play would be worth. osu! ruleset only.

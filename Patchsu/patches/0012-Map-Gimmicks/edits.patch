@@ -1,6 +1,6 @@
 Patchsu patch 12 (optional): Map gimmicks.
 
-Needs 0001a (applies to osu!lazer 8cb6e6e68d + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
 
 Editor sections (osu! ruleset) that force mods on parts of a map (Hidden, hidden approach circles, Traceable, Hard Rock,
 Flashlight with its size, Single Tap, Alternate, speed mods DT/NC/HT/DC/WU/WD with optional multiply mode, plus optional

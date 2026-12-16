@@ -1,6 +1,6 @@
 Patchsu patch 13 (optional): extended linear difficulty limits.
 
-Needs 0001a (applies to osu!lazer 8cb6e6e68d + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
 
 Pushes osu!lazer's difficulty limits past 10 / 11 while keeping vanilla linear formulas intact:
 - Difficulty Adjust ("Extreme Limits" toggle alongside "Extended Limits"):

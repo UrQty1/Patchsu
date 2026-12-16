@@ -1,6 +1,6 @@
 Patchsu patch 11 (optional): Practice mode.
 
-Needs 0001a (applies to osu!lazer 8cb6e6e68d + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
 
 Adds an in-game Practice mode (osu!std) accessed from Song Select's beatmap options / context menu ("Practice"):
 - Interactive Practice setup overlay with strain/difficulty timeline, multi-part section selection (up to 8 parts),

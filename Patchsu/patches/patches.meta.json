@@ -1,7 +1,7 @@
 {
   "minCli": "1.5",
-  "osuCommit": "8cb6e6e68db6ad3387004c004ed2eb5f9728be37",
-  "osuBase": "2026.1117.0+6",
+  "osuCommit": "670af6679e8effa40d08fde85ab6344343d09f19",
+  "osuBase": "2026.1215.0",
   "osuRepo": "https://github.com/ppy/osu",
   "dotnetSdk": "10.0",
   "patches": [
