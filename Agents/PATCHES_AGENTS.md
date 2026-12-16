@@ -78,8 +78,9 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   bindables, written 250 ms after a change and on exit), `Get` / `Set` for whole objects. Loaded in `OsuGameBase.SetHost`
   before game.ini; on the first start it renames `osu-local/` to `patchsu-osu/` and remembers game.ini's lines so settings
   that used to be there are taken over (osu! drops the unknown lines from game.ini on its next save).
-  Sections: `LocalProfiles` (0002 + 0004's pause penalty inside its options), `Interface` (0003's reversed sorts),
+  Sections: `PatchsuHooks` (0001a's `RevertSeasonalIntro`), `LocalProfiles` (0002 + 0004's pause penalty inside its options), `Interface` (0003's reversed sorts),
   `PPAwareCarousel` (0007), `ModCompatibility` (0008), `NoFail` (0009).
+- Seasonal intro (`IntroChristmas`, `Loader`, `Patchsu/PatchsuHooksSettings.cs`): `IntroChristmas` shows `"welcome to patchsu!"`, `"happy practicing!"`, `"you are here forever!"`, `"merry osumas!"` and uses `Textures/Patchsu/intro-logo.png` in `IntroChristmas.LazerLogo` (behind the red/green triangles). `Patch 1a. Patchsu Hooks` (`PatchSettingsSubsection.PatchNumberLabel => "1a"`) adds `"Revert seasonal Intro"` (`PatchsuHooks.RevertSeasonalIntro`, hint `"Works on next launch"`), which skips `IntroChristmas` in `Loader.getIntroSequence()` so the user's configured intro plays instead.
 - Settings footer (`SettingsFooter`): reads `patchsu-build.json` (written by Patchsu-CLI next to the game binary,
   `AppContext.BaseDirectory`) once when settings load. With it: "Patchsu V<cliVersion>" and "osu! <osuBase> · <osuCommit[..10]>"
   (LMB opens `osuTree` on GitHub, RMB copies the line). Without it (`build-patchsu.sh`, dev builds): vanilla name + version line.

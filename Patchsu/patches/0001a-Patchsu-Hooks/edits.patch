@@ -541,7 +541,7 @@ index d4a258a307..39cfde3bf2 100644
 +    public partial record LeaderboardCriteria(
          BeatmapInfo? Beatmap,
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index a5e1f93176..9b8e4f9941 100644
+index a5e1f93176..04c4259e88 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -282,6 +282,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
@@ -1144,6 +1144,27 @@ index 4d7685aec9..9c60178e3b 100644
          {
              switch (leaderboardSortMode)
              {
+diff --git a/osu.Game/Screens/Loader.cs b/osu.Game/Screens/Loader.cs
+index bc6b85805e..0198623d3c 100644
+--- a/osu.Game/Screens/Loader.cs
++++ b/osu.Game/Screens/Loader.cs
+@@ -16,6 +16,7 @@
+ using osu.Framework.Threading;
+ using osu.Game.Configuration;
+ using osu.Game.Graphics.UserInterface;
++using osu.Game.Patchsu;
+ using osu.Game.Seasonal;
+ using IntroSequence = osu.Game.Configuration.IntroSequence;
+ 
+@@ -41,7 +42,7 @@ private IntroScreen getIntroSequence()
+         {
+             // Headless tests run too fast to load non-circles intros correctly.
+             // They will hit the "audio can't play" notification and cause random test failures.
+-            if (SeasonalUIConfig.ENABLED && !DebugUtils.IsNUnitRunning)
++            if (SeasonalUIConfig.ENABLED && !DebugUtils.IsNUnitRunning && !PatchsuHooksSettings.GetRevertSeasonalIntro().Value)
+                 return new IntroChristmas(createMainMenu);
+ 
+             if (introSequence == IntroSequence.Random)
 diff --git a/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs b/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs
 index fedeadcb35..ebd11ff3ad 100644
 --- a/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs
@@ -1270,7 +1291,7 @@ index 62d1220c50..ff15dea75e 100644
                  }
              }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 084401c5dd..274cdd9e78 100644
+index 084401c5dd..9dae08aa0a 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -230,6 +230,8 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
@@ -1526,6 +1547,83 @@ index 8ed7ab585e..09ac9e8e1c 100644
                          Icon = Icon,
                          Colour = TextColour ?? Color4.White,
                      });
+diff --git a/osu.Game/Seasonal/IntroChristmas.cs b/osu.Game/Seasonal/IntroChristmas.cs
+index ac3286f277..5d278d01de 100644
+--- a/osu.Game/Seasonal/IntroChristmas.cs
++++ b/osu.Game/Seasonal/IntroChristmas.cs
+@@ -6,8 +6,10 @@
+ using osu.Framework.Audio.Track;
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Containers;
++using osu.Framework.Graphics.Rendering;
+ using osu.Framework.Graphics.Shapes;
+ using osu.Framework.Graphics.Textures;
++using osu.Framework.Platform;
+ using osu.Framework.Screens;
+ using osu.Framework.Timing;
+ using osu.Framework.Utils;
+@@ -159,19 +161,19 @@ protected override void LoadComplete()
+                 using (BeginAbsoluteSequence(0))
+                 {
+                     using (BeginDelayedSequence(getTimeForBeat(-16)))
+-                        welcomeText.FadeIn().OnComplete(t => t.Text = "welcome to osu!");
++                        welcomeText.FadeIn().OnComplete(t => t.Text = "welcome to patchsu!");
+ 
+                     using (BeginDelayedSequence(getTimeForBeat(-15)))
+                         welcomeText.FadeIn().OnComplete(t => t.Text = "");
+ 
+                     using (BeginDelayedSequence(getTimeForBeat(-14)))
+-                        welcomeText.FadeIn().OnComplete(t => t.Text = "welcome to osu!");
++                        welcomeText.FadeIn().OnComplete(t => t.Text = "happy practicing!");
+ 
+                     using (BeginDelayedSequence(getTimeForBeat(-13)))
+                         welcomeText.FadeIn().OnComplete(t => t.Text = "");
+ 
+                     using (BeginDelayedSequence(getTimeForBeat(-12)))
+-                        welcomeText.FadeIn().OnComplete(t => t.Text = "merry christmas!");
++                        welcomeText.FadeIn().OnComplete(t => t.Text = "you are here forever!");
+ 
+                     using (BeginDelayedSequence(getTimeForBeat(-11)))
+                         welcomeText.FadeIn().OnComplete(t => t.Text = "");
+@@ -264,25 +266,35 @@ public LazerLogo()
+                     Size = new Vector2(960);
+                 }
+ 
++                private LargeTextureStore? brandTextures;
++
+                 [BackgroundDependencyLoader]
+-                private void load(LargeTextureStore textures)
++                private void load(IRenderer renderer, GameHost host)
+                 {
++                    var textures = brandTextures = PatchsuBrand.CreateLargeStore(renderer, host);
++
+                     InternalChildren = new Drawable[]
+                     {
+                         highlight = new LogoAnimation
+                         {
+                             RelativeSizeAxes = Axes.Both,
+-                            Texture = textures.Get(@"Intro/Triangles/logo-highlight"),
++                            Texture = textures.Get(@"Patchsu/intro-logo"),
+                             Colour = Color4.White,
+                         },
+                         background = new LogoAnimation
+                         {
+                             RelativeSizeAxes = Axes.Both,
+-                            Texture = textures.Get(@"Intro/Triangles/logo-background"),
++                            Texture = textures.Get(@"Patchsu/intro-logo"),
+                             Colour = OsuColour.Gray(0.6f),
+                         },
+                     };
+                 }
++
++                protected override void Dispose(bool isDisposing)
++                {
++                    base.Dispose(isDisposing);
++                    brandTextures?.Dispose();
++                }
+             }
+ 
+             private partial class GlitchingTriangles : BeatSyncedContainer
 diff --git a/osu.Game/Skinning/Components/BeatmapAttributeText.cs b/osu.Game/Skinning/Components/BeatmapAttributeText.cs
 index e20938f910..9e1a6da3b9 100644
 --- a/osu.Game/Skinning/Components/BeatmapAttributeText.cs

@@ -53,10 +53,15 @@ namespace osu.Game.Patchsu
         public abstract int PatchNumber { get; }
 
         /// <summary>
+        /// Label shown after "Patch " in the header (defaults to <see cref="PatchNumber"/>).
+        /// </summary>
+        protected virtual string PatchNumberLabel => PatchNumber.ToString();
+
+        /// <summary>
         /// What the patch does, in a few words.
         /// </summary>
         protected abstract string Summary { get; }
 
-        protected sealed override LocalisableString Header => $@"Patch {PatchNumber}. {Summary}";
+        protected sealed override LocalisableString Header => $@"Patch {PatchNumberLabel}. {Summary}";
     }
 }
