@@ -1,5 +1,6 @@
 //Created for Patchsu. Not affiliated with ppy Pty Ltd
 
+using System;
 using System.Collections;
 using System.Linq;
 using System.Reflection;
@@ -37,6 +38,7 @@ namespace osu.Game.Tests.Visual.Menus
 
         private Toolbar toolbar = null!;
         private ToolbarMusicButton button = null!;
+        private TemporaryNativeStorage? tempStorage;
 
         [BackgroundDependencyLoader]
         private void load()
@@ -45,22 +47,24 @@ namespace osu.Game.Tests.Visual.Menus
             notifications.SetupGet(n => n.UnreadCount).Returns(new osu.Framework.Bindables.BindableInt());
         }
 
+        private void recreateToolbar()
+        {
+            Remove(nowPlayingOverlay, false);
+            Remove(volumeOverlay, false);
+            Children = new Drawable[]
+            {
+                nowPlayingOverlay,
+                volumeOverlay,
+                toolbar = new Toolbar { State = { Value = Visibility.Visible } },
+            };
+        }
+
         [SetUpSteps]
         public void SetUpSteps()
         {
             AddStep("set music volume", () => audio.VolumeTrack.Value = 0.6);
             AddStep("don't swap clicks", () => LocalInterfaceSettings.GetSwapMusicButtonClicks().Value = false);
-            AddStep("create toolbar", () =>
-            {
-                Remove(nowPlayingOverlay, false);
-                Remove(volumeOverlay, false);
-                Children = new Drawable[]
-                {
-                    nowPlayingOverlay,
-                    volumeOverlay,
-                    toolbar = new Toolbar { State = { Value = Visibility.Visible } },
-                };
-            });
+            AddStep("create toolbar", recreateToolbar);
             AddStep("find button", () => button = toolbar.ChildrenOfType<ToolbarMusicButton>().Single());
             AddStep("hover button", () => InputManager.MoveMouseTo(button));
         }
@@ -151,6 +155,88 @@ namespace osu.Game.Tests.Visual.Menus
             AddStep("right click", () => InputManager.Click(MouseButton.Right));
             AddUntilStep("not ducked", () => duckCount, () => Is.EqualTo(0));
             AddAssert("music volume unchanged", () => audio.VolumeTrack.Value, () => Is.EqualTo(0.6).Within(0.001));
+        }
+
+        [Test]
+        public void TestMiddleClickMutePersistsAcrossRelaunch()
+        {
+            AddStep("load persistent settings", () =>
+            {
+                tempStorage?.Dispose();
+                tempStorage = new TemporaryNativeStorage($"{nameof(TestMiddleClickMutePersistsAcrossRelaunch)}-{Guid.NewGuid():N}");
+                PatchsuSettings.Load(tempStorage);
+                audio.VolumeTrack.Value = 0.35;
+                recreateToolbar();
+            });
+            AddStep("find and hover button", () =>
+            {
+                button = toolbar.ChildrenOfType<ToolbarMusicButton>().Single();
+                InputManager.MoveMouseTo(button);
+            });
+            AddStep("middle click to mute", () => InputManager.Click(MouseButton.Middle));
+            AddAssert("music volume 0", () => audio.VolumeTrack.Value, () => Is.EqualTo(0));
+            AddAssert("pre-mute volume saved", () => LocalInterfaceSettings.GetMusicVolumeBeforeMute().Value, () => Is.EqualTo(0.35).Within(0.001));
+
+            AddStep("simulate relaunch while muted", () =>
+            {
+                PatchsuSettings.Current.Flush();
+                PatchsuSettings.Load(tempStorage!);
+                recreateToolbar();
+            });
+            AddStep("find and hover new button", () =>
+            {
+                button = toolbar.ChildrenOfType<ToolbarMusicButton>().Single();
+                InputManager.MoveMouseTo(button);
+            });
+            AddAssert("still muted after relaunch", () => audio.VolumeTrack.Value, () => Is.EqualTo(0));
+            AddAssert("muted icon after relaunch", () => shownIcon, () => Is.EqualTo(FontAwesome.Solid.VolumeMute));
+
+            AddStep("middle click to unmute", () => InputManager.Click(MouseButton.Middle));
+            AddAssert("original volume restored", () => audio.VolumeTrack.Value, () => Is.EqualTo(0.35).Within(0.001));
+            AddAssert("saved volume cleared", () => LocalInterfaceSettings.GetMusicVolumeBeforeMute().Value, () => Is.EqualTo(0));
+
+            AddStep("verify cleared on disk and clean up", () =>
+            {
+                PatchsuSettings.Current.Flush();
+                PatchsuSettings.Load(tempStorage!);
+                Assert.That(LocalInterfaceSettings.GetMusicVolumeBeforeMute().Value, Is.EqualTo(0));
+                PatchsuSettings.Load(null!);
+                tempStorage!.Dispose();
+                tempStorage = null;
+            });
+        }
+
+        [Test]
+        public void TestRightClickDuckAfterRelaunchRestoresSavedVolume()
+        {
+            AddStep("set music volume 0.4", () => audio.VolumeTrack.Value = 0.4);
+            AddStep("middle click to mute", () => InputManager.Click(MouseButton.Middle));
+            AddAssert("music volume 0", () => audio.VolumeTrack.Value, () => Is.EqualTo(0));
+
+            AddStep("recreate toolbar while muted", recreateToolbar);
+            AddStep("find and hover new button", () =>
+            {
+                button = toolbar.ChildrenOfType<ToolbarMusicButton>().Single();
+                InputManager.MoveMouseTo(button);
+            });
+            AddStep("right click to duck", () => InputManager.Click(MouseButton.Right));
+            AddAssert("original volume restored", () => audio.VolumeTrack.Value, () => Is.EqualTo(0.4).Within(0.001));
+            AddAssert("ducked", () => duckCount, () => Is.EqualTo(1));
+            AddAssert("saved volume cleared", () => LocalInterfaceSettings.GetMusicVolumeBeforeMute().Value, () => Is.EqualTo(0));
+            AddStep("right click to unduck", () => InputManager.Click(MouseButton.Right));
+            AddUntilStep("not ducked", () => duckCount, () => Is.EqualTo(0));
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (tempStorage != null)
+            {
+                PatchsuSettings.Load(null!);
+                tempStorage.Dispose();
+                tempStorage = null;
+            }
         }
     }
 }

@@ -545,7 +545,7 @@ index 2f2418763d..50ae51be00 100644
          Accuracy,
  
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
-index e6ffc1ad5e..e09847f2a4 100644
+index e6ffc1ad5e..83532a7934 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 +++ b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 @@ -3,6 +3,7 @@
@@ -572,12 +572,13 @@ index e6ffc1ad5e..e09847f2a4 100644
  using osuTK.Graphics;
  using osuTK.Input;
  
-@@ -73,12 +79,130 @@ private void load(NowPlayingOverlay music)
+@@ -73,12 +79,148 @@ private void load(NowPlayingOverlay music)
          private IBindable<double> globalVolume;
          private Container volumeDisplay;
  
 +        // Patchsu: middle-clicking the button mutes (and unmutes) the music volume, right-clicking ducks the music.
 +        private IBindable<double> trackVolume;
++        private Bindable<double> savedVolumeBeforeMute;
 +        private double volumeBeforeMute = 1;
 +        private bool mutedByButton;
 +        private bool showingMuted;
@@ -597,13 +598,29 @@ index e6ffc1ad5e..e09847f2a4 100644
              globalVolume = audio.Volume.GetBoundCopy();
              globalVolume.BindValueChanged(v => volumeBar.ResizeHeightTo((float)v.NewValue, 200, Easing.OutQuint), true);
 +
++            savedVolumeBeforeMute = LocalInterfaceSettings.GetMusicVolumeBeforeMute();
++
++            if (audio.VolumeTrack.Value == 0)
++            {
++                if (double.IsFinite(savedVolumeBeforeMute.Value) && savedVolumeBeforeMute.Value > 0)
++                {
++                    volumeBeforeMute = Math.Clamp(savedVolumeBeforeMute.Value, 0, 1);
++                    mutedByButton = true;
++                }
++                else
++                    savedVolumeBeforeMute.Value = 0;
++            }
++
 +            trackVolume = audio.VolumeTrack.GetBoundCopy();
 +            trackVolume.BindValueChanged(v =>
 +            {
 +                bool muted = v.NewValue == 0;
 +
 +                if (!muted)
++                {
 +                    mutedByButton = false;
++                    savedVolumeBeforeMute.Value = 0;
++                }
 +
 +                if (muted != showingMuted && StateContainer is INamedOverlayComponent named)
 +                {
@@ -650,6 +667,7 @@ index e6ffc1ad5e..e09847f2a4 100644
 +                        volumeBeforeMute = audio.VolumeTrack.Value;
 +                        audio.VolumeTrack.Value = 0;
 +                        mutedByButton = true;
++                        savedVolumeBeforeMute.Value = volumeBeforeMute;
 +                    }
 +                    else
 +                        audio.VolumeTrack.Value = volumeBeforeMute;

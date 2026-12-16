@@ -251,7 +251,7 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
   song select for a new shuffle.
 - Right-click / drag on the star rating bar (and 0007's PP bar) moves the further end to the cursor; double right-click an end resets it; middle-click resets both.
 - Toolbar "Now playing" button: middle-click sets the music volume to 0 (muted icon) and back to what it was; right-click toggles
-  ducking (muffled music, same `MusicController.Duck` as Manage collections), the icon and volume bar dim while ducked. The duck and a
+  ducking (muffled music, same `MusicController.Duck` as Manage collections), the icon and volume bar dim while ducked. The pre-mute volume is stored in `PatchsuSettings.json` (`Interface.MusicVolumeBeforeMute`, default `0` so omitted when unmuted) and restored on launch when `VolumeTrack == 0`, so unmuting or entering gameplay after a restart/crash restores the original volume instead of 100%; raising music volume above 0 clears it. The duck and a
   button mute (not a 0 set in settings) end as soon as a `PlayerLoader` or `EditorLoader` is pushed (`OsuGame.ScreenStack.ScreenPushed`, before the
   loader's muted-music warning check; beatmaps, replays and the editor; they stay released afterwards), not on other screens that hide the toolbar (e.g. opening a score). Muting ends the duck and ducking unmutes (only one at a
   time). Settings → Patchsu → Patch 3 can swap the two clicks.
