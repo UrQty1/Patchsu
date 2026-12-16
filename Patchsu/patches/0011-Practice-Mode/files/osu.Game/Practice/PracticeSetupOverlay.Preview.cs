@@ -376,8 +376,7 @@ namespace osu.Game.Practice
             if (repeat)
             {
                 previewLoopCount = ComputePreviewLoopCount(startTimeMs, endTimeMs, mapLengthMs);
-                var activeFade = parts[activePartIndex].FadeIn;
-                previewPartsBuffer.Add(new ModPractice.PracticePart(startTimeMs, endTimeMs, previewLoopCount, activeFade, parts[activePartIndex].EndSkip, parts[activePartIndex].BlendSeam));
+                previewPartsBuffer.Add(parts[activePartIndex] with { LoopCount = previewLoopCount });
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
                     playIntro: true,
@@ -399,7 +398,7 @@ namespace osu.Game.Practice
                 // play identically to gameplay and end-skipped objects are gone. Disabled gaps use the lazy original-map slot.
                 // With gaps played and no end skip the run equals the original map, so that slot is used instead (below).
                 for (int i = 0; i < parts.Count; i++)
-                    previewPartsBuffer.Add(new ModPractice.PracticePart(parts[i].StartTime, parts[i].EndTime, 1, parts[i].FadeIn, parts[i].EndSkip, parts[i].BlendSeam));
+                    previewPartsBuffer.Add(parts[i] with { LoopCount = 1 });
 
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
@@ -499,7 +498,9 @@ namespace osu.Game.Practice
                     || pa.LoopCount != pb.LoopCount
                     || pa.FadeIn != pb.FadeIn
                     || pa.EndSkip != pb.EndSkip
-                    || pa.BlendSeam != pb.BlendSeam)
+                    || pa.BlendSeam != pb.BlendSeam
+                    || pa.SmoothingStrength != pb.SmoothingStrength
+                    || pa.AdjustObjects != pb.AdjustObjects)
                     return false;
             }
 
@@ -1567,6 +1568,8 @@ namespace osu.Game.Practice
                     previewSection.Parts[0].LoopCount,
                     previewSection.Parts[0].EndSkip,
                     previewSection.Parts[0].BlendSeam,
+                    previewSection.Parts[0].SmoothingStrength,
+                    previewSection.Parts[0].AdjustObjects,
                     cacheModRevision)
                 : default;
 

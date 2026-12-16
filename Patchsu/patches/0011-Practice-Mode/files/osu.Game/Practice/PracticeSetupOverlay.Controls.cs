@@ -435,7 +435,6 @@ namespace osu.Game.Practice
             {
                 base.LoadComplete();
 
-                CaptionContainer.Hide();
                 OnCommit += (_, _) =>
                 {
                     string text = Current.Value?.Trim() ?? string.Empty;

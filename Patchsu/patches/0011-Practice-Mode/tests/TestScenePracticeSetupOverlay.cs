@@ -152,6 +152,88 @@ namespace osu.Game.Tests.Visual.SongSelect
                    .Single(c => !c.IsDisabled && c.Caption.ToString() == "Play outro")
                    .Caption.ToString();
 
+        private bool loopFieldsVisible() => ((Drawable)typeof(PracticeSetupOverlay).GetField("loopFields", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(overlay)!).IsPresent;
+
+        private void openLoops()
+        {
+            AddStep("open loop settings", () =>
+            {
+                var button = overlay.ChildrenOfType<OsuButton>().Single(b => b.GetType().Name == "LoopSettingsButton");
+                InputManager.MoveMouseTo(button);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddUntilStep("loop fields visible", () => loopFieldsVisible());
+            AddWaitStep("finish opening", 5);
+        }
+
+        private void closeLoops()
+        {
+            AddStep("close loop settings", () =>
+            {
+                GetContainingFocusManager()?.ChangeFocus(null);
+                InputManager.Key(Key.Escape);
+            });
+            AddUntilStep("section fields visible", () => overlay.IsPresent && !loopFieldsVisible());
+        }
+
+        [Test]
+        public void TestLoopSettingsToggle()
+        {
+            setupOverlay();
+            Vector2 previewSize = default;
+            Vector2 chevronPosition = default;
+            SpriteIcon chevron() => overlay.ChildrenOfType<OsuButton>().Single(b => b.GetType().Name == "LoopSettingsButton")
+                                            .ChildrenOfType<SpriteIcon>().Single(i => i.Anchor == Anchor.CentreRight);
+            AddStep("record preview and chevron", () =>
+            {
+                previewSize = overlay.ChildrenOfType<PracticePreviewPlayfield>().Single().DrawSize;
+                chevronPosition = chevron().ScreenSpaceDrawQuad.Centre;
+            });
+            openLoops();
+            AddUntilStep("chevron flipped in place", () => chevron().Scale.X < -0.99f);
+            AddAssert("unscaled fields and centred chevron", () =>
+            {
+                var page = (Drawable)typeof(PracticeSetupOverlay).GetField("loopFields", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(overlay)!;
+                return page.Scale == Vector2.One && chevron().Rotation == 0
+                       && Vector2.Distance(chevron().ScreenSpaceDrawQuad.Centre, chevronPosition) < 0.5f
+                       && overlay.ChildrenOfType<PracticePreviewPlayfield>().Single().DrawSize == previewSize;
+            });
+            AddStep("click the same button again", () =>
+            {
+                InputManager.MoveMouseTo(overlay.ChildrenOfType<OsuButton>().Single(b => b.GetType().Name == "LoopSettingsButton"));
+                InputManager.Click(MouseButton.Left);
+            });
+            AddUntilStep("chevron flipped back", () => chevron().Scale.X > 0.99f);
+            AddAssert("settings closed and setup stays open", () => overlay.IsPresent && !loopFieldsVisible());
+        }
+
+        [Test]
+        public void TestLoopSettingsReopen()
+        {
+            setupOverlay();
+            openLoops();
+            FormSliderBar<int> strength() => overlay.ChildrenOfType<FormSliderBar<int>>().Single(b => b.Caption.ToString() == "Smoothing strength");
+            FormDropdown<PracticeSetupOverlay.StreamSmoothingMode> smoothing() => overlay.ChildrenOfType<FormDropdown<PracticeSetupOverlay.StreamSmoothingMode>>().Single();
+            AddAssert("transition smoothing caption", () => smoothing().Caption.ToString() == "Transition smoothing");
+            AddAssert("strength visible and disabled while smoothing off", () => strength().IsPresent && smoothing().IsPresent && smoothing().Current.Value == PracticeSetupOverlay.StreamSmoothingMode.Off && strength().IsDisabled);
+            AddStep("enable smoothing on section start", () => smoothing().Current.Value = PracticeSetupOverlay.StreamSmoothingMode.SectionStart);
+            AddAssert("part smoothing on", () => overlay.Parts[0].BlendSeam && !strength().IsDisabled);
+            AddStep("custom smoothing", () =>
+            {
+                strength().Current.Value = 45;
+                smoothing().Current.Value = PracticeSetupOverlay.StreamSmoothingMode.Both;
+            });
+            AddAssert("part options updated", () => overlay.Parts[0].SmoothingStrength == 45 && overlay.Parts[0].AdjustObjects == ModPractice.AdjustmentSide.Both);
+            AddStep("disable smoothing", () => smoothing().Current.Value = PracticeSetupOverlay.StreamSmoothingMode.Off);
+            AddAssert("strength disabled without losing value", () => !overlay.Parts[0].BlendSeam && strength().IsDisabled && strength().Current.Value == 45 && overlay.Parts[0].AdjustObjects == ModPractice.AdjustmentSide.Both);
+            AddStep("enable smoothing", () => smoothing().Current.Value = PracticeSetupOverlay.StreamSmoothingMode.Both);
+            commitFormField("Skip last objects", "2");
+            closeLoops();
+            openLoops();
+            AddAssert("values retained", () => smoothing().Current.Value == PracticeSetupOverlay.StreamSmoothingMode.Both && strength().Current.Value == 45 && fieldText("Skip last objects") == "2");
+            closeLoops();
+        }
+
         private void commitFormField(string caption, string text)
         {
             AddStep($"commit {caption} = {text}", () =>
@@ -182,15 +264,16 @@ namespace osu.Game.Tests.Visual.SongSelect
             commitFormField("Section end", "00:20:000");
             AddAssert("end parsed", () => overlay.EndTimeMs, () => Is.EqualTo(20_000).Within(0.5));
 
-            commitFormField("Loops", "2");
+            openLoops();
+            commitFormField("Loop count", "2");
             AddAssert("outro toggle remains 'Play outro' with loops=2", () =>
                 visibleOutroToggleCaption() == "Play outro");
 
-            commitFormField("Loops", "1");
+            commitFormField("Loop count", "1");
             AddAssert("outro toggle remains 'Play outro' with loops=1", () =>
                 visibleOutroToggleCaption() == "Play outro");
 
-            commitFormField("Loops", "5");
+            commitFormField("Loop count", "5");
             AddAssert("loops updated", () => overlay.LoopCount, () => Is.EqualTo(5));
 
             AddStep("disable intro and outro", () =>
@@ -202,12 +285,13 @@ namespace osu.Game.Tests.Visual.SongSelect
             });
 
             // 10s section, no intro/outro: target 01:14 (74s -> 7.4 -> closest is 7), target 01:16 (76s -> 7.6 -> closest is 8).
-            commitFormField("Target length", "01:14");
+            commitFormField("Target duration", "01:14");
             AddAssert("target length rounds to closest (7 loops)", () => overlay.LoopCount, () => Is.EqualTo(7));
 
-            commitFormField("Target length", "01:16");
+            commitFormField("Target duration", "01:16");
             AddAssert("target length rounds to closest (8 loops)", () => overlay.LoopCount, () => Is.EqualTo(8));
 
+            closeLoops();
             AddStep("click Start practice", () =>
             {
                 var startBtn = overlay.ChildrenOfType<RoundedButton>().Single(b => b.Text.ToString() == "Start practice");
@@ -769,7 +853,9 @@ namespace osu.Game.Tests.Visual.SongSelect
         {
             setupOverlay(withKiai: true);
             selectDropdownOption("Kiai 1 · 0:10–0:20");
-            commitFormField("Loops", "4");
+            openLoops();
+            commitFormField("Loop count", "4");
+            closeLoops();
 
             AddStep("ensure intro and outro enabled", () =>
             {
@@ -804,7 +890,9 @@ namespace osu.Game.Tests.Visual.SongSelect
 
             commitFormField("Section start", "00:00:820");
             commitFormField("Section end", "00:59:200");
-            commitFormField("Loops", "1");
+            openLoops();
+            commitFormField("Loop count", "1");
+            closeLoops();
 
             AddAssert("footer hides intro and outro shorter than 1s and omits parentheses/x1 when Loops=1", () =>
                 !overlay.SummaryText.Contains("intro", StringComparison.OrdinalIgnoreCase)
@@ -854,6 +942,7 @@ namespace osu.Game.Tests.Visual.SongSelect
 
             int rebuildsBefore = 0;
 
+            openLoops();
             AddStep("set Fade in to Cut", () =>
             {
                 rebuildsBefore = overlay.PreviewRebuildCount;
@@ -2699,7 +2788,9 @@ namespace osu.Game.Tests.Visual.SongSelect
 
             // Switch to hard kiai section and increase loops.
             selectDropdownOption("Kiai 1 · 0:20–0:35");
-            commitFormField("Loops", "3");
+            openLoops();
+            commitFormField("Loop count", "3");
+            closeLoops();
 
             AddUntilStep("looped kiai star rating computed", () => overlay.IsPracticeStarRatingReady);
             AddAssert("looped kiai star rating matches calculator", () =>
@@ -3216,7 +3307,9 @@ namespace osu.Game.Tests.Visual.SongSelect
         {
             setupOverlay(withKiai: true);
             selectDropdownOption("Kiai 1 · 0:10–0:20");
-            commitFormField("Loops", "3");
+            openLoops();
+            commitFormField("Loop count", "3");
+            closeLoops();
 
             AddAssert("starts with 1 part", () => overlay.Parts.Count == 1 && overlay.ActivePartIndex == 0);
 
@@ -3269,12 +3362,16 @@ namespace osu.Game.Tests.Visual.SongSelect
         {
             setupOverlay(withKiai: true);
             selectDropdownOption("Kiai 1 · 0:10–0:20");
-            commitFormField("Loops", "4");
+            openLoops();
+            commitFormField("Loop count", "4");
+            closeLoops();
 
             ctrlDragTimeline(35_000, 45_000);
             commitFormField("Section start", "00:35:000");
             commitFormField("Section end", "00:45:000");
-            commitFormField("Loops", "2");
+            openLoops();
+            commitFormField("Loop count", "2");
+            closeLoops();
 
             AddAssert("part 1 is active", () => overlay.Parts.Count == 2 && overlay.ActivePartIndex == 1 && overlay.LoopCount == 2);
 
@@ -3291,7 +3388,7 @@ namespace osu.Game.Tests.Visual.SongSelect
                 && overlay.LoopCount == 4
                 && fieldText("Section start") == "00:10:000"
                 && fieldText("Section end") == "00:20:000"
-                && fieldText("Loops") == "4");
+                && overlay.LoopCount == 4);
             AddAssert("playhead moved to clicked position (~15_000) when activating part 0", () =>
                 overlay.ChildrenOfType<PracticeSummaryTimeline>().Single().PlayheadMs, () => Is.EqualTo(15_000).Within(250));
 
@@ -3403,7 +3500,7 @@ namespace osu.Game.Tests.Visual.SongSelect
             commitFormField("Section start", "00:05:000");
             commitFormField("Section end", "00:10:000");
 
-            // Single remaining part: right-click shows "Try to blend the seam" without "Remove part".
+            // Single remaining part: right-click shows "Transition smoothing" without "Remove part".
             AddStep("right-click sole remaining part", () =>
             {
                 InputManager.MoveMouseTo(timelineScreenPos(7_500));
@@ -3414,7 +3511,7 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddAssert("cannot remove last remaining part (no Remove part item)", () =>
             {
                 var texts = overlay.ChildrenOfType<DrawableOsuMenuItem>().Select(i => i.Item.Text.Value.ToString()).ToArray();
-                return texts.Contains("Try to blend the seam") && !texts.Contains("Remove part") && overlay.Parts.Count == 1;
+                return texts.Contains("Transition smoothing") && !texts.Contains("Remove part") && overlay.Parts.Count == 1;
             });
             AddStep("close context menu", () => InputManager.Key(Key.Escape));
             AddUntilStep("context menu closed", () =>
@@ -3459,7 +3556,7 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddAssert("still no Remove part for last remaining part", () =>
             {
                 var texts = overlay.ChildrenOfType<DrawableOsuMenuItem>().Select(i => i.Item.Text.Value.ToString()).ToArray();
-                return texts.Contains("Try to blend the seam") && !texts.Contains("Remove part") && overlay.Parts.Count == 1;
+                return texts.Contains("Transition smoothing") && !texts.Contains("Remove part") && overlay.Parts.Count == 1;
             });
             AddStep("close context menu", () => InputManager.Key(Key.Escape));
         }
@@ -3469,19 +3566,25 @@ namespace osu.Game.Tests.Visual.SongSelect
         {
             setupOverlay(withKiai: true);
             selectDropdownOption("Kiai 1 · 0:10–0:20");
-            commitFormField("Loops", "3");
+            openLoops();
+            commitFormField("Loop count", "3");
+            closeLoops();
 
             // Add part 2 [30s..38s], set loops = 5.
             ctrlDragTimeline(30_000, 38_000);
             commitFormField("Section start", "00:30:000");
             commitFormField("Section end", "00:38:000");
-            commitFormField("Loops", "5");
+            openLoops();
+            commitFormField("Loop count", "5");
+            closeLoops();
 
             // Add part 3 [45s..52s], set loops = 2.
             ctrlDragTimeline(45_000, 52_000);
             commitFormField("Section start", "00:45:000");
             commitFormField("Section end", "00:52:000");
-            commitFormField("Loops", "2");
+            openLoops();
+            commitFormField("Loop count", "2");
+            closeLoops();
 
             AddAssert("3 parts configured", () =>
                 overlay.Parts.Count == 3
@@ -3598,37 +3701,14 @@ namespace osu.Game.Tests.Visual.SongSelect
                 previewSize1Part = preview.DrawSize;
             });
 
-            AddAssert("Fade in sits right of Beatmap parts, toggles in a 2x2 grid with half-width cells", () =>
+            AddAssert("playback toggles stacked, loop fields initially hidden", () =>
             {
-                var parts = overlay.ChildrenOfType<FormDropdown<PracticeSetupOverlay.KiaiOption>>().Single().ScreenSpaceDrawQuad;
-                var fade = overlay.ChildrenOfType<FormDropdown<ModPractice.PracticeFadeStyle>>().Single().ScreenSpaceDrawQuad;
-                var boxes = overlay.ChildrenOfType<FormCheckBox>().ToDictionary(b => b.Caption.ToString(), b => b.ScreenSpaceDrawQuad);
-                var loops = overlay.ChildrenOfType<FormNumberBox>().Single(b => b.Caption.ToString() == "Loops").ScreenSpaceDrawQuad;
-
-                if (boxes.Count != 3)
+                var boxes = overlay.ChildrenOfType<FormCheckBox>().Where(c => c.Caption.ToString().StartsWith("Play", StringComparison.Ordinal)).OrderBy(b => b.ScreenSpaceDrawQuad.TopLeft.Y).ToList();
+                if (boxes.Count != 3 || boxes.Any(b => !b.IsPresent) || loopFieldsVisible())
                     return false;
 
-                var intro = boxes["Play intro"];
-                var gaps = boxes["Play gaps"];
-                var outro = boxes["Play outro"];
-
-                return Math.Abs(fade.TopLeft.Y - parts.TopLeft.Y) < 0.5f
-                       && fade.TopLeft.X > parts.TopRight.X
-                       // top row: intro | gaps
-                       && Math.Abs(intro.TopLeft.Y - gaps.TopLeft.Y) < 0.5f
-                       && gaps.TopLeft.X > intro.TopRight.X
-                       // second row: outro under intro, fourth cell left empty
-                       && outro.TopLeft.Y > intro.BottomLeft.Y
-                       && Math.Abs(outro.TopLeft.X - intro.TopLeft.X) < 0.5f
-                       // half-width cells, same width as the Loops column
-                       && new[] { intro, gaps, outro }.All(q => Math.Abs(q.Width - loops.Width) < 0.5f && Math.Abs(q.Height - intro.Height) < 0.5f);
-            });
-
-            AddAssert("3 toggles + Fade in dropdown visible, Play gaps disabled with 1 part, Play outro enabled", () =>
-            {
-                var boxes = overlay.ChildrenOfType<FormCheckBox>().ToList();
-                var fadeDropdown = overlay.ChildrenOfType<FormDropdown<ModPractice.PracticeFadeStyle>>().SingleOrDefault();
-                if (boxes.Count != 3 || boxes.Any(b => !b.IsPresent) || fadeDropdown == null || !fadeDropdown.IsPresent)
+                if (boxes[0].ScreenSpaceDrawQuad.BottomLeft.Y >= boxes[1].ScreenSpaceDrawQuad.TopLeft.Y
+                    || boxes[1].ScreenSpaceDrawQuad.BottomLeft.Y >= boxes[2].ScreenSpaceDrawQuad.TopLeft.Y)
                     return false;
 
                 var playOutro = boxes.Single(b => b.Caption.ToString() == "Play outro");
@@ -3684,7 +3764,9 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddAssert("PlayGaps back to false after redo", () => !overlay.PlayGapsValue);
 
             // Loop count change keeps Play outro enabled without resizing and is covered by undo/redo.
-            commitFormField("Loops", "5");
+            openLoops();
+            commitFormField("Loop count", "5");
+            closeLoops();
             AddAssert("active part loops=5 keeps exact size", () =>
             {
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -3777,20 +3859,21 @@ namespace osu.Game.Tests.Visual.SongSelect
 
             AddUntilStep("overlay ready", () => overlay.State.Value == Visibility.Visible && overlay.HasActivePreview && overlay.IsPreviewCaughtUp);
 
+            openLoops();
             // Total = 2*10s + 4*10s = 60s = 1:00. Active part is 0 (loops = 2).
             AddAssert("Target length shows total 1:00 and Loops shows active part only (2)", () =>
-                fieldText("Target length") == "1:00"
-                && fieldText("Loops") == "2"
+                fieldText("Target duration") == "1:00"
+                && fieldText("Loop count") == "2"
                 && overlay.Parts[0].LoopCount == 2
                 && overlay.Parts[1].LoopCount == 4);
 
             // Typing 2:00 doubles total playable parts -> proportional spread scales 2->4 and 4->8.
-            commitFormField("Target length", "2:00");
+            commitFormField("Target duration", "2:00");
             AddAssert("Target length 2:00 spreads proportionally across both parts (4 and 8)", () =>
                 overlay.Parts[0].LoopCount == 4
                 && overlay.Parts[1].LoopCount == 8
-                && fieldText("Loops") == "4"
-                && fieldText("Target length") == "2:00");
+                && fieldText("Loop count") == "4"
+                && fieldText("Target duration") == "2:00");
 
             // Undo restores both parts' loop counts.
             AddStep("Ctrl+Z undoes target length spread", () =>
@@ -3801,8 +3884,9 @@ namespace osu.Game.Tests.Visual.SongSelect
                 InputManager.ReleaseKey(Key.LControl);
             });
             AddAssert("both parts restored to (2, 4)", () =>
-                overlay.Parts[0].LoopCount == 2 && overlay.Parts[1].LoopCount == 4 && fieldText("Target length") == "1:00");
+                overlay.Parts[0].LoopCount == 2 && overlay.Parts[1].LoopCount == 4 && fieldText("Target duration") == "1:00");
 
+            closeLoops();
             // Enable PlayGaps (15s gap between 20s and 35s): total becomes 1:15. Typing 2:15 scales parts to 4 and 8 (15s + 40s + 80s = 2:15).
             AddStep("enable PlayGaps", () =>
             {
@@ -3810,17 +3894,18 @@ namespace osu.Game.Tests.Visual.SongSelect
                 InputManager.MoveMouseTo(cb);
                 InputManager.Click(MouseButton.Left);
             });
+            openLoops();
             AddAssert("Target length includes 15s gap (1:15)", () =>
-                overlay.PlayGapsValue && fieldText("Target length") == "1:15");
+                overlay.PlayGapsValue && fieldText("Target duration") == "1:15");
 
-            commitFormField("Target length", "2:15");
+            commitFormField("Target duration", "2:15");
             AddAssert("Target length 2:15 with 15s gap scales parts to (4, 8)", () =>
-                overlay.Parts[0].LoopCount == 4 && overlay.Parts[1].LoopCount == 8 && fieldText("Target length") == "2:15");
+                overlay.Parts[0].LoopCount == 4 && overlay.Parts[1].LoopCount == 8 && fieldText("Target duration") == "2:15");
 
             // Editing Loops edits ONLY active part (part 0 -> 3), leaving part 1 at 8.
-            commitFormField("Loops", "3");
+            commitFormField("Loop count", "3");
             AddAssert("Loops edits only active part (3, 8) and Target length updates to 2:05", () =>
-                overlay.Parts[0].LoopCount == 3 && overlay.Parts[1].LoopCount == 8 && fieldText("Target length") == "2:05");
+                overlay.Parts[0].LoopCount == 3 && overlay.Parts[1].LoopCount == 8 && fieldText("Target duration") == "2:05");
 
             // Restore defaults so PatchsuSettings stays clean.
             AddStep("restore intro/outro/gaps defaults", () =>
@@ -4898,9 +4983,9 @@ namespace osu.Game.Tests.Visual.SongSelect
                 InputManager.Click(MouseButton.Right);
             });
             AddUntilStep("context menu open", () => overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open));
-            AddStep("click 'Try to blend the seam'", () =>
+            AddStep("click 'Transition smoothing'", () =>
             {
-                var item = overlay.ChildrenOfType<DrawableOsuMenuItem>().Single(i => i.Item.Text.Value.ToString() == "Try to blend the seam");
+                var item = overlay.ChildrenOfType<DrawableOsuMenuItem>().Single(i => i.Item.Text.Value.ToString() == "Transition smoothing");
                 Assert.That(((ToggleMenuItem)item.Item).State.Value, Is.False);
                 InputManager.MoveMouseTo(item);
                 InputManager.Click(MouseButton.Left);
@@ -4914,9 +4999,9 @@ namespace osu.Game.Tests.Visual.SongSelect
                 InputManager.Click(MouseButton.Right);
             });
             AddUntilStep("context menu open again", () => overlay.ChildrenOfType<OsuContextMenu>().Any(m => m.State == MenuState.Open));
-            AddStep("click 'Try to blend the seam' to disable", () =>
+            AddStep("click 'Transition smoothing' to disable", () =>
             {
-                var item = overlay.ChildrenOfType<DrawableOsuMenuItem>().Single(i => i.Item.Text.Value.ToString() == "Try to blend the seam");
+                var item = overlay.ChildrenOfType<DrawableOsuMenuItem>().Single(i => i.Item.Text.Value.ToString() == "Transition smoothing");
                 Assert.That(((ToggleMenuItem)item.Item).State.Value, Is.True);
                 InputManager.MoveMouseTo(item);
                 InputManager.Click(MouseButton.Left);

@@ -101,8 +101,14 @@ namespace osu.Game.Rulesets.Mods
             MinValue = 0,
         };
 
-        [SettingSource(@"Blend seam", @"Slightly nudge fast stream notes at loop seams for smoother flow.", HideInSettings = true)]
+        [SettingSource(@"Blend seam", @"Smooth movement between circles and sliders at loop boundaries.", HideInSettings = true)]
         public BindableBool BlendSeam { get; } = new BindableBool();
+
+        [SettingSource(@"Smoothing strength", @"Percentage of the transition correction to apply.", HideInSettings = true)]
+        public BindableInt SmoothingStrength { get; } = new BindableInt(100) { MinValue = 0, MaxValue = 100 };
+
+        [SettingSource(@"Adjust objects", @"Which side of the seam to move.", HideInSettings = true)]
+        public Bindable<AdjustmentSide> AdjustObjects { get; } = new Bindable<AdjustmentSide>(AdjustmentSide.SectionStart);
 
         [SettingSource(@"Beatmap MD5", @"Guards against applying one beatmap's section to another.", HideInSettings = true)]
         public Bindable<string> BeatmapMD5 { get; } = new Bindable<string>(string.Empty);
@@ -251,7 +257,22 @@ namespace osu.Game.Rulesets.Mods
                 ? style
                 : PracticeFadeStyle.Punchy;
 
-        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy, int EndSkip = 0, bool BlendSeam = false)
+        public enum AdjustmentSide
+        {
+            [Description(@"Section start")]
+            SectionStart,
+
+            [Description(@"Section end")]
+            SectionEnd,
+
+            [Description(@"Both")]
+            Both,
+        }
+
+        private static AdjustmentSide normalizeSide(AdjustmentSide side)
+            => side is AdjustmentSide.SectionEnd or AdjustmentSide.Both ? side : AdjustmentSide.SectionStart;
+
+        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy, int EndSkip = 0, bool BlendSeam = false, int SmoothingStrength = 100, AdjustmentSide AdjustObjects = AdjustmentSide.SectionStart)
         {
             public double Length => EndTime - StartTime;
         }
@@ -459,7 +480,7 @@ namespace osu.Game.Rulesets.Mods
             if (!IsValidPart(start, end, loops))
                 return Array.Empty<PracticePart>();
 
-            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value), ClampEndSkip(EndSkip.Value), BlendSeam.Value);
+            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value), ClampEndSkip(EndSkip.Value), BlendSeam.Value, SmoothingStrength.Value, normalizeSide(AdjustObjects.Value));
             string? rawExtra = ExtraParts.Value;
 
             if (string.IsNullOrWhiteSpace(rawExtra))
@@ -508,6 +529,8 @@ namespace osu.Game.Rulesets.Mods
                 FadeIn.Value = PracticeFadeStyle.Punchy;
                 EndSkip.Value = 0;
                 BlendSeam.Value = false;
+                SmoothingStrength.Value = 100;
+                AdjustObjects.Value = AdjustmentSide.SectionStart;
                 ExtraParts.Value = string.Empty;
                 return;
             }
@@ -518,6 +541,8 @@ namespace osu.Game.Rulesets.Mods
             FadeIn.Value = NormalizeFadeStyle(valid[0].FadeIn);
             EndSkip.Value = ClampEndSkip(valid[0].EndSkip);
             BlendSeam.Value = valid[0].BlendSeam;
+            SmoothingStrength.Value = valid[0].SmoothingStrength;
+            AdjustObjects.Value = valid[0].AdjustObjects;
             ExtraParts.Value = valid.Count > 1 ? SerializeExtraParts(valid, startIndex: 1) : string.Empty;
         }
 
@@ -533,7 +558,14 @@ namespace osu.Game.Rulesets.Mods
             {
                 var p = parts[i];
                 if (IsValidPart(p.StartTime, p.EndTime, p.LoopCount))
-                    candidates.Add(p with { LoopCount = Math.Clamp(p.LoopCount, 1, MAX_LOOP_COUNT), FadeIn = NormalizeFadeStyle(p.FadeIn), EndSkip = ClampEndSkip(p.EndSkip) });
+                    candidates.Add(p with
+                    {
+                        LoopCount = Math.Clamp(p.LoopCount, 1, MAX_LOOP_COUNT),
+                        FadeIn = NormalizeFadeStyle(p.FadeIn),
+                        EndSkip = ClampEndSkip(p.EndSkip),
+                        SmoothingStrength = Math.Clamp(p.SmoothingStrength, 0, 100),
+                        AdjustObjects = normalizeSide(p.AdjustObjects),
+                    });
             }
 
             if (candidates.Count == 0)
@@ -567,7 +599,7 @@ namespace osu.Game.Rulesets.Mods
                     continue;
 
                 string[] fields = entry.Split(':');
-                if (fields.Length < 3 || fields.Length > 6)
+                if (fields.Length < 3 || fields.Length > 8)
                     continue;
 
                 if (!double.TryParse(fields[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double s)
@@ -595,10 +627,15 @@ namespace osu.Game.Rulesets.Mods
                     endSkip = ClampEndSkip(parsedSkip);
 
                 bool blendSeam = false;
-                if (fields.Length == 6 && int.TryParse(fields[5].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedBlend))
+                if (fields.Length >= 6 && int.TryParse(fields[5].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedBlend))
                     blendSeam = parsedBlend != 0;
 
-                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn, endSkip, blendSeam));
+                int strength = fields.Length >= 7 && int.TryParse(fields[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedStrength)
+                    ? Math.Clamp(parsedStrength, 0, 100) : 100;
+                var side = fields.Length >= 8 && int.TryParse(fields[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSide)
+                    ? normalizeSide((AdjustmentSide)parsedSide) : AdjustmentSide.SectionStart;
+
+                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn, endSkip, blendSeam, strength, side));
             }
 
             return result;
@@ -628,13 +665,23 @@ namespace osu.Game.Rulesets.Mods
                 // Only written when set, so parts without a skip or seam blend keep the old format.
                 int skip = ClampEndSkip(p.EndSkip);
 
-                if (skip > 0 || p.BlendSeam)
+                int strength = Math.Clamp(p.SmoothingStrength, 0, 100);
+                var side = normalizeSide(p.AdjustObjects);
+                bool custom = strength != 100 || side != AdjustmentSide.SectionStart;
+
+                if (skip > 0 || p.BlendSeam || custom)
                 {
                     sb.Append(':');
                     sb.Append(skip.ToString(CultureInfo.InvariantCulture));
 
-                    if (p.BlendSeam)
-                        sb.Append(@":1");
+                    if (p.BlendSeam || custom)
+                        sb.Append(p.BlendSeam ? @":1" : @":0");
+
+                    if (custom)
+                    {
+                        sb.Append(':').Append(strength.ToString(CultureInfo.InvariantCulture));
+                        sb.Append(':').Append(((int)side).ToString(CultureInfo.InvariantCulture));
+                    }
                 }
             }
 

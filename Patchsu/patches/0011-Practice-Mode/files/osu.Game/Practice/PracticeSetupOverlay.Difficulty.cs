@@ -60,7 +60,7 @@ namespace osu.Game.Practice
             int p0Loops = parts[0].LoopCount;
             string extraPartsSig = (parts.Count > 1 ? ModPractice.SerializeExtraParts(parts, startIndex: 1) : string.Empty)
                                    + @"|" + parts[0].EndSkip.ToString(CultureInfo.InvariantCulture)
-                                   + (parts[0].BlendSeam ? @"|b1" : string.Empty);
+                                   + (parts[0].BlendSeam ? $@"|b1,{parts[0].SmoothingStrength},{(int)parts[0].AdjustObjects}" : string.Empty);
             bool effectivePlayGaps = parts.Count <= 1 || playGaps.Value;
 
             if (hasStarRatingInputKey
@@ -126,9 +126,8 @@ namespace osu.Game.Practice
             if (generation != starRatingGeneration || State.Value != Visibility.Visible || workingBeatmap == null || sourceBeatmap == null || practiceModTemplate == null || cachedRuleset == null || parts.Count == 0)
                 return;
 
-            string extraPartsSig = parts.Count > 1 ? ModPractice.SerializeExtraParts(parts, startIndex: 1) : string.Empty;
             bool effectivePlayGaps = parts.Count <= 1 || playGaps.Value;
-            var resultKey = new StarRatingKey(parts[0].StartTime, parts[0].EndTime, parts[0].LoopCount, extraPartsSig, playIntro.Value, effectivePlayGaps, continueAfterLoop.Value, starRatingModRevision);
+            var resultKey = new StarRatingKey(parts[0].StartTime, parts[0].EndTime, parts[0].LoopCount, lastSrExtraParts, playIntro.Value, effectivePlayGaps, continueAfterLoop.Value, starRatingModRevision);
 
             if (starRatingResults.TryGet(resultKey, out var cachedResult))
             {
@@ -602,7 +601,7 @@ namespace osu.Game.Practice
 
                 // The single-part shortcut rebuilds the part from its range, so carry the end skip and seam blend over.
                 return (partsList[0].EndSkip > 0 || partsList[0].BlendSeam) && single.Parts.Count == 1
-                    ? single.WithParts(new[] { single.Parts[0] with { EndSkip = partsList[0].EndSkip, BlendSeam = partsList[0].BlendSeam } })
+                    ? single.WithParts(new[] { partsList[0] with { LoopCount = single.Parts[0].LoopCount } })
                     : single;
             }
 

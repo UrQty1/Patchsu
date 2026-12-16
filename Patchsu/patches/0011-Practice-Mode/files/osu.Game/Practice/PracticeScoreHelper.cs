@@ -162,7 +162,13 @@ namespace osu.Game.Practice
                     }
 
                     if (p.BlendSeam)
+                    {
                         sb.Append(@"|b1");
+                        if (p.SmoothingStrength != 100)
+                            sb.Append(@"|strength").Append(p.SmoothingStrength.ToString(CultureInfo.InvariantCulture));
+                        if (p.AdjustObjects != ModPractice.AdjustmentSide.SectionStart)
+                            sb.Append(@"|side").Append(((int)p.AdjustObjects).ToString(CultureInfo.InvariantCulture));
+                    }
                 }
             }
             else

@@ -53,7 +53,7 @@ namespace osu.Game.Practice
         private const int preview_min_loops = 2;
         private const int preview_max_loops = 50;
 
-        private const float panel_width = 910;
+        private const float panel_width = 806;
         private const float section_gap = 10;
         private const float star_rating_pill_x = 34;
         private const float initial_preview_height = 240;
@@ -213,7 +213,7 @@ namespace osu.Game.Practice
         private Score? builtOriginalAutoplayScore;
         private Mod[]? builtOriginalMods;
 
-        private readonly record struct PreviewBuildCacheKey(int StartMs, int EndMs, int Loops, int EndSkip, bool BlendSeam, int ModRevision);
+        private readonly record struct PreviewBuildCacheKey(int StartMs, int EndMs, int Loops, int EndSkip, bool BlendSeam, int Strength, ModPractice.AdjustmentSide Side, int ModRevision);
         private readonly BoundedLruCache<PreviewBuildCacheKey, (IBeatmap Beatmap, Score? Score)> previewBuildCache = new BoundedLruCache<PreviewBuildCacheKey, (IBeatmap, Score?)>(ModPractice.MAX_PARTS);
         private int previewModRevision;
 
@@ -288,14 +288,15 @@ namespace osu.Game.Practice
         private Container formColumnWrapper = null!;
         private FillFlowContainer formColumn = null!;
         private Container kiaiDropdownSlot = null!;
-        private FormDropdown<KiaiOption> kiaiDropdown = null!;
+        private PracticeDropdown<KiaiOption> kiaiDropdown = null!;
         private SectionTimeFormTextBox startTimeBox = null!;
         private SectionTimeFormTextBox endTimeBox = null!;
-        private FormNumberBox loopCountBox = null!;
-        private FormTextBox targetLengthBox = null!;
+        private readonly Bindable<string> loopText = new Bindable<string>();
+        private readonly Bindable<string> targetText = new Bindable<string>();
+        private readonly BindableBool smoothTransition = new BindableBool();
+        private LoopSettingsButton loopSettings = null!;
         private FormCheckBox playGapsCheckBox = null!;
-        private Container fadeInDropdownSlot = null!;
-        private FormDropdown<ModPractice.PracticeFadeStyle> fadeInDropdown = null!;
+        private readonly Bindable<ModPractice.PracticeFadeStyle> fadeStyle = new Bindable<ModPractice.PracticeFadeStyle>();
         private ClockDisplayControl clockControl = null!;
         private OsuSpriteText percentText = null!;
         private StarRatingDisplay starRatingDisplay = null!;
@@ -479,194 +480,96 @@ namespace osu.Game.Practice
                                                                 Spacing = new Vector2(0, 5),
                                                                 Children = new Drawable[]
                                                                 {
-                                                                    new GridContainer
+                                                                    settingsPageContainer = new Container
                                                                     {
                                                                         RelativeSizeAxes = Axes.X,
-                                                                        AutoSizeAxes = Axes.Y,
-                                                                        Depth = -2,
-                                                                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
-                                                                        ColumnDimensions = new[]
+                                                                        Height = 224,
+                                                                        Depth = -1,
+                                                                        Children = new Drawable[]
                                                                         {
-                                                                            new Dimension(),
-                                                                            new Dimension(GridSizeMode.Absolute, 5),
-                                                                            new Dimension(),
-                                                                        },
-                                                                        Content = new[]
-                                                                        {
-                                                                            new Drawable[]
+                                                                            sectionFields = new SettingsPage
                                                                             {
-                                                                                kiaiDropdownSlot = new Container
+                                                                                RelativeSizeAxes = Axes.X,
+                                                                                AutoSizeAxes = Axes.Y,
+                                                                                Direction = FillDirection.Vertical,
+                                                                                Spacing = new Vector2(0, 5),
+                                                                                Children = new Drawable[]
                                                                                 {
-                                                                                    RelativeSizeAxes = Axes.X,
-                                                                                    Height = 51,
-                                                                                    Child = kiaiDropdown = new FormDropdown<KiaiOption>
+                                                                                    kiaiDropdownSlot = new Container
                                                                                     {
-                                                                                        Caption = @"Beatmap parts",
-                                                                                        HintText = @"Jump to the entire map or a kiai section, or adjust the range manually for Custom.",
-                                                                                        MaxHeight = 180,
-                                                                                        Items = new[] { entire_map_option, custom_kiai_option },
-                                                                                    },
-                                                                                },
-                                                                                Empty(),
-                                                                                fadeInDropdownSlot = new Container
-                                                                                {
-                                                                                    RelativeSizeAxes = Axes.X,
-                                                                                    Height = 51,
-                                                                                    Child = fadeInDropdown = new FormDropdown<ModPractice.PracticeFadeStyle>
-                                                                                    {
-                                                                                        Caption = @"Fade in",
-                                                                                        HintText = @"How the audio should blend into START of THIS section.",
-                                                                                        Items = new[]
+                                                                                        RelativeSizeAxes = Axes.X,
+                                                                                        Height = 51,
+                                                                                        Depth = -2,
+                                                                                        Child = kiaiDropdown = new PracticeDropdown<KiaiOption>
                                                                                         {
-                                                                                            ModPractice.PracticeFadeStyle.Beat,
-                                                                                            ModPractice.PracticeFadeStyle.BeatTail,
-                                                                                            ModPractice.PracticeFadeStyle.TwoBeat,
-                                                                                            ModPractice.PracticeFadeStyle.TwoBeatTail,
-                                                                                            ModPractice.PracticeFadeStyle.ThreeBeat,
-                                                                                            ModPractice.PracticeFadeStyle.ThreeBeatTail,
-                                                                                            ModPractice.PracticeFadeStyle.FourBeat,
-                                                                                            ModPractice.PracticeFadeStyle.FourBeatTail,
-                                                                                            ModPractice.PracticeFadeStyle.BassFirst,
-                                                                                            ModPractice.PracticeFadeStyle.Tail,
-                                                                                            ModPractice.PracticeFadeStyle.Smooth,
-                                                                                            ModPractice.PracticeFadeStyle.CrossfadeTail,
-                                                                                            ModPractice.PracticeFadeStyle.Cut,
-                                                                                            ModPractice.PracticeFadeStyle.Blend,
-                                                                                            ModPractice.PracticeFadeStyle.HighTail,
-                                                                                            ModPractice.PracticeFadeStyle.Punchy,
-                                                                                            ModPractice.PracticeFadeStyle.PunchyTail,
-                                                                                            ModPractice.PracticeFadeStyle.Stagger,
-                                                                                            ModPractice.PracticeFadeStyle.VocalTail,
-                                                                                            ModPractice.PracticeFadeStyle.OutIn,
+                                                                                            Caption = @"Beatmap parts",
+                                                                                            HintText = @"Jump to the entire map or a kiai section, or adjust the range manually for Custom.",
+                                                                                            Items = new[] { entire_map_option, custom_kiai_option },
                                                                                         },
                                                                                     },
+                                                                                    new GridContainer
+                                                                                    {
+                                                                                        RelativeSizeAxes = Axes.X,
+                                                                                        AutoSizeAxes = Axes.Y,
+                                                                                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
+                                                                                        ColumnDimensions = new[]
+                                                                                        {
+                                                                                            new Dimension(),
+                                                                                            new Dimension(GridSizeMode.Absolute, 5),
+                                                                                            new Dimension(),
+                                                                                        },
+                                                                                        Content = new[]
+                                                                                        {
+                                                                                            new Drawable[]
+                                                                                            {
+                                                                                                startTimeBox = new SectionTimeFormTextBox
+                                                                                                {
+                                                                                                    Caption = @"Section start",
+                                                                                                    HintText = @"Drag the left edge on the timeline (Shift-drag snaps to difficulty bars), use Ctrl+Left/Right here to step by hit object, or paste an editor timestamp like 00:51:168 (1,2,3) -.",
+                                                                                                    SelectAllOnFocus = true,
+                                                                                                    OnNudgeRequested = nudgeStartTime,
+                                                                                                    OnResetRequested = () => setStartTime(entireMapStartMs),
+                                                                                                    OnBringToPlayheadRequested = bringStartToPlayhead,
+                                                                                                    OnMoveToSectionRequested = () => onTimelineSeekRequested(startTimeMs),
+                                                                                                },
+                                                                                                Empty(),
+                                                                                                endTimeBox = new SectionTimeFormTextBox
+                                                                                                {
+                                                                                                    Caption = @"Section end",
+                                                                                                    HintText = @"Drag the right edge on the timeline (Shift-drag snaps to difficulty bars), use Ctrl+Left/Right here to step by hit object, or type mm:ss:fff.",
+                                                                                                    SelectAllOnFocus = true,
+                                                                                                    OnNudgeRequested = nudgeEndTime,
+                                                                                                    OnResetRequested = () => setEndTime(entireMapEndMs),
+                                                                                                    OnBringToPlayheadRequested = bringEndToPlayhead,
+                                                                                                    OnMoveToSectionRequested = () => onTimelineSeekRequested(endTimeMs),
+                                                                                                },
+                                                                                            },
+                                                                                        },
+                                                                                    },
+                                                                                    new FormCheckBox
+                                                                                    {
+                                                                                        Caption = @"Play intro",
+                                                                                        HintText = @"Play the beatmap before the selected section.",
+                                                                                        Current = playIntro,
+                                                                                    },
+                                                                                    playGapsCheckBox = new FormCheckBox
+                                                                                    {
+                                                                                        Caption = @"Play gaps",
+                                                                                        HintText = @"Play the beatmap normally between looped parts.",
+                                                                                        Current = playGapsToggle,
+                                                                                    },
+                                                                                    new FormCheckBox
+                                                                                    {
+                                                                                        Caption = @"Play outro",
+                                                                                        HintText = @"Play the beatmap after the last section.",
+                                                                                        Current = continueAfterLoop,
+                                                                                    },
                                                                                 },
                                                                             },
+                                                                            loopFields = createLoopFields(),
                                                                         },
                                                                     },
-                                                                    new GridContainer
-                                                                    {
-                                                                        RelativeSizeAxes = Axes.X,
-                                                                        AutoSizeAxes = Axes.Y,
-                                                                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
-                                                                        ColumnDimensions = new[]
-                                                                        {
-                                                                            new Dimension(),
-                                                                            new Dimension(GridSizeMode.Absolute, 5),
-                                                                            new Dimension(),
-                                                                        },
-                                                                        Content = new[]
-                                                                        {
-                                                                            new Drawable[]
-                                                                            {
-                                                                                startTimeBox = new SectionTimeFormTextBox
-                                                                                {
-                                                                                    Caption = @"Section start",
-                                                                                    HintText = @"Drag the left edge on the timeline (Shift-drag snaps to difficulty bars), use Ctrl+Left/Right here to step by hit object, or paste an editor timestamp like 00:51:168 (1,2,3) -.",
-                                                                                    SelectAllOnFocus = true,
-                                                                                    OnNudgeRequested = nudgeStartTime,
-                                                                            OnResetRequested = () => setStartTime(entireMapStartMs),
-                                                                            OnBringToPlayheadRequested = bringStartToPlayhead,
-                                                                            OnMoveToSectionRequested = () => onTimelineSeekRequested(startTimeMs),
-                                                                                },
-                                                                                Empty(),
-                                                                                endTimeBox = new SectionTimeFormTextBox
-                                                                                {
-                                                                                    Caption = @"Section end",
-                                                                                    HintText = @"Drag the right edge on the timeline (Shift-drag snaps to difficulty bars), use Ctrl+Left/Right here to step by hit object, or type mm:ss:fff.",
-                                                                                    SelectAllOnFocus = true,
-                                                                                    OnNudgeRequested = nudgeEndTime,
-                                                                            OnResetRequested = () => setEndTime(entireMapEndMs),
-                                                                            OnBringToPlayheadRequested = bringEndToPlayhead,
-                                                                            OnMoveToSectionRequested = () => onTimelineSeekRequested(endTimeMs),
-                                                                                },
-                                                                            },
-                                                                        },
-                                                                    },
-                                                                    new GridContainer
-                                                                    {
-                                                                        RelativeSizeAxes = Axes.X,
-                                                                        AutoSizeAxes = Axes.Y,
-                                                                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
-                                                                        ColumnDimensions = new[]
-                                                                        {
-                                                                            new Dimension(),
-                                                                            new Dimension(GridSizeMode.Absolute, 5),
-                                                                            new Dimension(),
-                                                                        },
-                                                                        Content = new[]
-                                                                        {
-                                                                            new Drawable[]
-                                                                            {
-                                                                                loopCountBox = new FormNumberBox
-                                                                                {
-                                                                                    Caption = @"Loops",
-                                                                                    HintText = @"Number of times the selected section repeats back-to-back.",
-                                                                                },
-                                                                                Empty(),
-                                                                                targetLengthBox = new FormTextBox
-                                                                                {
-                                                                                    Caption = @"Target length",
-                                                                                    HintText = @"Enter a target total length (e.g. 10:00 or 1:00:00) to pick the closest loop count.",
-                                                                                    PlaceholderText = @"e.g. 10:00",
-                                                                                    SelectAllOnFocus = true,
-                                                                                },
-                                                                            },
-                                                                        },
-                                                                    },
-                                                                    new GridContainer
-                                                                    {
-                                                                        RelativeSizeAxes = Axes.X,
-                                                                        AutoSizeAxes = Axes.Y,
-                                                                        RowDimensions = new[]
-                                                                        {
-                                                                            new Dimension(GridSizeMode.AutoSize),
-                                                                            new Dimension(GridSizeMode.Absolute, 5),
-                                                                            new Dimension(GridSizeMode.AutoSize),
-                                                                        },
-                                                                        ColumnDimensions = new[]
-                                                                        {
-                                                                            new Dimension(),
-                                                                            new Dimension(GridSizeMode.Absolute, 5),
-                                                                            new Dimension(),
-                                                                        },
-                                                                        Content = new[]
-                                                                        {
-                                                                            new Drawable[]
-                                                                            {
-                                                                                new FormCheckBox
-                                                                                {
-                                                                                    Caption = @"Play intro",
-                                                                                    HintText = @"Play the beatmap before the selected section.",
-                                                                                    Current = playIntro,
-                                                                                },
-                                                                                Empty(),
-                                                                                playGapsCheckBox = new FormCheckBox
-                                                                                {
-                                                                                    Caption = @"Play gaps",
-                                                                                    HintText = @"Play the beatmap normally between looped parts.",
-                                                                                    Current = playGapsToggle,
-                                                                                },
-                                                                            },
-                                                                            new Drawable[] { Empty(), Empty(), Empty() },
-                                                                            new Drawable[]
-                                                                            {
-                                                                                new FormCheckBox
-                                                                                {
-                                                                                    Caption = @"Play outro",
-                                                                                    HintText = @"Plays the rest of the map after the last part",
-                                                                                    Current = continueAfterLoop,
-                                                                                },
-                                                                                Empty(),
-                                                                                new EndSkipTextBox
-                                                                                {
-                                                                                    PlaceholderText = @"Skip last N objects of each loop",
-                                                                                    SelectAllOnFocus = true,
-                                                                                    Current = endSkip,
-                                                                                },
-                                                                            },
-                                                                        },
-                                                                    },
+                                                                    loopSettings = new LoopSettingsButton(this),
                                                                 },
                                                             },
                                                         },
@@ -880,13 +783,9 @@ namespace osu.Game.Practice
 
             startTimeBox.TabbableContentContainer = formColumn;
             endTimeBox.TabbableContentContainer = formColumn;
-            loopCountBox.TabbableContentContainer = formColumn;
-            targetLengthBox.TabbableContentContainer = formColumn;
 
             startTimeBox.OnCommit += (_, _) => parseStartBox();
             endTimeBox.OnCommit += (_, _) => parseEndBox();
-            loopCountBox.OnCommit += (_, _) => parseLoopBox();
-            targetLengthBox.OnCommit += (_, _) => parseTargetLengthBox();
 
             kiaiDropdown.Current.BindValueChanged(onKiaiDropdownChanged);
             playIntro.BindValueChanged(_ =>
@@ -910,7 +809,14 @@ namespace osu.Game.Practice
                     refreshSummary(rebuildPreview: false);
             });
             endSkip.BindValueChanged(onEndSkipChanged);
-            fadeInDropdown.Current.BindValueChanged(onFadeInChanged);
+            fadeStyle.BindValueChanged(onFadeInChanged);
+            smoothTransition.BindValueChanged(e =>
+            {
+                if (!updatingInputs)
+                    onTimelinePartBlendSeamChanged(activePartIndex, e.NewValue);
+            });
+            smoothingStrength.BindValueChanged(_ => updateSmoothingStrength());
+            streamSmoothingMode.BindValueChanged(_ => updateSmoothingMode());
             previewRepeat.BindValueChanged(onPreviewRepeatChanged, true);
         }
 
@@ -1175,6 +1081,7 @@ namespace osu.Game.Practice
         {
             base.PopOut();
 
+            setLoopFieldsVisible(false);
             saveAsBeatmapButton.ClosePopover();
 
             bool wasOpened = overlayOpened;
@@ -1297,6 +1204,12 @@ namespace osu.Game.Practice
         {
             if (e.Key == Key.Escape)
             {
+                if (showingLoopFields)
+                {
+                    setLoopFieldsVisible(false);
+                    return true;
+                }
+
                 if (saveAsBeatmapButton.IsPopoverOpen)
                 {
                     saveAsBeatmapButton.ClosePopover();
@@ -1491,9 +1404,17 @@ namespace osu.Game.Practice
             if (dropdownHeaderHeight > 1 && Math.Abs(kiaiDropdownSlot.Height - dropdownHeaderHeight) > 0.25f)
                 kiaiDropdownSlot.Height = dropdownHeaderHeight;
 
-            float fadeDropdownHeaderHeight = fadeInDropdown.MainDrawHeight;
-            if (fadeDropdownHeaderHeight > 1 && Math.Abs(fadeInDropdownSlot.Height - fadeDropdownHeaderHeight) > 0.25f)
-                fadeInDropdownSlot.Height = fadeDropdownHeaderHeight;
+            float fadeInHeaderHeight = fadeInDropdown.MainDrawHeight;
+            if (fadeInHeaderHeight > 1 && Math.Abs(fadeInDropdownSlot.Height - fadeInHeaderHeight) > 0.25f)
+                fadeInDropdownSlot.Height = fadeInHeaderHeight;
+
+            float smoothingHeaderHeight = streamSmoothingDropdown.MainDrawHeight;
+            if (smoothingHeaderHeight > 1 && Math.Abs(streamSmoothingDropdownSlot.Height - smoothingHeaderHeight) > 0.25f)
+                streamSmoothingDropdownSlot.Height = smoothingHeaderHeight;
+
+            float pageHeight = MathF.Max(sectionFields.DrawHeight, loopFields.DrawHeight);
+            if (pageHeight > 1 && Math.Abs(settingsPageContainer.Height - pageHeight) > 0.25f)
+                settingsPageContainer.Height = pageHeight;
 
             float formHeight = formColumn.DrawHeight;
 
@@ -1945,11 +1866,16 @@ namespace osu.Game.Practice
             if (sourceBeatmap == null || partIndex < 0 || partIndex >= parts.Count)
                 return;
 
-            if (parts[partIndex].BlendSeam == enabled)
+            setSmoothing(partIndex, parts[partIndex] with { BlendSeam = enabled });
+        }
+
+        private void setSmoothing(int partIndex, ModPractice.PracticePart updated)
+        {
+            if (parts[partIndex] == updated)
                 return;
 
             var undoSnapshot = capturePartsSnapshot();
-            parts[partIndex] = parts[partIndex] with { BlendSeam = enabled };
+            parts[partIndex] = updated;
             recordPartsUndo(undoSnapshot);
 
             updatePreviewState();
@@ -2248,7 +2174,9 @@ namespace osu.Game.Practice
                     || a.Parts[i].LoopCount != bParts[i].LoopCount
                     || a.Parts[i].FadeIn != bParts[i].FadeIn
                     || a.Parts[i].EndSkip != bParts[i].EndSkip
-                    || a.Parts[i].BlendSeam != bParts[i].BlendSeam)
+                    || a.Parts[i].BlendSeam != bParts[i].BlendSeam
+                    || a.Parts[i].SmoothingStrength != bParts[i].SmoothingStrength
+                    || a.Parts[i].AdjustObjects != bParts[i].AdjustObjects)
                     return false;
             }
 
@@ -2326,7 +2254,8 @@ namespace osu.Game.Practice
                         break;
                     }
 
-                    if (parts[i].FadeIn != target.Parts[i].FadeIn || parts[i].EndSkip != target.Parts[i].EndSkip || parts[i].BlendSeam != target.Parts[i].BlendSeam)
+                    if (parts[i].FadeIn != target.Parts[i].FadeIn || parts[i].EndSkip != target.Parts[i].EndSkip || parts[i].BlendSeam != target.Parts[i].BlendSeam
+                        || parts[i].SmoothingStrength != target.Parts[i].SmoothingStrength || parts[i].AdjustObjects != target.Parts[i].AdjustObjects)
                         anyPartFadeChanged = true;
                 }
             }
@@ -2453,7 +2382,7 @@ namespace osu.Game.Practice
 
             lastBoxLoopCount = int.MinValue;
 
-            if (int.TryParse(loopCountBox.Current.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+            if (int.TryParse(loopText.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
                 setLoopCount(parsed);
             else
                 refreshSummary(rebuildPreview: false);
@@ -2466,7 +2395,7 @@ namespace osu.Game.Practice
 
             lastBoxTargetSec = int.MinValue;
 
-            if (TryParseTimeMs(targetLengthBox.Current.Value, out double targetMs, allowHours: true, bareNumberIsSeconds: true) && targetMs > 0)
+            if (TryParseTimeMs(targetText.Value, out double targetMs, allowHours: true, bareNumberIsSeconds: true) && targetMs > 0)
                 setTargetDurationMs(targetMs);
             else
                 refreshSummary(rebuildPreview: false);
@@ -2561,16 +2490,18 @@ namespace osu.Game.Practice
             if (loopCount != lastBoxLoopCount)
             {
                 lastBoxLoopCount = loopCount;
-                loopCountBox.Current.Value = loopCount.ToString(CultureInfo.InvariantCulture);
+                loopText.Value = loopCount.ToString(CultureInfo.InvariantCulture);
             }
 
             if (targetBoxSec != lastBoxTargetSec)
             {
                 lastBoxTargetSec = targetBoxSec;
-                targetLengthBox.Current.Value = ModPractice.FormatTimestamp(effectiveDurationMs);
+                targetText.Value = ModPractice.FormatTimestamp(effectiveDurationMs);
             }
 
-            fadeInDropdown.Current.Value = activeFadeIn;
+            fadeStyle.Value = activeFadeIn;
+            syncSmoothingControls(parts[activePartIndex]);
+            loopSettings.UpdateSummary(loopCount, activeFadeIn, smoothTransition.Value);
             if (!ModPractice.TryParseEndSkip(endSkip.Value, out int shownSkip) || shownSkip != activeEndSkip)
                 endSkip.Value = activeEndSkip > 0 ? activeEndSkip.ToString(CultureInfo.InvariantCulture) : string.Empty;
             syncKiaiDropdownSelection();
@@ -2936,6 +2867,8 @@ namespace osu.Game.Practice
             public ModPractice.PracticeFadeStyle FadeIn { get; set; } = ModPractice.PracticeFadeStyle.Punchy;
             public int EndSkip { get; set; }
             public bool BlendSeam { get; set; }
+            public int SmoothingStrength { get; set; } = 100;
+            public ModPractice.AdjustmentSide AdjustObjects { get; set; }
         }
 
         internal sealed class SavedPracticeSetup
@@ -2990,6 +2923,8 @@ namespace osu.Game.Practice
                     FadeIn = ModPractice.NormalizeFadeStyle(p.FadeIn),
                     EndSkip = ModPractice.ClampEndSkip(p.EndSkip),
                     BlendSeam = p.BlendSeam,
+                    SmoothingStrength = p.SmoothingStrength,
+                    AdjustObjects = p.AdjustObjects,
                 };
             }
 
@@ -3065,7 +3000,8 @@ namespace osu.Game.Practice
                 if (i > 0 && s < prevEnd)
                     s = prevEnd;
 
-                restoredParts.Add(new ModPractice.PracticePart(s, e, sp.Loops, sp.FadeIn, ModPractice.ClampEndSkip(sp.EndSkip), sp.BlendSeam));
+                restoredParts.Add(new ModPractice.PracticePart(s, e, sp.Loops, sp.FadeIn, ModPractice.ClampEndSkip(sp.EndSkip), sp.BlendSeam,
+                    Math.Clamp(sp.SmoothingStrength, 0, 100), Enum.IsDefined(sp.AdjustObjects) ? sp.AdjustObjects : ModPractice.AdjustmentSide.SectionStart));
                 prevEnd = e;
             }
 

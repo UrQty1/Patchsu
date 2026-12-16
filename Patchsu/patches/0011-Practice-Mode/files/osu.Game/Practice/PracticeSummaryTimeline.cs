@@ -1076,7 +1076,7 @@ namespace osu.Game.Practice
                     return null;
 
                 int targetIndex = idx;
-                var blendItem = new ToggleMenuItem(@"Try to blend the seam", MenuItemType.Standard, enabled => OnPartBlendSeamChanged?.Invoke(targetIndex, enabled))
+                var blendItem = new ToggleMenuItem(@"Transition smoothing", MenuItemType.Standard, enabled => OnPartBlendSeamChanged?.Invoke(targetIndex, enabled))
                 {
                     State = { Value = parts[targetIndex].BlendSeam },
                 };

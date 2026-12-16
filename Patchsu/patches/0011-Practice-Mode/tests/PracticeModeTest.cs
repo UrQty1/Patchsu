@@ -2172,7 +2172,7 @@ namespace osu.Game.Tests.NonVisual
 
                 var parts = new[]
                 {
-                    new ModPractice.PracticePart(5_000, 15_000, 3, ModPractice.PracticeFadeStyle.Smooth),
+                    new ModPractice.PracticePart(5_000, 15_000, 3, ModPractice.PracticeFadeStyle.Smooth, BlendSeam: true, SmoothingStrength: 60, AdjustObjects: ModPractice.AdjustmentSide.Both),
                     new ModPractice.PracticePart(25_000, 35_000, 2, ModPractice.PracticeFadeStyle.Cut),
                 };
 
@@ -2546,6 +2546,37 @@ namespace osu.Game.Tests.NonVisual
             // Seam distance was shortened while keeping the slider rigid and in bounds.
             float blendedSeam = (playable[4].Position - playable[3].EndPosition).Length;
             Assert.That(blendedSeam, Is.LessThan(70f));
+        }
+
+        [Test]
+        public void TestSmoothingSettingsRoundTripAndDigest()
+        {
+            var mod = new OsuModPractice();
+            var first = new ModPractice.PracticePart(1000, 3000, 2, BlendSeam: true);
+            var second = new ModPractice.PracticePart(5000, 7000, 2, BlendSeam: true);
+            mod.SetParts(new[] { first, second });
+            string original = PracticeScoreHelper.GetSettingsDigest(mod);
+            Assert.That(mod.GetParts()[1], Is.EqualTo(second));
+
+            mod.SmoothingStrength.Value = 50;
+            Assert.That(PracticeScoreHelper.GetSettingsDigest(mod), Is.Not.EqualTo(original));
+            mod.SmoothingStrength.Value = 100;
+            mod.AdjustObjects.Value = ModPractice.AdjustmentSide.Both;
+            Assert.That(PracticeScoreHelper.GetSettingsDigest(mod), Is.Not.EqualTo(original));
+
+            var parts = new[]
+            {
+                first with { SmoothingStrength = 30, AdjustObjects = ModPractice.AdjustmentSide.SectionEnd },
+                second with { SmoothingStrength = 75, AdjustObjects = ModPractice.AdjustmentSide.Both },
+            };
+            mod.SetParts(parts);
+            Assert.That(mod.GetParts(), Is.EqualTo(parts));
+            mod.SetParts(new[] { first with { SmoothingStrength = -1 }, second with { SmoothingStrength = 120 } });
+            Assert.That(mod.SmoothingStrength.Value, Is.Zero);
+            Assert.That(mod.GetParts()[1], Is.EqualTo(second));
+            mod.SetParts(null);
+            Assert.That(mod.SmoothingStrength.Value, Is.EqualTo(100));
+            Assert.That(mod.AdjustObjects.Value, Is.EqualTo(ModPractice.AdjustmentSide.SectionStart));
         }
 
         [Test]
