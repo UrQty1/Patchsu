@@ -1,6 +1,6 @@
 //Created for Patchsu. Not affiliated with ppy Pty Ltd
 
-// Patchsu (patch 3b): the "scorewithmod" and "playdate" search keywords. Uses the local scores osu! already keeps (no cache of its own on disk).
+// Patchsu (patch 3b): the "scorewithmod", "playdate" and "playdoneby" search keywords. Uses the local scores osu! already keeps (no cache of its own on disk).
 
 using System;
 using System.Collections.Generic;
@@ -35,8 +35,8 @@ namespace osu.Game.Screens.Select
         private ScheduledDelegate? localScoreFilterRefilter;
 
         /// <summary>
-        /// The beatmaps that have a local score matching both <see cref="FilterCriteria.ScoreWithMods"/> and <see cref="FilterCriteria.ScoreDate"/>
-        /// (the same score has to match both). Called from the filter thread.
+        /// The beatmaps that have a local score matching <see cref="FilterCriteria.ScoreWithMods"/>, <see cref="FilterCriteria.ScoreDate"/>
+        /// and <see cref="FilterCriteria.ScoreUser"/> (the same score has to match all active filters). Called from the filter thread.
         /// </summary>
         protected virtual IReadOnlySet<Guid> GetBeatmapsWithMatchingScore(FilterCriteria criteria)
         {
@@ -47,9 +47,11 @@ namespace osu.Game.Screens.Select
 
             // The local user is read from the API (not criteria.LocalUserId, which is only set for online accounts),
             // so offline local profiles (with 0002) only see their own scores.
-            int userId = api.LocalUser.Value.Id;
+            var localUser = api.LocalUser.Value;
+            int userId = localUser.Id;
+            string localUsername = localUser.Username;
             var now = DateTimeOffset.Now;
-            string key = $@"{userId} {criteria.Ruleset?.ShortName} {criteria.ScoreWithMods?.Key} | {criteria.ScoreDate?.Key}";
+            string key = $@"{userId} {localUsername} {criteria.Ruleset?.ShortName} {criteria.ScoreWithMods?.Key} | {criteria.ScoreDate?.Key} | {criteria.ScoreUser?.Key}";
             int version = Volatile.Read(ref localScoreFilterVersion);
 
             var cached = localScoreFilterResult;
@@ -58,32 +60,50 @@ namespace osu.Game.Screens.Select
 
             var modMatcher = criteria.ScoreWithMods?.CreateMatcher(criteria.Ruleset?.CreateInstance());
             var dateMatcher = criteria.ScoreDate?.CreateMatcher(now);
+            var userMatcher = criteria.ScoreUser?.CreateMatcher(userId, localUsername);
 
             var beatmaps = realm.Run(r =>
             {
                 var result = new HashSet<Guid>();
 
                 // Same scores as "Group by: Rank achieved" (the user's plays and offline plays), but only the profile's own with a local profile.
+                // With "playdoneby", every local score in the ruleset is checked instead.
                 // The beatmap hash is checked below instead (Practice plays are saved with a hash of their own).
-                var scores = userId < 0
-                    ? r.All<ScoreInfo>().Filter($@"{nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} == $0", userId)
-                    : r.All<ScoreInfo>().Filter($@"({nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} == $0 || {nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} <= 1)",
-                        userId > 1 ? userId : (int?)null);
+                var scores = criteria.ScoreUser != null
+                    ? r.All<ScoreInfo>()
+                    : userId < 0
+                        ? r.All<ScoreInfo>().Filter($@"{nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} == $0", userId)
+                        : r.All<ScoreInfo>().Filter($@"({nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} == $0 || {nameof(ScoreInfo.User)}.{nameof(RealmUser.OnlineID)} <= 1)",
+                            userId > 1 ? userId : (int?)null);
 
                 scores = scores.Filter($@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0 && {nameof(ScoreInfo.DeletePending)} == false", criteria.Ruleset?.ShortName);
 
                 foreach (var score in scores)
                 {
                     // only the fields needed are read (no detaching).
+                    if (userMatcher != null)
+                    {
+                        var user = score.RealmUser;
+                        if (!userMatcher(user?.OnlineID ?? 1, user?.Username ?? string.Empty))
+                            continue;
+                    }
+                    else if (userId >= 0)
+                    {
+                        // Offline-imported .osr replays can keep OnlineID == 1 with another player's username.
+                        var user = score.RealmUser;
+                        if (!ScoreUserFilter.IsLocalUserScore(user?.OnlineID ?? 1, user?.Username ?? string.Empty, userId, localUsername))
+                            continue;
+                    }
+
                     if (dateMatcher?.Invoke(score.Date) == false)
                         continue;
 
                     if (modMatcher?.Invoke(score.ModsJson) == false)
                         continue;
 
-                    var beatmap = score.BeatmapInfo!;
+                    var beatmap = score.BeatmapInfo;
 
-                    if (!playedOnCurrentBeatmap(score, beatmap))
+                    if (beatmap == null || !playedOnCurrentBeatmap(score, beatmap))
                         continue;
 
                     result.Add(beatmap.ID);

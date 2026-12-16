@@ -347,17 +347,34 @@ Filters by how long ago the play was set, counted back from now:
 - Unlike lazer's `lastplayed` (when the beatmap was last opened in gameplay, failed / quit plays included), this looks at the
   dates of saved scores.
 
+### Play user: `playdoneby=`
+
+Filters beatmaps by who set a local score on them (across all local scores in the selected ruleset, including imported replays and other local profiles):
+
+| Search | Shows beatmaps with |
+|---|---|
+| `playdoneby=other` | a play set by anyone other than the active account/profile (also `others`, or `!=me` / `!=self`) |
+| `playdoneby=me` | a play set by the active account/profile (also `self`, or `!=other`) |
+| `playdoneby=mrekk` | a play whose player username contains `mrekk` (case-insensitive substring) |
+| `playdoneby='white cat'` | a quoted username (for spaces, or literal `'other'` / `'me'` instead of the keyword) |
+| `playdoneby=other playdoneby!=mrekk` | another user's play whose username doesn't contain `mrekk` |
+
+- `playsdoneby=`, `scoredoneby=` and `scoresdoneby=` are the same keyword. `:` works like `=`, `!:` like `!=`.
+- Combines with `scorewithmod=` and `playdate=` on **the same play** (`playdoneby=other scorewithmod=DT`).
+- Offline-imported `.osr` replays that keep `OnlineID == 1` with the replay author's username are treated as other users' plays (not the active user's, unless the username is empty, `Guest`, or matches the active user; with 0002, an offline local profile owns only scores with its own negative ID).
+
 ### Code (for agents)
 
-- `Filter/ScoreWithModFilter.cs` and `Filter/ScoreDateFilter.cs` each pull their keyword out of the query with their own
-  regex in `FilterQueryParser.ApplyQueries` before lazer's generic `key op value` loop (one hunk, no `switch` cases added, so
-  it stays clear of other patches touching that file).
-- `FilterCriteria.ScoreWithMods` / `ScoreDate`, plus `HasLocalScoreFilter` (either set).
+- `Filter/ScoreWithModFilter.cs`, `Filter/ScoreDateFilter.cs` and `Filter/ScoreUserFilter.cs` each pull their keyword out of
+  the query with their own regex in `FilterQueryParser.ApplyQueries` before lazer's generic `key op value` loop (one hunk, no
+  `switch` cases added, so it stays clear of other patches touching that file).
+- `FilterCriteria.ScoreWithMods` / `ScoreDate` / `ScoreUser`, plus `HasLocalScoreFilter` (any set).
 - `BeatmapCarousel.LocalScoreFilter.cs` (was `BeatmapCarousel.ScoreWithMods.cs`): `GetBeatmapsWithMatchingScore` scans the
-  user's local scores once, checks date then mods per score, and returns the beatmap IDs; `BeatmapCarouselFilterMatching`
-  gets it as `GetBeatmapsWithMatchingScore`. The result is cached by user + ruleset + both filters' `Key`; ages are not in
-  the key (they move with the clock), so with `playdate` the cache is reused for at most a minute. Score inserts / deletes
-  drop the cache and refilter.
+  local scores once (all scores in the selected ruleset when `ScoreUser` is set; otherwise the active user/profile's scores),
+  checks user, date then mods per score, and returns the beatmap IDs; `BeatmapCarouselFilterMatching` gets it as
+  `GetBeatmapsWithMatchingScore`. The result is cached by user ID + username + ruleset + all three filters' `Key`; ages are
+  not in the key (they move with the clock), so with `playdate` the cache is reused for at most a minute. Score inserts /
+  deletes drop the cache and refilter.
 - The realm query has no `BeatmapInfo.Hash == BeatmapHash` check (so no `GetAllLocalScoresForUser`): Practice (0011) scores
   are saved with `practice:<hash>:<digest>`. `playedOnCurrentBeatmap` checks it per score after the date/mod matchers: same
   hash, or an `INoPerformanceMod` score (`NoPerformanceMods.IsNoPerformanceModsJson`) whose hash contains the beatmap's (same

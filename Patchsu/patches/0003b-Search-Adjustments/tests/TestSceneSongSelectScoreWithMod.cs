@@ -1,6 +1,6 @@
 //Created for Patchsu. Not affiliated with ppy Pty Ltd
 
-// Patchsu patch 3b test (not part of the patch): the "scorewithmod" and "playdate" search keywords in song select, with real local scores.
+// Patchsu patch 3b test (not part of the patch): the "scorewithmod", "playdate" and "playdoneby" search keywords in song select, with real local scores.
 
 using System;
 using System.Linq;
@@ -43,10 +43,16 @@ namespace osu.Game.Tests.Visual.SongSelect
                 ScoreManager.Import(score(sets[0], new OsuModHidden(), new OsuModDoubleTime()));
                 ScoreManager.Import(score(sets[1], new OsuModHidden()));
                 nmScore = ScoreManager.Import(score(sets[2], new OsuModClassic()))!.PerformRead(s => s.ID);
-                // someone else's HD play doesn't count.
+                // someone else's HD play doesn't count for scorewithmod alone, but does for playdoneby.
                 ScoreManager.Import(score(sets[3], s => s.User = new APIUser { Id = 1337, Username = "user2" }, new OsuModHidden()));
+                // an offline-imported .osr replay keeps OnlineID = 1 with the replay author's username.
+                ScoreManager.Import(score(sets[4], s => s.User = new APIUser { Id = 1, Username = "White Cat" }, new OsuModDoubleTime()));
                 // a taiko play doesn't count in osu!.
-                ScoreManager.Import(score(sets[4], s => s.Ruleset = Rulesets.GetRuleset(1)!, new OsuModHidden()));
+                ScoreManager.Import(score(sets[4], s =>
+                {
+                    s.Ruleset = Rulesets.GetRuleset(1)!;
+                    s.User = new APIUser { Id = 4242, Username = "taikoplayer" };
+                }, new OsuModHidden()));
                 // an old EZ play and an old HD play.
                 ScoreManager.Import(score(sets[0], s => s.Date = DateTimeOffset.Now.AddDays(-200), new OsuModEasy()));
                 ScoreManager.Import(score(sets[1], s => s.Date = DateTimeOffset.Now.AddDays(-40), new OsuModHidden()));
@@ -87,6 +93,21 @@ namespace osu.Game.Tests.Visual.SongSelect
             search("scorewithmod=EZ playdate>4w", 0);
             search("scorewithmod=EZ playdate<4w");
             search("scorewithmod=NM playdate<4w", 2);
+
+            // playdoneby: find plays by other users or specific usernames (scoped to the selected ruleset).
+            search("playdoneby=other", 3, 4);
+            search("playsdoneby=others", 3, 4);
+            search("scoredoneby!=me", 3, 4);
+            search("playdoneby=me", 0, 1, 2);
+            search("scoresdoneby=user2", 3);
+            search("playdoneby='white cat'", 4);
+            search("playdoneby=taikoplayer");
+            search("playdoneby=other playdoneby!=user2", 4);
+            // combines with scorewithmod on the same play.
+            search("playdoneby=other scorewithmod=HD", 3);
+            search("playdoneby=other scorewithmod=DT", 4);
+            search("playdoneby=other scorewithmod=EZ");
+
             search("", 0, 1, 2, 3, 4);
 
             // a new play shows up without changing the search.

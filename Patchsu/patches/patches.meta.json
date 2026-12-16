@@ -56,7 +56,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "Ability to filter maps with based on plays set in specific date period / with specific mod combination"
+      "description": "Ability to filter maps based on plays set in a specific date period, with a specific mod combination, or by specific/other players"
     },
     {
       "id": "0004",
