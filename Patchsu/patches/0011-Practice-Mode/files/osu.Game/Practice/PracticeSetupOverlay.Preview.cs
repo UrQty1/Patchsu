@@ -483,7 +483,9 @@ namespace osu.Game.Practice
             return MapToPreviewTime(clampedMapTimeMs);
         }
 
-        private static bool previewSectionsEqual(in ModPractice.PracticeSection a, in ModPractice.PracticeSection b)
+        internal int PreviewTrackRebuildCount { get; private set; }
+
+        private static bool previewTimeMapsEqual(in ModPractice.PracticeSection a, in ModPractice.PracticeSection b)
         {
             if (a.PlayGaps != b.PlayGaps || a.Parts.Count != b.Parts.Count)
                 return false;
@@ -495,12 +497,40 @@ namespace osu.Game.Practice
 
                 if (pa.StartTime != pb.StartTime
                     || pa.EndTime != pb.EndTime
-                    || pa.LoopCount != pb.LoopCount
-                    || pa.FadeIn != pb.FadeIn
-                    || pa.EndSkip != pb.EndSkip
+                    || pa.LoopCount != pb.LoopCount)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool previewAudioEqual(in ModPractice.PracticeSection a, in ModPractice.PracticeSection b)
+        {
+            if (!previewTimeMapsEqual(a, b))
+                return false;
+
+            for (int i = 0; i < a.Parts.Count; i++)
+            {
+                if (a.Parts[i].FadeIn != b.Parts[i].FadeIn)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool previewSectionsEqual(in ModPractice.PracticeSection a, in ModPractice.PracticeSection b)
+        {
+            if (!previewAudioEqual(a, b))
+                return false;
+
+            for (int i = 0; i < a.Parts.Count; i++)
+            {
+                var pa = a.Parts[i];
+                var pb = b.Parts[i];
+
+                if (pa.EndSkip != pb.EndSkip
                     || pa.BlendSeam != pb.BlendSeam
-                    || pa.SmoothingStrength != pb.SmoothingStrength
-                    || pa.AdjustObjects != pb.AdjustObjects)
+                    || (pa.BlendSeam && (pa.SmoothingStrength != pb.SmoothingStrength || pa.AdjustObjects != pb.AdjustObjects)))
                     return false;
             }
 
@@ -561,7 +591,7 @@ namespace osu.Game.Practice
 
         private double getPlayfieldClockTimeForSection(in ModPractice.PracticeSection targetSection)
         {
-            if (!isPreviewingGap && (!hasCurrentPreviewSection || previewSectionsEqual(targetSection, currentPreviewSection)))
+            if (!isPreviewingGap && (!hasCurrentPreviewSection || previewTimeMapsEqual(targetSection, currentPreviewSection)))
                 return previewTimeMs;
 
             // While dragging a range edge, previewing a gap, or awaiting async rebuild, map current timeline time into the target ruleset's section.
@@ -821,6 +851,7 @@ namespace osu.Game.Practice
                     previewTrack = builtTrack;
                     previewTrackStore = builtTrackStore;
                     previewTrackRangeValid = true;
+                    PreviewTrackRebuildCount++;
                     previewTrack?.BindAdjustments(previewModAdjustments);
 
                     if (previewPlaying && !isScrubbing && !isUsingOriginalPreviewSlot() && previewTrack != null)
@@ -1497,11 +1528,16 @@ namespace osu.Game.Practice
             }
 
             // Create the preview's looped BASS track lazily on first play, not on open.
-            // If the section changes while already playing, rebuild the track alongside the ruleset;
-            // if paused, drop any stale track so the next play creates one for the new range.
-            bool buildTrack = !modOnly && previewPlaying;
+            // Keep the current track when only beatmap-only settings changed (smoothing, end skip, mods);
+            // otherwise rebuild alongside the ruleset while playing, or drop it while paused.
+            bool canReuseTrack = modOnly
+                                 || (hasBuiltPreviewSection
+                                     && previewTrack != null
+                                     && previewTrackRangeValid
+                                     && previewAudioEqual(builtPreviewSection, previewSection));
+            bool buildTrack = !canReuseTrack && previewPlaying;
 
-            if (!modOnly && !buildTrack)
+            if (!canReuseTrack && !buildTrack)
             {
                 cancelPreviewTrackBuild();
                 disposePreviewTrack();
@@ -1561,15 +1597,16 @@ namespace osu.Game.Practice
             // Unchanged idempotent observers (HD, TimeRamp, NoScope, Synesthesia, AdaptiveSpeed) simply re-initialize against the reused beatmap.
             bool canCacheSectionBuild = !hasNonIdempotentBeatmapDrawableMod(finalMods) && previewSection.Parts.Count == 1;
             int cacheModRevision = previewModRevision;
+            bool blendSeam = previewSection.Parts[0].BlendSeam;
             PreviewBuildCacheKey cacheKey = canCacheSectionBuild
                 ? new PreviewBuildCacheKey(
                     previewSection.Parts[0].StartTime,
                     previewSection.Parts[0].EndTime,
                     previewSection.Parts[0].LoopCount,
                     previewSection.Parts[0].EndSkip,
-                    previewSection.Parts[0].BlendSeam,
-                    previewSection.Parts[0].SmoothingStrength,
-                    previewSection.Parts[0].AdjustObjects,
+                    blendSeam,
+                    blendSeam ? previewSection.Parts[0].SmoothingStrength : 0,
+                    blendSeam ? previewSection.Parts[0].AdjustObjects : default,
                     cacheModRevision)
                 : default;
 
@@ -1765,6 +1802,8 @@ namespace osu.Game.Practice
                                     previewTrack = track;
                                     previewTrackStore = store;
                                     previewTrackRangeValid = track != null;
+                                    if (track != null)
+                                        PreviewTrackRebuildCount++;
                                     previewTrack?.BindAdjustments(previewModAdjustments);
 
                                     if (previewPlaying && !isScrubbing && !isUsingOriginalPreviewSlot() && previewTrack != null)

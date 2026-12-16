@@ -34,6 +34,7 @@ namespace osu.Game.Practice
     {
         private const float background_dim_opacity = 0.80f;
         private const float osu_playfield_zoom = 1.15f;
+        private const int max_staging_frames = 12;
 
         private readonly BindableBool samplePlaybackDisabled = new BindableBool(true);
         public IBindable<bool> SamplePlaybackDisabled => samplePlaybackDisabled;
@@ -58,8 +59,50 @@ namespace osu.Game.Practice
             }
         }
 
+        private sealed class StagedPreviewSlot
+        {
+            public readonly PreviewSlot Slot;
+            public readonly int Generation;
+            public readonly LoadedPreviewSlot Loaded;
+            public readonly Func<double> GetTargetTimeMs;
+            public readonly Func<bool> GetIsPlaying;
+            public readonly Func<bool> GetIsScrubbing;
+            public readonly Func<double> GetPlaybackRate;
+            public readonly CancellationToken CancellationToken;
+            public readonly Action OnLoaded;
+            public readonly Action? OnCancelled;
+            public int StagingFrames;
+
+            public StagedPreviewSlot(
+                PreviewSlot slot,
+                int generation,
+                LoadedPreviewSlot loaded,
+                Func<double> getTargetTimeMs,
+                Func<bool> getIsPlaying,
+                Func<bool> getIsScrubbing,
+                Func<double> getPlaybackRate,
+                CancellationToken cancellationToken,
+                Action onLoaded,
+                Action? onCancelled)
+            {
+                Slot = slot;
+                Generation = generation;
+                Loaded = loaded;
+                GetTargetTimeMs = getTargetTimeMs;
+                GetIsPlaying = getIsPlaying;
+                GetIsScrubbing = getIsScrubbing;
+                GetPlaybackRate = getPlaybackRate;
+                CancellationToken = cancellationToken;
+                OnLoaded = onLoaded;
+                OnCancelled = onCancelled;
+            }
+        }
+
         private Container backgroundContainer = null!;
         private Container rulesetContainer = null!;
+
+        /// <summary>Holds a newly loaded playfield off-screen while its initial preroll catches up so swaps never flash an earlier frame.</summary>
+        private Container stagingContainer = null!;
 
         /// <summary>Old slots pass through here: <c>Clear(disposeChildren: true)</c> queues their disposal off the update thread.</summary>
         private Container disposalContainer = null!;
@@ -68,6 +111,7 @@ namespace osu.Game.Practice
         private LoadedPreviewSlot? mainSlot;
         private LoadedPreviewSlot? originalSlot;
         private LoadedPreviewSlot? displayedSlot;
+        private StagedPreviewSlot? stagedSlot;
         private PreviewSlot activeSlot = PreviewSlot.Main;
         private int mainLoadGeneration;
         private int originalLoadGeneration;
@@ -80,7 +124,7 @@ namespace osu.Game.Practice
         public bool HasLoadedSlot(PreviewSlot slot) => getSlot(slot) != null;
         public bool IsDisplayedSlotActive => displayedSlot != null && ReferenceEquals(displayedSlot, getSlot(activeSlot));
         public bool HasActiveRuleset => rulesetContainer.Count > 0;
-        public bool IsCaughtUp => activeHost?.IsCaughtUp ?? true;
+        public bool IsCaughtUp => stagedSlot == null && (activeHost?.IsCaughtUp ?? true);
         internal double DisplayedTimeMs => activeHost?.DisplayedTimeMs ?? double.NaN;
         public bool IsActiveHostAttached => activeHost?.IsAttached ?? false;
         public bool IsActiveHostStopMuted => activeHost?.IsStopMuted ?? false;
@@ -126,6 +170,14 @@ namespace osu.Game.Practice
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
                     RelativeSizeAxes = Axes.Both,
+                },
+                stagingContainer = new Container
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    RelativeSizeAxes = Axes.Both,
+                    Alpha = 0,
+                    AlwaysPresent = true,
                 },
                 disposalContainer = new Container(),
             };
@@ -272,40 +324,19 @@ namespace osu.Game.Practice
                     : Vector2.One;
 
                 var newSlot = new LoadedPreviewSlot(skinContainer, host, scale);
-                var previousSlot = getSlot(slot);
 
-                if (previousSlot != null)
+                if (activeSlot == slot && autoplayScore != null && !getIsScrubbing())
                 {
-                    if (ReferenceEquals(displayedSlot, previousSlot))
-                    {
-                        previousSlot.Host.Detach();
-                        samplePlaybackDisabled.Value = true;
-                        rulesetContainer.Remove(previousSlot.Container, disposeImmediately: false);
-                        displayedSlot = null;
-                    }
-                    else
-                        previousSlot.Host.Detach();
-
-                    disposeAsync(previousSlot.Container);
+                    stageLoadedSlot(slot, gen, newSlot, getTargetTimeMs, getIsPlaying, getIsScrubbing, getPlaybackRate, cancellationToken, onLoaded, onCancelled);
+                    return;
                 }
 
-                setSlot(slot, newSlot);
+                if (stagedSlot != null && stagedSlot.Slot == slot)
+                    discardStagedSlot(invokeCancelled: true);
 
                 if (activeSlot == slot)
                 {
-                    if (displayedSlot != null)
-                    {
-                        displayedSlot.Host.Detach();
-                        samplePlaybackDisabled.Value = true;
-                        rulesetContainer.Remove(displayedSlot.Container, disposeImmediately: false);
-                        displayedSlot = null;
-                    }
-
-                    rulesetContainer.Scale = newSlot.Scale;
-                    displayedSlot = newSlot;
-                    newSlot.Host.Attach();
-                    rulesetContainer.Add(loaded);
-                    samplePlaybackDisabled.TriggerChange();
+                    activateLoadedSlot(slot, newSlot);
 
                     double latestTime = getTargetTimeMs();
                     double latestRate = getPlaybackRate();
@@ -314,7 +345,7 @@ namespace osu.Game.Practice
                 else
                 {
                     // Another slot became active while this one loaded: keep it cached off-screen and muted until needed.
-                    newSlot.Host.Detach();
+                    replaceInactiveSlot(slot, newSlot);
                 }
 
                 onLoaded();
@@ -339,6 +370,181 @@ namespace osu.Game.Practice
                 else
                     Schedule(runCleanup);
             }, CancellationToken.None);
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+
+            if (stagedSlot == null)
+                return;
+
+            if (stagedSlot.CancellationToken.IsCancellationRequested || stagedSlot.Generation != getSlotGeneration(stagedSlot.Slot) || IsDisposed)
+            {
+                discardStagedSlot(invokeCancelled: true);
+                return;
+            }
+
+            if (activeSlot != stagedSlot.Slot)
+            {
+                parkStagedSlotInactive();
+                return;
+            }
+
+            if (stagedSlot.StagingFrames > 0)
+            {
+                stagedSlot.Loaded.Host.SyncTime(
+                    stagedSlot.GetTargetTimeMs(),
+                    stagedSlot.GetIsPlaying(),
+                    stagedSlot.GetIsScrubbing(),
+                    isSeek: false,
+                    playbackRate: stagedSlot.GetPlaybackRate());
+            }
+        }
+
+        protected override void UpdateAfterChildren()
+        {
+            base.UpdateAfterChildren();
+
+            if (stagedSlot == null)
+                return;
+
+            if (stagedSlot.CancellationToken.IsCancellationRequested || stagedSlot.Generation != getSlotGeneration(stagedSlot.Slot) || IsDisposed)
+            {
+                discardStagedSlot(invokeCancelled: true);
+                return;
+            }
+
+            if (activeSlot != stagedSlot.Slot)
+            {
+                parkStagedSlotInactive();
+                return;
+            }
+
+            stagedSlot.StagingFrames++;
+
+            if (stagedSlot.Loaded.Host.IsReadyForDisplay || stagedSlot.GetIsScrubbing() || stagedSlot.StagingFrames >= max_staging_frames)
+                commitStagedSlot();
+        }
+
+        private void stageLoadedSlot(
+            PreviewSlot slot,
+            int generation,
+            LoadedPreviewSlot newSlot,
+            Func<double> getTargetTimeMs,
+            Func<bool> getIsPlaying,
+            Func<bool> getIsScrubbing,
+            Func<double> getPlaybackRate,
+            CancellationToken cancellationToken,
+            Action onLoaded,
+            Action? onCancelled)
+        {
+            discardStagedSlot(invokeCancelled: true);
+
+            newSlot.Host.StopAllSamples();
+            stagingContainer.Scale = newSlot.Scale;
+            stagingContainer.Add(newSlot.Container);
+            newSlot.Host.SyncTime(getTargetTimeMs(), getIsPlaying(), getIsScrubbing(), isSeek: true, playbackRate: getPlaybackRate());
+
+            stagedSlot = new StagedPreviewSlot(slot, generation, newSlot, getTargetTimeMs, getIsPlaying, getIsScrubbing, getPlaybackRate, cancellationToken, onLoaded, onCancelled);
+        }
+
+        private void commitStagedSlot()
+        {
+            var staged = stagedSlot;
+            if (staged == null)
+                return;
+
+            stagedSlot = null;
+            stagingContainer.Remove(staged.Loaded.Container, disposeImmediately: false);
+            activateLoadedSlot(staged.Slot, staged.Loaded);
+            staged.OnLoaded();
+        }
+
+        private void parkStagedSlotInactive()
+        {
+            var staged = stagedSlot;
+            if (staged == null)
+                return;
+
+            stagedSlot = null;
+            stagingContainer.Remove(staged.Loaded.Container, disposeImmediately: false);
+            replaceInactiveSlot(staged.Slot, staged.Loaded);
+            staged.OnLoaded();
+        }
+
+        private void discardStagedSlot(bool invokeCancelled)
+        {
+            var staged = stagedSlot;
+            if (staged == null)
+                return;
+
+            stagedSlot = null;
+            staged.Loaded.Host.Detach();
+            stagingContainer?.Remove(staged.Loaded.Container, disposeImmediately: false);
+            disposeAsync(staged.Loaded.Container);
+
+            if (invokeCancelled)
+                staged.OnCancelled?.Invoke();
+        }
+
+        private void activateLoadedSlot(PreviewSlot slot, LoadedPreviewSlot newSlot)
+        {
+            var previousSlot = getSlot(slot);
+
+            if (previousSlot != null)
+            {
+                if (ReferenceEquals(displayedSlot, previousSlot))
+                {
+                    previousSlot.Host.Detach();
+                    samplePlaybackDisabled.Value = true;
+                    rulesetContainer.Remove(previousSlot.Container, disposeImmediately: false);
+                    displayedSlot = null;
+                }
+                else
+                    previousSlot.Host.Detach();
+
+                disposeAsync(previousSlot.Container);
+            }
+
+            setSlot(slot, newSlot);
+
+            if (displayedSlot != null)
+            {
+                displayedSlot.Host.Detach();
+                samplePlaybackDisabled.Value = true;
+                rulesetContainer.Remove(displayedSlot.Container, disposeImmediately: false);
+                displayedSlot = null;
+            }
+
+            rulesetContainer.Scale = newSlot.Scale;
+            displayedSlot = newSlot;
+            newSlot.Host.Attach();
+            rulesetContainer.Add(newSlot.Container);
+            samplePlaybackDisabled.TriggerChange();
+        }
+
+        private void replaceInactiveSlot(PreviewSlot slot, LoadedPreviewSlot newSlot)
+        {
+            var previousSlot = getSlot(slot);
+
+            if (previousSlot != null)
+            {
+                if (ReferenceEquals(displayedSlot, previousSlot))
+                {
+                    previousSlot.Host.Detach();
+                    samplePlaybackDisabled.Value = true;
+                    rulesetContainer.Remove(previousSlot.Container, disposeImmediately: false);
+                    displayedSlot = null;
+                }
+                else
+                    previousSlot.Host.Detach();
+
+                disposeAsync(previousSlot.Container);
+            }
+
+            setSlot(slot, newSlot);
+            newSlot.Host.Detach();
         }
 
         private void removePendingLoad(Drawable container)
@@ -373,6 +579,13 @@ namespace osu.Game.Practice
             {
                 for (int i = 0; i < remaining.Count; i++)
                     remaining[i].Cleanup();
+            }
+
+            if (stagedSlot != null)
+            {
+                var staged = stagedSlot.Loaded;
+                stagedSlot = null;
+                disposeSlotOnShutdown(ref staged);
             }
 
             disposeSlotOnShutdown(ref mainSlot);
@@ -460,6 +673,10 @@ namespace osu.Game.Practice
         public void ClearSlot(PreviewSlot slot)
         {
             nextSlotGeneration(slot);
+
+            if (stagedSlot != null && stagedSlot.Slot == slot)
+                discardStagedSlot(invokeCancelled: true);
+
             var existing = getSlot(slot);
             if (existing == null)
                 return;
@@ -504,9 +721,10 @@ namespace osu.Game.Practice
             activeSlot = PreviewSlot.Main;
             samplePlaybackDisabled.Value = true;
             rulesetContainer?.Clear(disposeChildren: true);
+            stagingContainer?.Clear(disposeChildren: true);
         }
 
-        private sealed partial class PreviewRulesetHost : CompositeDrawable
+        private sealed partial class PreviewRulesetHost : CompositeDrawable, ISamplePlaybackDisabler
         {
             private const double seek_preroll_ms = 1200;
             private const double continuous_step_threshold_ms = 400;
@@ -518,9 +736,12 @@ namespace osu.Game.Practice
             private readonly DrawableRuleset drawableRuleset;
             private readonly Score? autoplayScore;
             private readonly Action<bool> setSamplePlaybackDisabled;
+            private readonly BindableBool hostSamplePlaybackDisabled = new BindableBool(true);
             private readonly ManualClock hostManualClock = new ManualClock();
             private readonly FramedClock hostFramedClock;
             private readonly BindableDouble stopMuteVolume = new BindableDouble(0);
+
+            public IBindable<bool> SamplePlaybackDisabled => hostSamplePlaybackDisabled;
 
             private IBindable<bool>? catchingUpBindable;
             private double? pendingPrerollTarget;
@@ -553,6 +774,23 @@ namespace osu.Game.Practice
                            || (drawableRuleset.FrameStableClock.WaitingOnFrames.Value
                                && !drawableRuleset.FrameStableClock.IsCatchingUp.Value
                                && diff <= waiting_frame_caught_up_tolerance_ms);
+                }
+            }
+
+            public bool IsReadyForDisplay
+            {
+                get
+                {
+                    if (IsCaughtUp)
+                        return true;
+
+                    return !pendingPrerollTarget.HasValue
+                           && !isScrubbing
+                           && !snapOnNextFrame
+                           && drawableRuleset.IsLoaded
+                           && drawableRuleset.FrameStableClock != null
+                           && drawableRuleset.FrameStableClock.WaitingOnFrames.Value
+                           && !drawableRuleset.FrameStableClock.IsCatchingUp.Value;
                 }
             }
 
@@ -642,6 +880,7 @@ namespace osu.Game.Practice
 
                 isAttached = true;
                 updateSamplePlaybackDisabled();
+                hostSamplePlaybackDisabled.TriggerChange();
             }
 
             public void Detach()
@@ -651,6 +890,7 @@ namespace osu.Game.Practice
                 hostManualClock.IsRunning = false;
                 catchingUpBindable?.UnbindAll();
                 catchingUpBindable = null;
+                hostSamplePlaybackDisabled.Value = true;
                 StopAllSamples();
             }
 
@@ -762,6 +1002,8 @@ namespace osu.Game.Practice
 
             public void StopAllSamples()
             {
+                hostSamplePlaybackDisabled.Value = true;
+
                 if (isAttached)
                     setSamplePlaybackDisabled(true);
 
@@ -900,19 +1142,25 @@ namespace osu.Game.Practice
             private void updateSamplePlaybackDisabled()
             {
                 if (!isAttached)
+                {
+                    hostSamplePlaybackDisabled.Value = true;
                     return;
+                }
 
                 bool isClockCatchingUp = !drawableRuleset.IsLoaded
                                          || drawableRuleset.FrameStableClock == null
                                          || drawableRuleset.FrameStableClock.IsCatchingUp.Value;
 
-                setSamplePlaybackDisabled(stopMuted
-                                          || !targetPlaying
-                                          || isScrubbing
-                                          || pendingPrerollTarget.HasValue
-                                          || isCatchingUpFromSeek
-                                          || snapOnNextFrame
-                                          || isClockCatchingUp);
+                bool disabled = stopMuted
+                                || !targetPlaying
+                                || isScrubbing
+                                || pendingPrerollTarget.HasValue
+                                || isCatchingUpFromSeek
+                                || snapOnNextFrame
+                                || isClockCatchingUp;
+
+                hostSamplePlaybackDisabled.Value = disabled;
+                setSamplePlaybackDisabled(disabled);
             }
 
             protected override void Dispose(bool isDisposing)

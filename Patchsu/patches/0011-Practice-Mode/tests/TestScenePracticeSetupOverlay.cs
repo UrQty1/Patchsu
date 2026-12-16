@@ -5024,5 +5024,97 @@ namespace osu.Game.Tests.Visual.SongSelect
             });
             AddUntilStep("launched mod carries BlendSeam = true", () => launched != null && launched.BlendSeam.Value);
         }
+
+        [Test]
+        public void TestDisablingTransitionSmoothingWhilePlayingPastLoopZeroHasNoBackwardFlashOrTrackRebuild()
+        {
+            setupOverlay(withKiai: true);
+            commitFormField("Section start", "00:05:000");
+            commitFormField("Section end", "00:10:000");
+            AddUntilStep("initial unsmoothed preview ready", () => overlay.HasActivePreview && overlay.IsPreviewCaughtUp);
+
+            AddStep("start preview playback", () => InputManager.Key(Key.Space));
+            AddUntilStep("playing and audio track running", () =>
+                overlay.IsPreviewPlaying && overlay.IsPreviewCaughtUp && overlay.IsPreviewTrackRunning && !overlay.IsSamplePlaybackDisabled);
+
+            int rebuildsBefore = 0;
+            int trackRebuildsBefore = 0;
+
+            AddStep("open loop settings and enable smoothing", () =>
+            {
+                rebuildsBefore = overlay.PreviewRebuildCount;
+                trackRebuildsBefore = overlay.PreviewTrackRebuildCount;
+                var loopBtn = overlay.ChildrenOfType<OsuButton>().Single(b => b.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == "Loop settings"));
+                InputManager.MoveMouseTo(loopBtn);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddStep("select SectionStart smoothing", () =>
+            {
+                var dropdown = overlay.ChildrenOfType<FormDropdown<PracticeSetupOverlay.StreamSmoothingMode>>().Single();
+                dropdown.Current.Value = PracticeSetupOverlay.StreamSmoothingMode.SectionStart;
+            });
+            AddUntilStep("smoothed preview rebuilt and caught up", () =>
+                overlay.Parts[0].BlendSeam && overlay.PreviewRebuildCount > rebuildsBefore && overlay.IsPreviewCaughtUp);
+            AddAssert("enabling smoothing reused existing audio track", () => overlay.PreviewTrackRebuildCount == trackRebuildsBefore);
+
+            AddStep("seek into loop 2 while playing", () => overlay.SeekPreviewTo(17_500));
+            AddUntilStep("playing and caught up in loop 2", () =>
+                overlay.IsPreviewPlaying
+                && overlay.IsPreviewCaughtUp
+                && overlay.PreviewPlayfieldTimeMs >= 17_400
+                && !overlay.IsSamplePlaybackDisabled);
+
+            double timeBeforeDisable = 0;
+            double minDisplayedDuringDisable = double.MaxValue;
+            double prevDisplayed = double.NaN;
+            double maxBackwardDrop = 0;
+            bool lostActivePreview = false;
+
+            AddStep("disable transition smoothing while playing in loop 2", () =>
+            {
+                rebuildsBefore = overlay.PreviewRebuildCount;
+                trackRebuildsBefore = overlay.PreviewTrackRebuildCount;
+                timeBeforeDisable = overlay.PreviewPlayfieldTimeMs;
+                prevDisplayed = timeBeforeDisable;
+                minDisplayedDuringDisable = timeBeforeDisable;
+                maxBackwardDrop = 0;
+                lostActivePreview = false;
+
+                var dropdown = overlay.ChildrenOfType<FormDropdown<PracticeSetupOverlay.StreamSmoothingMode>>().Single();
+                dropdown.Current.Value = PracticeSetupOverlay.StreamSmoothingMode.Off;
+            });
+
+            AddUntilStep("unsmoothed preview swapped in smoothly without backward flash", () =>
+            {
+                if (!overlay.HasActivePreview)
+                    lostActivePreview = true;
+
+                double displayed = overlay.PreviewPlayfieldTimeMs;
+
+                if (double.IsFinite(displayed))
+                {
+                    if (displayed < minDisplayedDuringDisable)
+                        minDisplayedDuringDisable = displayed;
+
+                    if (double.IsFinite(prevDisplayed) && prevDisplayed - displayed > maxBackwardDrop)
+                        maxBackwardDrop = prevDisplayed - displayed;
+
+                    prevDisplayed = displayed;
+                }
+
+                return !overlay.Parts[0].BlendSeam
+                       && overlay.PreviewRebuildCount > rebuildsBefore
+                       && overlay.IsPreviewCaughtUp;
+            });
+
+            AddAssert("never lost active preview during swap", () => !lostActivePreview);
+            AddAssert("no preroll or loop-0 backward flash", () => minDisplayedDuringDisable >= timeBeforeDisable - 50 && maxBackwardDrop <= 50);
+            AddAssert("audio track was not rebuilt when disabling smoothing", () => overlay.PreviewTrackRebuildCount == trackRebuildsBefore);
+            AddAssert("preview host attached and unmuted after swap", () =>
+                overlay.IsPreviewPlaying
+                && overlay.IsActivePreviewHostAttached
+                && !overlay.IsActivePreviewHostStopMuted
+                && !overlay.IsSamplePlaybackDisabled);
+        }
     }
 }

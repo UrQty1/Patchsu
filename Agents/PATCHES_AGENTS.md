@@ -509,7 +509,10 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   Slider directions follow the first and final spans, including reverses. Sliders move as a unit within playfield bounds.
   Corrections taper across up to five connected objects on the selected side or sides and account for the next step.
   Short loops reserve half the kept objects for each end regardless of preview repeat count. Preview cache keys retain
-  fractional section times. Set `LOOP_MAP` to difficulty 5153815's `.osu` file to exercise its three regression cases.
+  fractional section times (and normalise strength/side when smoothing is off). `PracticeSetupOverlay` checks time-map equality
+  when feeding the live preview clock and audio equality before rebuilding the looped BASS track, while `PracticePreviewPlayfield`
+  stages newly loaded playfields off-screen (`stagingContainer`, per-host `ISamplePlaybackDisabler`) until preroll catch-up completes
+  so toggling smoothing never jumps back to loop 0 or flashes a `-1200 ms` preroll frame. Set `LOOP_MAP` to difficulty 5153815's `.osu` file to exercise its three regression cases.
 - Keys while no text field is focused (`PracticeSetupOverlay.OnKeyDown`): Space play/pause, Left/Right move the playhead one beat,
   Ctrl+Left/Right to the previous/next hit object start (`tryFindAdjacentTime` over `hitObjectStartTimes`), Shift+Left/Right to the
   previous/next visible difficulty bar edge (same grid as Shift-dragging, finer when zoomed), Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) undo/redo.
