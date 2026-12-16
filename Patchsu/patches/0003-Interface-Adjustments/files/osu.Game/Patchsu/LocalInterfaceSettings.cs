@@ -37,6 +37,11 @@ namespace osu.Game.Patchsu
         /// </summary>
         public static Bindable<bool> GetSwapMusicButtonClicks() => PatchsuSettings.Current.GetBindable(@"Interface", @"SwapMusicButtonClicks", false);
 
+        /// <summary>
+        /// The music volume saved when the toolbar music button muted it, or 0 when the button is not holding a mute.
+        /// </summary>
+        public static Bindable<double> GetMusicVolumeBeforeMute() => PatchsuSettings.Current.GetBindable(@"Interface", @"MusicVolumeBeforeMute", 0.0);
+
         [BackgroundDependencyLoader]
         private void load()
         {
