@@ -90,6 +90,9 @@ namespace osu.Game.LocalProfiles
     {
         public override int PatchNumber => 2;
 
+        internal static Bindable<bool> GetCustomSpeedrunResultEffects() =>
+            PatchsuSettings.Current.GetBindable(@"LocalProfiles", @"CustomSpeedrunResultEffects", true);
+
         protected override string Summary => @"Local profiles";
 
         public override IEnumerable<LocalisableString> FilterTerms => base.FilterTerms.Concat(new LocalisableString[]
@@ -236,6 +239,12 @@ namespace osu.Game.LocalProfiles
                     Caption = @"Extend SD/PF death timer to 1 minute",
                     HintText = @"Extend waiting duration on final screen before deleting SD/PF profiles. 30 seconds by default.",
                     Current = manager.LongerLastLook,
+                }),
+                new SettingsItemV2(new FormCheckBox
+                {
+                    Caption = @"Custom speedrun result effects",
+                    HintText = @"Turn off to use plain white titles and the default notification sound when a run ends.",
+                    Current = GetCustomSpeedrunResultEffects(),
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {

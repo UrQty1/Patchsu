@@ -6,6 +6,7 @@ using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Effects;
@@ -566,6 +567,9 @@ namespace osu.Game.LocalProfiles
     public partial class LocalSpeedrunCompletedNotification : SimpleNotification
     {
         private readonly string message;
+        private readonly int animationDelay;
+
+        public override string PopInSampleName { get; }
 
         /// <summary>
         /// The line under the title ("You've completed the run in 4:07.32!").
@@ -577,19 +581,19 @@ namespace osu.Game.LocalProfiles
         }
 
         public LocalSpeedrunCompletedNotification(double seconds)
-            : this(@"DONE!", $@"You've completed the run in {LocalSpeedrun.FormatTime(seconds)}!")
+            : this(false, $@"You've completed the run in {LocalSpeedrun.FormatTime(seconds)}!")
         {
         }
 
         /// <summary>
         /// The run was ended by hand. <paramref name="ppShort"/>: how much PP the goal still needed, null if it couldn't be calculated.
         /// </summary>
-        public static LocalSpeedrunCompletedNotification Failed(double seconds, double? ppShort) => new LocalSpeedrunCompletedNotification(@"FAILED... :(",
+        public static LocalSpeedrunCompletedNotification Failed(double seconds, double? ppShort) => new LocalSpeedrunCompletedNotification(true,
             ppShort is double pp
                 ? $@"You stopped your run after {LocalSpeedrun.FormatTime(seconds)}, being {pp:N0}pp short of your goal"
                 : $@"You stopped your run after {LocalSpeedrun.FormatTime(seconds)}");
 
-        private LocalSpeedrunCompletedNotification(string title, string message)
+        private LocalSpeedrunCompletedNotification(bool failed, string message)
         {
             this.message = message;
 
@@ -597,9 +601,135 @@ namespace osu.Game.LocalProfiles
             IconDrawable.Size = new Vector2(30);
 
             TextFlow.TextAnchor = Anchor.TopCentre;
-            TextFlow.AddText(title, t => t.Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold));
+
+            if (LocalProfileBehaviourSettings.GetCustomSpeedrunResultEffects().Value)
+            {
+                animationDelay = failed ? 200 : 70;
+                PopInSampleName = failed ? @"UI/notification-speedrun-failed" : @"UI/notification-speedrun-done";
+                ((OsuTextFlowContainer)TextFlow).AddArbitraryDrawable(new ResultTitle(this, failed));
+            }
+            else
+            {
+                PopInSampleName = base.PopInSampleName;
+                TextFlow.AddText(failed ? @"FAILED..." : @"DONE!", t => t.Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold));
+            }
+
             TextFlow.NewLine();
             TextFlow.AddText(message, t => t.Font = OsuFont.GetFont(size: 12, weight: FontWeight.Medium));
+        }
+
+        private double startTime;
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            // Match the leading silence in the corresponding sample.
+            startTime = Time.Current + animationDelay;
+        }
+
+        private partial class ResultTitle : CompositeDrawable
+        {
+            private readonly LocalSpeedrunCompletedNotification notification;
+            private readonly bool failed;
+            private readonly Container<OsuSpriteText> letters;
+
+            public ResultTitle(LocalSpeedrunCompletedNotification notification, bool failed)
+            {
+                this.notification = notification;
+                this.failed = failed;
+
+                // Keep the title's layout bounds fixed while its contents move.
+                Height = 26;
+                InternalChild = letters = new Container<OsuSpriteText>
+                {
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    RelativeSizeAxes = Axes.Both,
+                };
+
+                foreach (char c in failed ? @"FAILED... :(" : @"DONE!")
+                {
+                    letters.Add(new OsuSpriteText
+                    {
+                        Anchor = Anchor.CentreLeft,
+                        Origin = Anchor.Centre,
+                        Text = c.ToString(),
+                        Font = OsuFont.GetFont(size: 20, weight: FontWeight.Bold),
+                    });
+                }
+            }
+
+            protected override void LoadComplete()
+            {
+                base.LoadComplete();
+
+                foreach (var letter in letters)
+                {
+                    letter.X = Width + letter.Width / 2;
+                    Width += letter.Width;
+                }
+
+                if (failed)
+                {
+                    using (BeginAbsoluteSequence(notification.startTime))
+                        animateFailure();
+                }
+                else
+                    OnUpdate += animateSuccess;
+            }
+
+            private void animateFailure()
+            {
+                letters.Colour = ColourInfo.GradientVertical(Colour4.FromHex(@"FFD0C4"), Colour4.FromHex(@"FF798C"));
+
+                // Follow the alternating strikes, then let the sign give way on the low chord.
+                letters.MoveToX(-2, 42).Then().MoveToX(2, 63).Then().MoveToX(-1.8f, 48)
+                       .Then().MoveToX(1.6f, 58).Then().MoveToX(-1.4f, 61).Then().MoveToX(1.1f, 78)
+                       .Then().MoveToX(0, 70);
+                letters.Delay(500).MoveToX(-0.8f, 25).Then().MoveToX(0, 65);
+
+                letters.Delay(1000).RotateTo(4, 150, Easing.In).MoveToY(1.5f, 150, Easing.In);
+                foreach (var letter in letters)
+                    letter.Delay(1000).RotateTo(Random.Shared.NextSingle() * 14 - 7, 150, Easing.In);
+            }
+
+            private void animateSuccess(Drawable _)
+            {
+                // Peak on each attack in notification-speedrun-done.wav (ms after the lead-in).
+                ReadOnlySpan<int> peaks = [63, 136, 193, 274, 337];
+                double elapsed = Math.Max(0, Time.Current - notification.startTime);
+                bool settled = elapsed >= 750 && !notification.IsInToastTray;
+                const float saturation = 0.48f;
+                float hue = (float)(elapsed % 6500 / 6500);
+                var right = Colour4.FromHSV(hue, saturation, 1);
+
+                for (int i = letters.Count - 1; i >= 0; i--)
+                {
+                    var letter = letters[i];
+
+                    // The first letter peaks 133 ms into the slide-in.
+                    float sincePeak = (float)(elapsed - peaks[i]);
+                    float wave = settled ? 0 : 1.2f * MathF.Sin((float)(elapsed / 310) - i * 0.85f);
+                    letter.Y = sincePeak < 0
+                        ? -3.5f * smoothStep(1 + sincePeak / peaks[0])
+                        : float.Lerp(-3.5f, wave, smoothStep(sincePeak / 220));
+
+                    // Neighbouring glyphs share a colour stop, including across the narrow exclamation mark.
+                    hue += letter.Width / Width * 0.85f;
+                    var left = Colour4.FromHSV(hue % 1, saturation, 1);
+                    letter.Colour = ColourInfo.GradientHorizontal(left, right);
+                    right = left;
+                }
+
+                if (settled)
+                    OnUpdate -= animateSuccess;
+
+                static float smoothStep(float t)
+                {
+                    t = Math.Clamp(t, 0, 1);
+                    return t * t * (3 - 2 * t);
+                }
+            }
         }
     }
 }

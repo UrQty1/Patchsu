@@ -33,6 +33,12 @@ namespace osu.Game.Tests.Visual.Navigation
 
         private LocalSpeedrunTimeDisplay? timer() => overlay.ChildrenOfType<LocalSpeedrunTimeDisplay>().FirstOrDefault(t => t.Alpha > 0 && t.Text.Length > 0);
 
+        private void checkResultSound(string sampleName)
+        {
+            AddAssert("notification uses the result sound", () => Game.ChildrenOfType<LocalSpeedrunCompletedNotification>().Any(n => n.PopInSampleName == sampleName));
+            AddAssert("sample is embedded", () => Audio.Samples.Get(sampleName) != null);
+        }
+
         private void startOnPlainProfile()
         {
             AddStep("create profile", () =>
@@ -64,6 +70,25 @@ namespace osu.Game.Tests.Visual.Navigation
         }
 
         private OsuTextBox goalBox() => window()!.ChildrenOfType<OsuTextBox>().Single();
+
+        [TestCase(false, "DONE!")]
+        [TestCase(true, "FAILED...")]
+        public void TestPlainResults(bool failed, string title)
+        {
+            LocalSpeedrunCompletedNotification notification = null!;
+
+            AddStep("post plain result", () =>
+            {
+                var effects = LocalProfileBehaviourSettings.GetCustomSpeedrunResultEffects();
+                effects.Value = false;
+                notification = failed ? LocalSpeedrunCompletedNotification.Failed(30, null) : new LocalSpeedrunCompletedNotification(30);
+                effects.SetDefault();
+                Game.ChildrenOfType<NotificationOverlay>().Single().Post(notification);
+            });
+            AddUntilStep("plain white title", () => notification.ChildrenOfType<OsuSpriteText>()
+                                                               .Any(t => t.Text.ToString() == title && t.Colour == osu.Framework.Graphics.Colour4.White));
+            AddAssert("generic chime", () => notification.PopInSampleName, () => Is.EqualTo("UI/notification-default"));
+        }
 
         [Test]
         public void TestCreateAndComplete()
@@ -125,6 +150,7 @@ namespace osu.Game.Tests.Visual.Navigation
                                                           .Any(n => Regex.IsMatch(n.Text.ToString(), @"^You've completed the run in \d+:\d\d\.\d\d!$")));
             AddAssert("notification uses the classic icon", () => Game.ChildrenOfType<NotificationOverlay>().Single().ChildrenOfType<LocalSpeedrunCompletedNotification>()
                                                                       .First().Icon.Equals(osu.Game.Graphics.OsuIcon.ModClassic));
+            checkResultSound("UI/notification-speedrun-done");
             string? final = null;
             AddStep("note final time", () => final = timer()!.Text);
             AddWaitStep("wait", 5);
@@ -158,6 +184,7 @@ namespace osu.Game.Tests.Visual.Navigation
             AddUntilStep("timer turned pastel red", () => timer()!.Colour.TopLeft.SRGB.R > 0.95f && timer()!.Colour.TopLeft.SRGB.G < 0.7f);
             AddUntilStep("notification posted", () => Game.ChildrenOfType<NotificationOverlay>().Single().ChildrenOfType<LocalSpeedrunCompletedNotification>()
                                                           .Any(n => Regex.IsMatch(n.Text.ToString(), $@"^You stopped your run after \d+:\d\d\.\d\d, being {1000:N0}pp short of your goal$")));
+            checkResultSound("UI/notification-speedrun-failed");
             AddStep("switch away and back", () =>
             {
                 manager.Switch(manager.CreateDefaultProfile().Id);
@@ -168,6 +195,43 @@ namespace osu.Game.Tests.Visual.Navigation
             AddStep("goal reached afterwards does nothing", () => manager.CheckSpeedrunGoal(run.Id, new OsuRuleset().RulesetInfo, 2000));
             AddWaitStep("wait", 2);
             AddAssert("still failed", () => manager.Store.GetSpeedrun(run.Id)!.Failed);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestDeleteRunningSpeedrun(bool deleteScores)
+        {
+            LocalProfile run = null!;
+            LocalProfile paused = null!;
+            int notifications = 0;
+
+            AddStep("start another run", () =>
+            {
+                paused = manager.CreateSpeedrunProfile(new LocalSpeedrun { TargetPP = 1000 });
+                manager.Switch(paused.Id);
+                manager.PostNotification += n =>
+                {
+                    if (n is LocalSpeedrunCompletedNotification)
+                        notifications++;
+                };
+            });
+            AddUntilStep("first timer running", () => manager.IsSpeedrunRunning(paused.Id));
+            AddStep("switch to new run", () =>
+            {
+                run = manager.CreateSpeedrunProfile(new LocalSpeedrun { TargetPP = 1000 });
+                manager.Switch(run.Id);
+            });
+            AddUntilStep("new timer running", () => manager.IsSpeedrunRunning(run.Id));
+            AddStep("delete paused run", () => manager.Delete(paused.Id, deleteScores));
+            AddAssert("no notification", () => notifications, () => Is.Zero);
+            AddAssert("new timer unaffected", () => manager.IsSpeedrunRunning(run.Id));
+            AddStep("delete running profile", () => manager.Delete(run.Id, deleteScores));
+            AddAssert("profile removed", () => manager.Store.GetProfile(run.Id) == null);
+            AddAssert("timer stopped", () => !manager.IsSpeedrunRunning(run.Id));
+            AddUntilStep("failure shows elapsed time", () => Game.ChildrenOfType<LocalSpeedrunCompletedNotification>()
+                                                              .Any(n => Regex.IsMatch(n.Text.ToString(), @"^You stopped your run after \d+:\d\d\.\d\d$")));
+            checkResultSound("UI/notification-speedrun-failed");
+            AddAssert("only one result", () => notifications, () => Is.EqualTo(1));
         }
 
         [Test]

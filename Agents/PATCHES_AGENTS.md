@@ -196,6 +196,15 @@ A fully local profile system with its own profile page, laid out like the websit
   shown with the goal, e.g. `#3 • 29,240pp` or `#1,425,098 • 400pp` (osu!). The timer on the page counts the time the profile was active (saved every minute and on switching or
   quitting), stops when a play (or a deleted score, or anything else that changes PP) reaches the goal, turns blue, and a
   "DONE!" notification shows the final time. The goal counts the ruleset shown on the profile page when the run starts, and starting it switches the game (carousel) to that ruleset.
+- `LocalSpeedrunCompletedNotification` uses the normal notification overlay's `PopInSampleName` for both outcomes.
+  The two Project 4 renders are embedded from `osu.Game/Samples/UI/notification-speedrun-*.wav` (44.1 kHz stereo PCM).
+  Both renders are mixed for equal music and effects settings. DONE! lifts the later notes. FAILED brings up the shudder and the upper harmonics of the closing chord. All processing is baked into the WAVs.
+  Patch 2's "Custom speedrun result effects" defaults on (`LocalProfiles.CustomSpeedrunResultEffects`). When off, new results use the generic chime and a static white DONE! or FAILED... title without creating per-letter drawables.
+  The title delay matches the leading silence in each WAV. DONE! starts 70 ms into the slide-in so D peaks at 133 ms. FAILED starts at 200 ms. Timings below are relative to the end of each lead-in.
+  Each DONE! glyph rises for 63 ms, peaks on its note (63, 136, 193, 274 and 337 ms respectively), then eases into the wave over 220 ms. A pastel rainbow flows from D to ! until the toast moves to history.
+  FAILED... :( stays on its baseline and shudders horizontally with the first eight strikes and tips on the low chord at 1000 ms. Keep these timings in sync when replacing the samples.
+  Deleting a profile while its speedrun timer is running also stops the timer and posts FAILED with the elapsed time (without a PP shortfall); paused and completed runs stay quiet.
+  Both titles use fixed layout bounds so the time and PP message stay still.
 - Failed / quit plays show in Recent Plays (rank F).
 - Failed plays saved from the fail screen ("Save replay", `!Passed` or rank F) are handled like Practice plays in `LocalProfileStatistics`:
   no PP, best performance, ranked score, grades or max combo ("PP is not awarded for failed plays."), but they still add to total score.

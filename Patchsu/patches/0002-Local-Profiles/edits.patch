@@ -1808,3 +1808,17 @@ index 137bff6af2..ac09b9bffd 100644
              if (user != null && user.OnlineID > 1)
                  // TODO: The fallback here should not need to exist. Users should be looked up and populated via UserLookupCache or otherwise
                  // in remaining cases where this is required (chat tabs, local leaderboard), at which point this should be removed.
+diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
+index 1fe740f51c..b785263e40 100644
+--- a/osu.Game/osu.Game.csproj
++++ b/osu.Game/osu.Game.csproj
+@@ -20,6 +20,9 @@
+   <ItemGroup Label="Patchsu embedded textures">
+     <EmbeddedResource Include="Textures\**\*.png" Exclude="Textures\Patchsu\*.png" />
+   </ItemGroup>
++  <ItemGroup Label="Speedrun notifications">
++    <EmbeddedResource Include="Samples\UI\notification-speedrun-*.wav" />
++  </ItemGroup>
+   <ItemGroup Label="Package References">
+     <!-- Held back due to licencing change stupidness. Silenced vulnerability does not affect us. -->
+     <PackageReference Include="AutoMapper" Version="13.0.1">

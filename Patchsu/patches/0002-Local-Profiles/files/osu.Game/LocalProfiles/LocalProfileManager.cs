@@ -1291,6 +1291,7 @@ namespace osu.Game.LocalProfiles
                 return;
 
             var profile = profiles[index];
+            double? runSeconds = IsSpeedrunRunning(id) ? Math.Round(RunningSpeedrunSeconds, 2) : null;
 
             if (activeProfile.Value?.Id == id)
             {
@@ -1316,6 +1317,15 @@ namespace osu.Game.LocalProfiles
             }
 
             Store.DeleteProfile(id);
+
+            if (runSeconds is double seconds)
+            {
+                resetSpeedrunTimer();
+                SpeedrunCompleted?.Invoke(id, seconds, true);
+
+                // The profile and its scores are no longer available for a PP calculation.
+                PostNotification?.Invoke(LocalSpeedrunCompletedNotification.Failed(seconds, null));
+            }
         }
 
         /// <summary>

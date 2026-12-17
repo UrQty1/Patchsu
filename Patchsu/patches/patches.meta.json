@@ -29,7 +29,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "A fully local, overengineered profile page. I really recommend to try it if you also do content!"
+      "description": "A fully local, overengineered profile page with speedrun notifications. The letters in DONE! hop in time with the notes as the notification slides in. FAILED shudders when a run ends early. Turn off custom speedrun result effects for plain white titles and the default notification sound. I really recommend to try it if you also do content!"
     },
     {
       "id": "0002b",
