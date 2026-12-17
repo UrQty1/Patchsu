@@ -8,10 +8,12 @@ using Moq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Testing;
+using osu.Game.Audio.Effects;
 using osu.Game.Graphics.Containers;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Toolbar;
@@ -72,6 +74,8 @@ namespace osu.Game.Tests.Visual.Menus
         private IconUsage shownIcon => button.ChildrenOfType<SpriteIcon>().First().Icon;
 
         private int duckCount => ((IList)typeof(MusicController).GetField("duckOperations", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(MusicController)!).Count;
+
+        private int duckFilterCutoff => ((AudioFilter)typeof(MusicController).GetField("audioDuckFilter", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(MusicController)!).Cutoff;
 
         [Test]
         public void TestMiddleClickMutesMusicVolume()
@@ -148,8 +152,21 @@ namespace osu.Game.Tests.Visual.Menus
         {
             AddStep("middle click", () => InputManager.Click(MouseButton.Middle));
             AddAssert("music volume 0", () => audio.VolumeTrack.Value, () => Is.EqualTo(0));
-            AddStep("right click", () => InputManager.Click(MouseButton.Right));
+            int cutoffWhenUnmuted = -1;
+            Action<ValueChangedEvent<double>>? onVolumeChanged = null;
+            AddStep("right click", () =>
+            {
+                onVolumeChanged = v =>
+                {
+                    if (v.NewValue > 0)
+                        cutoffWhenUnmuted = duckFilterCutoff;
+                };
+                audio.VolumeTrack.ValueChanged += onVolumeChanged;
+                InputManager.Click(MouseButton.Right);
+            });
             AddAssert("music volume restored", () => audio.VolumeTrack.Value, () => Is.EqualTo(0.6).Within(0.001));
+            AddStep("unsubscribe volume check", () => audio.VolumeTrack.ValueChanged -= onVolumeChanged);
+            AddAssert("cutoff ducked before unmute", () => cutoffWhenUnmuted, () => Is.EqualTo(300));
             AddAssert("ducked", () => duckCount, () => Is.EqualTo(1));
             AddUntilStep("icon dimmed", () => button.ChildrenOfType<ConstrainedIconContainer>().First().Alpha, () => Is.EqualTo(0.35f).Within(0.01f));
             AddStep("right click", () => InputManager.Click(MouseButton.Right));

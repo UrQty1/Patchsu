@@ -545,7 +545,7 @@ index 2f2418763d..50ae51be00 100644
          Accuracy,
  
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
-index e6ffc1ad5e..83532a7934 100644
+index e6ffc1ad5e..8785d2aed3 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 +++ b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 @@ -3,6 +3,7 @@
@@ -572,7 +572,7 @@ index e6ffc1ad5e..83532a7934 100644
  using osuTK.Graphics;
  using osuTK.Input;
  
-@@ -73,12 +79,148 @@ private void load(NowPlayingOverlay music)
+@@ -73,12 +79,156 @@ private void load(NowPlayingOverlay music)
          private IBindable<double> globalVolume;
          private Container volumeDisplay;
  
@@ -626,6 +626,10 @@ index e6ffc1ad5e..83532a7934 100644
 +                {
 +                    showingMuted = muted;
 +                    SetIcon(muted ? FontAwesome.Solid.VolumeMute : named.Icon);
++
++                    // SetIcon calls IconContainer.Show(); keep it dimmed if music is ducked.
++                    if (duckOperation != null)
++                        IconContainer.FadeTo(0.35f, 200, Easing.OutQuint);
 +                }
 +            }, true);
 +
@@ -675,17 +679,21 @@ index e6ffc1ad5e..83532a7934 100644
 +                    return true;
 +
 +                case MouseButton.Right:
-+                    if (duckOperation == null && audio.VolumeTrack.Value == 0)
++                    bool unmute = duckOperation == null && audio.VolumeTrack.Value == 0;
++
++                    // apply the low-pass filter immediately before restoring volume so unmuting into muffle doesn't play full volume first.
++                    setDucked(duckOperation == null, instant: unmute);
++
++                    if (unmute)
 +                        audio.VolumeTrack.Value = volumeBeforeMute;
 +
-+                    setDucked(duckOperation == null);
 +                    return true;
 +            }
 +
 +            return base.OnMouseDown(e);
 +        }
 +
-+        private void setDucked(bool ducked)
++        private void setDucked(bool ducked, bool instant = false)
 +        {
 +            if (ducked == (duckOperation != null))
 +                return;
@@ -695,7 +703,7 @@ index e6ffc1ad5e..83532a7934 100644
 +                duckOperation = musicController?.Duck(new DuckParameters
 +                {
 +                    DuckVolumeTo = 1,
-+                    DuckDuration = 100,
++                    DuckDuration = instant ? 0 : 100,
 +                    RestoreDuration = 100,
 +                });
 +            }
