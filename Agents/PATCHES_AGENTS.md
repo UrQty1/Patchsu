@@ -149,6 +149,10 @@ A fully local profile system with its own profile page, laid out like the websit
 - Right-click your name in the toolbar to switch between the online account and local profiles; left-click opens the profile page
   (stats, PP graph, best / recent scores, play history, most played, editing in place).
   The page always opens scrolled to the top (`PopIn` → `scroll.ScrollToStart(false)`); switching profiles while open keeps the scroll.
+  Next to "New local profile", the switcher always shows the shared "⋮" (`LocalProfileMoreCreateButton`, in a `PopoverContainer` wrapping the switcher)
+  with mod-rules (when `ProfilesWithModRules` is on), Sudden Death, Perfect Death, and Speedrun (`LocalSpeedrunGoalWindow.Open` via `IOverlayManager`).
+  Its trash button (`LocalProfileDeletion.RequestWithChoice`) respects both `DeleteKeepingScoresWithoutAsking` and `DeleteWithScoresWithoutAsking`
+  (mutually exclusive in `LocalProfileManager`), deleting immediately with or without scores when enabled instead of prompting.
 - All non-login osu!web requests (beatmaps, tags, leaderboards, user plays, avatars, covers, audio previews, metadata cache, menu content, periodic liveness probe) are blocked on both local profiles and the online account until Settings → Patchsu → Patch 2 → "osu!web requests" ("Request allowed by Patchsu information from osu!web") is turned on. Signing into your osu! account (`GetMeRequest`, 2FA verification) is always allowed; scores are never submitted either way.
 - Per-profile play count, play time, hits, PP and an estimated global rank (all four rulesets). Total Play Time reads like the website's / lazer's
   ("5h 12m", "3d 4h 12m" from 24 hours on), with the total in hours (or minutes under 2 hours) on hover. Optional Relax / Autopilot PP, "Ignore 'Unranked' mod

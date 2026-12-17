@@ -503,7 +503,7 @@ index 2b47f159e6..d194184922 100644
              {
                  Logger.Log($@"Blocking resource lookup from external website: {url}", LoggingTarget.Network, LogLevel.Important);
 diff --git a/osu.Game/OsuGame.cs b/osu.Game/OsuGame.cs
-index 08b4b8a100..3d9055608c 100644
+index 08b4b8a100..aef0fb0d80 100644
 --- a/osu.Game/OsuGame.cs
 +++ b/osu.Game/OsuGame.cs
 @@ -47,6 +47,7 @@
@@ -567,7 +567,7 @@ index 08b4b8a100..3d9055608c 100644
  
          /// <summary>
          /// Show a beatmap's set as an overlay, displaying the given beatmap.
-@@ -1252,6 +1290,41 @@ protected override void LoadComplete()
+@@ -1252,6 +1290,45 @@ protected override void LoadComplete()
                  Origin = Anchor.TopRight,
              }, rightFloatingOverlayContent.Add, true);
  
@@ -584,7 +584,7 @@ index 08b4b8a100..3d9055608c 100644
 +                localProfiles.PushDialog = d => dialogOverlay?.Push(d);
 +            }
 +
-+            // The switcher's rows have right-click menus; they open in a full-screen layer so the small switcher panel doesn't cut them off.
++            // The switcher's rows have right-click menus and a "⋮" create popover; both open in a full-screen layer so the small switcher panel doesn't cut them off.
 +            if (profileUi)
 +            {
 +                loadComponentSingleFile(localProfileSwitcher = new LocalProfileSwitcher
@@ -597,10 +597,14 @@ index 08b4b8a100..3d9055608c 100644
 +                        rightFloatingOverlayContent.Add(d);
 +                    else
 +                    {
-+                        rightFloatingOverlayContent.Add(new osu.Game.Graphics.Cursor.OsuContextMenuContainer
++                        rightFloatingOverlayContent.Add(new osu.Framework.Graphics.Cursor.PopoverContainer
 +                        {
 +                            RelativeSizeAxes = Axes.Both,
-+                            Child = d,
++                            Child = new osu.Game.Graphics.Cursor.OsuContextMenuContainer
++                            {
++                                RelativeSizeAxes = Axes.Both,
++                                Child = d,
++                            },
 +                        });
 +                    }
 +                }, true);
@@ -609,7 +613,7 @@ index 08b4b8a100..3d9055608c 100644
              loadComponentSingleFile(new AccountCreationOverlay(), topMostOverlayContent.Add, true);
              loadComponentSingleFile<IDialogOverlay>(dialogOverlay = new DialogOverlay(), topMostOverlayContent.Add, true);
              loadComponentSingleFile(new MedalOverlay(), topMostOverlayContent.Add);
-@@ -1266,7 +1339,7 @@ protected override void LoadComplete()
+@@ -1266,7 +1343,7 @@ protected override void LoadComplete()
              Add(new FriendPresenceNotifier());
  
              // side overlays which cancel each other.

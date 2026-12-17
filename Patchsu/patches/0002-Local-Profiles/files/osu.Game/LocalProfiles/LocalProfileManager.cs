@@ -251,6 +251,18 @@ namespace osu.Game.LocalProfiles
             LocalProfilesUseOnlineAccount.Value = store.LocalProfilesUseOnlineAccount;
             readOptions();
             PatchsuSettings.Current.BindWith(@"LocalProfiles", @"HideEstimatedRank", false, HideEstimatedRank);
+
+            // Instant-delete settings are mutually exclusive: turning one on turns the other off.
+            DeleteKeepingScoresWithoutAsking.BindValueChanged(e =>
+            {
+                if (!readingOptions && e.NewValue && DeleteWithScoresWithoutAsking.Value)
+                    DeleteWithScoresWithoutAsking.Value = false;
+            });
+            DeleteWithScoresWithoutAsking.BindValueChanged(e =>
+            {
+                if (!readingOptions && e.NewValue && DeleteKeepingScoresWithoutAsking.Value)
+                    DeleteKeepingScoresWithoutAsking.Value = false;
+            });
         }
 
         /// <summary>
@@ -344,7 +356,7 @@ namespace osu.Game.LocalProfiles
 
             var options = Store.Options;
             DeleteKeepingScoresWithoutAsking.Value = options.DeleteKeepingScoresWithoutAsking;
-            DeleteWithScoresWithoutAsking.Value = options.DeleteWithScoresWithoutAsking;
+            DeleteWithScoresWithoutAsking.Value = options.DeleteWithScoresWithoutAsking && !options.DeleteKeepingScoresWithoutAsking;
             SuggestSyncingSameNamePlays.Value = options.SuggestSyncingSameNamePlays;
             ProfilesWithModRules.Value = options.ProfilesWithModRules;
             AutoSwitchNotifications.Value = options.AutoSwitchNotifications;

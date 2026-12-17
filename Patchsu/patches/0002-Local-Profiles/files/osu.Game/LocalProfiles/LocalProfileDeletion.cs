@@ -46,11 +46,24 @@ namespace osu.Game.LocalProfiles
         }
 
         /// <summary>
-        /// The switcher's trash button: choose whether the scores go too. Deletes right away (keeping scores) if that is set to not ask.
+        /// The switcher's trash button: choose whether the scores go too. Deletes right away (keeping scores or with scores)
+        /// when the matching "without asking" setting is on.
         /// </summary>
         public static void RequestWithChoice(LocalProfileManager manager, IDialogOverlay? dialogs, Guid id, string name)
         {
-            if (manager.DeleteKeepingScoresWithoutAsking.Value || dialogs == null)
+            if (manager.DeleteKeepingScoresWithoutAsking.Value)
+            {
+                manager.Delete(id, false);
+                return;
+            }
+
+            if (manager.DeleteWithScoresWithoutAsking.Value)
+            {
+                manager.Delete(id, true);
+                return;
+            }
+
+            if (dialogs == null)
             {
                 manager.Delete(id);
                 return;

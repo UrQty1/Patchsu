@@ -1,14 +1,22 @@
 //Created for Patchsu. Not affiliated with ppy Pty Ltd
+using System;
+using System.Collections.Generic;
 using osu.Framework.Allocation;
+using osu.Framework.Extensions;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Input.Events;
 using osu.Framework.Utils;
+using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Sprites;
+using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Overlays;
 using osuTK;
 using osuTK.Graphics;
@@ -143,15 +151,76 @@ namespace osu.Game.LocalProfiles
         }
     }
 
+    // IconSize: osu! mod glyphs have empty space around them, so they need a bigger size to look as big as a FontAwesome icon.
+    public record LocalProfileCreateOption(string Text, IconUsage Icon, Action Action, float IconSize = 15);
+
     /// <summary>
-    /// Compact "new profile with mod rules" button: a plus and the mods icon from song select's "Mods" button.
+    /// "⋮" button next to "+" / "New local profile". A left click opens a menu with the other kinds of profile that can be created.
     /// </summary>
-    public partial class LocalProfileModRulesButton : HoverHighlightButton
+    public partial class LocalProfileMoreCreateButton : HoverHighlightButton, IHasPopover
     {
-        public LocalProfileModRulesButton()
+        private readonly Func<IEnumerable<LocalProfileCreateOption>> options;
+
+        [Resolved]
+        private OverlayColourProvider? colourProvider { get; set; }
+
+        public LocalProfileMoreCreateButton(Func<IEnumerable<LocalProfileCreateOption>> options)
         {
+            this.options = options;
+
+            Size = new Vector2(36);
             Masking = true;
-            TooltipText = @"New local profile with mod rules";
+            CornerRadius = 18;
+            Action = toggle;
+            TooltipText = @"Special local profiles";
+        }
+
+        /// <summary>
+        /// Standard entries of the "⋮" menu: mod rules (only when enabled in settings), Sudden Death, Perfect Death and Speedrun.
+        /// </summary>
+        internal static IEnumerable<LocalProfileCreateOption> CreateOptions(LocalProfileManager manager, IDialogOverlay? dialogs, IOverlayManager? overlays,
+                                                                          Action<LocalDeathMode> createDeath, Action createSpeedrun, Action? hideOthers = null)
+        {
+            if (manager.ProfilesWithModRules.Value)
+            {
+                yield return new LocalProfileCreateOption(@"New local profile with mod rules", FontAwesome.Solid.ExchangeAlt,
+                    () => LocalProfileModRulesOverlay.CreateProfileWithRules(overlays, manager, dialogs, hideOthers));
+            }
+
+            yield return new LocalProfileCreateOption(@"New 'Sudden Death' profile", OsuIcon.ModSuddenDeath, () => createDeath(LocalDeathMode.SuddenDeath), 27);
+            yield return new LocalProfileCreateOption(@"New 'Perfect Death' profile", OsuIcon.ModPerfect, () => createDeath(LocalDeathMode.PerfectDeath), 27);
+            yield return new LocalProfileCreateOption(@"New 'Speedrun' profile", OsuIcon.ModClassic, createSpeedrun, 27);
+        }
+
+        private Popover? popover;
+
+        /// <summary>
+        /// When (game clock time) the menu last closed. Pressing the button closes an open menu before the click arrives
+        /// (it loses focus), so this tells a click that the menu was open.
+        /// </summary>
+        private double? popoverClosedAt;
+
+        private bool popoverWasOpen;
+
+        protected override bool OnMouseDown(MouseDownEvent e)
+        {
+            popoverWasOpen = popover?.State.Value == Visibility.Visible || popoverClosedAt == Time.Current;
+            return base.OnMouseDown(e);
+        }
+
+        /// <summary>
+        /// A click opens the menu, or closes it when it's open.
+        /// </summary>
+        private void toggle()
+        {
+            if (popoverWasOpen)
+            {
+                popoverWasOpen = false;
+                popover?.Hide();
+                return;
+            }
+
+            this.ShowPopover();
         }
 
         [BackgroundDependencyLoader]
@@ -165,32 +234,107 @@ namespace osu.Game.LocalProfiles
                     Colour = colours.Background2,
                 },
                 CreateHoverBox(),
-                new FillFlowContainer
+                new SpriteIcon
                 {
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
-                    AutoSizeAxes = Axes.Both,
-                    Direction = FillDirection.Horizontal,
-                    Spacing = new Vector2(5, 0),
-                    Children = new Drawable[]
-                    {
-                        new SpriteIcon
-                        {
-                            Anchor = Anchor.CentreLeft,
-                            Origin = Anchor.CentreLeft,
-                            Icon = FontAwesome.Solid.Plus,
-                            Size = new Vector2(11),
-                        },
-                        new SpriteIcon
-                        {
-                            Anchor = Anchor.CentreLeft,
-                            Origin = Anchor.CentreLeft,
-                            Icon = FontAwesome.Solid.ExchangeAlt,
-                            Size = new Vector2(14),
-                        },
-                    },
+                    Icon = FontAwesome.Solid.EllipsisV,
+                    Size = new Vector2(14),
                 },
             };
+        }
+
+        public Popover GetPopover()
+        {
+            var created = new CreateOptionsPopover(options(), colourProvider);
+            created.State.BindValueChanged(state =>
+            {
+                if (state.NewValue == Visibility.Hidden)
+                    popoverClosedAt = Time.Current;
+            });
+            return popover = created;
+        }
+
+        /// <summary>
+        /// The "⋮" menu: one row (icon and text) per option, highlighted on hover; picking one closes the menu.
+        /// </summary>
+        private partial class CreateOptionsPopover : OsuPopover
+        {
+            private readonly IEnumerable<LocalProfileCreateOption> options;
+            private readonly OverlayColourProvider? colourProvider;
+
+            public CreateOptionsPopover(IEnumerable<LocalProfileCreateOption> options, OverlayColourProvider? colourProvider)
+            {
+                this.options = options;
+                this.colourProvider = colourProvider;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load()
+            {
+                if (colourProvider != null)
+                    Background.Colour = Arrow.Colour = colourProvider.Background4;
+
+                Content.Padding = new MarginPadding(5);
+
+                var rows = new FillFlowContainer
+                {
+                    AutoSizeAxes = Axes.Both,
+                    Direction = FillDirection.Vertical,
+                };
+
+                foreach (var option in options)
+                {
+                    rows.Add(new CreateOptionRow(option, () =>
+                    {
+                        this.HidePopover();
+                        option.Action();
+                    }));
+                }
+
+                Child = rows;
+            }
+        }
+
+        private partial class CreateOptionRow : HoverHighlightButton
+        {
+            private readonly LocalProfileCreateOption option;
+
+            public CreateOptionRow(LocalProfileCreateOption option, Action action)
+            {
+                this.option = option;
+                Action = action;
+
+                Size = new Vector2(250, 34);
+                Masking = true;
+                CornerRadius = 6;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load()
+            {
+                Children = new Drawable[]
+                {
+                    CreateHoverBox(),
+                    new SpriteIcon
+                    {
+                        // Centred where a 15 px icon's centre is, whatever its size.
+                        Anchor = Anchor.CentreLeft,
+                        Origin = Anchor.Centre,
+                        X = 12 + 15 / 2f,
+                        Icon = option.Icon,
+                        Size = new Vector2(option.IconSize),
+                    },
+                    new OsuSpriteText
+                    {
+                        Anchor = Anchor.CentreLeft,
+                        Origin = Anchor.CentreLeft,
+                        X = 38,
+                        Text = option.Text,
+                        Font = OsuFont.GetFont(size: 15, weight: FontWeight.SemiBold),
+                    },
+                };
+            }
         }
     }
 }

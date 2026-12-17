@@ -1672,22 +1672,14 @@ namespace osu.Game.LocalProfiles
             [Resolved]
             private IOverlayManager? overlayManager { get; set; }
 
-            /// <summary>
-            /// Entries of the "⋮" menu next to "+". Profiles with mod rules only when enabled in settings; Sudden Death / Perfect Death
-            /// profiles always play with that mod and are deleted with their scores after a failed play.
-            /// </summary>
-            private IEnumerable<CreateOption> createOptions(LocalProfileManager manager)
-            {
-                if (manager.ProfilesWithModRules.Value)
-                {
-                    yield return new CreateOption(@"New local profile with mod rules", FontAwesome.Solid.ExchangeAlt,
-                        () => LocalProfileModRulesOverlay.CreateProfileWithRules(overlayManager, manager, dialogs, HideOverlay));
-                }
-
-                yield return new CreateOption(@"New 'Sudden Death' profile", OsuIcon.ModSuddenDeath, () => CreateDeathProfile?.Invoke(LocalDeathMode.SuddenDeath), 27);
-                yield return new CreateOption(@"New 'Perfect Death' profile", OsuIcon.ModPerfect, () => CreateDeathProfile?.Invoke(LocalDeathMode.PerfectDeath), 27);
-                yield return new CreateOption(@"New 'Speedrun' profile", OsuIcon.ModClassic, () => CreateSpeedrunProfile?.Invoke(), 27);
-            }
+            private IEnumerable<LocalProfileCreateOption> createOptions(LocalProfileManager manager) =>
+                LocalProfileMoreCreateButton.CreateOptions(
+                    manager,
+                    dialogs,
+                    overlayManager,
+                    mode => CreateDeathProfile?.Invoke(mode),
+                    () => CreateSpeedrunProfile?.Invoke(),
+                    HideOverlay);
 
             [BackgroundDependencyLoader]
             private void load(OverlayColourProvider colours, LocalProfileManager manager, OsuColour osuColour, AudioManager audio)
@@ -1753,7 +1745,7 @@ namespace osu.Game.LocalProfiles
                         {
                             TooltipText = @"New local profile",
                         },
-                        new MoreCreateOptionsButton(() => createOptions(manager)),
+                        new LocalProfileMoreCreateButton(() => createOptions(manager)),
                     },
                 };
 
@@ -3080,169 +3072,6 @@ namespace osu.Game.LocalProfiles
             {
                 this.ScaleTo(1, 200, Easing.OutQuint).FadeTo(1, 200);
                 DragEnded?.Invoke();
-            }
-        }
-
-        // IconSize: osu! mod glyphs have empty space around them, so they need a bigger size to look as big as a FontAwesome icon.
-        private record CreateOption(string Text, IconUsage Icon, Action Action, float IconSize = 15);
-
-        /// <summary>
-        /// Round "⋮" button next to "+" (like the "more" button on a website profile). A left click opens a menu with the other kinds
-        /// of profile that can be created.
-        /// </summary>
-        private partial class MoreCreateOptionsButton : HoverHighlightButton, IHasPopover
-        {
-            private readonly Func<IEnumerable<CreateOption>> options;
-
-            public MoreCreateOptionsButton(Func<IEnumerable<CreateOption>> options)
-            {
-                this.options = options;
-
-                Size = new Vector2(36);
-                Masking = true;
-                CornerRadius = 18;
-                Action = toggle;
-                TooltipText = @"Special local profiles";
-            }
-
-            private Popover? popover;
-
-            /// <summary>
-            /// When (game clock time) the menu last closed. Pressing the button closes an open menu before the click arrives
-            /// (it loses focus), so this tells a click that the menu was open.
-            /// </summary>
-            private double? popoverClosedAt;
-
-            private bool popoverWasOpen;
-
-            protected override bool OnMouseDown(MouseDownEvent e)
-            {
-                popoverWasOpen = popover?.State.Value == Visibility.Visible || popoverClosedAt == Time.Current;
-                return base.OnMouseDown(e);
-            }
-
-            /// <summary>
-            /// A click opens the menu, or closes it when it's open.
-            /// </summary>
-            private void toggle()
-            {
-                if (popoverWasOpen)
-                {
-                    popoverWasOpen = false;
-                    popover?.Hide();
-                    return;
-                }
-
-                this.ShowPopover();
-            }
-
-            [BackgroundDependencyLoader]
-            private void load(OverlayColourProvider colours)
-            {
-                Children = new Drawable[]
-                {
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                        Colour = colours.Background2,
-                    },
-                    CreateHoverBox(),
-                    new SpriteIcon
-                    {
-                        Anchor = Anchor.Centre,
-                        Origin = Anchor.Centre,
-                        Icon = FontAwesome.Solid.EllipsisV,
-                        Size = new Vector2(14),
-                    },
-                };
-            }
-
-            public Popover GetPopover()
-            {
-                var created = new CreateOptionsPopover(options());
-                created.State.BindValueChanged(state =>
-                {
-                    if (state.NewValue == Visibility.Hidden)
-                        popoverClosedAt = Time.Current;
-                });
-                return popover = created;
-            }
-        }
-
-        /// <summary>
-        /// The "⋮" menu: one row (icon and text) per option, highlighted on hover; picking one closes the menu.
-        /// </summary>
-        private partial class CreateOptionsPopover : OsuPopover
-        {
-            private readonly IEnumerable<CreateOption> options;
-
-            public CreateOptionsPopover(IEnumerable<CreateOption> options)
-            {
-                this.options = options;
-            }
-
-            [BackgroundDependencyLoader]
-            private void load()
-            {
-                Content.Padding = new MarginPadding(5);
-
-                var rows = new FillFlowContainer
-                {
-                    AutoSizeAxes = Axes.Both,
-                    Direction = FillDirection.Vertical,
-                };
-
-                foreach (var option in options)
-                {
-                    rows.Add(new CreateOptionRow(option, () =>
-                    {
-                        Hide();
-                        option.Action();
-                    }));
-                }
-
-                Child = rows;
-            }
-        }
-
-        private partial class CreateOptionRow : HoverHighlightButton
-        {
-            private readonly CreateOption option;
-
-            public CreateOptionRow(CreateOption option, Action action)
-            {
-                this.option = option;
-                Action = action;
-
-                Size = new Vector2(250, 34);
-                Masking = true;
-                CornerRadius = 6;
-            }
-
-            [BackgroundDependencyLoader]
-            private void load()
-            {
-                Children = new Drawable[]
-                {
-                    CreateHoverBox(),
-                    new SpriteIcon
-                    {
-                        // Centred where a 15 px icon's centre is, whatever its size.
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.Centre,
-                        X = 12 + 15 / 2f,
-                        Icon = option.Icon,
-                        Size = new Vector2(option.IconSize),
-                    },
-                    new OsuSpriteText
-                    {
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        X = 38,
-                        Text = option.Text,
-                        Font = OsuFont.GetFont(size: 15, weight: FontWeight.SemiBold),
-                    },
-                };
             }
         }
 

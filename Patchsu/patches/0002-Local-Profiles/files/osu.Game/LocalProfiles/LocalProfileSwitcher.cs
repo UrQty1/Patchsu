@@ -2,6 +2,7 @@
 using System;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -19,6 +20,7 @@ using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Overlays;
+using osu.Game.Rulesets;
 using osu.Game.Users.Drawables;
 using osuTK;
 using osuTK.Graphics;
@@ -57,7 +59,8 @@ namespace osu.Game.LocalProfiles
         [Resolved]
         private IOverlayManager? overlayManager { get; set; }
 
-        private LocalProfileModRulesButton modRulesButton = null!;
+        [Resolved]
+        private IBindable<RulesetInfo> gameRuleset { get; set; } = null!;
 
         private readonly IBindable<int> revision = new Bindable<int>();
         private readonly IBindable<APIUser> localUser = new Bindable<APIUser>();
@@ -138,7 +141,7 @@ namespace osu.Game.LocalProfiles
                                         Spacing = new Vector2(0, row_spacing),
                                     },
                                 },
-                                // "New local profile", with the compact "+ mods" button (new profile with mod rules) next to it when enabled.
+                                // "New local profile", with the "⋮" button (mod rules, Sudden Death, Perfect Death, Speedrun) next to it.
                                 new GridContainer
                                 {
                                     RelativeSizeAxes = Axes.X,
@@ -163,12 +166,21 @@ namespace osu.Game.LocalProfiles
                                                     LocalProfileSyncDialog.Offer(manager, dialogs, profile.Id);
                                                 },
                                             },
-                                            modRulesButton = new LocalProfileModRulesButton
+                                            new LocalProfileMoreCreateButton(() => LocalProfileMoreCreateButton.CreateOptions(
+                                                manager,
+                                                dialogs,
+                                                overlayManager,
+                                                mode =>
+                                                {
+                                                    var created = manager.CreateDefaultProfile(mode);
+                                                    manager.Switch(created.Id);
+                                                },
+                                                () => LocalSpeedrunGoalWindow.Open(overlayManager, manager, gameRuleset.Value, Hide),
+                                                Hide))
                                             {
-                                                Size = new Vector2(54, 40),
+                                                Size = new Vector2(40),
                                                 CornerRadius = 5,
                                                 Margin = new MarginPadding { Left = 6 },
-                                                Action = () => LocalProfileModRulesOverlay.CreateProfileWithRules(overlayManager, manager, dialogs, Hide),
                                             },
                                         },
                                     },
@@ -190,8 +202,7 @@ namespace osu.Game.LocalProfiles
                                     Colour = colourProvider.Content2,
                                     Text = @"osu!web requests (except signing in) are disabled "
                                            + @"unless turned on in Settings → Patchsu. "
-                                           + @"Scores are never submitted from Patchsu to osu!web regardless of this setting. "
-                                           + @"Modifying this client past whatever provided and returning full online functionality will get you banned.",
+                                           + @"Scores are never submitted from Patchsu to osu!web regardless of this setting.",
                                 },
                             },
                         },
@@ -211,14 +222,6 @@ namespace osu.Game.LocalProfiles
             revision.BindValueChanged(_ => Scheduler.AddOnce(refresh));
             localUser.BindValueChanged(_ => Scheduler.AddOnce(refresh));
             apiState.BindValueChanged(_ => Scheduler.AddOnce(refresh), true);
-
-            // Hidden (and so taking no space in the row) unless enabled in Settings → Patchsu.
-            manager.ProfilesWithModRules.BindValueChanged(v =>
-            {
-                modRulesButton.Alpha = v.NewValue ? 1 : 0;
-                modRulesButton.Width = v.NewValue ? 54 : 0;
-                modRulesButton.Margin = new MarginPadding { Left = v.NewValue ? 6 : 0 };
-            }, true);
         }
 
         private void refresh()
@@ -302,6 +305,7 @@ namespace osu.Game.LocalProfiles
         protected override void PopOut()
         {
             base.PopOut();
+            this.FindClosestParent<PopoverContainer>()?.HidePopover();
             this.FadeOut(transition_time);
             FadeEdgeEffectTo(0, WaveContainer.DISAPPEAR_DURATION, Easing.In);
         }

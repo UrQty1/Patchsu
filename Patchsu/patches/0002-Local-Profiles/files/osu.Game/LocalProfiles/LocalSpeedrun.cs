@@ -143,6 +143,65 @@ namespace osu.Game.LocalProfiles
 
         private bool rankAvailable => LocalProfilePolicy.HasRankEstimate(ruleset.ShortName);
 
+        /// <summary>
+        /// Opens the speedrun goal window on top of everything (used from the profile switcher, outside the profile page).
+        /// </summary>
+        internal static void Open(IOverlayManager? overlays, LocalProfileManager manager, RulesetInfo? ruleset, Action? hideOthers = null)
+        {
+            if (overlays == null || ruleset == null)
+                return;
+
+            hideOthers?.Invoke();
+
+            var host = new StandaloneOverlay(ruleset, goal =>
+            {
+                var created = manager.CreateSpeedrunProfile(goal);
+                manager.Switch(created.Id);
+            });
+            host.registration = overlays.RegisterBlockingOverlay(host);
+            host.Show();
+        }
+
+        private partial class StandaloneOverlay : OverlayContainer
+        {
+            [Cached]
+            private OverlayColourProvider colourProvider = new OverlayColourProvider(OverlayColourScheme.Purple);
+
+            internal IDisposable? registration;
+            private bool wasShown;
+            private readonly LocalSpeedrunGoalWindow window;
+
+            public StandaloneOverlay(RulesetInfo ruleset, Action<LocalSpeedrun> start)
+            {
+                RelativeSizeAxes = Axes.Both;
+                Child = window = new LocalSpeedrunGoalWindow(ruleset, start)
+                {
+                    State = { Value = Visibility.Visible },
+                };
+                window.State.BindValueChanged(s =>
+                {
+                    if (s.OldValue == Visibility.Visible && s.NewValue == Visibility.Hidden)
+                        Hide();
+                });
+            }
+
+            protected override void PopIn()
+            {
+                wasShown = true;
+                this.FadeIn();
+            }
+
+            protected override void PopOut()
+            {
+                if (!wasShown)
+                    return;
+
+                wasShown = false;
+                window.Hide();
+                Scheduler.AddDelayed(() => registration?.Dispose(), 200);
+            }
+        }
+
         public LocalSpeedrunGoalWindow(RulesetInfo ruleset, Action<LocalSpeedrun> start)
         {
             this.ruleset = ruleset;
