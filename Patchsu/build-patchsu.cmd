@@ -21,7 +21,7 @@ if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 for %%I in ("%SCRIPT_DIR%\osu-lazer") do set "REPO_DIR=%%~fI"
 set "PATCH_DIR=%SCRIPT_DIR%\patches"
 rem The Patchsu logo: replaces osu!'s lazer.ico, which becomes the .exe icon, the window icon and the shortcut icon.
-for %%I in ("%SCRIPT_DIR%\..\assets\patchsu.ico") do set "LOGO_ICO=%%~fI"
+for %%I in ("%SCRIPT_DIR%\..\assets\logo\patchsu.ico") do set "LOGO_ICO=%%~fI"
 set "WORK_DIR=%SCRIPT_DIR%\work"
 set "SRC_DIR=%WORK_DIR%\src"
 

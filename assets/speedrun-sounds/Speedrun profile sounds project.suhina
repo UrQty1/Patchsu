@@ -27113,7 +27113,7 @@
             "audio": {
               "channels": 2,
               "duration_seconds": 1.8,
-              "file": "../Patchsu/patches/0002-Local-Profiles/files/osu.Game/Samples/UI/notification-speedrun-failed.wav",
+              "file": "Speedrun Adjusted/notification-speedrun-failed.wav",
               "sample_rate": 44100,
               "stream": null
             },
@@ -27130,7 +27130,7 @@
             "audio": {
               "channels": 2,
               "duration_seconds": 1.57,
-              "file": "../Patchsu/patches/0002-Local-Profiles/files/osu.Game/Samples/UI/notification-speedrun-done.wav",
+              "file": "Speedrun Adjusted/notification-speedrun-done.wav",
               "sample_rate": 44100,
               "stream": null
             },

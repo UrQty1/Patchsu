@@ -87,7 +87,7 @@ jobs:
           git clone --shared --no-tags Patchsu/osu-lazer work-src
           python3 Patchsu/tools/patchdev.py apply work-src --strict
           pushd work-src
-          cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
+          cp -f ../assets/logo/patchsu.ico osu.Desktop/lazer.ico
           dotnet publish osu.Desktop/osu.Desktop.csproj \
             -c Release -r linux-x64 --self-contained true \
             -o ../out/linux-x64 \
@@ -122,7 +122,7 @@ jobs:
           mkdir -p tools release-assets
           curl -fsSL https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o tools/appimagetool
           chmod +x tools/appimagetool
-          bash Patchsu/packaging/make_appimage.sh out/linux-x64 release-assets/Patchsu-linux-x64.AppImage assets/logo.png x86_64 "$PWD/tools/appimagetool"
+          bash Patchsu/packaging/make_appimage.sh out/linux-x64 release-assets/Patchsu-linux-x64.AppImage assets/logo/logo.png x86_64 "$PWD/tools/appimagetool"
           (cd out/linux-x64 && zip -qr -9 "$GITHUB_WORKSPACE/release-assets/Patchsu-linux-x64.zip" .)
 
       - uses: actions/upload-artifact@v6
@@ -158,7 +158,7 @@ jobs:
           git clone --shared --no-tags Patchsu/osu-lazer work-src
           python Patchsu/tools/patchdev.py apply work-src --strict
           pushd work-src
-          cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
+          cp -f ../assets/logo/patchsu.ico osu.Desktop/lazer.ico
           dotnet publish osu.Desktop/osu.Desktop.csproj \
             -c Release -r win-x64 --self-contained true \
             -o ../out/win-x64 \
@@ -229,7 +229,7 @@ jobs:
           git clone --shared --no-tags Patchsu/osu-lazer work-src
           python3 Patchsu/tools/patchdev.py apply work-src --strict
           pushd work-src
-          cp -f ../assets/patchsu.ico osu.Desktop/lazer.ico
+          cp -f ../assets/logo/patchsu.ico osu.Desktop/lazer.ico
           dotnet publish osu.Desktop/osu.Desktop.csproj \
             -c Release -r "${{ matrix.rid }}" --self-contained true \
             -o "../out/${{ matrix.rid }}" \
@@ -265,7 +265,7 @@ jobs:
           python3 Patchsu/packaging/make_dmg.py \
             "out/${{ matrix.rid }}" \
             "release-assets/Patchsu-${{ matrix.rid }}.dmg" \
-            --logo assets/logo.png \
+            --logo assets/logo/logo.png \
             --version "${{ needs.meta.outputs.version }}"
 
       - uses: actions/upload-artifact@v6

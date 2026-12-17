@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo.png" width="200" alt="Patchsu logo"></p>
+<p align="center"><img src="assets/logo/logo.png" width="200" alt="Patchsu logo"></p>
 
 <h1 align="center">
   <a href="https://discord.gg/QkXfPjNGPk"><img src="https://dcbadge.limes.pink/api/server/QkXfPjNGPk" alt="Discord Server"></a>

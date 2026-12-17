@@ -141,5 +141,5 @@ Without `go generate` the binary has no built-in patches and looks for a GitHub 
 `internal/bundle/patches` aren't committed; the logo copies in `internal/bundle/logo` are.
 
 The Windows icon of `Patchsu-CLI.exe` comes from `rsrc_windows_amd64.syso` / `rsrc_windows_arm64.syso` (committed).
-After changing `assets/patchsu.ico`, run `go generate ./internal/bundle` and then `go generate .` (uses go-winres, needs network).
+After changing `assets/logo/patchsu.ico`, run `go generate ./internal/bundle` and then `go generate .` (uses go-winres, needs network).
 

@@ -18,7 +18,7 @@ import (
 	"strings"
 )
 
-//go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --icon ../../../assets/patchsu.ico --arch amd64 --product-name Patchsu --file-description "Patchsu (osu!lazer patched portable launcher)" --original-filename Patchsu-win-x64.exe
+//go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --icon ../../../assets/logo/patchsu.ico --arch amd64 --product-name Patchsu --file-description "Patchsu (osu!lazer patched portable launcher)" --original-filename Patchsu-win-x64.exe
 
 const (
 	cacheDirName = "Patchsu-Portable"

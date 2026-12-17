@@ -20,8 +20,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/osu-lazer" && pwd)"
 PATCH_DIR="$SCRIPT_DIR/patches"
 # The Patchsu logo: patchsu.ico replaces osu!'s lazer.ico (window icon, Windows .exe icon), logo.png is the menu icon.
-LOGO_ICO="$SCRIPT_DIR/../assets/patchsu.ico"
-LOGO_PNG="$SCRIPT_DIR/../assets/logo.png"
+LOGO_ICO="$SCRIPT_DIR/../assets/logo/patchsu.ico"
+LOGO_PNG="$SCRIPT_DIR/../assets/logo/logo.png"
 WORK_DIR="$SCRIPT_DIR/work"
 SRC_DIR="$WORK_DIR/src"
 

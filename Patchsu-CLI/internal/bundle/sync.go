@@ -18,8 +18,8 @@ import (
 
 func main() {
 	repo := filepath.Join("..", "..", "..")
-	must(copyFile(filepath.Join(repo, "assets", "logo.png"), filepath.Join("logo", "patchsu.png")))
-	must(copyFile(filepath.Join(repo, "assets", "patchsu.ico"), filepath.Join("logo", "patchsu.ico")))
+	must(copyFile(filepath.Join(repo, "assets", "logo", "logo.png"), filepath.Join("logo", "patchsu.png")))
+	must(copyFile(filepath.Join(repo, "assets", "logo", "patchsu.ico"), filepath.Join("logo", "patchsu.ico")))
 
 	from := filepath.Join(repo, "Patchsu", "patches")
 	if _, err := os.Stat(filepath.Join(from, "patches.meta.json")); err != nil {
