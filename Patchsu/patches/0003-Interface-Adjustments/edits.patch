@@ -998,7 +998,7 @@ index 25c1387220..8a52ca5faf 100644
      }
  }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 9dae08aa0a..69120f2786 100644
+index 9dae08aa0a..cb02e86042 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -157,6 +157,9 @@ public override bool RequiresPortraitOrientation
@@ -1019,7 +1019,7 @@ index 9dae08aa0a..69120f2786 100644
                      DrawableRuleset.ResumeOverlay?.CreateProxy() ?? new Container(),
                      PauseOverlay = new PauseOverlay
                      {
-@@ -538,12 +542,55 @@ private Drawable createOverlayComponents()
+@@ -538,12 +542,61 @@ private Drawable createOverlayComponents()
                  SkipIntroOverlay.Expire();
                  skipOutroOverlay.Expire();
              }
@@ -1055,7 +1055,8 @@ index 9dae08aa0a..69120f2786 100644
 +                RequireDoublePress = Patchsu.LocalInterfaceSettings.GetDoublePressBreakSkip().Value,
 +                RequestSkip = () =>
 +                {
-+                    if (GameplayClockContainer.CurrentTime >= skipTarget)
++                    double beforeSkip = GameplayClockContainer.CurrentTime;
++                    if (beforeSkip >= skipTarget)
 +                        return;
 +
 +                    samplePlaybackDisabled.Value = true;
@@ -1067,6 +1068,11 @@ index 9dae08aa0a..69120f2786 100644
 +                    Seek(skipTarget);
 +                    ScheduleAfterChildren(() => DrawableRuleset.FrameStablePlayback = wasFrameStable);
 +
++#if PATCHSU_LOCAL_PROFILES
++                    if (this is SoloPlayer)
++                        Dependencies.Get<LocalProfiles.LocalProfileManager>()?.CountSkippedBreak(GameplayClockContainer.CurrentTime - beforeSkip, GameplayClockContainer.Rate);
++#endif
++
 +                    updateSampleDisabledState();
 +                }
 +            });
@@ -1075,7 +1081,7 @@ index 9dae08aa0a..69120f2786 100644
          private void onBreakTimeChanged(ValueChangedEvent<bool> isBreakTime)
          {
              updateGameplayState();
-@@ -1325,5 +1372,13 @@ private void fadeOut()
+@@ -1325,5 +1378,13 @@ private void fadeOut()
          IBindable<bool> ISamplePlaybackDisabler.SamplePlaybackDisabled => samplePlaybackDisabled;
  
          public IBindable<LocalUserPlayingState> PlayingState => playingState;

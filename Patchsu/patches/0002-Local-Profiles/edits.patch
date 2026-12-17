@@ -1809,10 +1809,18 @@ index 137bff6af2..ac09b9bffd 100644
                  // TODO: The fallback here should not need to exist. Users should be looked up and populated via UserLookupCache or otherwise
                  // in remaining cases where this is required (chat tabs, local leaderboard), at which point this should be removed.
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 1fe740f51c..b785263e40 100644
+index 1fe740f51c..a58a6d5657 100644
 --- a/osu.Game/osu.Game.csproj
 +++ b/osu.Game/osu.Game.csproj
-@@ -20,6 +20,9 @@
+@@ -3,6 +3,7 @@
+     <TargetFramework>net10.0</TargetFramework>
+     <OutputType>Library</OutputType>
+     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
++    <DefineConstants>$(DefineConstants);PATCHSU_LOCAL_PROFILES</DefineConstants>
+   </PropertyGroup>
+   <PropertyGroup Label="Nuget">
+     <Title>osu!</Title>
+@@ -20,6 +21,9 @@
    <ItemGroup Label="Patchsu embedded textures">
      <EmbeddedResource Include="Textures\**\*.png" Exclude="Textures\Patchsu\*.png" />
    </ItemGroup>

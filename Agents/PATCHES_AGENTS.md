@@ -205,6 +205,9 @@ A fully local profile system with its own profile page, laid out like the websit
   FAILED... :( stays on its baseline and shudders horizontally with the first eight strikes and tips on the low chord at 1000 ms. Keep these timings in sync when replacing the samples.
   Deleting a profile while its speedrun timer is running also stops the timer and posts FAILED with the elapsed time (without a PP shortfall); paused and completed runs stay quiet.
   Both titles use fixed layout bounds so the time and PP message stay still.
+- Patch 2 defines `PATCHSU_LOCAL_PROFILES` in osu.Game. Patch 3 calls `CountSkippedBreak` only after a solo break skip.
+  The running timer adds the forward gameplay clock jump divided by the playback rate to its saved-time offset.
+  Arming the button, intro/outro skips, ordinary seeks and replay viewing add nothing. No per-frame tracking or extra disk writes.
 - Failed / quit plays show in Recent Plays (rank F).
 - Failed plays saved from the fail screen ("Save replay", `!Passed` or rank F) are handled like Practice plays in `LocalProfileStatistics`:
   no PP, best performance, ranked score, grades or max combo ("PP is not awarded for failed plays."), but they still add to total score.

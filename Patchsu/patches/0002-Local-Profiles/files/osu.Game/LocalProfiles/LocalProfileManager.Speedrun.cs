@@ -43,6 +43,15 @@ namespace osu.Game.LocalProfiles
         public double RunningSpeedrunSeconds => speedrunSecondsBefore + speedrunStopwatch.Elapsed.TotalSeconds;
 
         /// <summary>
+        /// Include the real time saved by skipping a break, even when a rate mod is active.
+        /// </summary>
+        internal void CountSkippedBreak(double skippedMilliseconds, double rate)
+        {
+            if (speedrunProfileId != null && skippedMilliseconds > 0 && rate > 0)
+                speedrunSecondsBefore += skippedMilliseconds / rate / 1000;
+        }
+
+        /// <summary>
         /// Starts or stops the speedrun timer to follow the active profile. Time counts only while a Speedrun profile is active.
         /// </summary>
         private void updateSpeedrunTimer()
