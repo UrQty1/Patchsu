@@ -216,6 +216,41 @@ namespace osu.Game.Tests.Visual.SongSelect
             });
         }
 
+        [Test]
+        public void TestSavedPracticeDifficultyKeepsOutroTailWhenContinueAfterLoopOff()
+        {
+            PracticeBeatmapSaver.SaveResult result = default;
+            OsuModPractice mod = null!;
+            DecodedPcmAudio longPcm = null!;
+
+            AddStep("save with outro off and >30s song remaining", () =>
+            {
+                mod = createMod(10, 40, 2);
+                mod.ContinueAfterLoop.Value = false;
+
+                double endMs = mod.GetParts()[0].EndTime;
+                double longLengthMs = endMs + ModPractice.OUTRO_TAIL_MS + 15_000;
+                longPcm = new DecodedPcmAudio(new short[(int)(longLengthMs / 1000 * sample_rate)], sample_rate, 1);
+
+                result = Task.Run(() => saver.Save(original, mod, @"outro-tail", longPcm)).GetResultSafely();
+            });
+
+            AddAssert("saved ogg includes 30s outro tail", () =>
+            {
+                var savedWorking = beatmaps.GetWorkingBeatmap(result.Beatmap, true);
+                string path = readPracticeSet(set => set.GetPathForFile(result.Beatmap.Metadata.AudioFile))!;
+                using var stream = savedWorking.GetStream(path)!;
+
+                long totalFrames = readOggGranulePosition(stream);
+                double oggMs = totalFrames / (double)sample_rate * 1000;
+                double expectedMs = ModPractice.ComputePlayableDurationMs(longPcm.DurationMs, mod.GetParts(), playIntro: true, mod.PlayGaps.Value, continueAfterLoop: false)
+                                    + ModPractice.OUTRO_TAIL_MS;
+
+                return result.Kind == PracticeBeatmapSaver.SaveResultKind.CreatedSet
+                       && Math.Abs(oggMs - expectedMs) < 5;
+            });
+        }
+
         private static long readOggGranulePosition(Stream stream)
         {
             byte[] header = new byte[27];

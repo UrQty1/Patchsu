@@ -37,6 +37,8 @@ namespace osu.Game.Rulesets.Mods
         public const double TAIL_CROSSFADE_MAX_MS = 200.0;
         public const double TAIL_BASS_FADE_MS = 300.0;
         public const double TAIL_BASS_SWAP_MS = 20.0;
+        public const double OUTRO_TAIL_MS = 30_000.0;
+        public const double OUTRO_FADE_OUT_MS = 2_000.0;
         public const double BOUNDARY_EPSILON_MS = 1.0;
         public const int CURRENT_FORMAT_VERSION = 1;
         public const int DEFAULT_WAV_CAP_BYTE_RATE = 48000 * 2 * sizeof(short);
@@ -1039,7 +1041,7 @@ namespace osu.Game.Rulesets.Mods
 
             double lastEnd = parts[^1].EndTime;
             double remainingAfterLast = Math.Max(0, sourceTrackMs - lastEnd);
-            double outroMs = continueAfterLoop ? remainingAfterLast : Math.Min(remainingAfterLast, 1500.0);
+            double outroMs = continueAfterLoop ? remainingAfterLast : Math.Min(remainingAfterLast, OUTRO_TAIL_MS);
 
             return introMs + gapsMs + outroMs;
         }
@@ -1054,7 +1056,7 @@ namespace osu.Game.Rulesets.Mods
 
             double baseDurationMs = continueAfterLoop
                 ? Math.Max(sourceTrackMs, endTime)
-                : Math.Min(Math.Max(sourceTrackMs, endTime), endTime + 1500.0);
+                : Math.Min(Math.Max(sourceTrackMs, endTime), endTime + OUTRO_TAIL_MS);
 
             double remainingMs = Math.Max(0, maxTotalMs - baseDurationMs);
             int maxExtraLoops = (int)Math.Floor(remainingMs / sectionLength);

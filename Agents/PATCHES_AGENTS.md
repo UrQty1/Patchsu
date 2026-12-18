@@ -538,6 +538,7 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
 - `ModPractice` / `OsuModPractice` (`PR`, `INoPerformanceMod`, `IAppliesBeforeMods`, incompatible with `OsuModTargetPractice` and `OsuModMafham` when `0502` is present):
   unrolls selected sections into a playable beatmap with `PracticeAudioCache` crossfaded looped audio (Punchy, Cut, OutIn, Smooth, Beat, Stagger, Blend, Tail = "Bass tail": after the jump the old continuation fades out over the new part, mids/highs in half a beat (80–200 ms), bass below 200 Hz over 300 ms; falls back to Punchy unless both sides are about the same volume)
   and custom Practice score calculation (`round(stars^4 * notesPlayed^0.4 * rankWeight * accuracy^4)`).
+- When `ContinueAfterLoop` is off, `VirtualLoopedWavStream` keeps up to `ModPractice.OUTRO_TAIL_MS` (30 s) of trailing audio after the last loop (clamped to the original track end, accounted for in `ClampPartsToWavCap`), with a raised-cosine `OUTRO_FADE_OUT_MS` (2 s) fade-out only when truncated before the song's natural end.
 - Scores are saved with a variant beatmap hash (`practice:<originalHash>:<settingsDigest>`) so vanilla osu!lazer sharing the Realm
   never lists them. Shown after normal scores in the local leaderboard with mint-teal `P` + sub-rank badges (`PracticeRankBadge`),
   toggleable via right-click on the Selected Mods filter ("Show practice scores"), with "Use this practice" context menu action, and

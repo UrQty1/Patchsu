@@ -482,6 +482,8 @@ namespace osu.Game.Practice
         private readonly long totalFrames;
         private readonly long totalByteLength;
         private readonly int blockAlign;
+        private readonly long outroFadeStartFrame;
+        private readonly long outroFadeLengthFrames;
 
         private long position;
         private bool disposed;
@@ -492,6 +494,8 @@ namespace osu.Game.Practice
         internal IReadOnlyList<long> SeamFrames => seamFrames;
         internal long PreFadeFrames => seamSpecs.Length > 0 ? seamSpecs[0].PreFadeFrames : 0;
         internal long PostFadeFrames => seamSpecs.Length > 0 ? seamSpecs[0].PostFadeFrames : 0;
+        internal long OutroFadeStartFrame => outroFadeStartFrame;
+        internal long OutroFadeLengthFrames => outroFadeLengthFrames;
 
         public VirtualLoopedWavStream(DecodedPcmAudio pcm, ModPractice.PracticeSection section, double crossfadeMs = ModPractice.CROSSFADE_DURATION_MS,
                                       ControlPointInfo? controlPoints = null, bool smartSeam = true)
@@ -516,6 +520,8 @@ namespace osu.Game.Practice
                 seamSpecs = Array.Empty<SeamFadeSpec>();
                 seamFrames = Array.Empty<long>();
                 totalFrames = Math.Min(pcm.FrameCount, maxAllowedFrames);
+                outroFadeStartFrame = totalFrames;
+                outroFadeLengthFrames = 0;
                 chunks = totalFrames > 0
                     ? new[] { new AudioChunk(0, totalFrames, 0, totalFrames, pcm.DurationMs) }
                     : Array.Empty<AudioChunk>();
@@ -532,6 +538,8 @@ namespace osu.Game.Practice
             var timeMap = ModPractice.BuildTimeMap(clampedParts, section.PlayGaps);
             var chunkList = new List<AudioChunk>(timeMap.Length + 8);
             long lastPartSrcStart = 0;
+            long outroVirtualStart = 0;
+            bool outroTruncated = false;
 
             for (int segIdx = 0; segIdx < timeMap.Length; segIdx++)
             {
@@ -589,12 +597,19 @@ namespace osu.Game.Practice
                     {
                         long vStart = Math.Max(0, (long)Math.Round(seg.PracticeStart / 1000.0 * sampleRate));
                         long srcStart = Math.Max(lastPartSrcStart + 1, (long)Math.Round(seg.SourceStart / 1000.0 * sampleRate));
+                        long remainingFrames = Math.Max(0, pcm.FrameCount - srcStart);
+                        long maxTailFrames = (long)Math.Round(ModPractice.OUTRO_TAIL_MS / 1000.0 * sampleRate);
                         long outroFrames = section.ContinueAfterLoop
-                            ? Math.Max(0, pcm.FrameCount - srcStart)
-                            : Math.Min(Math.Max(0, pcm.FrameCount - srcStart), (long)Math.Round(1.5 * sampleRate));
+                            ? remainingFrames
+                            : Math.Min(remainingFrames, maxTailFrames);
 
                         if (outroFrames > 0)
+                        {
                             chunkList.Add(new AudioChunk(vStart, vStart + outroFrames, srcStart, srcStart + outroFrames, (double)outroFrames / sampleRate * 1000.0));
+                            outroVirtualStart = vStart;
+                            outroTruncated = !section.ContinueAfterLoop && outroFrames < remainingFrames;
+                        }
+
                         break;
                     }
                 }
@@ -642,6 +657,19 @@ namespace osu.Game.Practice
 
             if (chunkList.Count > 0 && chunkList[^1].VirtualEndFrame > totalFrames)
                 chunkList[^1] = chunkList[^1].WithEndFrame(totalFrames);
+
+            if (outroTruncated && totalFrames > outroVirtualStart)
+            {
+                long actualOutroFrames = totalFrames - outroVirtualStart;
+                long fadeFrames = Math.Min(actualOutroFrames, (long)Math.Round(ModPractice.OUTRO_FADE_OUT_MS / 1000.0 * sampleRate));
+                outroFadeStartFrame = totalFrames - fadeFrames;
+                outroFadeLengthFrames = fadeFrames;
+            }
+            else
+            {
+                outroFadeStartFrame = totalFrames;
+                outroFadeLengthFrames = 0;
+            }
 
             chunks = chunkList.ToArray();
             seamSpecs = specList.ToArray();
@@ -1532,11 +1560,15 @@ namespace osu.Game.Practice
                     segmentEndFrame = chunk.VirtualEndFrame;
                 }
 
+                if (outroFadeLengthFrames > 0 && virtualFrame < outroFadeStartFrame)
+                    segmentEndFrame = Math.Min(segmentEndFrame, outroFadeStartFrame);
+
                 // Handle partial leading or trailing unaligned frame (at most blockAlign - 1 bytes).
                 if (byteInFrame != 0 || bytesToRead - written < blockAlign)
                 {
                     float gA = gainTableA != null ? gainTableA[fadeOffset] : 1f;
                     float gB = gainTableB != null ? gainTableB[fadeOffset] : 0f;
+                    float tailGain = outroFadeLengthFrames > 0 && virtualFrame >= outroFadeStartFrame ? outroFadeGain(virtualFrame) : 1f;
                     int bytesLeftInFrame = Math.Min(blockAlign - byteInFrame, bytesToRead - written);
 
                     for (int b = 0; b < bytesLeftInFrame; b++)
@@ -1547,6 +1579,8 @@ namespace osu.Game.Practice
                         short sample = rendered != null
                             ? rendered[fadeOffset * channels + ch]
                             : sampleAt(src, srcFrameCount, channels, srcFrameA, gA, srcFrameB, gB, ch);
+                        if (tailGain < 1f)
+                            sample = scaleSample(sample, tailGain);
                         buffer[written++] = byteInSample == 0 ? (byte)(sample & 0xFF) : (byte)((sample >> 8) & 0xFF);
                     }
 
@@ -1556,6 +1590,7 @@ namespace osu.Game.Practice
 
                 long remainingFullFrames = (bytesToRead - written) / blockAlign;
                 long framesToProcess = Math.Min(remainingFullFrames, Math.Max(1, segmentEndFrame - virtualFrame));
+                int writtenStart = written;
 
                 if (rendered != null)
                 {
@@ -1703,6 +1738,9 @@ namespace osu.Game.Practice
                     written += chunkBytes;
                     position += chunkBytes;
                 }
+
+                if (outroFadeLengthFrames > 0 && virtualFrame >= outroFadeStartFrame)
+                    applyOutroFade(buffer.Slice(writtenStart, written - writtenStart), virtualFrame, channels);
             }
 
             return written;
@@ -1807,6 +1845,59 @@ namespace osu.Game.Practice
             float angle = Math.Clamp(t, 0f, 1f) * (MathF.PI / 2);
             gainOut = MathF.Cos(angle);
             gainIn = MathF.Sin(angle);
+        }
+
+        private float outroFadeGain(long virtualFrame)
+        {
+            long intoFade = virtualFrame - outroFadeStartFrame;
+            if (intoFade < 0)
+                return 1f;
+            if (intoFade >= outroFadeLengthFrames - 1)
+                return 0f;
+
+            float t = (float)(intoFade + 1) / outroFadeLengthFrames;
+            float c = MathF.Cos(t * (MathF.PI / 2f));
+            return c * c;
+        }
+
+        private static short scaleSample(short sample, float gain)
+            => (short)Math.Clamp((int)Math.Round(sample * gain), short.MinValue, short.MaxValue);
+
+        private void applyOutroFade(Span<byte> span, long startVirtualFrame, int channels)
+        {
+            int frameCount = span.Length / blockAlign;
+
+            if (BitConverter.IsLittleEndian)
+            {
+                Span<short> shorts = MemoryMarshal.Cast<byte, short>(span);
+
+                for (int f = 0; f < frameCount; f++)
+                {
+                    float gain = outroFadeGain(startVirtualFrame + f);
+                    int baseIdx = f * channels;
+
+                    for (int ch = 0; ch < channels; ch++)
+                        shorts[baseIdx + ch] = scaleSample(shorts[baseIdx + ch], gain);
+                }
+            }
+            else
+            {
+                int idx = 0;
+
+                for (int f = 0; f < frameCount; f++)
+                {
+                    float gain = outroFadeGain(startVirtualFrame + f);
+
+                    for (int ch = 0; ch < channels; ch++)
+                    {
+                        short sample = (short)(span[idx] | (span[idx + 1] << 8));
+                        short scaled = scaleSample(sample, gain);
+                        span[idx] = (byte)(scaled & 0xFF);
+                        span[idx + 1] = (byte)((scaled >> 8) & 0xFF);
+                        idx += sizeof(short);
+                    }
+                }
+            }
         }
 
         private static short sampleAt(short[] src, long srcFrameCount, int channels, long frameA, float gainA, long frameB, float gainB, int ch)

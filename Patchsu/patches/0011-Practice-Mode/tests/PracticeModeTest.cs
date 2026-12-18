@@ -718,7 +718,7 @@ namespace osu.Game.Tests.NonVisual
 
                 long outroFrames = section.ContinueAfterLoop
                     ? Math.Max(0, srcFrames - srcEnd)
-                    : Math.Min(Math.Max(0, srcFrames - srcEnd), (long)Math.Round(1.5 * pcm.SampleRate));
+                    : Math.Min(Math.Max(0, srcFrames - srcEnd), (long)Math.Round(ModPractice.OUTRO_TAIL_MS / 1000.0 * pcm.SampleRate));
 
                 long totalFrames = seams[loops] + outroFrames;
                 byte[] output = new byte[totalFrames * blockAlign];
@@ -2828,6 +2828,85 @@ namespace osu.Game.Tests.NonVisual
             Vector2 nextStep = playable[6].Position - playable[5].Position;
             Assert.That(Vector2.Dot(Vector2.Normalize(prevStep), Vector2.Normalize(seamStep)), Is.GreaterThan(0.95f));
             Assert.That(Vector2.Dot(Vector2.Normalize(seamStep), Vector2.Normalize(nextStep)), Is.GreaterThan(0.95f));
+        }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamOutroTailCapAndFadeOut()
+        {
+            const int sr = 1000; // 1 frame = 1 ms
+            const int channels = 2;
+            const short level = 12_000;
+
+            static DecodedPcmAudio makeConstantPcm(int frames)
+            {
+                short[] samples = new short[frames * channels];
+                Array.Fill(samples, level);
+                return new DecodedPcmAudio(samples, sr, channels);
+            }
+
+            // Case A: ContinueAfterLoop = false with 45s remaining -> capped to 30s tail with a 2s fade-out at the end.
+            {
+                var pcm = makeConstantPcm(50_000);
+                var section = new ModPractice.PracticeSection(2_000, 5_000, 2, true, continueAfterLoop: false, 1, 1, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 40, smartSeam: false);
+
+                // Intro (2s) + 2 loops (6s) + 30s outro tail = 38s.
+                Assert.That(stream.TotalFrames, Is.EqualTo(38_000));
+                Assert.That(stream.OutroFadeLengthFrames, Is.EqualTo(2_000));
+                Assert.That(stream.OutroFadeStartFrame, Is.EqualTo(36_000));
+
+                byte[] bulk = new byte[stream.Length];
+                Assert.That(stream.Read(bulk.AsSpan()), Is.EqualTo(bulk.Length));
+
+                // Unaligned reads must match bulk reads bit-for-bit across the outro fade-out.
+                stream.Position = 0;
+                byte[] chunked = new byte[stream.Length];
+                int offset = 0;
+
+                while (offset < chunked.Length)
+                {
+                    int n = stream.Read(chunked, offset, Math.Min(7, chunked.Length - offset));
+                    Assert.That(n, Is.GreaterThan(0));
+                    offset += n;
+                }
+
+                Assert.That(chunked, Is.EqualTo(bulk));
+
+                // Before the 2s fade-out: untouched source audio.
+                Assert.That(readWavSample(bulk, 35_999, channels), Is.EqualTo(level));
+                // Start of fade-out: near full amplitude; midpoint: ~half; last frame: silent.
+                Assert.That(readWavSample(bulk, 36_000, channels), Is.InRange((short)(level - 50), level));
+                Assert.That(readWavSample(bulk, 36_999, channels), Is.InRange((short)(level / 2 - 50), (short)(level / 2 + 50)));
+                Assert.That(readWavSample(bulk, 37_999, channels), Is.EqualTo((short)0));
+            }
+
+            // Case B: ContinueAfterLoop = false with only 15s remaining -> plays to natural end with no fade-out.
+            {
+                var pcm = makeConstantPcm(20_000);
+                var section = new ModPractice.PracticeSection(2_000, 5_000, 2, true, continueAfterLoop: false, 1, 1, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 40, smartSeam: false);
+
+                Assert.That(stream.TotalFrames, Is.EqualTo(23_000));
+                Assert.That(stream.OutroFadeLengthFrames, Is.EqualTo(0));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+                Assert.That(readWavSample(wav, 22_999, channels), Is.EqualTo(level));
+            }
+
+            // Case C: ContinueAfterLoop = true -> full 45s remaining kept with no fade-out.
+            {
+                var pcm = makeConstantPcm(50_000);
+                var section = new ModPractice.PracticeSection(2_000, 5_000, 2, true, continueAfterLoop: true, 1, 1, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 40, smartSeam: false);
+
+                Assert.That(stream.TotalFrames, Is.EqualTo(53_000));
+                Assert.That(stream.OutroFadeLengthFrames, Is.EqualTo(0));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+                Assert.That(readWavSample(wav, 52_999, channels), Is.EqualTo(level));
+            }
         }
     }
 }
