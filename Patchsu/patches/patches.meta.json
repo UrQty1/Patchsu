@@ -128,7 +128,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "In-game beatmap practice with setups you can reopen. Per-section loop settings, adaptive audio crossfades, transition smoothing for circles and sliders, UBER creator and song mixer"
+      "description": "In-game beatmap practice with setups you can reopen. Per-section loop settings, adaptive audio crossfades, mirroring and transition smoothing for slider exits, streams, bursts and jumps. UBER creator and song mixer :)"
     },
     {
       "id": "0012",

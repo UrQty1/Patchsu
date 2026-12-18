@@ -84,8 +84,9 @@ Lazer doesn't have a few basic features people actually want that I saw on GitHu
 Same thing but for carousel search :)
 
 ## Features 0003b:
-- Adds `scorewithmod=`, `scoreswithmod=`, `playwithmod=`, `playswithmod=` search function. Will show maps with local plays that were played with those mods. Supports acronyms `scorewithmod=DT` (including `PR` for Practice mode), multiple mods `=DT,HR,HD`, and full mod titles `scorewithmod='Double Time','Hidden'`. Also works with `!` to exclude them
+- Adds `score(s)withmod=`, `play(s)withmod=` search function. Will show maps with local plays that were played with those mods. Supports acronyms `scorewithmod=DT` (including `PR` for Practice mode), multiple mods `=DT,HR,HD`, and full mod titles `scorewithmod='Double Time','Hidden'`. Also works with `!` to exclude them
 - Adds `scoredate`,`datescore`,`playdate` search function. For example `playdate<=180d` will search for scores that are set within 180 days from now and show you those beatmaps. `<` `>` and `=` works as filters, as well as days `<30d`, weeks `>4w`, months `=1m` and years `<2y`. Example use case - whenever you import scores from Bancho to local profile you can filter out by date and remember your old maps without going through profile. Also works with `!` to exclude them
+- Adds `play(s)doneby`, `score(s)doneby` search function. Will show you maps that have local plays done only by that username. Supports full names `playdoneby='Nathan on osu'`, exclude sorting `scoresdoneby!=SP` (for speedrun profile exclusion if not renamed), sorting via current profile `playsdoneby=me` / `self`, excluding current profile `scoredoneby=other` / `others`
 
 # Patch 0004. Pause PP Penalty (Require 0002)
 First patch that requires local profiles to compile. I found out that Ritsu implemented skin element that counts your pauses in play, then found out that on any ranked play this will reduce your PP by 7% and it stacks, so 7% - 14% - 21% and so on. This worked on EVERY ranked play without an option to toggle... which is weird, so I added this in Settings > Patchsu > Patch 0004.
@@ -178,7 +179,7 @@ osu!std only for now. Its a massive patch featuring almost Davinci Resolve/Audac
 - Live preview of the actual playfield with audio while you set things up (yes, if you mix cuts it will show how it actually plays in-game)
 - "Play intro", "Play gaps between parts" and "Continue after loops" toggles
 - Up to 8 different segments creation 
-- RMB on segment shows "Try to blend the seam", that will try to nudge streams together for better transition if they are within 100px
+- Smoothing system that will try and adjust looped / transition between sections by incoming flow or angle for nearby objects (beta-test, but works surprisingly alright)
 - Target length to auto-distribute loops between sections
 - Argon/Legacy "Loop counter" skin elements in the skin editor, as well as BeatmapAttributeText support to not ruin your skin on default lazer
 - Your setup is saved to .json file (for the last 20 beatmaps)

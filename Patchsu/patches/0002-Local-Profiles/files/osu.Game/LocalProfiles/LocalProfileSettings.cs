@@ -414,13 +414,6 @@ namespace osu.Game.LocalProfiles
         {
             Children = new Drawable[]
             {
-                fetchTopPlaysButton = new SettingsButtonV2
-                {
-                    TooltipText = @"Adds your top 200 PP plays for currently selected mode from your signed-in osu! account with the replays if osu!server have them. "
-                                  + $@"Requests are sent at most once a second. After pulling them, this feature will go on 1 hour cooldown.",
-                    Keywords = new[] { @"bancho", @"online", @"top", @"best", @"plays", @"scores", @"fetch", @"import", @"download" },
-                    Action = fetchTopPlays,
-                },
                 toggleItem = new SettingsItemV2(new FormCheckBox
                 {
                     Caption = @"Request allowed by Patchsu information from osu!web",
@@ -470,6 +463,38 @@ namespace osu.Game.LocalProfiles
                         },
                     },
                 },
+                new FillFlowContainer
+                {
+                    RelativeSizeAxes = Axes.X,
+                    AutoSizeAxes = Axes.Y,
+                    Direction = FillDirection.Vertical,
+                    Children = new Drawable[]
+                    {
+                        fetchTopPlaysButton = new SettingsButtonV2
+                        {
+                            TooltipText = @"Adds your top 200 PP plays for currently selected mode from your signed-in osu! account with the replays if osu!server have them. "
+                                          + $@"Requests are sent at most once a second. After pulling them, this feature will go on 1 hour cooldown.",
+                            Keywords = new[] { @"bancho", @"online", @"top", @"best", @"plays", @"scores", @"fetch", @"import", @"download" },
+                            Action = fetchTopPlays,
+                        },
+                        new Container
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Padding = SettingsPanel.CONTENT_PADDING,
+                            Child = new SettingsNote
+                            {
+                                RelativeSizeAxes = Axes.X,
+                                Current =
+                                {
+                                    Value = new SettingsNote.Data(
+                                        @"Warning: Downloading replays counts toward ""Replays Viewed"" on your Bancho profile, which is considered ""Statistics Abuse"" if you do it more than once.",
+                                        SettingsNote.Type.Warning),
+                                },
+                            },
+                        },
+                    },
+                },
             };
 
             // After the button's own LoadComplete / Enabled handling, which set its colour.
@@ -510,8 +535,8 @@ namespace osu.Game.LocalProfiles
             bool enabled = manager.LocalProfilesUseOnlineAccount.Value;
 
             toggleItem.Note.Value = new SettingsNote.Data(
-                @"Warning: Patchsu is a modified, unofficial client. This will send requests to osu! servers with your Bancho account. "
-                + @"This might get your account restricted or banned, because peppy is against AI clients. You are warned.",
+                @"Warning: Patchsu is a modified, unofficial client. This will send read-only requests to osu! servers with your Bancho account. "
+                + @"Peppy is against AI clients so he in his full right to issue a punishment for everyone who use Patchsu.",
                 enabled ? SettingsNote.Type.Critical : SettingsNote.Type.Warning);
 
             // While a local profile is shown as the player, the signed-in online account is kept separately.
