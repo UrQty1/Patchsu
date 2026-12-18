@@ -82,10 +82,10 @@ namespace osu.Game.Tests.Visual.Menus
         {
             AddStep("middle click", () => InputManager.Click(MouseButton.Middle));
             AddAssert("music volume 0", () => audio.VolumeTrack.Value, () => Is.EqualTo(0));
-            AddAssert("muted icon", () => shownIcon, () => Is.EqualTo(FontAwesome.Solid.VolumeMute));
+            AddUntilStep("muted icon", () => shownIcon, () => Is.EqualTo(FontAwesome.Solid.VolumeMute));
             AddStep("middle click", () => InputManager.Click(MouseButton.Middle));
             AddAssert("music volume restored", () => audio.VolumeTrack.Value, () => Is.EqualTo(0.6).Within(0.001));
-            AddAssert("music icon", () => shownIcon, () => Is.EqualTo(nowPlayingOverlay.Icon));
+            AddUntilStep("music icon", () => shownIcon, () => Is.EqualTo(nowPlayingOverlay.Icon));
             AddAssert("not ducked", () => duckCount, () => Is.EqualTo(0));
         }
 
@@ -150,16 +150,54 @@ namespace osu.Game.Tests.Visual.Menus
         [Test]
         public void TestDuckReplacesMute()
         {
+            double normalAggregate = 0;
+            float initialWidth = 0;
+            float minWidth = float.MaxValue;
+            int maxSpriteIcons = 0;
+            float maxNoteAlphaAfterSwap = 0;
+            float minSpriteY = 0;
+            float maxSpriteY = 0;
+            bool iconEverNonPresent = false;
+            Action<Drawable>? onButtonUpdate = null;
+
+            AddStep("record initial state", () =>
+            {
+                normalAggregate = audio.Tracks.AggregateVolume.Value;
+                initialWidth = button.DrawWidth;
+            });
             AddStep("middle click", () => InputManager.Click(MouseButton.Middle));
             AddAssert("music volume 0", () => audio.VolumeTrack.Value, () => Is.EqualTo(0));
+            AddUntilStep("muted icon", () => shownIcon, () => Is.EqualTo(FontAwesome.Solid.VolumeMute));
             int cutoffWhenUnmuted = -1;
+            double aggregateVolumeWhenUnmuted = -1;
             Action<ValueChangedEvent<double>>? onVolumeChanged = null;
             AddStep("right click", () =>
             {
+                var iconContainer = button.ChildrenOfType<ConstrainedIconContainer>().First();
+                onButtonUpdate = _ =>
+                {
+                    minWidth = Math.Min(minWidth, button.DrawWidth);
+                    var sprites = button.ChildrenOfType<SpriteIcon>().ToList();
+                    maxSpriteIcons = Math.Max(maxSpriteIcons, sprites.Count);
+                    if (sprites.Count > 0)
+                    {
+                        minSpriteY = Math.Min(minSpriteY, sprites[0].Y);
+                        maxSpriteY = Math.Max(maxSpriteY, sprites[0].Y);
+                    }
+                    if (!iconContainer.IsPresent)
+                        iconEverNonPresent = true;
+                    if (shownIcon.Equals(nowPlayingOverlay.Icon))
+                        maxNoteAlphaAfterSwap = Math.Max(maxNoteAlphaAfterSwap, iconContainer.Alpha);
+                };
+                button.OnUpdate += onButtonUpdate;
+
                 onVolumeChanged = v =>
                 {
                     if (v.NewValue > 0)
+                    {
                         cutoffWhenUnmuted = duckFilterCutoff;
+                        aggregateVolumeWhenUnmuted = audio.Tracks.AggregateVolume.Value;
+                    }
                 };
                 audio.VolumeTrack.ValueChanged += onVolumeChanged;
                 InputManager.Click(MouseButton.Right);
@@ -167,8 +205,19 @@ namespace osu.Game.Tests.Visual.Menus
             AddAssert("music volume restored", () => audio.VolumeTrack.Value, () => Is.EqualTo(0.6).Within(0.001));
             AddStep("unsubscribe volume check", () => audio.VolumeTrack.ValueChanged -= onVolumeChanged);
             AddAssert("cutoff ducked before unmute", () => cutoffWhenUnmuted, () => Is.EqualTo(300));
+            AddAssert("output held silent at unmute", () => aggregateVolumeWhenUnmuted, () => Is.EqualTo(0));
             AddAssert("ducked", () => duckCount, () => Is.EqualTo(1));
+            AddUntilStep("output faded in", () => audio.Tracks.AggregateVolume.Value, () => Is.EqualTo(normalAggregate).Within(0.01));
+            AddUntilStep("music icon swapped", () => shownIcon, () => Is.EqualTo(nowPlayingOverlay.Icon));
             AddUntilStep("icon dimmed", () => button.ChildrenOfType<ConstrainedIconContainer>().First().Alpha, () => Is.EqualTo(0.35f).Within(0.01f));
+            AddUntilStep("icon settled at y=0", () => button.ChildrenOfType<SpriteIcon>().First().Y, () => Is.EqualTo(0).Within(0.01f));
+            AddStep("stop monitoring button", () => button.OnUpdate -= onButtonUpdate);
+            AddAssert("button width never collapsed", () => minWidth, () => Is.EqualTo(initialWidth).Within(0.1f));
+            AddAssert("icon always present", () => iconEverNonPresent, () => Is.False);
+            AddAssert("single sprite icon", () => maxSpriteIcons, () => Is.EqualTo(1));
+            AddAssert("icon slid up out", () => minSpriteY, () => Is.LessThan(-1f));
+            AddAssert("icon slid up in", () => maxSpriteY, () => Is.GreaterThan(1f));
+            AddAssert("note never flashed bright", () => maxNoteAlphaAfterSwap, () => Is.LessThanOrEqualTo(0.36f));
             AddStep("right click", () => InputManager.Click(MouseButton.Right));
             AddUntilStep("not ducked", () => duckCount, () => Is.EqualTo(0));
             AddAssert("music volume unchanged", () => audio.VolumeTrack.Value, () => Is.EqualTo(0.6).Within(0.001));

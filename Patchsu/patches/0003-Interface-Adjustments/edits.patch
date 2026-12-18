@@ -545,7 +545,7 @@ index 2f2418763d..50ae51be00 100644
          Accuracy,
  
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
-index e6ffc1ad5e..8785d2aed3 100644
+index e6ffc1ad5e..441c0a220f 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 +++ b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 @@ -3,6 +3,7 @@
@@ -572,7 +572,7 @@ index e6ffc1ad5e..8785d2aed3 100644
  using osuTK.Graphics;
  using osuTK.Input;
  
-@@ -73,12 +79,156 @@ private void load(NowPlayingOverlay music)
+@@ -73,12 +79,222 @@ private void load(NowPlayingOverlay music)
          private IBindable<double> globalVolume;
          private Container volumeDisplay;
  
@@ -582,8 +582,12 @@ index e6ffc1ad5e..8785d2aed3 100644
 +        private double volumeBeforeMute = 1;
 +        private bool mutedByButton;
 +        private bool showingMuted;
++        private bool pendingIconSwap;
 +        private IDisposable duckOperation;
++        private readonly BindableDouble unmuteFade = new BindableDouble(1);
 +        private readonly IBindable<bool> swapClicks = LocalInterfaceSettings.GetSwapMusicButtonClicks();
++
++        private float targetIconAlpha => duckOperation != null ? 0.35f : 1;
 +
 +        [Resolved(canBeNull: true)]
 +        private MusicController musicController { get; set; }
@@ -597,6 +601,10 @@ index e6ffc1ad5e..8785d2aed3 100644
  
              globalVolume = audio.Volume.GetBoundCopy();
              globalVolume.BindValueChanged(v => volumeBar.ResizeHeightTo((float)v.NewValue, 200, Easing.OutQuint), true);
++            audio.Tracks.AddAdjustment(AdjustableProperty.Volume, unmuteFade);
++
++            // keep the icon slot present when faded to 0 during icon swaps so Flow never collapses the button width.
++            IconContainer.AlwaysPresent = true;
 +
 +            savedVolumeBeforeMute = LocalInterfaceSettings.GetMusicVolumeBeforeMute();
 +
@@ -611,6 +619,7 @@ index e6ffc1ad5e..8785d2aed3 100644
 +                    savedVolumeBeforeMute.Value = 0;
 +            }
 +
++            bool initialVolumeSync = true;
 +            trackVolume = audio.VolumeTrack.GetBoundCopy();
 +            trackVolume.BindValueChanged(v =>
 +            {
@@ -625,18 +634,61 @@ index e6ffc1ad5e..8785d2aed3 100644
 +                if (muted != showingMuted && StateContainer is INamedOverlayComponent named)
 +                {
 +                    showingMuted = muted;
-+                    SetIcon(muted ? FontAwesome.Solid.VolumeMute : named.Icon);
-+
-+                    // SetIcon calls IconContainer.Show(); keep it dimmed if music is ducked.
-+                    if (duckOperation != null)
-+                        IconContainer.FadeTo(0.35f, 200, Easing.OutQuint);
++                    updateIcon(named.Icon, animate: !initialVolumeSync && IsPresent);
 +                }
 +            }, true);
++            initialVolumeSync = false;
 +
 +            // don't carry the duck or the mute into gameplay (or a replay) or the editor. Release them as soon as the player or editor loader
 +            // is pushed (before it warns about muted music), not on other screens that hide the toolbar (e.g. opening a score).
 +            if (game?.ScreenStack != null)
 +                game.ScreenStack.ScreenPushed += onScreenPushed;
++        }
++
++        private void updateIcon(IconUsage normalIcon, bool animate)
++        {
++            IconUsage icon = showingMuted ? FontAwesome.Solid.VolumeMute : normalIcon;
++
++            if (!animate)
++            {
++                pendingIconSwap = false;
++                IconContainer.ClearTransforms();
++                applyIcon(icon);
++                if (IconContainer.Icon != null)
++                {
++                    IconContainer.Icon.ClearTransforms();
++                    IconContainer.Icon.Y = 0;
++                }
++                IconContainer.Alpha = targetIconAlpha;
++                return;
++            }
++
++            // slide the inner icon drawable (Flow owns IconContainer.Position): down for mute, up for unmute/muffled.
++            float slide = showingMuted ? 8 : -8;
++            pendingIconSwap = true;
++            IconContainer.ClearTransforms();
++            IconContainer.Icon?.ClearTransforms();
++            IconContainer.Icon?.MoveToY(slide, 80, Easing.OutQuad);
++            IconContainer.FadeOut(80, Easing.OutQuad).OnComplete(_ =>
++            {
++                pendingIconSwap = false;
++                applyIcon(showingMuted ? FontAwesome.Solid.VolumeMute : normalIcon);
++                if (IconContainer.Icon != null)
++                {
++                    IconContainer.Icon.ClearTransforms();
++                    IconContainer.Icon.Y = showingMuted ? -8 : 8;
++                    IconContainer.Icon.MoveToY(0, 140, Easing.OutQuint);
++                }
++                IconContainer.FadeTo(targetIconAlpha, 140, Easing.OutQuint);
++            });
++        }
++
++        private void applyIcon(IconUsage icon)
++        {
++            if (IconContainer.Icon is SpriteIcon spriteIcon)
++                spriteIcon.Icon = icon;
++            else
++                IconContainer.Icon = new SpriteIcon { Icon = icon };
 +        }
 +
 +        private void onScreenPushed(IScreen lastScreen, IScreen newScreen)
@@ -647,6 +699,7 @@ index e6ffc1ad5e..8785d2aed3 100644
 +
 +        private void releaseForGameplay()
 +        {
++            ((Drawable)musicController ?? this).TransformBindableTo(unmuteFade, 1);
 +            setDucked(false);
 +
 +            if (mutedByButton)
@@ -661,9 +714,13 @@ index e6ffc1ad5e..8785d2aed3 100644
 +            if (swapClicks.Value && button is MouseButton.Middle or MouseButton.Right)
 +                button = button == MouseButton.Middle ? MouseButton.Right : MouseButton.Middle;
 +
++            Drawable fadeHost = (Drawable)musicController ?? this;
++
 +            switch (button)
 +            {
 +                case MouseButton.Middle:
++                    fadeHost.TransformBindableTo(unmuteFade, 1);
++
 +                    if (audio.VolumeTrack.Value > 0)
 +                    {
 +                        // muting and ducking replace each other.
@@ -681,11 +738,18 @@ index e6ffc1ad5e..8785d2aed3 100644
 +                case MouseButton.Right:
 +                    bool unmute = duckOperation == null && audio.VolumeTrack.Value == 0;
 +
++                    if (unmute)
++                        fadeHost.TransformBindableTo(unmuteFade, 0);
++
 +                    // apply the low-pass filter immediately before restoring volume so unmuting into muffle doesn't play full volume first.
 +                    setDucked(duckOperation == null, instant: unmute);
 +
 +                    if (unmute)
++                    {
 +                        audio.VolumeTrack.Value = volumeBeforeMute;
++                        // hold silence across two audio-thread ticks so the BASS low-pass filter attaches before fading in.
++                        fadeHost.Delay(25).TransformBindableTo(unmuteFade, 1, 40, Easing.Out);
++                    }
 +
 +                    return true;
 +            }
@@ -714,8 +778,9 @@ index e6ffc1ad5e..8785d2aed3 100644
 +            }
 +
 +            // dim the icon and the volume bar while music is ducked.
-+            float alpha = duckOperation != null ? 0.35f : 1;
-+            IconContainer.FadeTo(alpha, 200, Easing.OutQuint);
++            float alpha = targetIconAlpha;
++            if (!pendingIconSwap)
++                IconContainer.FadeTo(alpha, 200, Easing.OutQuint);
 +            volumeDisplay.FadeTo(alpha, 200, Easing.OutQuint);
 +        }
 +
@@ -723,6 +788,7 @@ index e6ffc1ad5e..8785d2aed3 100644
 +        {
 +            base.Dispose(isDisposing);
 +            duckOperation?.Dispose();
++            audio?.Tracks.RemoveAdjustment(AdjustableProperty.Volume, unmuteFade);
 +
 +            if (game?.ScreenStack != null)
 +                game.ScreenStack.ScreenPushed -= onScreenPushed;
