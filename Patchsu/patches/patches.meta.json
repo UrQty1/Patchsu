@@ -47,7 +47,7 @@
       "needs": [
         "0001a"
       ],
-      "description": "Various small UI tweaks that should be in base lazer, but not yet. Check GitHub for every change"
+      "description": "Various small UI tweaks, including toolbar music controls with smooth transitions between muffled previews. Check GitHub for every change"
     },
     {
       "id": "0003b",

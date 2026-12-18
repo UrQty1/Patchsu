@@ -271,6 +271,10 @@ Small song select / toolbar tweaks that stay true to lazer's UI:
   button mute (not a 0 set in settings) end as soon as a `PlayerLoader` or `EditorLoader` is pushed (`OsuGame.ScreenStack.ScreenPushed`, before the
   loader's muted-music warning check; beatmaps, replays and the editor; they stay released afterwards), not on other screens that hide the toolbar (e.g. opening a score). Muting ends the duck and ducking unmutes (only one at a
   time). Settings → Patchsu → Patch 3 can swap the two clicks.
+  While the button muffles music, `MusicController` alternates new tracks between the music mixer and one extra mixer with the same cutoff.
+  Seeking the incoming preview and stopping the outgoing preview reset BASS effects on their own mixer, so neither interrupts the other.
+  The cutoff sweeps only up to 20 kHz to avoid ringing near Nyquist. Once the filters detach, the current track returns to the music mixer and the extra mixer is disposed.
+  Switching from mute to muffled holds output at zero for 25 ms while the filter attaches, then fades in over 100 ms.
 - "Play" and "Clear all local scores" removed from the footer Options (F3) menu.
 - F3 Options menu is tighter (buttons 34 high instead of 50, smaller header padding / spacers) and 0, - and + (=) select
   the 10th to 12th option after 1–9.

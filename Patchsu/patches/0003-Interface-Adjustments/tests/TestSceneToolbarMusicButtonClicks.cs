@@ -8,6 +8,7 @@ using Moq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
+using osu.Framework.Audio.Mixing;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -101,6 +102,28 @@ namespace osu.Game.Tests.Visual.Menus
             AddAssert("ducked", () => duckCount, () => Is.EqualTo(1));
             AddStep("dispose toolbar", () => Remove(toolbar, true));
             AddUntilStep("duck released", () => duckCount, () => Is.EqualTo(0));
+        }
+
+        [Test]
+        public void TestMuffledTrackChanges()
+        {
+            var mixerProperty = typeof(IAudioChannel).GetProperty("Mixer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            AudioMixer? currentMixer() => (AudioMixer?)mixerProperty.GetValue(Beatmap.Value.Track);
+            AudioMixer? alternate = null;
+
+            AddStep("muffle", () => InputManager.Click(MouseButton.Right));
+            AddUntilStep("both filters muffled", () => MusicController.ChildrenOfType<AudioFilter>().Count(f => f.Cutoff == 300), () => Is.EqualTo(2));
+            AddStep("change preview", MusicController.ReloadCurrentTrack);
+            AddUntilStep("separate mixer", () => (alternate = currentMixer()) != null && alternate != audio.TrackMixer);
+            AddStep("change preview again", MusicController.ReloadCurrentTrack);
+            AddUntilStep("different mixer", () => currentMixer() != alternate);
+            AddStep("change preview once more", MusicController.ReloadCurrentTrack);
+            AddUntilStep("reuse mixer", () => currentMixer() == alternate);
+
+            AddStep("unmuffle", () => InputManager.Click(MouseButton.Right));
+            AddUntilStep("track back on music mixer", () => currentMixer() == audio.TrackMixer);
+            AddUntilStep("extra mixer disposed", () => alternate!.IsDisposed);
+            AddAssert("normal cutoff", () => duckFilterCutoff, () => Is.EqualTo(AudioFilter.MAX_LOWPASS_CUTOFF));
         }
 
         [Test]

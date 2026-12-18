@@ -544,8 +544,141 @@ index 2f2418763d..50ae51be00 100644
          [LocalisableDescription(typeof(BeatmapLeaderboardWedgeStrings), nameof(BeatmapLeaderboardWedgeStrings.Accuracy))]
          Accuracy,
  
+diff --git a/osu.Game/Overlays/MusicController.cs b/osu.Game/Overlays/MusicController.cs
+index 00c24e6589..c2328c9f2a 100644
+--- a/osu.Game/Overlays/MusicController.cs
++++ b/osu.Game/Overlays/MusicController.cs
+@@ -7,6 +7,7 @@
+ using System.Linq;
+ using osu.Framework.Allocation;
+ using osu.Framework.Audio;
++using osu.Framework.Audio.Mixing;
+ using osu.Framework.Audio.Track;
+ using osu.Framework.Bindables;
+ using osu.Framework.Development;
+@@ -75,13 +76,20 @@ public partial class MusicController : CompositeDrawable
+ 
+         private AudioFilter audioDuckFilter = null!;
+ 
++        [Resolved]
++        private AudioManager audio { get; set; } = null!;
++
++        private AudioMixer? previewMixer;
++        private AudioFilter? previewFilter;
++        private bool usingPreviewMixer;
++
+         private readonly Bindable<RandomSelectAlgorithm> randomSelectAlgorithm = new Bindable<RandomSelectAlgorithm>();
+ 
+         private readonly LinkedList<Live<BeatmapSetInfo>> randomHistory = new LinkedList<Live<BeatmapSetInfo>>();
+         private LinkedListNode<Live<BeatmapSetInfo>>? currentRandomHistoryPosition;
+ 
+         [BackgroundDependencyLoader]
+-        private void load(AudioManager audio, OsuConfigManager configManager)
++        private void load(OsuConfigManager configManager)
+         {
+             AddInternal(audioDuckFilter = new AudioFilter(audio.TrackMixer));
+             audio.Tracks.AddAdjustment(AdjustableProperty.Volume, audioDuckVolume);
+@@ -306,7 +314,13 @@ public IDisposable Duck(DuckParameters? parameters = null)
+             DuckParameters volumeOperation = duckOperations.MinBy(p => p.DuckVolumeTo)!;
+             DuckParameters lowPassOperation = duckOperations.MinBy(p => p.DuckCutoffTo)!;
+ 
+-            audioDuckFilter.CutoffTo(lowPassOperation.DuckCutoffTo, lowPassOperation.DuckDuration, lowPassOperation.DuckEasing);
++            if (parameters.IsolateTrackChanges && previewMixer == null)
++            {
++                previewMixer = audio.CreateAudioMixer("Muffled previews");
++                AddInternal(previewFilter = new AudioFilter(previewMixer) { Cutoff = audioDuckFilter.Cutoff });
++            }
++
++            setDuckCutoff(lowPassOperation.DuckCutoffTo, lowPassOperation.DuckDuration, lowPassOperation.DuckEasing);
+             this.TransformBindableTo(audioDuckVolume, volumeOperation.DuckVolumeTo, volumeOperation.DuckDuration, volumeOperation.DuckEasing);
+ 
+             return new InvokeOnDisposal(restoreDucking);
+@@ -320,11 +334,53 @@ void restoreDucking() => Schedule(() =>
+                 DuckParameters? restoreLowPassOperation = duckOperations.MinBy(p => p.DuckCutoffTo);
+ 
+                 // If another duck operation is in the list, restore ducking to its level, else reset back to defaults.
+-                audioDuckFilter.CutoffTo(restoreLowPassOperation?.DuckCutoffTo ?? AudioFilter.MAX_LOWPASS_CUTOFF, parameters.RestoreDuration, parameters.RestoreEasing);
++                setDuckCutoff(restoreLowPassOperation?.DuckCutoffTo ?? AudioFilter.MAX_LOWPASS_CUTOFF, parameters.RestoreDuration, parameters.RestoreEasing);
+                 this.TransformBindableTo(audioDuckVolume, restoreVolumeOperation?.DuckVolumeTo ?? 1, parameters.RestoreDuration, parameters.RestoreEasing);
+             });
+         }
+ 
++        private void setDuckCutoff(int cutoff, double duration, Easing easing)
++        {
++            if (previewFilter == null)
++            {
++                audioDuckFilter.CutoffTo(cutoff, duration, easing);
++                return;
++            }
++
++            // BASS can ring if a moving cutoff gets too close to Nyquist. Bypass the filters above 20 kHz.
++            const int max_cutoff = 20000;
++            bool restore = cutoff == AudioFilter.MAX_LOWPASS_CUTOFF;
++            if (duration > 0 && audioDuckFilter.Cutoff > max_cutoff)
++                audioDuckFilter.Cutoff = previewFilter.Cutoff = max_cutoff;
++
++            int target = Math.Min(cutoff, max_cutoff);
++            audioDuckFilter.CutoffTo(target, duration, easing);
++            var transition = previewFilter.CutoffTo(target, duration, easing);
++            if (restore)
++                transition.OnComplete(_ => releasePreviewMixer());
++        }
++
++        private void releasePreviewMixer()
++        {
++            audioDuckFilter.Cutoff = previewFilter!.Cutoff = AudioFilter.MAX_LOWPASS_CUTOFF;
++
++            // Return the playing track to the music mixer before disposing the extra mixer (which falls back to samples).
++            if (usingPreviewMixer)
++                audio.TrackMixer.Add(current!.Track);
++
++            usingPreviewMixer = false;
++            previewFilter.Expire();
++            previewFilter = null;
++            previewMixer!.Dispose();
++            previewMixer = null;
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            previewMixer?.Dispose();
++            base.Dispose(isDisposing);
++        }
++
+         /// <summary>
+         /// A convenience method that ducks the currently playing track, then after a delay, restores automatically.
+         /// </summary>
+@@ -536,7 +592,18 @@ private DrawableTrack getQueuedTrack()
+         {
+             // Important to keep this in its own method to avoid inadvertently capturing unnecessary variables in the callback.
+             // Can lead to leaks.
+-            var queuedTrack = new DrawableTrack(current!.LoadTrack());
++            var track = current!.LoadTrack();
++
++            // Seeking the incoming preview and stopping the outgoing one both reset BASS mixer effects.
++            // Keep their low-pass filter histories separate while the tracks crossfade.
++            if (previewMixer != null)
++            {
++                usingPreviewMixer = !usingPreviewMixer;
++                if (usingPreviewMixer)
++                    previewMixer.Add(track);
++            }
++
++            var queuedTrack = new DrawableTrack(track);
+             queuedTrack.Completed += onTrackCompleted;
+             return queuedTrack;
+         }
+@@ -593,6 +660,8 @@ public void ResetTrackAdjustments()
+ 
+     public class DuckParameters
+     {
++        internal bool IsolateTrackChanges;
++
+         /// <summary>
+         /// The duration of the ducking transition in milliseconds.
+         /// Defaults to 100 ms.
 diff --git a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
-index e6ffc1ad5e..441c0a220f 100644
+index e6ffc1ad5e..72b0a5f429 100644
 --- a/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 +++ b/osu.Game/Overlays/Toolbar/ToolbarMusicButton.cs
 @@ -3,6 +3,7 @@
@@ -719,14 +852,13 @@ index e6ffc1ad5e..441c0a220f 100644
 +            switch (button)
 +            {
 +                case MouseButton.Middle:
-+                    fadeHost.TransformBindableTo(unmuteFade, 1);
-+
 +                    if (audio.VolumeTrack.Value > 0)
 +                    {
 +                        // muting and ducking replace each other.
 +                        setDucked(false);
 +                        volumeBeforeMute = audio.VolumeTrack.Value;
 +                        audio.VolumeTrack.Value = 0;
++                        fadeHost.TransformBindableTo(unmuteFade, 1);
 +                        mutedByButton = true;
 +                        savedVolumeBeforeMute.Value = volumeBeforeMute;
 +                    }
@@ -747,8 +879,8 @@ index e6ffc1ad5e..441c0a220f 100644
 +                    if (unmute)
 +                    {
 +                        audio.VolumeTrack.Value = volumeBeforeMute;
-+                        // hold silence across two audio-thread ticks so the BASS low-pass filter attaches before fading in.
-+                        fadeHost.Delay(25).TransformBindableTo(unmuteFade, 1, 40, Easing.Out);
++                        // Give the filter time to attach, then start the fade gently even at low frame rates.
++                        fadeHost.Delay(25).TransformBindableTo(unmuteFade, 1, 100, Easing.InOutSine);
 +                    }
 +
 +                    return true;
@@ -766,6 +898,7 @@ index e6ffc1ad5e..441c0a220f 100644
 +            {
 +                duckOperation = musicController?.Duck(new DuckParameters
 +                {
++                    IsolateTrackChanges = true,
 +                    DuckVolumeTo = 1,
 +                    DuckDuration = instant ? 0 : 100,
 +                    RestoreDuration = 100,
