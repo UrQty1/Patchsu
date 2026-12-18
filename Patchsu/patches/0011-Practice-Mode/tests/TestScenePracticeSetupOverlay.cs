@@ -214,6 +214,12 @@ namespace osu.Game.Tests.Visual.SongSelect
             openLoops();
             FormSliderBar<int> strength() => overlay.ChildrenOfType<FormSliderBar<int>>().Single(b => b.Caption.ToString() == "Smoothing strength");
             FormDropdown<PracticeSetupOverlay.StreamSmoothingMode> smoothing() => overlay.ChildrenOfType<FormDropdown<PracticeSetupOverlay.StreamSmoothingMode>>().Single();
+            FormDropdown<ModPractice.MirrorMode> mirror() => overlay.ChildrenOfType<FormDropdown<ModPractice.MirrorMode>>().Single();
+            AddAssert("mirror off by default", () => mirror().Current.Value == ModPractice.MirrorMode.Off);
+            AddStep("enable auto mirror", () => mirror().Current.Value = ModPractice.MirrorMode.Auto);
+            AddAssert("mirror independent of smoothing", () => overlay.Parts[0].Mirror == ModPractice.MirrorMode.Auto && !overlay.Parts[0].BlendSeam);
+            AddStep("cycle mirrors", () => mirror().Current.Value = ModPractice.MirrorMode.Cycle);
+            AddAssert("wrap on original orientation", () => overlay.PreviewLoopCount % 4 == 1);
             AddAssert("transition smoothing caption", () => smoothing().Caption.ToString() == "Transition smoothing");
             AddAssert("strength visible and disabled while smoothing off", () => strength().IsPresent && smoothing().IsPresent && smoothing().Current.Value == PracticeSetupOverlay.StreamSmoothingMode.Off && strength().IsDisabled);
             AddStep("enable smoothing on section start", () => smoothing().Current.Value = PracticeSetupOverlay.StreamSmoothingMode.SectionStart);
@@ -230,7 +236,7 @@ namespace osu.Game.Tests.Visual.SongSelect
             commitFormField("Skip last objects", "2");
             closeLoops();
             openLoops();
-            AddAssert("values retained", () => smoothing().Current.Value == PracticeSetupOverlay.StreamSmoothingMode.Both && strength().Current.Value == 45 && fieldText("Skip last objects") == "2");
+            AddAssert("values retained", () => mirror().Current.Value == ModPractice.MirrorMode.Cycle && smoothing().Current.Value == PracticeSetupOverlay.StreamSmoothingMode.Both && strength().Current.Value == 45 && fieldText("Skip last objects") == "2");
             closeLoops();
         }
 
@@ -686,6 +692,38 @@ namespace osu.Game.Tests.Visual.SongSelect
             clickSectionMenuItem("Section end", "Move to section");
             AddAssert("playhead at section end", () => overlay.PreviewTimeMs, () => Is.EqualTo(overlay.MapToPreviewTime(40_000)).Within(0.5));
             AddAssert("section unchanged", () => Math.Abs(overlay.StartTimeMs - 20_000) < 0.5 && Math.Abs(overlay.EndTimeMs - 40_000) < 0.5);
+        }
+
+        [Test]
+        public void TestEndNudgeStopsBetweenBurstAndSlider()
+        {
+            AddStep("show four circles and a slider", () =>
+            {
+                SelectedMods.Value = Array.Empty<Mod>();
+                Child = overlay = new PracticeSetupOverlay();
+                var map = createTimedBeatmapData(false);
+                map.ControlPointInfo.Add(60_000, new TimingControlPoint { BeatLength = 261.11365 });
+                foreach (int t in new[] { 104481, 104546, 104611, 104677 })
+                    map.HitObjects.Add(new HitCircle { StartTime = t, Position = new Vector2(100, 100) });
+
+                map.HitObjects.Add(new Slider
+                {
+                    StartTime = 104742,
+                    Position = new Vector2(150, 100),
+                    Path = new osu.Game.Rulesets.Objects.SliderPath(osu.Game.Rulesets.Objects.Types.PathType.LINEAR,
+                        new[] { Vector2.Zero, new Vector2((float)(100 * map.Difficulty.SliderMultiplier), 0) }),
+                });
+                overlay.ShowForBeatmap(new TestWorkingBeatmap(map), new OsuModPractice());
+            });
+            AddUntilStep("preview loaded", () => overlay.HasActivePreview && overlay.IsPreviewCaughtUp);
+            commitFormField("Section end", "01:44:677");
+            AddAssert("before fourth circle", () => overlay.EndTimeMs, () => Is.EqualTo(104677));
+            nudgeField("Section end", Key.Right);
+            AddAssert("all four circles only", () => overlay.EndTimeMs, () => Is.EqualTo(104742));
+            nudgeField("Section end", Key.Right);
+            AddAssert("slider included", () => overlay.EndTimeMs, () => Is.EqualTo(105003.114).Within(0.01));
+            nudgeField("Section end", Key.Left);
+            AddAssert("back to four circles", () => overlay.EndTimeMs, () => Is.EqualTo(104742));
         }
 
         [Test]

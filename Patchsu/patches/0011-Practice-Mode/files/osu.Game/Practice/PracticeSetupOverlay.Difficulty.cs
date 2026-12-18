@@ -60,6 +60,7 @@ namespace osu.Game.Practice
             int p0Loops = parts[0].LoopCount;
             string extraPartsSig = (parts.Count > 1 ? ModPractice.SerializeExtraParts(parts, startIndex: 1) : string.Empty)
                                    + @"|" + parts[0].EndSkip.ToString(CultureInfo.InvariantCulture)
+                                   + (parts[0].Mirror == ModPractice.MirrorMode.Cycle ? @"|cycle" : parts[0].Mirror == ModPractice.MirrorMode.Auto ? @"|mirror" : string.Empty)
                                    + (parts[0].BlendSeam ? $@"|b1,{parts[0].SmoothingStrength},{(int)parts[0].AdjustObjects}" : string.Empty);
             bool effectivePlayGaps = parts.Count <= 1 || playGaps.Value;
 
@@ -600,7 +601,7 @@ namespace osu.Game.Practice
                 var single = analyzeSectionFast(partsList[0].StartTime, partsList[0].EndTime, partsList[0].LoopCount, includeIntro, includeOutro, partsList[0].FadeIn);
 
                 // The single-part shortcut rebuilds the part from its range, so carry the end skip and seam blend over.
-                return (partsList[0].EndSkip > 0 || partsList[0].BlendSeam) && single.Parts.Count == 1
+                return (partsList[0].EndSkip > 0 || partsList[0].BlendSeam || partsList[0].Mirror != ModPractice.MirrorMode.Off) && single.Parts.Count == 1
                     ? single.WithParts(new[] { partsList[0] with { LoopCount = single.Parts[0].LoopCount } })
                     : single;
             }

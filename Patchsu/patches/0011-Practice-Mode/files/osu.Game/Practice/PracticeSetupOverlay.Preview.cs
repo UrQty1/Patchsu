@@ -352,12 +352,17 @@ namespace osu.Game.Practice
             return false;
         }
 
-        internal static int ComputePreviewLoopCount(double s, double e, double totalLen)
+        internal static int ComputePreviewLoopCount(double s, double e, double totalLen, bool cycle = false)
         {
             double len = Math.Max(MIN_SECTION_MS, e - s);
             int desired = (int)Math.Ceiling(preview_target_forward_duration_ms / len);
             int wavCap = ModPractice.ComputeMaxLoopsForWavCap(totalLen, s, e, continueAfterLoop: true, ModPractice.DEFAULT_WAV_CAP_BYTE_RATE);
-            return Math.Clamp(desired, preview_min_loops, Math.Min(preview_max_loops, Math.Max(preview_min_loops, wavCap)));
+            int limit = Math.Clamp(wavCap, preview_min_loops, preview_max_loops);
+            // The preview wraps from the last copy to the first. Match their orientations.
+            if (cycle && limit >= 5)
+                return Math.Clamp((desired + 2) / 4, 1, (limit - 1) / 4) * 4 + 1;
+
+            return Math.Clamp(desired, preview_min_loops, limit);
         }
 
         private void updatePreviewState()
@@ -375,7 +380,7 @@ namespace osu.Game.Practice
 
             if (repeat)
             {
-                previewLoopCount = ComputePreviewLoopCount(startTimeMs, endTimeMs, mapLengthMs);
+                previewLoopCount = ComputePreviewLoopCount(startTimeMs, endTimeMs, mapLengthMs, parts[activePartIndex].Mirror == ModPractice.MirrorMode.Cycle);
                 previewPartsBuffer.Add(parts[activePartIndex] with { LoopCount = previewLoopCount });
                 currentPreviewSection = new ModPractice.PracticeSection(
                     previewPartsBuffer,
@@ -529,6 +534,7 @@ namespace osu.Game.Practice
                 var pb = b.Parts[i];
 
                 if (pa.EndSkip != pb.EndSkip
+                    || pa.Mirror != pb.Mirror
                     || pa.BlendSeam != pb.BlendSeam
                     || (pa.BlendSeam && (pa.SmoothingStrength != pb.SmoothingStrength || pa.AdjustObjects != pb.AdjustObjects)))
                     return false;
@@ -1604,6 +1610,7 @@ namespace osu.Game.Practice
                     previewSection.Parts[0].EndTime,
                     previewSection.Parts[0].LoopCount,
                     previewSection.Parts[0].EndSkip,
+                    previewSection.Parts[0].Mirror,
                     blendSeam,
                     blendSeam ? previewSection.Parts[0].SmoothingStrength : 0,
                     blendSeam ? previewSection.Parts[0].AdjustObjects : default,

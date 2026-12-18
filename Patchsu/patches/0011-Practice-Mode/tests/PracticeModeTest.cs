@@ -970,8 +970,7 @@ namespace osu.Game.Tests.NonVisual
             const double len = e - s;
             const int loops = 4;
 
-            // Current format version is 1 (exact boundaries keep all edge points on every loop and outro).
-            Assert.That(ModPractice.CURRENT_FORMAT_VERSION, Is.EqualTo(1));
+            // Exact boundaries keep all edge points on every loop and outro.
             var mod = new OsuModPractice
             {
                 StartTime = { Value = s },
@@ -2172,8 +2171,8 @@ namespace osu.Game.Tests.NonVisual
 
                 var parts = new[]
                 {
-                    new ModPractice.PracticePart(5_000, 15_000, 3, ModPractice.PracticeFadeStyle.Smooth, BlendSeam: true, SmoothingStrength: 60, AdjustObjects: ModPractice.AdjustmentSide.Both),
-                    new ModPractice.PracticePart(25_000, 35_000, 2, ModPractice.PracticeFadeStyle.Cut),
+                    new ModPractice.PracticePart(5_000, 15_000, 3, ModPractice.PracticeFadeStyle.Smooth, BlendSeam: true, SmoothingStrength: 60, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: ModPractice.MirrorMode.Auto),
+                    new ModPractice.PracticePart(25_000, 35_000, 2, ModPractice.PracticeFadeStyle.Cut, Mirror: ModPractice.MirrorMode.Cycle),
                 };
 
                 PracticeSetupOverlay.SaveAutosaveSetup(settings, "md5-roundtrip", parts, activeIndex: 1, intro: false, gaps: false, outro: false);
@@ -2305,10 +2304,15 @@ namespace osu.Game.Tests.NonVisual
                 new ModPractice.PracticePart(5_000, 7_000, 2, ModPractice.PracticeFadeStyle.Smooth, EndSkip: 2, BlendSeam: false),
             });
 
-            // When BlendSeam is false, ExtraParts and digest stay in the old format.
+            // Versions 1 and 2 had identical unsmoothed maps. Version 3 can remove a duplicate tap.
             Assert.That(baseMod.BlendSeam.Value, Is.False);
             Assert.That(baseMod.ExtraParts.Value, Is.EqualTo("5000:7000:2:1:2"));
+            string currentDigest = PracticeScoreHelper.GetSettingsDigest(baseMod);
+            baseMod.TransformationVersion.Value = 2;
             string baseDigest = PracticeScoreHelper.GetSettingsDigest(baseMod);
+            Assert.That(currentDigest, Is.Not.EqualTo(baseDigest));
+            baseMod.TransformationVersion.Value = 1;
+            Assert.That(PracticeScoreHelper.GetSettingsDigest(baseMod), Is.EqualTo(baseDigest));
 
             var blendedMod = new OsuModPractice
             {
@@ -2335,8 +2339,476 @@ namespace osu.Game.Tests.NonVisual
             Assert.That(parsed[2].BlendSeam, Is.True);
             Assert.That(parsed[2].EndSkip, Is.EqualTo(1));
 
-            Assert.That(PracticeScoreHelper.GetSettingsDigest(blendedMod), Is.Not.EqualTo(baseDigest));
+            string blendedDigest = PracticeScoreHelper.GetSettingsDigest(blendedMod);
+            Assert.That(blendedDigest, Is.Not.EqualTo(baseDigest));
+            blendedMod.TransformationVersion.Value = 1;
+            Assert.That(PracticeScoreHelper.GetSettingsDigest(blendedMod), Is.Not.EqualTo(blendedDigest));
             Assert.That(blendedMod.SettingDescription.Any(d => d.value.ToString().Contains("blend seam", StringComparison.Ordinal)), Is.True);
+        }
+
+        [TestCase(ModPractice.AdjustmentSide.SectionStart, 100, 2, 1800, 160, 344)]
+        [TestCase(ModPractice.AdjustmentSide.SectionStart, 50, 2, 1800, 160, 272)]
+        [TestCase(ModPractice.AdjustmentSide.SectionEnd, 100, 2, 1800, 106, 200)]
+        [TestCase(ModPractice.AdjustmentSide.Both, 100, 2, 1800, 106, 275)]
+        [TestCase(ModPractice.AdjustmentSide.SectionStart, 100, 1, 1800, 160, 200)] // Old replay.
+        [TestCase(ModPractice.AdjustmentSide.SectionStart, 100, 2, 2000, 160, 200)] // Different rhythm.
+        public void TestBlendSeamJumpSettings(ModPractice.AdjustmentSide side, int strength, int version, int successorTime, int endX, int startX)
+        {
+            var ruleset = new OsuRuleset();
+            var map = new Beatmap { BeatmapInfo = { Ruleset = ruleset.RulesetInfo } };
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 400 });
+            map.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(200, 120) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1200, Position = new Vector2(200, 320) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1400, Position = new Vector2(430, 120) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1600, Position = new Vector2(160, 120) });
+            map.HitObjects.Add(new HitCircle { StartTime = successorTime, Position = new Vector2(400, 120) });
+
+            var mod = new OsuModPractice { ContinueAfterLoop = { Value = false }, TransformationVersion = { Value = version } };
+            mod.SetParts(new[] { new ModPractice.PracticePart(1000, 1800, 2, BlendSeam: true, SmoothingStrength: strength, AdjustObjects: side) });
+            var objects = new TestWorkingBeatmap(map).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToArray();
+            Assert.That(objects[3].Position.X, Is.EqualTo(endX).Within(0.001));
+            Assert.That(objects[4].Position.X, Is.EqualTo(startX).Within(0.001));
+            Assert.That(objects[2].Position, Is.EqualTo(objects[6].Position));
+            Assert.That(objects[5].Position, Is.EqualTo(objects[1].Position));
+        }
+
+        private static OsuHitObject[] loopObjects(Beatmap map, ModPractice.PracticePart part, int version = ModPractice.CURRENT_FORMAT_VERSION)
+        {
+            var ruleset = new OsuRuleset();
+            map.BeatmapInfo.Ruleset = ruleset.RulesetInfo;
+            var mod = new OsuModPractice
+            {
+                PlayIntro = { Value = false },
+                ContinueAfterLoop = { Value = false },
+                TransformationVersion = { Value = version },
+            };
+            mod.SetParts(new[] { part });
+            return new TestWorkingBeatmap(map).GetPlayableBeatmap(ruleset.RulesetInfo, new Mod[] { mod }).HitObjects.Cast<OsuHitObject>().ToArray();
+        }
+
+        [TestCase(2, 0, 6)]
+        [TestCase(3, 0, 5)]
+        [TestCase(3, 1, 5)]
+        [TestCase(3, 2, 6)]
+        public void TestSliderTailReplacesOnlyCoincidentRestartCircle(int version, int gap, int count)
+        {
+            var map = new Beatmap { Difficulty = new BeatmapDifficulty { SliderMultiplier = 1 } };
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+            map.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(100, 100) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1125, Position = new Vector2(160, 100) });
+            map.HitObjects.Add(new Slider
+            {
+                StartTime = 1250,
+                Position = new Vector2(300, 100),
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(50, 0) }),
+                RepeatCount = 1,
+            });
+
+            var objects = loopObjects(map, new ModPractice.PracticePart(1000, 1750 + gap, 2), version);
+            Assert.That(objects.Length, Is.EqualTo(count));
+            Assert.That(((Slider)objects[2]).EndTime, Is.EqualTo(1750).Within(0.001));
+            Assert.That(objects[3].NewCombo, Is.True);
+            Assert.That(objects[^2].StartTime, Is.EqualTo(1875 + gap));
+            Assert.That(objects[^2].Position, Is.EqualTo(objects[1].Position));
+        }
+
+        [TestCase(100, ModPractice.AdjustmentSide.SectionStart, 300, 300)]
+        [TestCase(50, ModPractice.AdjustmentSide.SectionStart, 300, 200)]
+        [TestCase(100, ModPractice.AdjustmentSide.SectionEnd, 100, 100)]
+        [TestCase(100, ModPractice.AdjustmentSide.Both, 200, 200)]
+        public void TestStackedBurstUsesMappedContinuation(int strength, ModPractice.AdjustmentSide side, int end, int start)
+        {
+            var map = new Beatmap();
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 400 });
+            int[] xs = { 100, 180, 240, 250, 300, 300, 300, 300, 300 };
+            for (int i = 0; i < xs.Length; i++)
+                map.HitObjects.Add(new HitCircle { StartTime = 1000 + 100 * i, Position = new Vector2(xs[i], 100) });
+
+            var objects = loopObjects(map, new ModPractice.PracticePart(1000, 1800, 2, BlendSeam: true, SmoothingStrength: strength, AdjustObjects: side));
+            for (int i = 4; i < 8; i++)
+                Assert.That(objects[i].X, Is.EqualTo(end));
+            Assert.That(objects[8].X, Is.EqualTo(start));
+            Assert.That(objects[9].X, Is.EqualTo(180));
+        }
+
+        [TestCase(100, 80)]
+        [TestCase(412, 80)]
+        [TestCase(100, 304)]
+        [TestCase(412, 304)]
+        public void TestAutoMirrorFollowsContinuationAndReflectsSlider(int x, int y)
+        {
+            var map = new Beatmap();
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 500 });
+            map.HitObjects.Add(new Slider
+            {
+                StartTime = 1000,
+                Position = new Vector2(100, 80),
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(20, 10) }),
+            });
+            map.HitObjects.Add(new HitCircle { StartTime = 1250, Position = new Vector2(230, 200) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1500, Position = new Vector2(260, 150) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1750, Position = new Vector2(x - 50, y) });
+            map.HitObjects.Add(new HitCircle { StartTime = 2000, Position = new Vector2(x, y) });
+
+            var objects = loopObjects(map, new ModPractice.PracticePart(1000, 2000, 3, Mirror: ModPractice.MirrorMode.Auto));
+            Assert.That(objects[4].Position, Is.EqualTo(new Vector2(x, y)));
+            Assert.That(objects[4].EndPosition, Is.EqualTo(new Vector2(x + (x == 100 ? 20 : -20), y + (y == 80 ? 10 : -10))));
+            Assert.That(objects[5].Position, Is.EqualTo(new Vector2(x == 100 ? 230 : 282, y == 80 ? 200 : 184)));
+            Assert.That(objects[0].EndPosition, Is.EqualTo(new Vector2(120, 90)));
+            Assert.That(objects[8].EndPosition, Is.EqualTo(objects[0].EndPosition));
+        }
+
+        [TestCase(3206402, 54704, 74704, 165, 17)]
+        [TestCase(3633622, 26061, 42061, 172, 9)]
+        [TestCase(2146365, 169548, 209258, 188, 81)]
+        public void TestInterruptedBurst(int id, int start, int end, int previousDistance, int expectedDistance)
+        {
+            var map = kiaiMap(id);
+            var part = new ModPractice.PracticePart(start, end, 3, BlendSeam: true, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: ModPractice.MirrorMode.Auto);
+            var old = loopObjects(map, part, 3);
+            var objects = loopObjects(map, part);
+            int count = objects.Length / 3;
+            Assert.That((old[count].Position - old[count - 1].Position).Length, Is.EqualTo(previousDistance).Within(1));
+            for (int i = count; i < objects.Length; i += count)
+            {
+                Assert.That((objects[i].Position - objects[i - 1].Position).Length, Is.EqualTo(expectedDistance).Within(1));
+                Assert.That(objects[i].StartTime, Is.EqualTo(old[i].StartTime));
+                Assert.That((objects[i - 1].Position - objects[i - 2].Position).Length,
+                    Is.EqualTo((old[i - 1].Position - old[i - 2].Position).Length).Within(0.01));
+            }
+        }
+
+        [Test]
+        public void TestCycleMirrorsEveryPass()
+        {
+            var map = kiaiMap(221777);
+            var objects = loopObjects(map, new ModPractice.PracticePart(195904, 240042, 36, Mirror: ModPractice.MirrorMode.Cycle));
+            int count = objects.Length / 36;
+            for (int pass = 0; pass < 36; pass++)
+            {
+                float x = pass % 2 == 0 ? 246 : 266;
+                float y = pass % 4 < 2 ? 299 : 85;
+                var head = (Slider)objects[count * pass];
+                Assert.That(head.Position, Is.EqualTo(new Vector2(x, y)));
+                Assert.That(head.EndPosition.Y - head.Y, Is.EqualTo((pass % 4 < 2 ? 1 : -1) * (objects[0].EndPosition.Y - 299)).Within(0.01));
+                Assert.That(head.StartTime, Is.EqualTo(195904 + pass * 44138));
+            }
+        }
+
+        [TestCase(ModPractice.AdjustmentSide.SectionStart, 100, 0, 230)]
+        [TestCase(ModPractice.AdjustmentSide.SectionEnd, 100, -230, 0)]
+        [TestCase(ModPractice.AdjustmentSide.Both, 50, -57.5f, 57.5f)]
+        [TestCase(ModPractice.AdjustmentSide.Both, 100, -115, 115)]
+        public void TestSliderStreamRespectsSideAndStrength(ModPractice.AdjustmentSide side, int strength, float endShift, float startShift)
+        {
+            var map = new Beatmap { Difficulty = new BeatmapDifficulty { SliderMultiplier = 2 } };
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 400 });
+            // Give each taper a full run perpendicular to the shift, clear of both edges.
+            map.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(372, 100) });
+            for (int i = 0; i < 7; i++)
+                map.HitObjects.Add(new HitCircle { StartTime = 1100 + i * 100, Position = new Vector2(332, 100 + i * 40) });
+
+            for (int i = 0; i < 7; i++)
+                map.HitObjects.Add(new HitCircle { StartTime = 1800 + i * 100, Position = new Vector2(280, 380 - i * 40) });
+
+            map.HitObjects.Add(new Slider
+            {
+                StartTime = 2500,
+                Position = new Vector2(280, 100),
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(50, 0) }),
+            });
+
+            var part = new ModPractice.PracticePart(1000, 2700, 2, BlendSeam: true, SmoothingStrength: strength, AdjustObjects: side, Mirror: ModPractice.MirrorMode.Cycle);
+            var old = loopObjects(map, part, 5);
+            var objects = loopObjects(map, part);
+            Assert.That(old[15].EndPosition.X, Is.EqualTo(330));
+            Assert.That(old[16].X, Is.EqualTo(140));
+            Assert.That(objects[15].EndPosition.X, Is.EqualTo(330 + endShift));
+            Assert.That(objects[15].X, Is.EqualTo(280 + endShift));
+            Assert.That(objects[16].X, Is.EqualTo(140 + startShift));
+            Assert.That(objects[17].X - objects[16].X, Is.EqualTo(40));
+        }
+
+        [TestCase(5864058, 54753, 73419, 54)]
+        [TestCase(3648544, 255902, 266605, 48)]
+        [TestCase(3648544, 255902, 266603, 46)]
+        public void TestMirroredSliderIntoStream(int id, int start, int end, int spacing)
+        {
+            var map = kiaiMap(id);
+            foreach (var mirror in new[] { ModPractice.MirrorMode.Cycle, ModPractice.MirrorMode.Auto })
+            {
+                var part = new ModPractice.PracticePart(start, end, 5, BlendSeam: true, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: mirror);
+                var raw = loopObjects(map, part with { BlendSeam = false });
+                var objects = loopObjects(map, part);
+                int count = objects.Length / 5;
+                for (int i = count; i < objects.Length; i += count)
+                {
+                    var slider = (Slider)objects[i - 1];
+                    Vector2 exit = slider.EndPosition - slider.Position - slider.Path.PositionAt(0.9);
+                    Vector2 gap = objects[i].Position - slider.EndPosition;
+                    Vector2 entry = objects[i + 1].Position - objects[i].Position;
+                    Assert.That(gap.Length, Is.EqualTo(spacing).Within(1));
+                    Assert.That(Vector2.Dot(exit.Normalized(), gap.Normalized()), Is.GreaterThan(0.4f));
+                    Assert.That(Vector2.Dot(gap.Normalized(), entry.Normalized()), Is.GreaterThan(0.4f));
+                    Assert.That((entry - (raw[i + 1].Position - raw[i].Position)).Length, Is.LessThan(0.01));
+                    Assert.That(slider.EndTime, Is.EqualTo(((Slider)raw[i - 1]).EndTime));
+                    Assert.That(objects[i].StartTime, Is.EqualTo(raw[i].StartTime));
+                    Assert.That(objects[i + 10].Position, Is.EqualTo(raw[i + 10].Position));
+                    for (int j = i - 10; j <= i + 10; j++)
+                        Assert.That((objects[j].Position - objects[j - 1].EndPosition).Length, Is.LessThan(100));
+                }
+            }
+        }
+
+        [Test]
+        public void TestAutoAvoidsReversingOverSliderWithoutSmoothing()
+        {
+            var map = kiaiMap(3648544);
+            var part = new ModPractice.PracticePart(255902, 266603, 2, Mirror: ModPractice.MirrorMode.Auto);
+            var old = loopObjects(map, part, 5);
+            var objects = loopObjects(map, part);
+            int i = objects.Length / 2;
+            Assert.That(old[i].Position, Is.EqualTo(new Vector2(226, 39)));
+            Assert.That(objects[i].Position, Is.EqualTo(new Vector2(286, 345)));
+            Assert.That(objects[i - 1].EndPosition, Is.EqualTo(old[i - 1].EndPosition));
+        }
+
+        [Test]
+        public void TestSliderTailReplacedStartSmoothsIntoStream()
+        {
+            var map = new Beatmap { Difficulty = new BeatmapDifficulty { SliderMultiplier = 2 } };
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 400 });
+            // Opening circle at 1000 coincides with the outgoing slider tail at 2600 (50px at 200px/beat = 100ms).
+            map.HitObjects.Add(new HitCircle { StartTime = 1000, Position = new Vector2(412, 100) });
+            map.HitObjects.Add(new HitCircle { StartTime = 1100, Position = new Vector2(372, 100) });
+            for (int i = 0; i < 7; i++)
+                map.HitObjects.Add(new HitCircle { StartTime = 1200 + i * 100, Position = new Vector2(332, 100 + i * 40) });
+
+            for (int i = 0; i < 6; i++)
+                map.HitObjects.Add(new HitCircle { StartTime = 1900 + i * 100, Position = new Vector2(280, 340 - i * 40) });
+
+            map.HitObjects.Add(new Slider
+            {
+                StartTime = 2500,
+                Position = new Vector2(280, 100),
+                Path = new SliderPath(PathType.LINEAR, new[] { Vector2.Zero, new Vector2(50, 0) }),
+            });
+
+            var part = new ModPractice.PracticePart(1000, 2600, 2, BlendSeam: true, SmoothingStrength: 100, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: ModPractice.MirrorMode.Cycle);
+            var old = loopObjects(map, part, 5);
+            var objects = loopObjects(map, part);
+
+            // Opening circle on loop 2 is dropped by the slider tail in both v5 and v6.
+            Assert.That(old.Length, Is.EqualTo(31));
+            Assert.That(objects.Length, Is.EqualTo(31));
+            Assert.That(old[15].EndPosition.X, Is.EqualTo(330));
+            Assert.That(old[16].X, Is.EqualTo(140));
+            Assert.That(objects[15].EndPosition.X, Is.EqualTo(215));
+            Assert.That(objects[16].X, Is.EqualTo(255));
+            Assert.That(objects[17].X - objects[16].X, Is.EqualTo(40));
+        }
+
+        [Test]
+        public void TestGloryDaysSliderTailCutSmoothsIntoStream()
+        {
+            var map = kiaiMap(3648544);
+            foreach (var mirror in new[] { ModPractice.MirrorMode.Cycle, ModPractice.MirrorMode.Auto, ModPractice.MirrorMode.Off })
+            {
+                var part = new ModPractice.PracticePart(255818.0, 266520.2696629214, 5, BlendSeam: true, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: mirror);
+                var raw = loopObjects(map, part with { BlendSeam = false });
+                var old = loopObjects(map, part, 5);
+                var objects = loopObjects(map, part);
+                int firstPass = (objects.Length + 4) / 5;
+                int repeatPass = firstPass - 1;
+
+                Assert.That(objects.Length, Is.EqualTo(raw.Length));
+                Assert.That(old.Length, Is.EqualTo(objects.Length));
+
+                for (int i = firstPass; i < objects.Length; i += repeatPass)
+                {
+                    var slider = (Slider)objects[i - 1];
+                    Vector2 exit = slider.EndPosition - slider.Position - slider.Path.PositionAt(0.9);
+                    Vector2 gap = objects[i].Position - slider.EndPosition;
+                    Vector2 entry = objects[i + 1].Position - objects[i].Position;
+                    Assert.That(gap.Length, Is.EqualTo(47).Within(2));
+                    Assert.That(Vector2.Dot(exit.Normalized(), gap.Normalized()), Is.GreaterThan(0.4f));
+                    Assert.That(Vector2.Dot(gap.Normalized(), entry.Normalized()), Is.GreaterThan(0.4f));
+                    Assert.That((entry - (raw[i + 1].Position - raw[i].Position)).Length, Is.LessThan(0.01));
+                    Assert.That(slider.EndTime, Is.EqualTo(((Slider)raw[i - 1]).EndTime));
+                    Assert.That(objects[i].StartTime, Is.EqualTo(raw[i].StartTime));
+                    Assert.That(objects[i + 10].Position, Is.EqualTo(raw[i + 10].Position));
+                    for (int j = i - 10; j <= i + 10; j++)
+                        Assert.That((objects[j].Position - objects[j - 1].EndPosition).Length, Is.LessThan(100));
+                }
+            }
+        }
+
+        [Test]
+        public void TestCycleBridgesOppositeStreams()
+        {
+            var map = new Beatmap();
+            map.ControlPointInfo.Add(0, new TimingControlPoint { BeatLength = 400 });
+            for (int i = 0; i <= 4; i++)
+                map.HitObjects.Add(new HitCircle { StartTime = 1000 + 100 * i, Position = new Vector2(80 + 40 * i, 160) });
+
+            var part = new ModPractice.PracticePart(1000, 1400, 2, BlendSeam: true, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: ModPractice.MirrorMode.Cycle);
+            var old = loopObjects(map, part, 4);
+            var objects = loopObjects(map, part);
+            Assert.That(old[3].Position, Is.EqualTo(old[5].Position));
+            Assert.That(objects[3].Position - objects[2].Position, Is.EqualTo(new Vector2(40, 0)));
+            Assert.That(objects[5].Position - objects[4].Position, Is.EqualTo(new Vector2(-40, 0)));
+            Assert.That(objects[4].X, Is.EqualTo(objects[3].X));
+            Assert.That(Math.Abs(objects[4].Y - objects[3].Y), Is.EqualTo(40));
+        }
+
+        [TestCase(126038, 75.8f)]
+        [TestCase(126371, 9.4f)]
+        [TestCase(126704, 215.8f)]
+        public void TestCycleTurnsIntoLionheartStream(int end, float spacing)
+        {
+            var map = kiaiMap(3206402);
+            var part = new ModPractice.PracticePart(108038, end, 5, BlendSeam: true, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: ModPractice.MirrorMode.Cycle);
+            var old = loopObjects(map, part, 4);
+            var objects = loopObjects(map, part);
+            int count = objects.Length / 5;
+            for (int i = count; i < objects.Length; i += count)
+            {
+                Vector2 approach = objects[i - 1].Position - objects[i - 2].Position;
+                Vector2 join = objects[i].Position - objects[i - 1].Position;
+                Vector2 exit = objects[i + 1].Position - objects[i].Position;
+                Assert.That(join.Length, Is.EqualTo(spacing).Within(0.1));
+                Assert.That(Vector2.Dot(approach.Normalized(), join.Normalized()), Is.GreaterThan(-0.05f));
+                Assert.That(Vector2.Dot(join.Normalized(), exit.Normalized()), Is.GreaterThan(-0.05f));
+                Assert.That(approach.Length, Is.EqualTo((old[i - 1].Position - old[i - 2].Position).Length).Within(approach.Length * 0.15f));
+                Assert.That((exit - (old[i + 1].Position - old[i].Position)).Length, Is.LessThan(0.01));
+                Assert.That(objects[i].StartTime, Is.EqualTo(old[i].StartTime));
+                Assert.That(objects[i + 12].Position, Is.EqualTo(old[i + 12].Position));
+            }
+        }
+
+        [TestCase(ModPractice.MirrorMode.Off, false)]
+        [TestCase(ModPractice.MirrorMode.Auto, false)]
+        [TestCase(ModPractice.MirrorMode.Cycle, false)]
+        [TestCase(ModPractice.MirrorMode.Cycle, true)]
+        public void TestShortSliderTravelAfterTrim(ModPractice.MirrorMode mirror, bool smooth)
+        {
+            var map = kiaiMap(3057732);
+            var part = new ModPractice.PracticePart(260467, 312257, 5, BlendSeam: smooth, AdjustObjects: ModPractice.AdjustmentSide.Both, Mirror: mirror);
+            var old = loopObjects(map, part, 4);
+            var objects = loopObjects(map, part);
+            int count = objects.Length / 5;
+            for (int i = count; i < objects.Length; i += count)
+            {
+                var last = (Slider)objects[i - 1];
+                var first = (Slider)objects[i];
+                double gap = first.StartTime - last.EndTime;
+                Assert.That(gap, Is.EqualTo(50).Within(1));
+                Assert.That(first.StartTime, Is.EqualTo(old[i].StartTime));
+                Assert.That(last.StartTime, Is.EqualTo(old[i - 1].StartTime));
+                Assert.That(last.EndTime, Is.EqualTo(((Slider)old[i - 1]).EndTime).Within(0.001));
+                Assert.That((old[i].Position - old[i - 1].EndPosition).Length, Is.EqualTo(178).Within(1));
+                Assert.That((first.Position - last.EndPosition).Length, Is.LessThanOrEqualTo(gap + 0.01));
+                Assert.That((last.Position - objects[i - 2].EndPosition).Length, Is.LessThan(145));
+                Assert.That(first.Position, Is.EqualTo(old[i].Position));
+            }
+        }
+
+        [Test]
+        public void TestConsecutiveSlidersAtLoopBoundary()
+        {
+            var map = kiaiMap(111049);
+            var part = new ModPractice.PracticePart(60725, 71392, 3);
+            var original = loopObjects(map, part, 3);
+            var objects = loopObjects(map, part);
+            Assert.That(objects.Length, Is.EqualTo(original.Length));
+            int count = objects.Length / 3;
+            for (int i = count; i < objects.Length; i += count)
+            {
+                Assert.That(objects[i], Is.TypeOf<Slider>());
+                Assert.That(objects[i].StartTime, Is.EqualTo(original[i].StartTime));
+                Assert.That(objects[i].StartTime - ((Slider)original[i - 1]).EndTime, Is.EqualTo(0).Within(1));
+                Assert.That(objects[i].StartTime - ((Slider)objects[i - 1]).EndTime, Is.EqualTo(333).Within(1));
+            }
+
+            Assert.That(((Slider)objects[^1]).Duration, Is.EqualTo(((Slider)original[^1]).Duration).Within(0.001));
+        }
+
+        private static Beatmap kiaiMap(int id)
+        {
+            string? directory = Environment.GetEnvironmentVariable("KIAI_MAPS");
+            string path = Path.Combine(directory ?? string.Empty, $"{id}.osu");
+            if (directory == null || !File.Exists(path))
+                Assert.Ignore($"Set KIAI_MAPS to the directory containing {id}.osu.");
+
+            return decodeBeatmap(path);
+        }
+
+        [Test]
+        public void TestStackedKiai1261879()
+        {
+            var objects = loopObjects(kiaiMap(1261879), new ModPractice.PracticePart(109321, 126483, 2, BlendSeam: true));
+            for (int i = 104; i <= 108; i++)
+                Assert.That(objects[i].Position, Is.EqualTo(new Vector2(304, 332)));
+            Assert.That(objects[109].Position, Is.EqualTo(objects[1].Position));
+        }
+
+        [Test]
+        public void TestSliderTailKiai5211256()
+        {
+            var objects = loopObjects(kiaiMap(5211256), new ModPractice.PracticePart(165142, 210142, 3, BlendSeam: true));
+            Assert.That(objects.Length, Is.EqualTo(281 * 3 - 2));
+            for (int i = 281; i < objects.Length; i += 280)
+            {
+                var slider = (Slider)objects[i - 1];
+                Assert.That(objects[i].StartTime - slider.EndTime, Is.EqualTo(117.25).Within(0.001));
+                Assert.That(objects[i].Position, Is.EqualTo(objects[1].Position));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TestAutoMirrorTowerOfHeaven(bool smoothing)
+        {
+            var objects = loopObjects(kiaiMap(845391), new ModPractice.PracticePart(120971, 164857, 79, BlendSeam: smoothing, Mirror: ModPractice.MirrorMode.Auto));
+            Assert.That(objects.Length, Is.EqualTo(335 * 79));
+            for (int i = 335; i < objects.Length; i += 335)
+            {
+                Assert.That((objects[i].Position - objects[i - 1].EndPosition).Length, Is.EqualTo(86.89f).Within(0.1));
+                Assert.That(objects[i].Position.Y, Is.EqualTo(342));
+            }
+        }
+
+        [Test]
+        public void TestAutoMirrorLeavesUnknownMotherGooseAlone()
+        {
+            var objects = loopObjects(kiaiMap(3746190), new ModPractice.PracticePart(236134, 253432, 2, BlendSeam: true, Mirror: ModPractice.MirrorMode.Auto));
+            for (int i = 0; i < objects.Length / 2; i++)
+                Assert.That(objects[i + objects.Length / 2].Position, Is.EqualTo(objects[i].Position));
+        }
+
+        [TestCase(3279670, 154202, 200434, true)]
+        [TestCase(3746190, 236134, 253432, false)]
+        [TestCase(2674418, 83977, 103177, true)]
+        public void TestBlendSeamKiaiJumps(int id, int start, int end, bool shouldMove)
+        {
+            var map = kiaiMap(id);
+            var objects = loopObjects(map, new ModPractice.PracticePart(start, end, 2, BlendSeam: true));
+            int i = objects.Length / 2;
+            var last = objects[i - 1];
+            var first = objects[i];
+            var original = objects[0];
+            for (int j = shouldMove ? 1 : 0; j < i; j++)
+                Assert.That(objects[i + j].Position, Is.EqualTo(objects[j].Position));
+
+            if (!shouldMove)
+                return;
+
+            var target = ((IHasPosition)map.HitObjects.First(o => o.StartTime == end)).Position;
+            Assert.That(first.StartTime, Is.EqualTo(end));
+            Assert.That((first.Position - target).Length, Is.LessThan((original.Position - target).Length));
+            Assert.That((first.Position - last.EndPosition).Length, Is.InRange((target - last.EndPosition).Length * 0.75f, (target - last.EndPosition).Length));
+            Assert.That((objects[i + 1].Position - first.EndPosition).Length, Is.GreaterThanOrEqualTo((objects[1].Position - original.EndPosition).Length * 0.799f));
+            Assert.That(((first.EndPosition - first.Position) - (original.EndPosition - original.Position)).Length, Is.LessThan(0.001f));
         }
 
         [TestCase(106373, 148, 272)]
@@ -2702,6 +3174,16 @@ namespace osu.Game.Tests.NonVisual
             mod.SetParts(new[] { first, second });
             string original = PracticeScoreHelper.GetSettingsDigest(mod);
             Assert.That(mod.GetParts()[1], Is.EqualTo(second));
+
+            mod.SetParts(new[] { first with { Mirror = ModPractice.MirrorMode.Auto }, second with { Mirror = ModPractice.MirrorMode.Auto } });
+            Assert.That(mod.GetParts().All(p => p.Mirror == ModPractice.MirrorMode.Auto), Is.True);
+            Assert.That(PracticeScoreHelper.GetSettingsDigest(mod), Is.Not.EqualTo(original));
+            string auto = PracticeScoreHelper.GetSettingsDigest(mod);
+            mod.SetParts(new[] { first with { Mirror = ModPractice.MirrorMode.Cycle }, second with { Mirror = ModPractice.MirrorMode.Cycle } });
+            Assert.That(mod.GetParts().All(p => p.Mirror == ModPractice.MirrorMode.Cycle), Is.True);
+            Assert.That(PracticeScoreHelper.GetSettingsDigest(mod), Is.Not.EqualTo(auto));
+            mod.SetParts(new[] { first, second });
+            Assert.That(mod.AutoMirror.Value || mod.CycleMirror.Value, Is.False);
 
             mod.SmoothingStrength.Value = 50;
             Assert.That(PracticeScoreHelper.GetSettingsDigest(mod), Is.Not.EqualTo(original));

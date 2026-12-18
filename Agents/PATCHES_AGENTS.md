@@ -510,7 +510,9 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   (`patchsu-practice-menu.png`, the mod icon cropped to its glyph so it fills the 17px popover icon like FontAwesome ones). 0011 registers the
   `osu.Game` assembly resource store itself (`OsuGameBase.InitialiseFonts`), so its icons also show without 0003/0500/0501/0502.
 - `PracticeSetupOverlay` (`osu.Game/Practice/PracticeSetupOverlay*.cs`) + `PracticeSummaryTimeline` + `PracticePreviewPlayfield`:
-  The timeline supports up to 8 parts. Each part has a range, loop count, fade style, end skip and transition smoothing settings.
+  The timeline supports up to 8 parts. Each part has a range, loop count, fade style, end skip, transition smoothing and a Mirror mode.
+  Section end is exclusive. Ctrl+Left/Right includes a stop at the head of a slider or spinner following a circle, so the
+  last circle can be selected without including the duration object (902888, 01:44:742).
   The section page has Beatmap parts, Section start/end, Play intro, Play gaps and Play outro. Loop settings switches to a second page
   without resizing the preview. Escape returns to the section page. Target duration adjusts loop counts across all parts.
   The timeline RMB menu toggles "Transition smoothing" and offers "Remove part" when there are at least two parts.
@@ -518,14 +520,58 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz` with streaming Ogg Vorbis `.ogg` encoding via `OggVorbisEncoder` 1.2.2 at VBR quality `0.5` and `BlockSizes[1] / 2` zero-frame prepadding for sample-accurate timing, falling back to `.wav` on unsupported layouts).
 - The Loop settings page stores the selected side (Section start, Section end or Both) and strength (0–100%) per part.
   Turning smoothing off keeps those values. Undo, redo, autosave, preview and star rating caches include them.
-  `ExtraParts` keeps the optional sixth field for `BlendSeam` and appends strength and side only for non-default values.
-  Old setups default to Section start at 100%. The score digest includes non-default strength and side only when smoothing is enabled.
+  `ExtraParts` stores `BlendSeam` in field 6, optional strength and side in fields 7 and 8, and appends a ninth field only
+  for Auto (1) or Cycle (2). The first part and autosaves retain the old AutoMirror boolean and add CycleMirror.
+  Old setups default to Section start at 100% with Mirror off. The score digest distinguishes Auto and Cycle independently of smoothing. Strength and side only affect scores when smoothing is on.
+- Practice transformation version 3 removes an incoming circle when an outgoing slider tail is within 1 ms of the same
+  beat at a loop restart or a direct cut. The next object starts a new combo. Timing, intro, ordinary gaps and outro stay
+  unchanged. This applies with smoothing off, so version 3 has its own score hashes. Older replays use their saved versions.
+  For a stacked burst ending on another stacked object, smoothing moves the selected circle stack(s) to complete the burst.
+- Version 4 shortens the outgoing slider copy when its tail and another slider head coincide within 1 ms at a cut.
+  It frees one beat or half the slider duration, whichever is shorter. Both heads keep their timestamps. This also runs
+  with smoothing off, so version 4 gets distinct score hashes. Earlier replays keep the previous boundaries.
+- Version 5 checks travel after mirroring and smoothing at trimmed slider joins, even with both options off.
+  It aims for one playfield pixel per millisecond (12 px minimum), moving the shortened copy first and then the
+  incoming slider if needed, subject to playfield and adjacent spacing limits. Both head times and the shortened
+  duration stay fixed. Test with `3057732.osu` from 04:20:467 to 05:12:257. Version 4 replays keep the old positions.
+  With Cycle and smoothing enabled, a mapped burst step that turns back into either reflected run uses the bisector
+  of the approach and departure. Opposite runs connect sideways. A tight finishing cluster moves together.
+  A repeated jump that doubles back into
+  a stream meets its first step at a right angle. The corrections still follow the selected side and strength.
+  Test all four transitions on `3206402.osu` starting at 01:48:038 and ending at 02:06:038, 02:06:371 or 02:06:704.
+- Version 6 recognises slider tails followed by three circles at stream rhythm, including when the slider tail
+  replaced a colliding opening circle (`ReplacedStart`, still skipping ordinary `blendSeam` so non-stream cuts
+  like `5211256.osu` stay unchanged). The two circle intervals must
+  match the tail gap within 5 ms, and both steps must be 3–100 px. Auto scores each flip using local spacing
+  and the worse turn at the slider exit or first circle. With smoothing on, a reversal or a gap over 1.5 times
+  local spacing can be corrected beyond the usual 175 px limit. The join follows the final slider span and the
+  first stream step, preserving both while tapering over up to ten objects per side. Older replays keep their
+  previous geometry. Use `5864058.osu` (00:54:753 to 01:13:419) and `3648544.osu` (04:15:902 to 04:26:605,
+  04:26:603, or 04:15:818 to 04:26:520.27) in `KIAI_MAPS` to test all four Cycle joins and Auto with and without a mapped continuation.
+- Mirror beside Fade in offers Off, Auto and Cycle per part. Cycle repeats original, horizontal, vertical and both
+  orientations, restarting at the first pass of each part. The repeating preview uses 4n + 1 copies when the WAV cap
+  allows this, so it wraps on the same orientation. In Auto, `OsuModPractice` compares four orientations before
+  smoothing, using the mapped continuation in the outgoing orientation or spacing at a matching rhythm. The first pass
+  stays original. Only the cloned repeat and its relative slider control points flip, with no audio change. Test with
+  `845391.osu` from 02:00:971 to 02:44:857 for 79 passes. The other version 3 fixtures are `1261879.osu` (stack)
+  and `5211256.osu` (reversing slider tail). Put all three in `KIAI_MAPS` alongside the jump fixtures below.
 - `OsuModPractice.BlendSeams` adjusts loop restarts and direct jumps between parts with Play gaps off. If both parts enable
-  smoothing, the outgoing part supplies the settings. The gap from the previous end to the next start must be positive and
-  at most a quarter beat, allowing for timestamp rounding. Spinners and already smooth transitions are skipped.
-  Local speed and gap duration set the target spacing. Only abrupt reversals can exceed 100 osu! pixels, up to 175.
+  smoothing, the outgoing part supplies the settings. Spinners and overlapping objects are skipped.
+  Transformation version 2 checks for a jump cut short by the loop. The incoming object must replace the original next
+  object within 1 ms, without End skip. The last two intervals must match within 5 ms and the join must take at most
+  half a beat. Both original jumps must exceed 175 osu! pixels and the new gap must be below 65% of the shorter jump.
+  It moves the selected endpoint(s) towards the mapped continuation, accounting for neighbouring spacing, slider tails
+  and playfield bounds. Versions 0 and 1 keep stream smoothing only. With smoothing off, version 2 retains version 1
+  score hashes. Set `KIAI_MAPS` to a directory containing `3279670.osu`, `3746190.osu` and `2674418.osu` for regression tests.
+  Stream smoothing uses a positive gap of at most a quarter beat, allowing for timestamp rounding. Local speed and gap
+  duration set the target spacing. Normally only abrupt reversals can exceed 100 osu! pixels, up to 175.
+  Version 4 also recognises a circle replacing a mapped continuation on the same beat of a burst. The last two source
+  steps must be 3–100 px, their intervals must match within 5 ms and the cut must exceed 1.5 times the longer step.
+  It aims at the mapped continuation without the normal distance cap, keeping the nearest pair together and tapering
+  over up to ten connected objects. With Both selected, the side with more room can move farther. `KIAI_MAPS` fixtures cover
+  3206402, 3633622 and 2146365 (bursts), 221777 (36 Cycle passes) and 111049 (slider collision).
   Slider directions follow the first and final spans, including reverses. Sliders move as a unit within playfield bounds.
-  Corrections taper across up to five connected objects on the selected side or sides and account for the next step.
+  Ordinary stream corrections taper across up to five connected objects on the selected side or sides and account for the next step.
   Short loops reserve half the kept objects for each end regardless of preview repeat count. Preview cache keys retain
   fractional section times (and normalise strength/side when smoothing is off). `PracticeSetupOverlay` checks time-map equality
   when feeding the live preview clock and audio equality before rebuilding the looped BASS track, while `PracticePreviewPlayfield`

@@ -213,7 +213,7 @@ namespace osu.Game.Practice
         private Score? builtOriginalAutoplayScore;
         private Mod[]? builtOriginalMods;
 
-        private readonly record struct PreviewBuildCacheKey(double StartMs, double EndMs, int Loops, int EndSkip, bool BlendSeam, int Strength, ModPractice.AdjustmentSide Side, int ModRevision);
+        private readonly record struct PreviewBuildCacheKey(double StartMs, double EndMs, int Loops, int EndSkip, ModPractice.MirrorMode Mirror, bool BlendSeam, int Strength, ModPractice.AdjustmentSide Side, int ModRevision);
         private readonly BoundedLruCache<PreviewBuildCacheKey, (IBeatmap Beatmap, Score? Score)> previewBuildCache = new BoundedLruCache<PreviewBuildCacheKey, (IBeatmap, Score?)>(ModPractice.MAX_PARTS);
         private int previewModRevision;
 
@@ -815,6 +815,11 @@ namespace osu.Game.Practice
                 if (!updatingInputs)
                     onTimelinePartBlendSeamChanged(activePartIndex, e.NewValue);
             });
+            mirrorMode.BindValueChanged(e =>
+            {
+                if (!updatingInputs && parts.Count > 0)
+                    setTransition(activePartIndex, parts[activePartIndex] with { Mirror = e.NewValue });
+            });
             smoothingStrength.BindValueChanged(_ => updateSmoothingStrength());
             streamSmoothingMode.BindValueChanged(_ => updateSmoothingMode());
             previewRepeat.BindValueChanged(onPreviewRepeatChanged, true);
@@ -934,8 +939,16 @@ namespace osu.Game.Practice
 
                 if (double.IsFinite(start))
                     hitObjectStartTimes.Add(start);
+
+                // The section end is exclusive. A circle before a slider needs a stop at
+                // the slider head, otherwise the next step includes both objects.
                 if (double.IsFinite(end))
+                {
+                    if (end > start && i > 0 && spans[i - 1].End == spans[i - 1].Start)
+                        hitObjectEndTimes.Add(start);
+
                     hitObjectEndTimes.Add(end);
+                }
 
                 if (double.IsFinite(end) && end > lastObjEnd)
                     lastObjEnd = end;
@@ -1406,7 +1419,7 @@ namespace osu.Game.Practice
 
             float fadeInHeaderHeight = fadeInDropdown.MainDrawHeight;
             if (fadeInHeaderHeight > 1 && Math.Abs(fadeInDropdownSlot.Height - fadeInHeaderHeight) > 0.25f)
-                fadeInDropdownSlot.Height = fadeInHeaderHeight;
+                fadeInDropdownSlot.Height = mirrorDropdownSlot.Height = fadeInHeaderHeight;
 
             float smoothingHeaderHeight = streamSmoothingDropdown.MainDrawHeight;
             if (smoothingHeaderHeight > 1 && Math.Abs(streamSmoothingDropdownSlot.Height - smoothingHeaderHeight) > 0.25f)
@@ -1866,22 +1879,28 @@ namespace osu.Game.Practice
             if (sourceBeatmap == null || partIndex < 0 || partIndex >= parts.Count)
                 return;
 
-            setSmoothing(partIndex, parts[partIndex] with { BlendSeam = enabled });
+            setTransition(partIndex, parts[partIndex] with { BlendSeam = enabled });
         }
 
-        private void setSmoothing(int partIndex, ModPractice.PracticePart updated)
+        private void setTransition(int partIndex, ModPractice.PracticePart updated)
         {
             if (parts[partIndex] == updated)
                 return;
 
             var undoSnapshot = capturePartsSnapshot();
+            bool mirrorChanged = parts[partIndex].Mirror != updated.Mirror;
+            int previousLoops = previewLoopCount;
+            double mapTime = getCurrentMapTimeMs();
             parts[partIndex] = updated;
             recordPartsUndo(undoSnapshot);
 
             updatePreviewState();
+            if (previewLoopCount != previousLoops)
+                setPlayheadToMapTime(mapTime, atSeam: false, syncPlayfield: false, isSeek: true);
+
             bool needsRebuild = previewRepeat.Value
                 ? partIndex == activePartIndex
-                : !playGaps.Value && parts.Count >= 2;
+                : !mirrorChanged && !playGaps.Value && parts.Count >= 2;
             refreshSummary(rebuildPreview: needsRebuild);
         }
 
@@ -2174,6 +2193,7 @@ namespace osu.Game.Practice
                     || a.Parts[i].LoopCount != bParts[i].LoopCount
                     || a.Parts[i].FadeIn != bParts[i].FadeIn
                     || a.Parts[i].EndSkip != bParts[i].EndSkip
+                    || a.Parts[i].Mirror != bParts[i].Mirror
                     || a.Parts[i].BlendSeam != bParts[i].BlendSeam
                     || a.Parts[i].SmoothingStrength != bParts[i].SmoothingStrength
                     || a.Parts[i].AdjustObjects != bParts[i].AdjustObjects)
@@ -2255,7 +2275,7 @@ namespace osu.Game.Practice
                     }
 
                     if (parts[i].FadeIn != target.Parts[i].FadeIn || parts[i].EndSkip != target.Parts[i].EndSkip || parts[i].BlendSeam != target.Parts[i].BlendSeam
-                        || parts[i].SmoothingStrength != target.Parts[i].SmoothingStrength || parts[i].AdjustObjects != target.Parts[i].AdjustObjects)
+                        || parts[i].Mirror != target.Parts[i].Mirror || parts[i].SmoothingStrength != target.Parts[i].SmoothingStrength || parts[i].AdjustObjects != target.Parts[i].AdjustObjects)
                         anyPartFadeChanged = true;
                 }
             }
@@ -2501,7 +2521,7 @@ namespace osu.Game.Practice
 
             fadeStyle.Value = activeFadeIn;
             syncSmoothingControls(parts[activePartIndex]);
-            loopSettings.UpdateSummary(loopCount, activeFadeIn, smoothTransition.Value);
+            loopSettings.UpdateSummary(loopCount, activeFadeIn, smoothTransition.Value, mirrorMode.Value);
             if (!ModPractice.TryParseEndSkip(endSkip.Value, out int shownSkip) || shownSkip != activeEndSkip)
                 endSkip.Value = activeEndSkip > 0 ? activeEndSkip.ToString(CultureInfo.InvariantCulture) : string.Empty;
             syncKiaiDropdownSelection();
@@ -2867,6 +2887,8 @@ namespace osu.Game.Practice
             public ModPractice.PracticeFadeStyle FadeIn { get; set; } = ModPractice.PracticeFadeStyle.Punchy;
             public int EndSkip { get; set; }
             public bool BlendSeam { get; set; }
+            public bool AutoMirror { get; set; }
+            public bool CycleMirror { get; set; }
             public int SmoothingStrength { get; set; } = 100;
             public ModPractice.AdjustmentSide AdjustObjects { get; set; }
         }
@@ -2923,6 +2945,8 @@ namespace osu.Game.Practice
                     FadeIn = ModPractice.NormalizeFadeStyle(p.FadeIn),
                     EndSkip = ModPractice.ClampEndSkip(p.EndSkip),
                     BlendSeam = p.BlendSeam,
+                    AutoMirror = p.Mirror == ModPractice.MirrorMode.Auto,
+                    CycleMirror = p.Mirror == ModPractice.MirrorMode.Cycle,
                     SmoothingStrength = p.SmoothingStrength,
                     AdjustObjects = p.AdjustObjects,
                 };
@@ -3001,7 +3025,8 @@ namespace osu.Game.Practice
                     s = prevEnd;
 
                 restoredParts.Add(new ModPractice.PracticePart(s, e, sp.Loops, sp.FadeIn, ModPractice.ClampEndSkip(sp.EndSkip), sp.BlendSeam,
-                    Math.Clamp(sp.SmoothingStrength, 0, 100), Enum.IsDefined(sp.AdjustObjects) ? sp.AdjustObjects : ModPractice.AdjustmentSide.SectionStart));
+                    Math.Clamp(sp.SmoothingStrength, 0, 100), Enum.IsDefined(sp.AdjustObjects) ? sp.AdjustObjects : ModPractice.AdjustmentSide.SectionStart,
+                    sp.CycleMirror ? ModPractice.MirrorMode.Cycle : sp.AutoMirror ? ModPractice.MirrorMode.Auto : ModPractice.MirrorMode.Off));
                 prevEnd = e;
             }
 

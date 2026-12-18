@@ -40,7 +40,7 @@ namespace osu.Game.Rulesets.Mods
         public const double OUTRO_TAIL_MS = 30_000.0;
         public const double OUTRO_FADE_OUT_MS = 2_000.0;
         public const double BOUNDARY_EPSILON_MS = 1.0;
-        public const int CURRENT_FORMAT_VERSION = 1;
+        public const int CURRENT_FORMAT_VERSION = 6;
         public const int DEFAULT_WAV_CAP_BYTE_RATE = 48000 * 2 * sizeof(short);
         public const int MAX_PARTS = 8;
         public const int MAX_LOOP_COUNT = 2000;
@@ -112,6 +112,12 @@ namespace osu.Game.Rulesets.Mods
         [SettingSource(@"Adjust objects", @"Which side of the seam to move.", HideInSettings = true)]
         public Bindable<AdjustmentSide> AdjustObjects { get; } = new Bindable<AdjustmentSide>(AdjustmentSide.SectionStart);
 
+        [SettingSource(@"Auto mirror", @"Mirror repeats when this improves the transition.", HideInSettings = true)]
+        public BindableBool AutoMirror { get; } = new BindableBool();
+
+        [SettingSource(@"Cycle mirrors", @"Cycle through all four orientations.", HideInSettings = true)]
+        public BindableBool CycleMirror { get; } = new BindableBool();
+
         [SettingSource(@"Beatmap MD5", @"Guards against applying one beatmap's section to another.", HideInSettings = true)]
         public Bindable<string> BeatmapMD5 { get; } = new Bindable<string>(string.Empty);
 
@@ -161,6 +167,9 @@ namespace osu.Game.Rulesets.Mods
                 static string formatLoops(PracticePart p)
                 {
                     string baseText = p.EndSkip > 0 ? $@"{p.LoopCount}×, −{p.EndSkip} per loop" : $@"{p.LoopCount}×";
+                    if (p.Mirror != MirrorMode.Off)
+                        baseText += p.Mirror == MirrorMode.Cycle ? @", cycle mirrors" : @", auto mirror";
+
                     return p.BlendSeam ? $@"{baseText}, blend seam" : baseText;
                 }
             }
@@ -259,6 +268,13 @@ namespace osu.Game.Rulesets.Mods
                 ? style
                 : PracticeFadeStyle.Punchy;
 
+        public enum MirrorMode
+        {
+            Off,
+            Auto,
+            Cycle,
+        }
+
         public enum AdjustmentSide
         {
             [Description(@"Section start")]
@@ -274,12 +290,12 @@ namespace osu.Game.Rulesets.Mods
         private static AdjustmentSide normalizeSide(AdjustmentSide side)
             => side is AdjustmentSide.SectionEnd or AdjustmentSide.Both ? side : AdjustmentSide.SectionStart;
 
-        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy, int EndSkip = 0, bool BlendSeam = false, int SmoothingStrength = 100, AdjustmentSide AdjustObjects = AdjustmentSide.SectionStart)
+        public readonly record struct PracticePart(double StartTime, double EndTime, int LoopCount, PracticeFadeStyle FadeIn = PracticeFadeStyle.Punchy, int EndSkip = 0, bool BlendSeam = false, int SmoothingStrength = 100, AdjustmentSide AdjustObjects = AdjustmentSide.SectionStart, MirrorMode Mirror = MirrorMode.Off)
         {
             public double Length => EndTime - StartTime;
         }
 
-        public readonly record struct SeamBoundary(int AfterIndex, int MaxBeforeCount, int MaxAfterCount, int SmoothingStrength = 100, AdjustmentSide AdjustObjects = AdjustmentSide.SectionStart);
+        public readonly record struct SeamBoundary(int AfterIndex, int MaxBeforeCount, int MaxAfterCount, int SmoothingStrength = 100, AdjustmentSide AdjustObjects = AdjustmentSide.SectionStart, HitObject? Continuation = null, int MirrorCount = 0, int CyclePass = 0, bool TrimmedSlider = false, bool ReplacedStart = false);
 
         public enum PracticeSegmentKind
         {
@@ -482,7 +498,8 @@ namespace osu.Game.Rulesets.Mods
             if (!IsValidPart(start, end, loops))
                 return Array.Empty<PracticePart>();
 
-            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value), ClampEndSkip(EndSkip.Value), BlendSeam.Value, SmoothingStrength.Value, normalizeSide(AdjustObjects.Value));
+            var part1 = new PracticePart(start, end, Math.Clamp(loops, 1, MAX_LOOP_COUNT), NormalizeFadeStyle(FadeIn.Value), ClampEndSkip(EndSkip.Value), BlendSeam.Value, SmoothingStrength.Value, normalizeSide(AdjustObjects.Value),
+                CycleMirror.Value ? MirrorMode.Cycle : AutoMirror.Value ? MirrorMode.Auto : MirrorMode.Off);
             string? rawExtra = ExtraParts.Value;
 
             if (string.IsNullOrWhiteSpace(rawExtra))
@@ -533,6 +550,8 @@ namespace osu.Game.Rulesets.Mods
                 BlendSeam.Value = false;
                 SmoothingStrength.Value = 100;
                 AdjustObjects.Value = AdjustmentSide.SectionStart;
+                AutoMirror.Value = false;
+                CycleMirror.Value = false;
                 ExtraParts.Value = string.Empty;
                 return;
             }
@@ -545,6 +564,8 @@ namespace osu.Game.Rulesets.Mods
             BlendSeam.Value = valid[0].BlendSeam;
             SmoothingStrength.Value = valid[0].SmoothingStrength;
             AdjustObjects.Value = valid[0].AdjustObjects;
+            AutoMirror.Value = valid[0].Mirror == MirrorMode.Auto;
+            CycleMirror.Value = valid[0].Mirror == MirrorMode.Cycle;
             ExtraParts.Value = valid.Count > 1 ? SerializeExtraParts(valid, startIndex: 1) : string.Empty;
         }
 
@@ -601,7 +622,7 @@ namespace osu.Game.Rulesets.Mods
                     continue;
 
                 string[] fields = entry.Split(':');
-                if (fields.Length < 3 || fields.Length > 8)
+                if (fields.Length < 3 || fields.Length > 9)
                     continue;
 
                 if (!double.TryParse(fields[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double s)
@@ -637,7 +658,13 @@ namespace osu.Game.Rulesets.Mods
                 var side = fields.Length >= 8 && int.TryParse(fields[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedSide)
                     ? normalizeSide((AdjustmentSide)parsedSide) : AdjustmentSide.SectionStart;
 
-                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn, endSkip, blendSeam, strength, side));
+                var mirror = fields.Length == 9 ? fields[8].Trim() switch
+                {
+                    @"1" => MirrorMode.Auto,
+                    @"2" => MirrorMode.Cycle,
+                    _ => MirrorMode.Off,
+                } : MirrorMode.Off;
+                result.Add(new PracticePart(s, e, Math.Clamp(loops, 1, MAX_LOOP_COUNT), fadeIn, endSkip, blendSeam, strength, side, mirror));
             }
 
             return result;
@@ -669,7 +696,7 @@ namespace osu.Game.Rulesets.Mods
 
                 int strength = Math.Clamp(p.SmoothingStrength, 0, 100);
                 var side = normalizeSide(p.AdjustObjects);
-                bool custom = strength != 100 || side != AdjustmentSide.SectionStart;
+                bool custom = strength != 100 || side != AdjustmentSide.SectionStart || p.Mirror != MirrorMode.Off;
 
                 if (skip > 0 || p.BlendSeam || custom)
                 {
@@ -683,6 +710,8 @@ namespace osu.Game.Rulesets.Mods
                     {
                         sb.Append(':').Append(strength.ToString(CultureInfo.InvariantCulture));
                         sb.Append(':').Append(((int)side).ToString(CultureInfo.InvariantCulture));
+                        if (p.Mirror != MirrorMode.Off)
+                            sb.Append(p.Mirror == MirrorMode.Cycle ? @":2" : @":1");
                     }
                 }
             }
@@ -1572,8 +1601,12 @@ namespace osu.Game.Rulesets.Mods
             double firstStart = parts[0].StartTime;
             double lastEnd = parts[^1].EndTime;
 
-            foreach (var obj in beatmap.HitObjects)
+            // Keep the original successor even when the gap or outro is omitted.
+            Span<int> afterPart = stackalloc int[partCount];
+            var source = beatmap.HitObjects;
+            for (int i = 0; i < source.Count; i++)
             {
+                var obj = source[i];
                 double objStart = obj.StartTime;
                 double objEnd = GetObjectEndTimeBeforeDefaults(obj, beatmap);
 
@@ -1590,6 +1623,7 @@ namespace osu.Game.Rulesets.Mods
 
                     case PracticeSegmentKind.PartLoop:
                         partObjects[index].Add(obj);
+                        afterPart[index] = i + 1;
                         break;
 
                     case PracticeSegmentKind.Gap:
@@ -1627,17 +1661,7 @@ namespace osu.Game.Rulesets.Mods
             var unrolled = new List<HitObject>(section.TotalObjectCount);
             var timeMap = section.TimeMap;
 
-            bool anyBlendSeam = false;
-            for (int p = 0; p < partCount; p++)
-            {
-                if (parts[p].BlendSeam)
-                {
-                    anyBlendSeam = true;
-                    break;
-                }
-            }
-
-            List<SeamBoundary>? seams = anyBlendSeam ? new List<SeamBoundary>() : null;
+            List<SeamBoundary>? seams = null;
             int prevLoopCount = 0;
             bool prevLoopHadStartSeam = false;
             bool prevLoopPartBlends = false;
@@ -1683,39 +1707,81 @@ namespace osu.Game.Rulesets.Mods
                                 anyEndSkip = true;
 
                             bool forceStartCombo = i >= 1 || jumpedFromPrev;
-                            bool hasLoopSeam = i >= 1 && partBlends && prevLoopCount > 0 && passCount > 0;
-                            bool hasJumpSeam = i == 0 && jumpedFromPrev && (prevLoopPartBlends || partBlends) && prevLoopCount > 0 && passCount > 0;
-                            bool hasStartSeam = hasLoopSeam || hasJumpSeam;
+                            int from = i == 0 && jumpedFromPrev ? seg.PartIndex - 1 : seg.PartIndex;
+                            int first = 0;
+                            bool trimmedSlider = false;
+
+                            // At a cut the outgoing slider tail already plays this beat. Compare
+                            // source times before moving control points or rounding slider durations.
+                            if (forceStartCombo && TransformationVersion.Value >= 3 && prevLoopCount > 0 && passCount > 0)
+                            {
+                                var last = partObjects[from][keptCounts[from] - 1];
+                                if (last is IHasPathWithRepeats)
+                                {
+                                    double tail = GetObjectEndTimeBeforeDefaults(last, beatmap);
+                                    if (Math.Abs((tail - parts[from].EndTime) - (objs[0].StartTime - seg.SourceStart)) <= BOUNDARY_EPSILON_MS)
+                                    {
+                                        if (objs[0] is not (IHasPath or IHasDuration))
+                                            first = 1;
+                                        else if (TransformationVersion.Value >= 4 && objs[0] is IHasPath && unrolled[^1] is IHasPath outgoing && tail > last.StartTime)
+                                        {
+                                            // Both slider heads need a tap. Trim only this copy, leaving at most a beat for travel.
+                                            double duration = tail - last.StartTime;
+                                            double beat = beatmap.ControlPointInfo.TimingPointAt(last.StartTime).BeatLength;
+                                            outgoing.Path.ExpectedDistance.Value = outgoing.Path.Distance * Math.Max(0.5, 1 - beat / duration);
+                                            trimmedSlider = TransformationVersion.Value >= 5;
+                                        }
+                                    }
+                                }
+                            }
+
+                            int count = passCount - first;
+                            bool cycle = parts[seg.PartIndex].Mirror == MirrorMode.Cycle && TransformationVersion.Value >= 4;
+                            bool mirror = cycle || (parts[seg.PartIndex].Mirror == MirrorMode.Auto && TransformationVersion.Value >= 3);
+                            bool hasLoopSeam = i >= 1 && (partBlends || mirror) && prevLoopCount > 0 && count > 0;
+                            bool hasJumpSeam = i == 0 && jumpedFromPrev && (prevLoopPartBlends || partBlends) && prevLoopCount > 0 && count > 0;
+                            bool hasStartSeam = hasLoopSeam || hasJumpSeam || trimmedSlider;
                             bool hasEndSeam = (i + 1 < seg.LoopCount && partBlends && passCount > 0)
                                               || (i + 1 == seg.LoopCount && jumpsToNext && (partBlends || nextPartBlends) && passCount > 0);
 
-                            if (seams != null && hasStartSeam)
+                            if (hasStartSeam)
                             {
                                 int maxBefore = prevLoopHadStartSeam ? prevLoopCount / 2 : prevLoopCount;
-                                int maxAfter = hasEndSeam ? passCount / 2 : passCount;
+                                int maxAfter = hasEndSeam ? count / 2 : count;
 
                                 // The preview may unroll more passes than gameplay. Reserve the same space at
                                 // both ends of short loops even on the first and last passes.
                                 if (hasLoopSeam)
                                 {
-                                    int half = keptCounts[seg.PartIndex] / 2;
+                                    int half = (keptCounts[seg.PartIndex] - first) / 2;
                                     maxBefore = Math.Min(maxBefore, half);
                                     maxAfter = Math.Min(maxAfter, half);
                                 }
 
-                                if (maxBefore > 0 && maxAfter > 0)
+                                if ((maxBefore > 0 && maxAfter > 0) || (hasLoopSeam && cycle) || trimmedSlider)
                                 {
                                     // On a direct jump the outgoing part owns the seam if both parts enable smoothing.
-                                    var settings = parts[hasJumpSeam && prevLoopPartBlends ? seg.PartIndex - 1 : seg.PartIndex];
-                                    seams.Add(new SeamBoundary(unrolled.Count, maxBefore, maxAfter, settings.SmoothingStrength, settings.AdjustObjects));
+                                    var settings = parts[prevLoopPartBlends ? from : seg.PartIndex];
+                                    int successor = afterPart[from];
+                                    HitObject? continuation = null;
+
+                                    // Only use a note replaced on the same beat. End skip deliberately leaves a gap.
+                                    if (first == 0 && TransformationVersion.Value >= 2 && parts[from].EndSkip == 0 && successor < source.Count
+                                        && Math.Abs((source[successor].StartTime - parts[from].EndTime) - (objs[0].StartTime - seg.SourceStart)) <= BOUNDARY_EPSILON_MS)
+                                        continuation = source[successor];
+
+                                    seams ??= new List<SeamBoundary>();
+                                    bool allowSmoothing = (first == 0 || TransformationVersion.Value >= 6) && settings.BlendSeam && maxBefore > 0 && maxAfter > 0;
+                                    seams.Add(new SeamBoundary(unrolled.Count, maxBefore, maxAfter, allowSmoothing ? settings.SmoothingStrength : 0,
+                                        settings.AdjustObjects, continuation, hasLoopSeam && mirror ? count : 0, cycle ? i : 0, trimmedSlider, first > 0));
                                 }
                             }
 
                             int emitted = 0;
 
-                            for (int j = 0; j < passCount; j++)
+                            for (int j = first; j < passCount; j++)
                             {
-                                var cloned = CloneForOffset(objs[j], offset, forceNewCombo: forceStartCombo && j == 0);
+                                var cloned = CloneForOffset(objs[j], offset, forceNewCombo: forceStartCombo && j == first);
                                 if (cloned != null)
                                 {
                                     unrolled.Add(cloned);

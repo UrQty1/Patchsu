@@ -44,6 +44,9 @@ namespace osu.Game.Practice
             public void CloseMenu() => Menu.Close();
         }
 
+        private readonly Bindable<ModPractice.MirrorMode> mirrorMode = new Bindable<ModPractice.MirrorMode>();
+        private Container mirrorDropdownSlot = null!;
+        private PracticeDropdown<ModPractice.MirrorMode> mirrorDropdown = null!;
         private readonly BindableInt smoothingStrength = new BindableInt(100) { MinValue = 0, MaxValue = 100 };
         private readonly Bindable<StreamSmoothingMode> streamSmoothingMode = new Bindable<StreamSmoothingMode>();
         private Container settingsPageContainer = null!;
@@ -83,6 +86,7 @@ namespace osu.Game.Practice
 
             kiaiDropdown.CloseMenu();
             fadeInDropdown.CloseMenu();
+            mirrorDropdown.CloseMenu();
             streamSmoothingDropdown.CloseMenu();
 
             showingLoopFields = visible;
@@ -102,6 +106,7 @@ namespace osu.Game.Practice
 
         private void syncSmoothingControls(ModPractice.PracticePart part)
         {
+            mirrorMode.Value = part.Mirror;
             smoothTransition.Value = part.BlendSeam;
             streamSmoothingMode.Value = part.BlendSeam ? toSmoothingMode(part.AdjustObjects) : StreamSmoothingMode.Off;
 
@@ -122,11 +127,11 @@ namespace osu.Game.Practice
             var mode = streamSmoothingMode.Value;
             if (mode == StreamSmoothingMode.Off)
             {
-                setSmoothing(activePartIndex, parts[activePartIndex] with { BlendSeam = false });
+                setTransition(activePartIndex, parts[activePartIndex] with { BlendSeam = false });
                 return;
             }
 
-            setSmoothing(activePartIndex, parts[activePartIndex] with
+            setTransition(activePartIndex, parts[activePartIndex] with
             {
                 BlendSeam = true,
                 AdjustObjects = toAdjustmentSide(mode),
@@ -138,7 +143,7 @@ namespace osu.Game.Practice
             if (updatingInputs || parts.Count == 0)
                 return;
 
-            setSmoothing(activePartIndex, parts[activePartIndex] with
+            setTransition(activePartIndex, parts[activePartIndex] with
             {
                 SmoothingStrength = smoothingStrength.Value,
             });
@@ -148,7 +153,7 @@ namespace osu.Game.Practice
         {
             private readonly OsuSpriteText summary;
             private readonly SpriteIcon chevron;
-            private (int, ModPractice.PracticeFadeStyle, bool) previous;
+            private (int, ModPractice.PracticeFadeStyle, bool, ModPractice.MirrorMode) previous;
 
             public LoopSettingsButton(PracticeSetupOverlay owner)
             {
@@ -195,13 +200,19 @@ namespace osu.Game.Practice
             public void SetOpen(bool open)
                 => chevron.ScaleTo(open ? new Vector2(-1f, 1f) : Vector2.One, 300, Easing.OutQuint);
 
-            public void UpdateSummary(int count, ModPractice.PracticeFadeStyle fade, bool smooth)
+            public void UpdateSummary(int count, ModPractice.PracticeFadeStyle fade, bool smooth, ModPractice.MirrorMode mirror)
             {
-                if (previous == (count, fade, smooth))
+                if (previous == (count, fade, smooth, mirror))
                     return;
 
-                previous = (count, fade, smooth);
-                summary.Text = $@"{count}×  ·  {fade.GetDescription()}" + (smooth ? @"  ·  Transition smoothing" : string.Empty);
+                previous = (count, fade, smooth, mirror);
+                string mode = mirror switch
+                {
+                    ModPractice.MirrorMode.Auto => smooth ? @"Smoothing + auto" : @"Auto mirror",
+                    ModPractice.MirrorMode.Cycle => smooth ? @"Smoothing + cycle" : @"Cycle mirrors",
+                    _ => smooth ? @"Transition smoothing" : string.Empty,
+                };
+                summary.Text = $@"{count}×  ·  {fade.GetDescription()}" + (mode.Length > 0 ? @"  ·  " + mode : string.Empty);
             }
         }
 
@@ -219,38 +230,69 @@ namespace osu.Game.Practice
                 Spacing = new Vector2(0, 6),
                 Children = new Drawable[]
                 {
-                    fadeInDropdownSlot = new Container
+                    new GridContainer
                     {
                         RelativeSizeAxes = Axes.X,
-                        Height = 51,
                         Depth = -2,
-                        Child = fadeInDropdown = new PracticeDropdown<ModPractice.PracticeFadeStyle>
+                        AutoSizeAxes = Axes.Y,
+                        RowDimensions = new[] { new Dimension(GridSizeMode.AutoSize) },
+                        ColumnDimensions = new[]
                         {
-                            Caption = @"Fade in",
-                            Current = fadeStyle,
-                            HintText = @"How the audio fades into the selected section.",
-                            Items = new[]
+                            new Dimension(),
+                            new Dimension(GridSizeMode.Absolute, 5),
+                            new Dimension(),
+                        },
+                        Content = new[]
+                        {
+                            new Drawable[]
                             {
-                                ModPractice.PracticeFadeStyle.Beat,
-                                ModPractice.PracticeFadeStyle.BeatTail,
-                                ModPractice.PracticeFadeStyle.TwoBeat,
-                                ModPractice.PracticeFadeStyle.TwoBeatTail,
-                                ModPractice.PracticeFadeStyle.ThreeBeat,
-                                ModPractice.PracticeFadeStyle.ThreeBeatTail,
-                                ModPractice.PracticeFadeStyle.FourBeat,
-                                ModPractice.PracticeFadeStyle.FourBeatTail,
-                                ModPractice.PracticeFadeStyle.BassFirst,
-                                ModPractice.PracticeFadeStyle.Tail,
-                                ModPractice.PracticeFadeStyle.Smooth,
-                                ModPractice.PracticeFadeStyle.CrossfadeTail,
-                                ModPractice.PracticeFadeStyle.Cut,
-                                ModPractice.PracticeFadeStyle.Blend,
-                                ModPractice.PracticeFadeStyle.HighTail,
-                                ModPractice.PracticeFadeStyle.Punchy,
-                                ModPractice.PracticeFadeStyle.PunchyTail,
-                                ModPractice.PracticeFadeStyle.Stagger,
-                                ModPractice.PracticeFadeStyle.VocalTail,
-                                ModPractice.PracticeFadeStyle.OutIn,
+                                fadeInDropdownSlot = new Container
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    Height = 51,
+                                    Child = fadeInDropdown = new PracticeDropdown<ModPractice.PracticeFadeStyle>
+                                    {
+                                        Caption = @"Fade in",
+                                        Current = fadeStyle,
+                                        HintText = @"How the audio fades into the selected section.",
+                                        Items = new[]
+                                        {
+                                            ModPractice.PracticeFadeStyle.Beat,
+                                            ModPractice.PracticeFadeStyle.BeatTail,
+                                            ModPractice.PracticeFadeStyle.TwoBeat,
+                                            ModPractice.PracticeFadeStyle.TwoBeatTail,
+                                            ModPractice.PracticeFadeStyle.ThreeBeat,
+                                            ModPractice.PracticeFadeStyle.ThreeBeatTail,
+                                            ModPractice.PracticeFadeStyle.FourBeat,
+                                            ModPractice.PracticeFadeStyle.FourBeatTail,
+                                            ModPractice.PracticeFadeStyle.BassFirst,
+                                            ModPractice.PracticeFadeStyle.Tail,
+                                            ModPractice.PracticeFadeStyle.Smooth,
+                                            ModPractice.PracticeFadeStyle.CrossfadeTail,
+                                            ModPractice.PracticeFadeStyle.Cut,
+                                            ModPractice.PracticeFadeStyle.Blend,
+                                            ModPractice.PracticeFadeStyle.HighTail,
+                                            ModPractice.PracticeFadeStyle.Punchy,
+                                            ModPractice.PracticeFadeStyle.PunchyTail,
+                                            ModPractice.PracticeFadeStyle.Stagger,
+                                            ModPractice.PracticeFadeStyle.VocalTail,
+                                            ModPractice.PracticeFadeStyle.OutIn,
+                                        },
+                                    },
+                                },
+                                Empty(),
+                                mirrorDropdownSlot = new Container
+                                {
+                                    RelativeSizeAxes = Axes.X,
+                                    Height = 51,
+                                    Child = mirrorDropdown = new PracticeDropdown<ModPractice.MirrorMode>
+                                    {
+                                        Caption = @"Mirror",
+                                        HintText = @"Auto flips repeats for smoother transitions. Cycle repeats the original, horizontal, vertical and double flips in order.",
+                                        Items = Enum.GetValues<ModPractice.MirrorMode>(),
+                                        Current = mirrorMode,
+                                    },
+                                },
                             },
                         },
                     },

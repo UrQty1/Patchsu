@@ -136,6 +136,7 @@ namespace osu.Game.Practice
         {
             var parts = mod.GetParts();
             var sb = new StringBuilder();
+            bool smoothing = false;
 
             if (parts.Count > 0)
             {
@@ -161,8 +162,12 @@ namespace osu.Game.Practice
                         sb.Append(p.EndSkip.ToString(CultureInfo.InvariantCulture));
                     }
 
+                    if (p.Mirror != ModPractice.MirrorMode.Off)
+                        sb.Append(p.Mirror == ModPractice.MirrorMode.Cycle ? @"|cycle" : @"|mirror");
+
                     if (p.BlendSeam)
                     {
+                        smoothing = true;
                         sb.Append(@"|b1");
                         if (p.SmoothingStrength != 100)
                             sb.Append(@"|strength").Append(p.SmoothingStrength.ToString(CultureInfo.InvariantCulture));
@@ -189,7 +194,9 @@ namespace osu.Game.Practice
             sb.Append('|');
             sb.Append(mod.ContinueAfterLoop.Value ? '1' : '0');
             sb.Append('|');
-            sb.Append(mod.TransformationVersion.Value.ToString(CultureInfo.InvariantCulture));
+            // Version 2 only changes smoothing. Keep existing scores together when it is off.
+            int version = mod.TransformationVersion.Value;
+            sb.Append((version == 2 && !smoothing ? 1 : version).ToString(CultureInfo.InvariantCulture));
 
             byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
             return Convert.ToHexStringLower(digest.AsSpan(0, 8));
