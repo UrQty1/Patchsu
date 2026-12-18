@@ -1,7 +1,7 @@
 Patchsu patch 1: online restrictions and Patchsu branding (made against osu! commit 670af6679e).
 
 - Only read-only requests reach osu! servers (allow-list inside APIRequest): logging in, beatmaps (lookup / search / download),
-  beatmap tags, leaderboards, player profiles and replay downloads. Everything else fails before touching the network.
+  beatmap tags, comments, leaderboards, player profiles and replay downloads. Everything else fails before touching the network.
 - No score submission, no chat / notifications / spectator / multiplayer / presence connections, no crash reports,
   no update checks, no account creation.
 - Menus: news, changelog, wiki, rankings, chat and social buttons and multiplayer / playlists / daily challenge are removed.
@@ -48,16 +48,16 @@ index 1d9f07617e..19f20b1567 100644
              {
                  Url = $@"{Endpoints.APIUrl}/users",
 diff --git a/osu.Game/Online/API/APIRequest.cs b/osu.Game/Online/API/APIRequest.cs
-index 38b0ec7b89..df2044d2ab 100644
+index 38b0ec7b89..ef2ed22fa9 100644
 --- a/osu.Game/Online/API/APIRequest.cs
 +++ b/osu.Game/Online/API/APIRequest.cs
-@@ -68,6 +68,40 @@ internal void TriggerSuccess(T result)
+@@ -68,6 +68,41 @@ internal void TriggerSuccess(T result)
      /// </summary>
      public abstract class APIRequest
      {
 +        /// <summary>
 +        /// Patched: the only requests that may reach osu! servers. All of them only read data
-+        /// (logging in, beatmaps and their downloads, beatmap tags, leaderboards, player profiles, replay downloads).
++        /// (logging in, beatmaps and their downloads, beatmap tags, comments, leaderboards, player profiles, replay downloads).
 +        /// Everything else (score submission, chat, friends, favourites, votes, settings sync, multiplayer...) is refused.
 +        /// </summary>
 +        private static readonly System.Collections.Generic.HashSet<Type> allowed_requests = new System.Collections.Generic.HashSet<Type>
@@ -72,6 +72,7 @@ index 38b0ec7b89..df2044d2ab 100644
 +            typeof(Requests.SearchBeatmapSetsRequest),
 +            typeof(Requests.DownloadBeatmapSetRequest),
 +            typeof(Requests.ListTagsRequest),
++            typeof(Requests.GetCommentsRequest),
 +            typeof(Requests.GetScoresRequest),
 +            typeof(Requests.GetUserRequest),
 +            typeof(Requests.GetUsersRequest),
@@ -92,7 +93,7 @@ index 38b0ec7b89..df2044d2ab 100644
          protected abstract string Target { get; }
  
          protected virtual WebRequest CreateWebRequest() => new OsuWebRequest(Uri);
-@@ -126,6 +160,13 @@ public void Perform()
+@@ -126,6 +161,13 @@ public void Perform()
                  return;
              }
  

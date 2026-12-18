@@ -58,7 +58,7 @@ one section per patch, only values that differ from the default. Nothing goes in
 Cuts online access and applies Patchsu branding.
 
 - Only read-only requests reach osu! servers (an allow-list inside `APIRequest`): logging in, beatmaps (lookup / search /
-  download), beatmap tags, leaderboards, player profiles and replay downloads. Everything else fails before it touches the network.
+  download), beatmap tags, comments, leaderboards, player profiles and replay downloads. Everything else fails before it touches the network.
 - No score submission, no chat / notifications / spectator / multiplayer / presence connections, no crash reports, no update
   checks, no account creation.
 - News, changelog, wiki, rankings, chat and social buttons and multiplayer / playlists / daily challenge are removed from the menus.

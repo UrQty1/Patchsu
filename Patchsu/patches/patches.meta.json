@@ -11,7 +11,7 @@
       "name": "Offline fix",
       "required": true,
       "needs": [],
-      "description": "Turns off everything but Beatmap downloads; metadata updates; leaderboards; profile lookups and replay downloads. Every other patch builds on top of this one."
+      "description": "Turns off everything but Beatmap downloads; metadata updates; comments; leaderboards; profile lookups and replay downloads. Every other patch builds on top of this one."
     },
     {
       "id": "0001a",
