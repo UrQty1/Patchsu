@@ -56,8 +56,13 @@ namespace osu.Game.Tests.Visual.SongSelect
 
             AddStep("open Folder", () => folderPanel("Folder").TriggerClick());
             AddUntilStep("Sub shown inside", () => visibleFolderTitles(), () => Is.EqualTo(new[] { "Folder", "Sub", "Other" }));
+            AddAssert("top level uses PanelCollectionGroup", () => folderPanel("Folder") is PanelCollectionGroup && folderPanel("Other") is PanelCollectionGroup);
+            AddAssert("sub-folder uses PanelCollectionFolder", () => folderPanel("Sub") is PanelCollectionFolder);
+            AddAssert("top level panels use PanelGroup height", () => folderPanel("Folder").DrawHeight, () => Is.EqualTo(PanelGroup.HEIGHT));
+            AddAssert("sub-folder panels are 38 px", () => folderPanel("Sub").DrawHeight, () => Is.EqualTo(PanelCollectionFolder.HEIGHT));
             AddAssert("Sub indented", () => folderPanel("Sub").ScreenSpaceDrawQuad.TopLeft.X > folderPanel("Folder").ScreenSpaceDrawQuad.TopLeft.X);
-            AddAssert("folder panels are 30 px", () => folderPanel("Folder").DrawHeight, () => Is.EqualTo(30));
+            AddUntilStep("collapsed top level slides right", () => folderPanel("Other").TopLevelContent.X > folderPanel("Folder").TopLevelContent.X);
+            AddUntilStep("collapsed Sub slides right", () => folderPanel("Sub").TopLevelContent.X > folderPanel("Folder").TopLevelContent.X);
         }
 
         [Test]
@@ -98,10 +103,10 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestMoveFolderFromPanel()
         {
-            AddUntilStep("Other panel present", () => Carousel.ChildrenOfType<PanelCollectionFolder>().Any(p => p.Item?.IsVisible == true && ((CollectionFolderGroupDefinition)p.Item.Model).Title.ToString() == "Other"));
+            AddUntilStep("Other panel present", () => hasVisibleFolderPanel("Other"));
             AddStep("Move to → Folder", () =>
             {
-                var moveTo = folderPanel("Other").ContextMenuItems.Single(i => i.Text.Value.ToString() == "Move to");
+                var moveTo = folderPanel("Other").ContextMenuItems!.Single(i => i.Text.Value.ToString() == "Move to");
                 moveTo.Items.Single(i => i.Text.Value.ToString() == "Folder").Action.Value!.Invoke();
             });
 
@@ -111,13 +116,13 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestMoveSubFolderToTopLevel()
         {
-            AddUntilStep("Folder panel present", () => Carousel.ChildrenOfType<PanelCollectionFolder>().Any(p => p.Item?.IsVisible == true && ((CollectionFolderGroupDefinition)p.Item.Model).Title.ToString() == "Folder"));
+            AddUntilStep("Folder panel present", () => hasVisibleFolderPanel("Folder"));
             AddStep("open Other", () => folderPanel("Other").TriggerClick());
             AddStep("open Folder", () => folderPanel("Folder").TriggerClick());
-            AddUntilStep("Sub panel present", () => Carousel.ChildrenOfType<PanelCollectionFolder>().Any(p => p.Item?.IsVisible == true && ((CollectionFolderGroupDefinition)p.Item.Model).Title.ToString() == "Sub"));
+            AddUntilStep("Sub panel present", () => hasVisibleFolderPanel("Sub"));
             AddStep("Move to → Top level", () =>
             {
-                var moveTo = folderPanel("Sub").ContextMenuItems.Single(i => i.Text.Value.ToString() == "Move to");
+                var moveTo = folderPanel("Sub").ContextMenuItems!.Single(i => i.Text.Value.ToString() == "Move to");
                 moveTo.Items.Single(i => i.Text.Value.ToString() == "Top level").Action.Value!.Invoke();
             });
 
@@ -133,16 +138,16 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestMergeSubFolderIntoParent()
         {
-            AddUntilStep("Folder panel present", () => Carousel.ChildrenOfType<PanelCollectionFolder>().Any(p => p.Item?.IsVisible == true && ((CollectionFolderGroupDefinition)p.Item.Model).Title.ToString() == "Folder"));
+            AddUntilStep("Folder panel present", () => hasVisibleFolderPanel("Folder"));
             AddStep("open Other", () => folderPanel("Other").TriggerClick());
             AddStep("open Folder", () => folderPanel("Folder").TriggerClick());
-            AddUntilStep("Sub panel present", () => Carousel.ChildrenOfType<PanelCollectionFolder>().Any(p => p.Item?.IsVisible == true && ((CollectionFolderGroupDefinition)p.Item.Model).Title.ToString() == "Sub"));
-            AddStep("Merge into parent", () => folderPanel("Sub").ContextMenuItems.Single(i => i.Text.Value.ToString() == "Merge into parent").Action.Value!.Invoke());
+            AddUntilStep("Sub panel present", () => hasVisibleFolderPanel("Sub"));
+            AddStep("Merge into parent", () => folderPanel("Sub").ContextMenuItems!.Single(i => i.Text.Value.ToString() == "Merge into parent").Action.Value!.Invoke());
 
             AddUntilStep("Sub removed", () => collectionNames(), () => Is.EquivalentTo(new[] { "Folder", "Other" }));
             AddAssert("Folder has both sets", () => Realm.Run(r => r.All<BeatmapCollection>().AsEnumerable().Single(c => c.Name == "Folder").BeatmapMD5Hashes.ToArray()),
                 () => Is.EquivalentTo(beatmapSets[0].Beatmaps.Concat(beatmapSets[1].Beatmaps).Select(b => b.MD5Hash)));
-            AddAssert("no merge item on top level folders", () => folderPanel("Folder").ContextMenuItems.All(i => i.Text.Value.ToString() != "Merge into parent"));
+            AddAssert("no merge item on top level folders", () => folderPanel("Folder").ContextMenuItems!.All(i => i.Text.Value.ToString() != "Merge into parent"));
         }
 
         [Test]
@@ -179,8 +184,9 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddUntilStep("carousel selected it", () => Carousel.CurrentGroupedBeatmap?.Beatmap.BeatmapSet?.Equals(beatmapSets[0]) == true);
             filterToCollection("Folder");
 
-            // Sub is a folder at the top, Folder's own set is listed loose below it.
+            // Sub is a mini-group folder at the top, Folder's own set is listed loose below it.
             AddUntilStep("sub folder shown", () => visibleFolderTitles(), () => Is.EqualTo(new[] { "Sub" }));
+            AddAssert("sub folder uses PanelCollectionFolder", () => folderPanel("Sub") is PanelCollectionFolder && folderPanel("Sub").DrawHeight == PanelCollectionFolder.HEIGHT);
             AddUntilStep("own set shown loose", () => Carousel.GetCarouselItems()!.Any(i => i.IsVisible && i.Model is GroupedBeatmapSet { Group: null } s && s.BeatmapSet.Equals(beatmapSets[0])));
             AddAssert("sub's set hidden until opened", () => !Carousel.GetCarouselItems()!.Any(i => i.IsVisible && i.Model is GroupedBeatmapSet s && s.BeatmapSet.Equals(beatmapSets[1])));
 
@@ -195,7 +201,7 @@ namespace osu.Game.Tests.Visual.SongSelect
             GroupBy(GroupMode.None);
             filterToCollection("Other");
 
-            AddUntilStep("no folders", () => Carousel.ChildrenOfType<PanelCollectionFolder>().Count(p => p.Item?.IsVisible == true), () => Is.Zero);
+            AddUntilStep("no folders", () => visibleFolderPanels().Count(), () => Is.Zero);
             AddUntilStep("other's set shown", () => Carousel.GetCarouselItems()!.Any(i => i.IsVisible && i.Model is GroupedBeatmapSet s && s.BeatmapSet.Equals(beatmapSets[1])));
         }
 
@@ -250,20 +256,26 @@ namespace osu.Game.Tests.Visual.SongSelect
 
         private string[] collectionNames() => Realm.Run(r => r.All<BeatmapCollection>().AsEnumerable().Select(c => c.Name).ToArray());
 
-        private string[] visibleFolderTitles(bool topLevelOnly = false) => Carousel.ChildrenOfType<PanelCollectionFolder>()
-                                                          .Where(p => p.Item?.IsVisible == true && (!topLevelOnly || ((CollectionFolderGroupDefinition)p.Item.Model).Depth == 0))
+        private System.Collections.Generic.IEnumerable<Panel> visibleFolderPanels() => Carousel.ChildrenOfType<Panel>()
+                                                                                             .Where(p => p.Item?.IsVisible == true && p.Item.Model is CollectionFolderGroupDefinition);
+
+        private bool hasVisibleFolderPanel(string title) => visibleFolderPanels()
+                                                            .Any(p => ((CollectionFolderGroupDefinition)p.Item!.Model).Title.ToString() == title);
+
+        private string[] visibleFolderTitles(bool topLevelOnly = false) => visibleFolderPanels()
+                                                          .Where(p => !topLevelOnly || ((CollectionFolderGroupDefinition)p.Item!.Model).Depth == 0)
                                                           .OrderBy(p => p.Item!.CarouselYPosition)
                                                           .Select(p => ((CollectionFolderGroupDefinition)p.Item!.Model).Title.ToString())
                                                           .ToArray();
 
-        private PanelCollectionFolder folderPanel(string title) => Carousel.ChildrenOfType<PanelCollectionFolder>()
-                                                                           .Single(p => p.Item?.IsVisible == true && ((CollectionFolderGroupDefinition)p.Item.Model).Title.ToString() == title);
+        private Panel folderPanel(string title) => visibleFolderPanels()
+                                                   .Single(p => ((CollectionFolderGroupDefinition)p.Item!.Model).Title.ToString() == title);
 
         private TextBox? popoverTextBox() => SongSelect.ChildrenOfType<OsuPopover>().SelectMany(p => p.ChildrenOfType<OsuTextBox>()).FirstOrDefault();
 
         private void openContextMenu(string title)
         {
-            AddUntilStep($"{title} panel present", () => Carousel.ChildrenOfType<PanelCollectionFolder>().Any(p => p.Item?.IsVisible == true && ((CollectionFolderGroupDefinition)p.Item.Model).Title.ToString() == title));
+            AddUntilStep($"{title} panel present", () => hasVisibleFolderPanel(title));
             AddStep($"right click {title}", () =>
             {
                 InputManager.MoveMouseTo(folderPanel(title).TopLevelContent);

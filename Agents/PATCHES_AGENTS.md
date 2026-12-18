@@ -483,9 +483,11 @@ The results screen and leaderboard tooltip don't use a NF play's saved PP (it ha
 Sub-collections: a collection named `Parent/Child` sits inside `Parent`. Nothing else is stored, so vanilla osu! still sees normal
 collections and removing the patch loses nothing.
 
-- Group by Collections shows nested folder rows that open like beatmap sets (sub-folders first, then the sets); each folder's
-  count pill shows only the sets/beatmaps directly in that folder, not its sub-folders.
-- The Collection filter includes sub-collections: with Group by None they're folder rows at the top, followed by the
+- Group by Collections uses the default osu!lazer `PanelGroup` box (54 px, blue `Highlight1` strip, `TrianglesV2`, slides right
+  when collapsed) for every top-level collection and "Not in collection", and compact 38 px Mini Group rows (`PanelCollectionFolder`,
+  `Highlight1` 4→18 px strip, `TrianglesV2`, folder icon, 50 px collapsed slide; depth 2+ dims triangles and glow) for sub-collections
+  (sub-folders first, then the sets); each folder's count pill shows only the sets/beatmaps directly in that folder, not its sub-folders.
+- The Collection filter includes sub-collections: with Group by None they're Mini Group folder rows at the top, followed by the
   collection's own sets. The list updates as soon as collections change.
 - Left / right arrows from a folder row go on to the next / previous beatmap (into the folder, opening it if closed)
   instead of opening and closing it; shift+arrows step into an opened folder's sub-folders.

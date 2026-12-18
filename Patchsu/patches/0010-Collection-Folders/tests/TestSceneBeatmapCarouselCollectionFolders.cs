@@ -64,6 +64,15 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddAssert("alpha counts its own sets", () => folderItem("alpha").NestedItemCount, () => Is.EqualTo(2));
             AddAssert("alpha/beta counts its own sets", () => folderItem("alpha/beta").NestedItemCount, () => Is.EqualTo(1));
             AddAssert("delta counts 0 own sets", () => folderItem("delta").NestedItemCount, () => Is.EqualTo(0));
+            AddAssert("top level folders use PanelGroup height", () => folderItem("alpha").DrawHeight == PanelGroup.HEIGHT && folderItem("delta").DrawHeight == PanelGroup.HEIGHT);
+            AddAssert("sub-folders use Mini Group height", () => folderItem("alpha/beta").DrawHeight == PanelCollectionFolder.HEIGHT && folderItem("alpha/beta/gamma").DrawHeight == PanelCollectionFolder.HEIGHT);
+            AddAssert("depth flags set", () =>
+            {
+                var alpha = (CollectionFolderGroupDefinition)folderItem("alpha").Model;
+                var beta = (CollectionFolderGroupDefinition)folderItem("alpha/beta").Model;
+                var gamma = (CollectionFolderGroupDefinition)folderItem("alpha/beta/gamma").Model;
+                return alpha.IsTopLevel && !alpha.IsDeep && !beta.IsTopLevel && !beta.IsDeep && !gamma.IsTopLevel && gamma.IsDeep;
+            });
         }
 
         [Test]

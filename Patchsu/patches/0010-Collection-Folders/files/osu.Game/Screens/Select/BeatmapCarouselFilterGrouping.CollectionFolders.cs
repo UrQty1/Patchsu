@@ -167,7 +167,7 @@ namespace osu.Game.Screens.Select
 
                 var header = new CarouselItem(group)
                 {
-                    DrawHeight = PanelCollectionFolder.HEIGHT,
+                    DrawHeight = group.IsTopLevel ? PanelGroup.HEIGHT : PanelCollectionFolder.HEIGHT,
                     DepthLayer = -2,
                 };
 
@@ -287,6 +287,17 @@ namespace osu.Game.Screens.Select
         /// The "Not in collection" folder, which isn't a real collection and can't be edited.
         /// </summary>
         public bool IsNotInCollection { get; }
+
+        /// <summary>
+        /// Top-level collection boxes ("Group by: Collections" roots and "Not in collection") use the default
+        /// <see cref="PanelGroup"/> style; sub-collections use the smaller <see cref="PanelCollectionFolder"/> style.
+        /// </summary>
+        public bool IsTopLevel => IsNotInCollection || Segments.Count == 1;
+
+        /// <summary>
+        /// A sub-folder nested inside another sub-folder (depth 2+ in "Group by: Collections", or depth 1+ in collection dropdown filter).
+        /// </summary>
+        public bool IsDeep => !IsTopLevel && Parent != null && !Parent.IsTopLevel;
 
         public CollectionFolderGroupDefinition(int order, IReadOnlyList<string> segments, CollectionFolderGroupDefinition? parent)
             : this(order, segments.Count > 0 ? segments[^1] : string.Empty, segments, parent, false)

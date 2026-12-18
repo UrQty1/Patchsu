@@ -22,6 +22,7 @@ namespace osu.Game.Screens.Select
         /// </summary>
         public const float FOLDER_INDENT = 20;
 
+        private readonly DrawablePool<PanelCollectionGroup> collectionGroupPanelPool = new DrawablePool<PanelCollectionGroup>(50);
         private readonly DrawablePool<PanelCollectionFolder> folderPanelPool = new DrawablePool<PanelCollectionFolder>(50);
 
         /// <summary>
@@ -135,9 +136,19 @@ namespace osu.Game.Screens.Select
 
         private float? getFolderSpacing(CarouselItem top, CarouselItem bottom)
         {
-            // Folder rows are thin, so give them a small gap instead of the group panels' overlap.
-            if (top.Model is CollectionFolderGroupDefinition && bottom.Model is CollectionFolderGroupDefinition)
+            if (top.Model is CollectionFolderGroupDefinition topFolder && bottom.Model is CollectionFolderGroupDefinition bottomFolder)
+            {
+                // Top-level boxes overlap like vanilla PanelGroup.
+                if (topFolder.IsTopLevel && bottomFolder.IsTopLevel)
+                    return null;
+
+                // Parent box next to a sub-folder keeps the same gap as a group header next to its contents.
+                if (topFolder.IsTopLevel || bottomFolder.IsTopLevel)
+                    return SPACING * 2;
+
+                // Sub-folders get a small gap instead of overlapping.
                 return SPACING;
+            }
 
             return null;
         }

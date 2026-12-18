@@ -7,11 +7,12 @@ collection exports keep seeing ordinary collections with longer names, and remov
 Spaces around "/" and empty parts are ignored ("A / B" = "A//B" = "A/B").
 
 Song select, "Group by: Collections":
-- Each collection is a thin folder row (30 px, as tall as the Sort / Group dropdowns): folder icon, name, set count
-  (counts only the sets directly in that folder, not sub-folders).
-  Opening one works like a beatmap set: white strip on the left with the chevron (pointing down), and the folder
-  shows its sub-folders first, then its own beatmap sets, which open into their collected difficulties only.
-- Sub-folders and everything in them are indented 20 px per level. Folder rows don't slide right when closed.
+- Top-level collections (and "Not in collection") use the default osu!lazer PanelGroup box (54 px, Highlight1 strip,
+  TrianglesV2, slides right when collapsed) with the folder context menu; sub-collections use a compact Mini Group row
+  (38 px, Highlight1 4→18 px strip, TrianglesV2, folder icon, 50 px collapsed slide; depth 2+ dims triangles and glow).
+  Set count counts only the sets directly in that folder, not sub-folders. Opening a folder shows its sub-folders first,
+  then its own beatmap sets, which open into their collected difficulties only.
+- Sub-folders and everything in them are indented 20 px per level.
 - One chain of folders is open at a time: opening a sub-folder keeps its parents open, closing a folder closes
   everything inside it, opening a folder elsewhere closes the chain. Selecting a beatmap opens its folder chain;
   selecting one in an already open parent keeps the open sub-folders open.
@@ -59,7 +60,7 @@ How it works (for later patches):
   Collections/DrawableCollectionList(Item).CollectionFolders.cs (manage dialog right-click menu and merge drag),
   Screens/Select/BeatmapCarouselFilterGrouping.CollectionFolders.cs (builds the folder items; also defines
   CollectionFolderGroupDefinition, equal by path, with a Parent chain), Screens/Select/BeatmapCarousel.CollectionFolders.cs
-  (open chain, visibility, indent, spacing), Screens/Select/PanelCollectionFolder.cs.
+  (open chain, visibility, indent, spacing), Screens/Select/PanelCollectionGroup.cs, Screens/Select/PanelCollectionFolder.cs.
 - Carousel item order is depth first. A folder's GroupItems cover its whole subtree. ExpandedGroup is the deepest open
   folder; its parents count as open.
 - Collection filter: FilterControl.CollectionFolders.cs collects the hashes of the collection and its sub-collections and
@@ -69,7 +70,7 @@ How it works (for later patches):
   (collection subscription condition, CreateCriteria), FilterCriteria.CollectionFolder,
   BeatmapCarousel (spacing, activation, selection, group traversal, setExpandedGroup, set visibility, X offset, pool,
   panel), Carousel.TryFindOwnGroupItem (shift+enter) and ShouldActivateKeyboardSelectionBeforeSetTraversal
-  (left/right from a folder header), Panel.ShiftWhenCollapsed, the collection menu builders in
+  (left/right from a folder header), Panel.CollapsedXOffset, the collection menu builders in
   PanelBeatmapSet / SongSelect / CollectionPopover, DrawableCollectionList(Item), ManageCollectionsDialog (context menu
   container outside the rounded mask), CollectionDropdown (top level query), DrawableStatefulMenuItem (a toggle
   with a submenu still toggles on click; the framework only opens the submenu).
@@ -474,7 +475,7 @@ index 2795627b44..68c5d57f68 100644
                  collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, () => manageCollectionsDialog?.Show()));
  
 diff --git a/osu.Game/Screens/Select/BeatmapCarousel.cs b/osu.Game/Screens/Select/BeatmapCarousel.cs
-index 7fb8883dbc..dd10e91d05 100644
+index 7fb8883dbc..86cbc27cdd 100644
 --- a/osu.Game/Screens/Select/BeatmapCarousel.cs
 +++ b/osu.Game/Screens/Select/BeatmapCarousel.cs
 @@ -65,6 +65,10 @@ public partial class BeatmapCarousel : Carousel<BeatmapInfo>
@@ -550,20 +551,21 @@ index 7fb8883dbc..dd10e91d05 100644
          }
  
          #endregion
-@@ -881,6 +897,7 @@ protected virtual Dictionary<Guid, ScoreRank> GetBeatmapInfoGuidToTopRankMapping
+@@ -881,6 +897,8 @@ protected virtual Dictionary<Guid, ScoreRank> GetBeatmapInfoGuidToTopRankMapping
  
          private void setupPools()
          {
++            AddInternal(collectionGroupPanelPool);
 +            AddInternal(folderPanelPool);
              AddInternal(statusGroupPanelPool);
              AddInternal(ranksGroupPanelPool);
              AddInternal(starsGroupPanelPool);
-@@ -934,6 +951,9 @@ protected override Drawable GetDrawableForDisplay(CarouselItem item)
+@@ -934,6 +952,9 @@ protected override Drawable GetDrawableForDisplay(CarouselItem item)
          {
              switch (item.Model)
              {
-+                case CollectionFolderGroupDefinition:
-+                    return folderPanelPool.Get();
++                case CollectionFolderGroupDefinition folder:
++                    return folder.IsTopLevel ? collectionGroupPanelPool.Get() : folderPanelPool.Get();
 +
                  case RankedStatusGroupDefinition:
                      return statusGroupPanelPool.Get();
@@ -672,7 +674,7 @@ index 1c70132850..84430e0c44 100644
  
          /// <summary>
 diff --git a/osu.Game/Screens/Select/Panel.cs b/osu.Game/Screens/Select/Panel.cs
-index b69fc51e30..115850b472 100644
+index b69fc51e30..a55fe6daea 100644
 --- a/osu.Game/Screens/Select/Panel.cs
 +++ b/osu.Game/Screens/Select/Panel.cs
 @@ -35,6 +35,11 @@ public abstract partial class Panel : PoolableDrawable, ICarouselPanel, IHasCont
@@ -680,22 +682,27 @@ index b69fc51e30..115850b472 100644
          protected float PanelXOffset { get; init; }
  
 +        /// <summary>
-+        /// Patchsu patch 10: whether the panel moves right while it's neither expanded nor selected.
++        /// Patchsu patch 10: horizontal offset applied while the panel is neither expanded nor selected.
 +        /// </summary>
-+        protected virtual bool ShiftWhenCollapsed => true;
++        protected virtual float CollapsedXOffset => this is PanelBeatmap || this is PanelBeatmapStandalone ? active_x_offset * 2 : active_x_offset * 4;
 +
          private Container backgroundContainer = null!;
          private Container iconContainer = null!;
  
-@@ -366,7 +371,7 @@ private void updateXOffset(bool animated = true)
-         {
+@@ -367,12 +372,7 @@ private void updateXOffset(bool animated = true)
              float x = PanelXOffset + CORNER_RADIUS;
  
--            if (!Expanded.Value && !Selected.Value)
-+            if (!Expanded.Value && !Selected.Value && ShiftWhenCollapsed)
-             {
-                 if (this is PanelBeatmap || this is PanelBeatmapStandalone)
-                     x += active_x_offset * 2;
+             if (!Expanded.Value && !Selected.Value)
+-            {
+-                if (this is PanelBeatmap || this is PanelBeatmapStandalone)
+-                    x += active_x_offset * 2;
+-                else
+-                    x += active_x_offset * 4;
+-            }
++                x += CollapsedXOffset;
+ 
+             if (!KeyboardSelected.Value)
+                 x += active_x_offset;
 diff --git a/osu.Game/Screens/Select/PanelBeatmapSet.cs b/osu.Game/Screens/Select/PanelBeatmapSet.cs
 index 87a85cf85d..57bcd2d74d 100644
 --- a/osu.Game/Screens/Select/PanelBeatmapSet.cs

@@ -21,6 +21,7 @@ using osu.Framework.Input.Events;
 using osu.Game.Collections;
 using osu.Game.Database;
 using osu.Game.Graphics;
+using osu.Game.Graphics.Backgrounds;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
@@ -35,22 +36,19 @@ using WebCommonStrings = osu.Game.Resources.Localisation.Web.CommonStrings;
 namespace osu.Game.Screens.Select
 {
     /// <summary>
-    /// Patchsu patch 10: a thin collection folder row. Opens like a beatmap set (white strip with a chevron, pointing down).
+    /// Patchsu patch 10: a compact mini-group row for sub-collections, matching <see cref="PanelGroup"/>'s blue accent and triangles.
     /// </summary>
     public partial class PanelCollectionFolder : Panel, IHasPopover
     {
-        /// <summary>
-        /// As tall as the sort / group dropdowns above the carousel.
-        /// </summary>
-        public const float HEIGHT = 30;
+        public const float HEIGHT = 38;
 
         /// <summary>
-        /// Folder rows stay put when closed, so the tree reads by indentation alone.
+        /// Half of <see cref="PanelGroup"/>'s collapsed slide (50 px), matching beatmap difficulty panels.
         /// </summary>
-        protected override bool ShiftWhenCollapsed => false;
+        protected override float CollapsedXOffset => 50f;
 
-        private Box chevronBackground = null!;
         private Drawable chevronIcon = null!;
+        private TrianglesV2 triangles = null!;
         private SpriteIcon folderIcon = null!;
         private OsuSpriteText titleText = null!;
         private CircularContainer countPill = null!;
@@ -85,24 +83,24 @@ namespace osu.Game.Screens.Select
 
             Icon = chevronIcon = new Container
             {
-                Size = new Vector2(0, HEIGHT),
+                AlwaysPresent = true,
+                RelativeSizeAxes = Axes.Y,
+                Width = 4f,
                 Alpha = 0f,
                 Child = new SpriteIcon
                 {
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
                     Icon = FontAwesome.Solid.ChevronDown,
-                    Size = new Vector2(8),
-                    X = 1f,
-                    Colour = colourProvider.Background5,
+                    Size = new Vector2(10),
+                    Colour = colourProvider.Background3,
                 },
             };
 
-            Background = chevronBackground = new Box
+            Background = new Box
             {
                 RelativeSizeAxes = Axes.Both,
-                Colour = Color4.White,
-                Alpha = 0f,
+                Colour = colourProvider.Highlight1,
             };
 
             AccentColour = colourProvider.Highlight1;
@@ -112,14 +110,21 @@ namespace osu.Game.Screens.Select
                 new Box
                 {
                     RelativeSizeAxes = Axes.Both,
-                    Colour = colourProvider.Background4,
+                    Colour = colourProvider.Background5,
+                },
+                triangles = new TrianglesV2
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Thickness = 0.02f,
+                    SpawnRatio = 0.4f,
+                    Colour = ColourInfo.GradientHorizontal(colourProvider.Background6, colourProvider.Background5),
                 },
                 glow = new Box
                 {
                     RelativeSizeAxes = Axes.Both,
                     Width = 0.5f,
                     Alpha = 0f,
-                    Colour = ColourInfo.GradientHorizontal(colourProvider.Highlight1.Opacity(0.5f), colourProvider.Highlight1.Opacity(0f)),
+                    Colour = ColourInfo.GradientHorizontal(colourProvider.Highlight1, colourProvider.Highlight1.Opacity(0f)),
                 },
                 new FillFlowContainer
                 {
@@ -135,7 +140,7 @@ namespace osu.Game.Screens.Select
                         {
                             Anchor = Anchor.CentreLeft,
                             Origin = Anchor.CentreLeft,
-                            Size = new Vector2(14),
+                            Size = new Vector2(15),
                             Icon = FontAwesome.Solid.Folder,
                             Colour = colourProvider.Content2,
                         },
@@ -178,26 +183,31 @@ namespace osu.Game.Screens.Select
         {
             base.LoadComplete();
 
-            Expanded.BindValueChanged(_ => onExpanded(), true);
+            Expanded.BindValueChanged(_ => updateExpandedState(animated: true), true);
         }
 
-        private void onExpanded()
+        private void updateExpandedState(bool animated)
         {
-            if (Expanded.Value)
-            {
-                chevronBackground.FadeIn(DURATION / 2, Easing.OutQuint);
-                chevronIcon.ResizeWidthTo(18, DURATION * 1.5f, Easing.OutElasticQuarter);
-                chevronIcon.FadeTo(1f, DURATION, Easing.OutQuint);
-            }
-            else
-            {
-                chevronBackground.FadeOut(DURATION, Easing.OutQuint);
-                chevronIcon.ResizeWidthTo(0f, DURATION, Easing.OutQuint);
-                chevronIcon.FadeTo(0f, DURATION, Easing.OutQuint);
-            }
+            const float duration = 500;
+            float d = animated ? duration : 0;
 
-            folderIcon.Icon = Expanded.Value ? FontAwesome.Solid.FolderOpen : FontAwesome.Solid.Folder;
-            glow.FadeTo(Expanded.Value ? 1f : 0f, DURATION, Easing.OutQuint);
+            bool expanded = Expanded.Value;
+            bool isDeep = Item?.Model is CollectionFolderGroupDefinition { IsDeep: true };
+
+            chevronIcon.ResizeWidthTo(expanded ? 18f : 4f, d, Easing.OutQuint);
+            chevronIcon.FadeTo(expanded ? 1f : 0f, d, Easing.OutQuint);
+
+            ColourInfo triangleColour = expanded
+                ? ColourInfo.GradientHorizontal(colourProvider.Highlight1.Opacity(0.18f), colourProvider.Highlight1.Opacity(0f))
+                : ColourInfo.GradientHorizontal(colourProvider.Background6, colourProvider.Background5);
+
+            triangles.FadeColour(triangleColour, d, Easing.OutQuint);
+            triangles.FadeTo(isDeep ? 0.65f : 1f, d, Easing.OutQuint);
+
+            glow.FadeTo(expanded ? (isDeep ? 0.20f : 0.28f) : 0f, d, Easing.OutQuint);
+
+            folderIcon.Icon = expanded ? FontAwesome.Solid.FolderOpen : FontAwesome.Solid.Folder;
+            folderIcon.FadeColour(expanded ? colourProvider.Highlight1 : colourProvider.Content2, d, Easing.OutQuint);
         }
 
         protected override void PrepareForUse()
@@ -206,6 +216,7 @@ namespace osu.Game.Screens.Select
 
             titleText.Text = folder.Title;
             countText.Text = Item!.NestedItemCount.ToString("N0");
+            updateExpandedState(animated: false);
         }
 
         protected override void UpdateAfterChildren()
@@ -216,65 +227,91 @@ namespace osu.Game.Screens.Select
             countPill.X = -TopLevelContent.X;
         }
 
-        #region Context menu
+        private Popover? pendingPopover;
 
-        public override MenuItem[] ContextMenuItems
-        {
-            get
-            {
-                if (Item == null)
-                    return Array.Empty<MenuItem>();
-
-                var current = folder;
-                var segments = current.Segments.ToArray();
-
-                var items = new List<MenuItem>
-                {
-                    new OsuMenuItem(Expanded.Value ? WebCommonStrings.ButtonsCollapse.ToSentence() : WebCommonStrings.ButtonsExpand.ToSentence(), MenuItemType.Highlighted, () => TriggerClick())
-                };
-
-                if (current.IsNotInCollection)
-                    return items.ToArray();
-
-                items.Add(new OsuMenuItemSpacer());
-
-                items.Add(new OsuMenuItem("New sub-collection...", MenuItemType.Standard,
-                    () => showNamePopover($"New sub-collection in \"{current.Title}\"", string.Empty, name => CollectionFolders.CreateCollection(realm, segments, name), true))
-                {
-                    Icon = FontAwesome.Solid.FolderPlus
-                });
-
-                items.Add(new OsuMenuItem("Rename...", MenuItemType.Standard,
-                    () => showNamePopover($"Rename \"{current.Title}\"", current.Title.ToString(), name => CollectionFolders.RenameFolder(realm, segments, name)))
-                {
-                    Icon = FontAwesome.Solid.PencilAlt
-                });
-
-                var moveTargets = createMoveTargets(segments);
-
-                if (moveTargets.Count > 0)
-                    items.Add(new OsuMenuItem("Move to") { Items = moveTargets });
-
-                // its beatmaps (sub-collections included) go into the parent collection.
-                if (segments.Length > 1)
-                {
-                    items.Add(new OsuMenuItem("Merge into parent", MenuItemType.Standard, () => CollectionFolders.MergeIntoParent(realm, segments))
+        public override MenuItem[] ContextMenuItems =>
+            Item == null
+                ? Array.Empty<MenuItem>()
+                : CollectionFolderMenu.CreateItems(
+                    folder,
+                    Expanded.Value,
+                    () => TriggerClick(),
+                    realm,
+                    dialogOverlay,
+                    manageCollectionsDialog,
+                    popover =>
                     {
-                        Icon = FontAwesome.Solid.CompressArrowsAlt
+                        pendingPopover = popover;
+                        this.ShowPopover();
                     });
-                }
 
-                if (manageCollectionsDialog != null)
-                    items.Add(new OsuMenuItem("Manage collections...", MenuItemType.Standard, manageCollectionsDialog.Show));
+        public Popover GetPopover() => pendingPopover ?? CollectionFolderMenu.CreateEmptyPopover();
+    }
 
-                items.Add(new OsuMenuItemSpacer());
-                items.Add(new OsuMenuItem(WebCommonStrings.ButtonsDelete, MenuItemType.Destructive, () => confirmDelete(segments)));
+    /// <summary>
+    /// Patchsu patch 10: shared context menu and name popover used by both <see cref="PanelCollectionGroup"/> and <see cref="PanelCollectionFolder"/>.
+    /// </summary>
+    internal static partial class CollectionFolderMenu
+    {
+        public static MenuItem[] CreateItems(
+            CollectionFolderGroupDefinition current,
+            bool expanded,
+            Action toggleExpand,
+            RealmAccess realm,
+            IDialogOverlay? dialogOverlay,
+            ManageCollectionsDialog? manageCollectionsDialog,
+            Action<Popover> showPopover)
+        {
+            var segments = current.Segments.ToArray();
 
+            var items = new List<MenuItem>
+            {
+                new OsuMenuItem(expanded ? WebCommonStrings.ButtonsCollapse.ToSentence() : WebCommonStrings.ButtonsExpand.ToSentence(), MenuItemType.Highlighted, toggleExpand)
+            };
+
+            if (current.IsNotInCollection)
                 return items.ToArray();
+
+            items.Add(new OsuMenuItemSpacer());
+
+            items.Add(new OsuMenuItem("New sub-collection...", MenuItemType.Standard,
+                () => showPopover(new FolderNamePopover($"New sub-collection in \"{current.Title}\"", string.Empty, name => CollectionFolders.CreateCollection(realm, segments, name), true)))
+            {
+                Icon = FontAwesome.Solid.FolderPlus
+            });
+
+            items.Add(new OsuMenuItem("Rename...", MenuItemType.Standard,
+                () => showPopover(new FolderNamePopover($"Rename \"{current.Title}\"", current.Title.ToString(), name => CollectionFolders.RenameFolder(realm, segments, name))))
+            {
+                Icon = FontAwesome.Solid.PencilAlt
+            });
+
+            var moveTargets = createMoveTargets(realm, segments);
+
+            if (moveTargets.Count > 0)
+                items.Add(new OsuMenuItem("Move to") { Items = moveTargets });
+
+            // its beatmaps (sub-collections included) go into the parent collection.
+            if (segments.Length > 1)
+            {
+                items.Add(new OsuMenuItem("Merge into parent", MenuItemType.Standard, () => CollectionFolders.MergeIntoParent(realm, segments))
+                {
+                    Icon = FontAwesome.Solid.CompressArrowsAlt
+                });
             }
+
+            if (manageCollectionsDialog != null)
+                items.Add(new OsuMenuItem("Manage collections...", MenuItemType.Standard, manageCollectionsDialog.Show));
+
+            items.Add(new OsuMenuItemSpacer());
+            items.Add(new OsuMenuItem(WebCommonStrings.ButtonsDelete, MenuItemType.Destructive, () => confirmDelete(realm, dialogOverlay, segments)));
+
+            return items.ToArray();
         }
 
-        private List<MenuItem> createMoveTargets(string[] segments)
+        public static Popover CreateEmptyPopover() => new FolderNamePopover(string.Empty, string.Empty, _ => { });
+
+        private static List<MenuItem> createMoveTargets(RealmAccess realm, string[] segments)
         {
             var targets = new List<MenuItem>();
 
@@ -297,7 +334,7 @@ namespace osu.Game.Screens.Select
             return targets;
         }
 
-        private void confirmDelete(string[] segments)
+        private static void confirmDelete(RealmAccess realm, IDialogOverlay? dialogOverlay, string[] segments)
         {
             var (collections, beatmaps) = CollectionFolders.CountFolder(realm, segments);
 
@@ -322,20 +359,6 @@ namespace osu.Game.Screens.Select
                 DangerousAction = deleteAction;
             }
         }
-
-        #endregion
-
-        #region Name popover
-
-        private Popover? pendingPopover;
-
-        private void showNamePopover(string title, string initialText, Action<string> commit, bool showsEmptyHint = false)
-        {
-            pendingPopover = new FolderNamePopover(title, initialText, commit, showsEmptyHint);
-            this.ShowPopover();
-        }
-
-        public Popover GetPopover() => pendingPopover ?? new FolderNamePopover(string.Empty, string.Empty, _ => { });
 
         private partial class FolderNamePopover : OsuPopover
         {
@@ -412,7 +435,5 @@ namespace osu.Game.Screens.Select
                 return base.OnKeyDown(e);
             }
         }
-
-        #endregion
     }
 }
