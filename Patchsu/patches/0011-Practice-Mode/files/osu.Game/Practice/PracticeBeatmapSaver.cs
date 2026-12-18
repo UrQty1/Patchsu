@@ -22,6 +22,7 @@ using osu.Game.Models;
 using osu.Game.Patchsu;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Scoring;
 using osu.Game.Utils;
 using Realms;
 
@@ -35,6 +36,7 @@ namespace osu.Game.Practice
     {
         public const string SET_TAG_PREFIX = @"patchsu-practice:";
         public const string SETUP_TAG_PREFIX = @"patchsu-practice-setup:";
+        internal const string DATA_TAG_PREFIX = @"patchsu-practice-data:";
         public const string SOURCE_TAG_PREFIX = @"patchsu-practice-source:";
         public const string TITLE_SUFFIX = @" [Practice]";
         public const string SYNC_OFFSET_KEY = @"SyncOffsetWithParent";
@@ -89,9 +91,124 @@ namespace osu.Game.Practice
         /// Digest of the original difficulty and the Practice settings, used to detect duplicate saves.
         /// </summary>
         public static string GetSetupDigest(string originalBeatmapMd5, ModPractice mod)
+            => getSetupDigest(originalBeatmapMd5, PracticeScoreHelper.GetSettingsDigest(mod));
+
+        private static string getSetupDigest(string originalBeatmapMd5, string settingsDigest)
         {
-            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(originalBeatmapMd5, @":", PracticeScoreHelper.GetSettingsDigest(mod))));
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(originalBeatmapMd5, @":", settingsDigest)));
             return Convert.ToHexStringLower(hash.AsSpan(0, 8));
+        }
+
+        // The offset tag always points at the root. Setup times refer to the immediate input, even for nested saves.
+        internal static string GetDataTag(string md5, ModPractice mod)
+        {
+            int flags = (mod.PlayIntro.Value ? 1 : 0) | (mod.PlayGaps.Value ? 2 : 0) | (mod.ContinueAfterLoop.Value ? 4 : 0);
+            return FormattableString.Invariant($@"{DATA_TAG_PREFIX}{md5}:{mod.TransformationVersion.Value}:{flags}:{ModPractice.SerializeExtraParts(mod.GetParts())}");
+        }
+
+        internal static (BeatmapInfo Source, ModPractice Settings)? ResolveSetup(Realm r, string tags, ModPractice template)
+        {
+            string? setupTag = findTagWithPrefix(tags, SETUP_TAG_PREFIX);
+            if (setupTag?.Length != SETUP_TAG_PREFIX.Length + 16)
+                return null;
+
+            string digest = setupTag[SETUP_TAG_PREFIX.Length..];
+            var mod = (ModPractice)template.DeepClone();
+            string? data = findTagWithPrefix(tags, DATA_TAG_PREFIX);
+
+            if (data != null)
+            {
+                // Imported tags are untrusted. Bound the parser and reject partial or lossy decodes.
+                if (data.Length > 1024)
+                    return null;
+
+                string[] fields = data[DATA_TAG_PREFIX.Length..].Split(':', 4);
+                if (fields.Length != 4 || fields[0].Length != 32
+                    || !int.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out int version) || version > ModPractice.CURRENT_FORMAT_VERSION
+                    || !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out int flags) || flags > 7)
+                    return null;
+
+                string md5 = fields[0];
+                mod.BeatmapMD5.Value = md5;
+                mod.TransformationVersion.Value = version;
+                mod.PlayIntro.Value = (flags & 1) != 0;
+                mod.PlayGaps.Value = (flags & 2) != 0;
+                mod.ContinueAfterLoop.Value = (flags & 4) != 0;
+                mod.SetParts(ModPractice.ParseExtraParts(fields[3]));
+
+                if (mod.GetParts().Count == 0 || GetDataTag(md5, mod) != data || GetSetupDigest(md5, mod) != digest)
+                    return null;
+
+                var source = r.All<BeatmapInfo>().Filter($@"{nameof(BeatmapInfo.MD5Hash)} == $0 AND {nameof(BeatmapInfo.BeatmapSet)}.{nameof(BeatmapSetInfo.DeletePending)} == false", md5)
+                              .FirstOrDefault(b => !b.Hidden);
+                return source?.BeatmapSet?.Protected == false ? (source.Detach(), mod) : null;
+            }
+
+            foreach (var source in legacySources(r, tags))
+            {
+                if (source.Hidden || source.BeatmapSet == null || source.BeatmapSet.DeletePending || source.BeatmapSet.Protected)
+                    continue;
+
+                string md5 = source.MD5Hash;
+                if (PracticeSetupOverlay.TryLoadAutosaveSetup(PatchsuSettings.Current, md5, ModPractice.MAX_TIME_MS,
+                        out var parts, out _, out bool intro, out bool gaps, out bool outro))
+                {
+                    mod.BeatmapMD5.Value = md5;
+                    mod.SetParts(parts);
+                    mod.PlayIntro.Value = intro;
+                    mod.PlayGaps.Value = gaps;
+                    mod.ContinueAfterLoop.Value = outro;
+
+                    // Autosaves predate version storage. Only accept an exact match to the saved difficulty.
+                    for (int version = ModPractice.CURRENT_FORMAT_VERSION; version >= 0; version--)
+                    {
+                        mod.TransformationVersion.Value = version;
+                        if (GetSetupDigest(md5, mod) == digest)
+                            return (source.Detach(), mod);
+                    }
+                }
+
+                // Filter by the variant hash before constructing any score mods.
+                string prefix = PracticeScoreHelper.GetVariantHashPrefix(source.Hash);
+                foreach (var score in source.Scores.Filter($@"{nameof(ScoreInfo.DeletePending)} == false AND {nameof(ScoreInfo.BeatmapHash)} BEGINSWITH $0", prefix))
+                {
+                    if (getSetupDigest(md5, score.BeatmapHash[prefix.Length..]) != digest)
+                        continue;
+
+                    var practice = score.Mods.OfType<ModPractice>().FirstOrDefault();
+                    if (practice != null && GetSetupDigest(md5, practice) == digest)
+                        return (source.Detach(), practice);
+                }
+            }
+
+            return null;
+        }
+
+        private static IEnumerable<BeatmapInfo> legacySources(Realm r, string tags)
+        {
+            string? source = findTagWithPrefix(tags, SOURCE_TAG_PREFIX);
+            if (source != null && Guid.TryParseExact(source.AsSpan(SOURCE_TAG_PREFIX.Length), @"N", out var id) && r.Find<BeatmapInfo>(id) is BeatmapInfo original)
+            {
+                yield return original;
+                yield break;
+            }
+
+            // Early practice sets only recorded the original set, not the difficulty.
+            string? setTag = findTagWithPrefix(tags, SET_TAG_PREFIX);
+            if (setTag == null)
+                yield break;
+
+            string key = setTag[SET_TAG_PREFIX.Length..];
+            var set = Guid.TryParseExact(key, @"N", out var setId) ? r.Find<BeatmapSetInfo>(setId)
+                : int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out int onlineId) && onlineId > 0
+                    ? r.All<BeatmapSetInfo>().FirstOrDefault(s => s.OnlineID == onlineId && !s.DeletePending)
+                    : null;
+
+            if (set != null)
+            {
+                foreach (var b in set.Beatmaps)
+                    yield return b;
+            }
         }
 
         public static bool HasTag(string? tags, string tag)
@@ -224,7 +341,7 @@ namespace osu.Game.Practice
                 // Saving from a practice difficulty keeps pointing at its original.
                 string sourceTag = findTagWithPrefix(original.Metadata.Tags, SOURCE_TAG_PREFIX) ?? string.Concat(SOURCE_TAG_PREFIX, originalInfo.ID.ToString(@"N"));
 
-                applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, sourceTag, audioName,
+                applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, sourceTag, GetDataTag(originalInfo.MD5Hash, mod), audioName,
                     (int)Math.Round(ModPractice.MapOriginalTimeToPractice(section.Parts[0].StartTime, section)));
 
                 playable.Difficulty.CopyTo(info.Difficulty);
@@ -389,7 +506,7 @@ namespace osu.Game.Practice
             }
         }
 
-        private static void applyMetadata(BeatmapMetadata target, IBeatmapMetadataInfo source, string setTag, string setupTag, string sourceTag, string audioFile, int previewTime)
+        private static void applyMetadata(BeatmapMetadata target, IBeatmapMetadataInfo source, string setTag, string setupTag, string sourceTag, string dataTag, string audioFile, int previewTime)
         {
             bool alreadyPractice = findTagWithPrefix(source.Tags, SET_TAG_PREFIX) != null;
 
@@ -412,13 +529,13 @@ namespace osu.Game.Practice
             foreach (string t in source.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (t.StartsWith(SET_TAG_PREFIX, StringComparison.OrdinalIgnoreCase) || t.StartsWith(SETUP_TAG_PREFIX, StringComparison.OrdinalIgnoreCase)
-                    || t.StartsWith(SOURCE_TAG_PREFIX, StringComparison.OrdinalIgnoreCase))
+                    || t.StartsWith(SOURCE_TAG_PREFIX, StringComparison.OrdinalIgnoreCase) || t.StartsWith(DATA_TAG_PREFIX, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 tags.Append(t).Append(' ');
             }
 
-            tags.Append(setTag).Append(' ').Append(setupTag).Append(' ').Append(sourceTag);
+            tags.Append(setTag).Append(' ').Append(setupTag).Append(' ').Append(sourceTag).Append(' ').Append(dataTag);
             target.Tags = tags.ToString();
         }
 

@@ -31,6 +31,44 @@ namespace osu.Game.Tests.Visual.SongSelect
     public partial class TestSceneSongSelectPractice : SongSelectTestScene
     {
         [Test]
+        public void TestReopenPracticeSetup()
+        {
+            BeatmapInfo source = null!;
+            BeatmapInfo saved = null!;
+            var mod = new OsuModPractice
+            {
+                TransformationVersion = { Value = ModPractice.CURRENT_FORMAT_VERSION },
+                PlayIntro = { Value = false },
+                PlayGaps = { Value = false },
+            };
+            mod.SetParts(new[]
+            {
+                new ModPractice.PracticePart(1000.125, 4000, 3, ModPractice.PracticeFadeStyle.Smooth, 1, true, 60, ModPractice.AdjustmentSide.Both, ModPractice.MirrorMode.Auto),
+                new ModPractice.PracticePart(5000, 8000.25, 2, ModPractice.PracticeFadeStyle.Cut, Mirror: ModPractice.MirrorMode.Cycle),
+            });
+
+            AddStep("save a practice difficulty", () =>
+            {
+                Beatmaps.Import(TestResources.GetQuickTestBeatmapForImport()).WaitSafely();
+                source = Beatmaps.GetAllUsableBeatmapSets().SelectMany(s => s.Beatmaps).First(b => b.Ruleset.OnlineID == 0);
+                mod.BeatmapMD5.Value = source.MD5Hash;
+                var pcm = new DecodedPcmAudio(new short[80000], 8000, 1);
+                saved = new PracticeBeatmapSaver(Beatmaps, Realm, null).Save(Beatmaps.GetWorkingBeatmap(source), mod, @"loops", pcm).Beatmap;
+            });
+            LoadSongSelect();
+            AddStep("select practice difficulty", () => Beatmap.Value = Beatmaps.GetWorkingBeatmap(saved));
+            AddAssert("ordinary difficulty has no reopen action", () => !SongSelect.GetForwardActions(source).Any(i => i.Text.Value.ToString() == @"Reopen practice setup"));
+            AddStep("reopen saved setup", () => SongSelect.GetForwardActions(saved).Single(i => i.Text.Value.ToString() == @"Reopen practice setup").Action.Value!());
+            AddUntilStep("practice setup visible", () => SongSelect.ChildrenOfType<PracticeSetupOverlay>().SingleOrDefault()?.State.Value == Visibility.Visible);
+            AddAssert("original difficulty selected", () => Beatmap.Value.BeatmapInfo.ID, () => Is.EqualTo(source.ID));
+            AddAssert("sections and toggles restored", () =>
+            {
+                var overlay = SongSelect.ChildrenOfType<PracticeSetupOverlay>().Single();
+                return overlay.Parts.SequenceEqual(mod.GetParts()) && !overlay.PlayIntroValue && !overlay.PlayGapsValue && overlay.ContinueAfterLoopValue;
+            });
+        }
+
+        [Test]
         public void TestOpeningPracticeKeepsSelectedWorkingBeatmap()
         {
             WorkingBeatmap working = null!;

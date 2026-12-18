@@ -13,12 +13,14 @@ using osu.Framework.Platform;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
+using osu.Game.Patchsu;
 using osu.Game.Practice;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Osu.Mods;
+using osu.Game.Scoring;
 using osu.Game.Skinning;
 using osu.Game.Tests.Resources;
 using osuTK.Graphics;
@@ -149,6 +151,71 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddStep("save again", () => first = save(createMod(10, 40, 3)));
             AddAssert("set recreated", () => first.Kind, () => Is.EqualTo(PracticeBeatmapSaver.SaveResultKind.CreatedSet));
             AddAssert("new set has one difficulty", () => readPracticeSet(set => set.Beatmaps.Count), () => Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestRestoreLegacySetup()
+        {
+            AddStep("match only the saved setup", () =>
+            {
+                var settings = PatchsuSettings.Current;
+                var backup = settings.Get<Dictionary<string, PracticeSetupOverlay.SavedPracticeSetup>>(
+                    PracticeSetupOverlay.AUTOSAVE_SETTINGS_SECTION, PracticeSetupOverlay.AUTOSAVE_SETTINGS_KEY);
+                var mod = createMod(10, 40, 3, twoParts: true);
+                mod.TransformationVersion.Value = 3;
+                mod.PlayGaps.Value = false;
+                var info = original.BeatmapInfo;
+                string setTag = PracticeBeatmapSaver.GetSetTag(original);
+                string setupTag = PracticeBeatmapSaver.SETUP_TAG_PREFIX + PracticeBeatmapSaver.GetSetupDigest(info.MD5Hash, mod);
+                string tags = $@"{setTag} {setupTag} {PracticeBeatmapSaver.SOURCE_TAG_PREFIX}{info.ID:N}";
+
+                try
+                {
+                    PracticeSetupOverlay.SaveAutosaveSetup(settings, info.MD5Hash, mod.GetParts(), 0, true, false, true);
+                    Assert.That(restore(tags)?.Settings.GetParts(), Is.EqualTo(mod.GetParts()));
+                    Assert.That(restore($@"{setTag} {setupTag}")?.Source.ID, Is.EqualTo(info.ID));
+
+                    PracticeSetupOverlay.SaveAutosaveSetup(settings, info.MD5Hash, mod.GetParts(), 0, true, true, true);
+                    Assert.That(restore(tags), Is.Null);
+
+                    Realm.Write(r =>
+                    {
+                        var source = r.Find<BeatmapInfo>(info.ID)!;
+                        r.Add(new ScoreInfo(source, source.Ruleset)
+                        {
+                            Mods = new Mod[] { mod },
+                            BeatmapHash = PracticeScoreHelper.GetVariantBeatmapHash(source.Hash, mod),
+                        });
+                    });
+                    Assert.That(restore(tags)?.Settings.PlayGaps.Value, Is.False);
+                }
+                finally
+                {
+                    settings.Set(PracticeSetupOverlay.AUTOSAVE_SETTINGS_SECTION, PracticeSetupOverlay.AUTOSAVE_SETTINGS_KEY,
+                        backup ?? new Dictionary<string, PracticeSetupOverlay.SavedPracticeSetup>());
+                }
+            });
+        }
+
+        private (BeatmapInfo Source, ModPractice Settings)? restore(string tags) =>
+            Realm.Run(r => PracticeBeatmapSaver.ResolveSetup(r, tags, new OsuModPractice()));
+
+        [Test]
+        public void TestRestoreNestedSetup()
+        {
+            AddStep("save practice of a practice difficulty", () =>
+            {
+                var first = save(createMod(10, 40, 3)).Beatmap;
+                var parent = beatmaps.GetWorkingBeatmap(first, true);
+                var mod = createMod(10, 30, 2);
+                mod.BeatmapMD5.Value = first.MD5Hash;
+                var nested = saver.Save(parent, mod, @"nested", pcm).Beatmap;
+                string tags = nested.Metadata.Tags;
+                Assert.That(tags.Split(' ').Count(t => t.StartsWith(PracticeBeatmapSaver.DATA_TAG_PREFIX, StringComparison.Ordinal)), Is.EqualTo(1));
+                Assert.That(restore(tags)?.Source.ID, Is.EqualTo(first.ID));
+                Assert.That(restore(tags + @"broken"), Is.Null);
+                Assert.That(restore(tags.Replace(first.MD5Hash, original.BeatmapInfo.MD5Hash, StringComparison.Ordinal)), Is.Null);
+            });
         }
 
         [Test]

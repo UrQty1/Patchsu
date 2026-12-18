@@ -518,6 +518,11 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   The timeline RMB menu toggles "Transition smoothing" and offers "Remove part" when there are at least two parts.
   The overlay includes a live playfield preview with audio,
   live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz` with streaming Ogg Vorbis `.ogg` encoding via `OggVorbisEncoder` 1.2.2 at VBR quality `0.5` and `BlockSizes[1] / 2` zero-frame prepadding for sample-accurate timing, falling back to `.wav` on unsupported layouts).
+- “Reopen practice setup” in the difficulty context menu and F3 options selects the source difficulty and opens the Practice overlay.
+  `PracticeBeatmapSaver` keeps the duplicate hash in `patchsu-practice-setup:`. The separate `patchsu-practice-data:` tag holds the immediate
+  source MD5, transformation version, intro/gaps/outro flags and every part in `ModPractice.SerializeExtraParts` format. This works independently
+  of the 20 autosaves. Nested saves replace the data tag and keep the root source tag for offset sync. On click, older maps without data
+  check the source autosave and local Practice scores for a matching digest. Maps without a source ID use the original set to find candidates.
 - The Loop settings page stores the selected side (Section start, Section end or Both) and strength (0–100%) per part.
   Turning smoothing off keeps those values. Undo, redo, autosave, preview and star rating caches include them.
   `ExtraParts` stores `BlendSeam` in field 6, optional strength and side in fields 7 and 8, and appends a ninth field only

@@ -1138,37 +1138,59 @@ index 09ac9e8e1c..a8b5ca1377 100644
 +                        item.Icon.Equals(OsuIcon.PracticeMenu) ? 1.3f : 1);
                  }
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
-index 623b78b8bf..e5e0a8390f 100644
+index 623b78b8bf..c6e34dc9d3 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs
 +++ b/osu.Game/Screens/Select/SoloSongSelect.cs
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,8 @@
  using osu.Game.Online.API;
  using osu.Game.Overlays;
  using osu.Game.Overlays.Notifications;
++using osu.Game.Practice;
 +using osu.Game.Rulesets;
  using osu.Game.Rulesets.Mods;
  using osu.Game.Screens.Edit;
  using osu.Game.Screens.Footer;
-@@ -66,6 +67,14 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+@@ -66,6 +68,23 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
          {
              yield return new OsuMenuItem(ButtonSystemStrings.Play.ToSentence(), MenuItemType.Highlighted, () => SelectAndRun(beatmap, OnStart)) { Icon = FontAwesome.Solid.Check };
              yield return new OsuMenuItem(ButtonSystemStrings.Edit.ToSentence(), MenuItemType.Standard, () => Edit(beatmap)) { Icon = FontAwesome.Solid.PencilAlt };
-+            if (getPracticeModTemplate() != null)
++            if (getPracticeModTemplate() is ModPractice template)
 +            {
 +                yield return new OsuMenuItem(@"Practice", MenuItemType.Standard, () => Practice(beatmap))
 +                {
 +                    Icon = osu.Game.Graphics.OsuIcon.PracticeMenu,
-+                    CustomColour = osu.Game.Practice.PracticeScoreHelper.PRACTICE_COLOUR,
++                    CustomColour = PracticeScoreHelper.PRACTICE_COLOUR,
 +                };
++
++                if (beatmap.Metadata.Tags.Contains(PracticeBeatmapSaver.SETUP_TAG_PREFIX, StringComparison.OrdinalIgnoreCase))
++                {
++                    yield return new OsuMenuItem(@"Reopen practice setup", MenuItemType.Standard, () => reopenPractice(beatmap, template))
++                    {
++                        Icon = osu.Game.Graphics.OsuIcon.PracticeMenu,
++                        CustomColour = PracticeScoreHelper.PRACTICE_COLOUR,
++                    };
++                }
 +            }
  
              yield return new OsuMenuItemSpacer();
  
-@@ -155,17 +164,123 @@ public void Edit(BeatmapInfo beatmap)
+@@ -155,17 +174,135 @@ public void Edit(BeatmapInfo beatmap)
              SelectAndRun(beatmap, () => this.Push(new EditorLoader()));
          }
  
-+        private osu.Game.Practice.PracticeSetupOverlay? practiceSetupOverlay;
++        [Resolved]
++        private osu.Game.Database.RealmAccess practiceRealm { get; set; } = null!;
++
++        private void reopenPractice(BeatmapInfo beatmap, ModPractice template)
++        {
++            var setup = practiceRealm.Run(r => PracticeBeatmapSaver.ResolveSetup(r, beatmap.Metadata.Tags, template));
++            if (setup is { } saved)
++                Practice(saved.Source, saved.Settings);
++            else
++                notifications?.Post(new SimpleNotification { Text = @"Could not find the original beatmap or a matching practice setup." });
++        }
++
++        private PracticeSetupOverlay? practiceSetupOverlay;
 +        private RulesetInfo? cachedPracticeRuleset;
 +        private ModPractice? cachedPracticeTemplate;
 +
@@ -1193,7 +1215,7 @@ index 623b78b8bf..e5e0a8390f 100644
 +        {
 +            if (practiceSetupOverlay == null)
 +            {
-+                practiceSetupOverlay = new osu.Game.Practice.PracticeSetupOverlay
++                practiceSetupOverlay = new PracticeSetupOverlay
 +                {
 +                    Depth = float.MinValue,
 +                    StartPracticeRequested = startPractice,
