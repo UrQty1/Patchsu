@@ -283,7 +283,7 @@ namespace osu.Game.Tests.NonVisual
                     $"Discontinuity at seam frame {seamFrame}: max sample-to-sample jump was {worstStep} (hard cut would be {hardCutJump}).");
             }
 
-            // Complementary InCubic no-clip check: a constant +12000 signal (fully correlated across the seam) must keep unity gain (no dip, no boost/clip).
+            // Correlated crossfade check: a constant +12000 signal (fully correlated across the seam) must keep unity gain (no dip, no boost/clip).
             short[] constantSamples = new short[totalSrcFrames * channels];
             Array.Fill(constantSamples, (short)12000);
             var constantPcm = new DecodedPcmAudio(constantSamples, sr, channels);
@@ -365,13 +365,100 @@ namespace osu.Game.Tests.NonVisual
             for (int f = seam - (int)stream.PreFadeFrames; f + window <= seam; f += window)
             {
                 double db = 20 * Math.Log10(rms(f, f + window) / baseline);
-                // Complementary InCubic (gainOut + gainIn = 1) never boosts above 0 dB and dips at most ~3 dB on uncorrelated noise.
-                Assert.That(db, Is.InRange(-3.6, 0.8), $"Loudness changed by {db:0.00} dB at frame {f}");
+                // Keep unrelated audio close to its original level even as the gains cross.
+                Assert.That(db, Is.InRange(-0.9, 0.9), $"Loudness changed by {db:0.00} dB at frame {f}");
             }
+        }
+
+        [Test]
+        public void TestAdaptiveFadesKeepMatchingAudioAtUnity()
+        {
+            const int rate = 12000;
+            var samples = new short[13 * rate * 2];
+
+            // Identical on both sides, with content in all three bands and different left/right channels.
+            for (int f = 0; f < samples.Length / 2; f++)
+            {
+                double t = 2 * Math.PI * (f % rate) / rate;
+                samples[2 * f] = (short)(9000 * Math.Sin(80 * t) + 12000 * Math.Cos(800 * t) + 9000 * Math.Sin(5000 * t));
+                samples[2 * f + 1] = (short)(-18000 * Math.Cos(800 * t));
+            }
+
+            var pcm = new DecodedPcmAudio(samples, rate, 2);
+            foreach (var style in Enum.GetValues<ModPractice.PracticeFadeStyle>())
+            {
+                if (style is ModPractice.PracticeFadeStyle.Cut or ModPractice.PracticeFadeStyle.OutIn)
+                    continue;
+
+                using var stream = new VirtualLoopedWavStream(pcm, makeLongFadeSection(style));
+                int first = (int)(10 * rate - stream.PreFadeFrames);
+                int count = (int)(stream.PreFadeFrames + stream.PostFadeFrames);
+                Assert.That(count, Is.Positive, style.ToString());
+                stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE + first * 4;
+                byte[] overlap = new byte[count * 4];
+                stream.ReadExactly(overlap);
+                int worst = 0;
+                for (int i = 0; i < count * 2; i++)
+                    worst = Math.Max(worst, Math.Abs(BitConverter.ToInt16(overlap, i * 2) - samples[first * 2 + i]));
+
+                Assert.That(worst, Is.LessThanOrEqualTo(2), style.ToString());
+            }
+        }
+
+        [TestCase(ModPractice.PracticeFadeStyle.FourBeat, -1000)]
+        [TestCase(ModPractice.PracticeFadeStyle.FourBeatTail, 1000)]
+        public void TestAdaptiveBeatFadeCoversQuietPassageHalfwayThrough(ModPractice.PracticeFadeStyle style, int offset)
+        {
+            const int rate = 10000;
+            var samples = new short[13 * rate];
+            for (int i = 0; i < samples.Length; i++)
+                samples[i] = (short)(15000 * Math.Sin(2 * Math.PI * (i < 7 * rate ? 500 : 800) * i / rate));
+
+            int middle = offset * rate / 1000;
+            Array.Clear(samples, 4 * rate + middle - rate / 8, rate / 4);
+            using var stream = new VirtualLoopedWavStream(new DecodedPcmAudio(samples, rate, 1), makeLongFadeSection(style), smartSeam: false);
+            stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE + (10 * rate + middle - rate / 20) * 2;
+            byte[] audio = new byte[rate / 10 * 2];
+            stream.ReadExactly(audio);
+            double power = 0;
+            for (int i = 0; i < audio.Length; i += 2)
+            {
+                double sample = BitConverter.ToInt16(audio, i);
+                power += sample * sample;
+            }
+
+            Assert.That(Math.Sqrt(power / (rate / 10)), Is.EqualTo(15000 / Math.Sqrt(2)).Within(300));
+        }
+
+        [Test]
+        public void TestAdaptiveFadeLimitsPeaksAcrossBothChannels()
+        {
+            const int rate = 10000;
+            var samples = new short[4 * rate * 2];
+            for (int i = 0; i < samples.Length / 2; i++)
+            {
+                // Two unrelated tones peak together in the middle of the fade.
+                samples[i * 2] = (short)(30000 * Math.Cos(2 * Math.PI * (i < 2 * rate ? 500 : 800) * i / rate));
+                samples[i * 2 + 1] = (short)(samples[i * 2] / 2);
+            }
+
+            using var stream = new VirtualLoopedWavStream(new DecodedPcmAudio(samples, rate, 2), makeFadeSection(ModPractice.PracticeFadeStyle.Smooth), smartSeam: false);
+            stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE + (3 * rate - stream.PreFadeFrames / 2) * 4;
+            byte[] peak = new byte[12];
+            stream.ReadExactly(peak);
+            int left = BitConverter.ToInt16(peak, 0);
+            Assert.That(left, Is.InRange(32000, 32766));
+            Assert.That(BitConverter.ToInt16(peak, 2), Is.EqualTo(left / 2).Within(1));
+
+            // Two frames later the sum fits without limiting. The peak must not pull it down.
+            int offset = 2 - (int)stream.PreFadeFrames / 2;
+            double expected = (samples[(3 * rate + offset) * 2] + samples[(rate + offset) * 2]) / Math.Sqrt(2);
+            Assert.That(BitConverter.ToInt16(peak, 8), Is.EqualTo(expected).Within(50));
         }
 
         [TestCase(ModPractice.PracticeFadeStyle.BeatTail, 1)]
         [TestCase(ModPractice.PracticeFadeStyle.TwoBeatTail, 2)]
+        [TestCase(ModPractice.PracticeFadeStyle.ThreeBeatTail, 3)]
         [TestCase(ModPractice.PracticeFadeStyle.FourBeatTail, 4)]
         public void TestBeatTailFadesOnlyAfterSeamForNBeats(ModPractice.PracticeFadeStyle style, int beats)
         {
@@ -517,10 +604,10 @@ namespace osu.Game.Tests.NonVisual
                 int seam = 4 * sr;
                 int binFrames = sr / 20; // 50 ms bins across the 600 ms silent lead-in
 
-                for (int f = seam - sr / 5; f < seam + (int)(0.5 * sr); f += binFrames)
+                for (int f = seam - sr / 5; f < seam + (int)(0.55 * sr); f += binFrames)
                 {
                     double rms = measureWavWindowRms(wav, f, f + binFrames);
-                    Assert.That(rms, Is.GreaterThan(0.05), $"Silent gap in lead-in at offset {(f - seam) * 1000.0 / sr:F0} ms (rms={rms:F4})");
+                    Assert.That(rms, Is.GreaterThan(0.35), $"Silent gap in lead-in at offset {(f - seam) * 1000.0 / sr:F0} ms (rms={rms:F4})");
                 }
 
                 Assert.That(maxSampleStep(wav, seam - 10, seam + (int)stream.PostFadeFrames + 10), Is.LessThan(1200));
@@ -557,7 +644,7 @@ namespace osu.Game.Tests.NonVisual
                 for (int f = seam - (int)(0.4 * sr); f < seam; f += binFrames)
                 {
                     double rms = measureWavWindowRms(wav, f, f + binFrames);
-                    Assert.That(rms, Is.GreaterThan(0.05), $"Silent gap before E at offset {(f - seam) * 1000.0 / sr:F0} ms (rms={rms:F4})");
+                    Assert.That(rms, Is.GreaterThan(0.35), $"Silent gap before E at offset {(f - seam) * 1000.0 / sr:F0} ms (rms={rms:F4})");
                 }
 
                 Assert.That(maxSampleStep(wav, seam - (int)stream.PreFadeFrames - 10, seam + 10), Is.LessThan(1200));
@@ -699,7 +786,8 @@ namespace osu.Game.Tests.NonVisual
             const int sr = 1000;
             const int channels = 2;
 
-            static byte[] renderReferencePerFrame(DecodedPcmAudio pcm, ModPractice.PracticeSection section, double crossfadeMs, long preFade, long postFade)
+            // Put the overlapping signals on opposite channels so their correlation is exactly zero.
+            static byte[] renderReferencePerFrame(DecodedPcmAudio pcm, ModPractice.PracticeSection section, long preFade, long postFade)
             {
                 int chCount = pcm.Channels;
                 int blockAlign = chCount * sizeof(short);
@@ -760,10 +848,8 @@ namespace osu.Game.Tests.NonVisual
                         {
                             fB = srcEnd + off;
                             float angle = Math.Clamp((float)(off + 1) / (postFade + 1), 0f, 1f) * (MathF.PI / 2);
-                            float c = MathF.Cos(angle);
-                            float sv = MathF.Sin(angle);
-                            gB = c * c;
-                            gA = sv * sv;
+                            gB = MathF.Cos(angle);
+                            gA = MathF.Sin(angle);
                         }
                         else if (loopIdx < loops - 1 && preFade > 0)
                         {
@@ -783,6 +869,10 @@ namespace osu.Game.Tests.NonVisual
                     {
                         fA = srcEnd + (vf - seams[loops]);
                     }
+
+                    float scale = 1 / MathF.Sqrt(gA * gA + gB * gB);
+                    gA *= scale;
+                    gB *= scale;
 
                     for (int ch = 0; ch < chCount; ch++)
                     {
@@ -817,6 +907,12 @@ namespace osu.Game.Tests.NonVisual
                     samples[f * 2 + 1] = (short)(Math.Cos(f * 0.09) * 15000);
                 }
 
+                for (int f = 240; f < 300; f++)
+                {
+                    samples[f * 2] = 0;
+                    samples[(f + 600) * 2 + 1] = 0;
+                }
+
                 var pcm = new DecodedPcmAudio(samples, sr, channels);
                 var section = new ModPractice.PracticeSection(300, 900, 4, true, true, 1, 1, 1, 0);
 
@@ -824,7 +920,7 @@ namespace osu.Game.Tests.NonVisual
                 Assert.That(stream.PreFadeFrames, Is.GreaterThan(0));
                 Assert.That(stream.PostFadeFrames, Is.EqualTo(0));
 
-                byte[] expectedPcm = renderReferencePerFrame(pcm, section, 60, stream.PreFadeFrames, stream.PostFadeFrames);
+                byte[] expectedPcm = renderReferencePerFrame(pcm, section, stream.PreFadeFrames, stream.PostFadeFrames);
 
                 foreach (int chunkSize in new[] { 1, 7, 13, 64, 513, 4096 })
                 {
@@ -854,11 +950,14 @@ namespace osu.Game.Tests.NonVisual
                     samples[f * 2 + 1] = (short)(Math.Cos(f * 0.15) * 14000);
                 }
 
+                // No usable lead-in or continuation. Frames before the song must be padded with zeros.
+                Array.Clear(samples, 0, 10 * channels);
+                Array.Clear(samples, 500 * channels, 80 * channels);
                 var pcm = new DecodedPcmAudio(samples, sr, channels);
                 var section = new ModPractice.PracticeSection(10, 500, 3, true, false, 0, 1, 1, 0);
 
                 using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 80, smartSeam: false);
-                byte[] expectedPcm = renderReferencePerFrame(pcm, section, 80, stream.PreFadeFrames, stream.PostFadeFrames);
+                byte[] expectedPcm = renderReferencePerFrame(pcm, section, stream.PreFadeFrames, stream.PostFadeFrames);
 
                 stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE;
                 byte[] actualPcm = new byte[expectedPcm.Length];
@@ -878,6 +977,12 @@ namespace osu.Game.Tests.NonVisual
                     samples[f * 2 + 1] = (short)(Math.Cos(f * 0.17) * 17000);
                 }
 
+                for (int f = 400; f < 480; f++)
+                {
+                    samples[f * 2] = 0;
+                    samples[(f + 800) * 2 + 1] = 0;
+                }
+
                 var pcm = new DecodedPcmAudio(samples, sr, channels);
                 var section = new ModPractice.PracticeSection(400, 1200, 3, true, true, 0, 1, 1, 0);
 
@@ -885,7 +990,7 @@ namespace osu.Game.Tests.NonVisual
                 Assert.That(stream.PreFadeFrames, Is.EqualTo(0));
                 Assert.That(stream.PostFadeFrames, Is.GreaterThan(0));
 
-                byte[] expectedPcm = renderReferencePerFrame(pcm, section, 80, stream.PreFadeFrames, stream.PostFadeFrames);
+                byte[] expectedPcm = renderReferencePerFrame(pcm, section, stream.PreFadeFrames, stream.PostFadeFrames);
 
                 stream.Position = VirtualLoopedWavStream.WAV_HEADER_SIZE;
                 byte[] actualPcm = new byte[expectedPcm.Length];
@@ -1989,12 +2094,12 @@ namespace osu.Game.Tests.NonVisual
             Assert.That(bpm400.PreFadeFrames, Is.EqualTo(3000));
             Assert.That(bpm150.PostFadeFrames, Is.EqualTo(0));
 
-            // Equal-power: both sides at ~0.707 in the middle of the fade.
+            // Fully correlated signals should meet at their average without a 3 dB boost.
             byte[] wav = new byte[bpm150.Length];
             Assert.That(bpm150.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
 
             int seam = 3 * sr;
-            Assert.That(readWavSample(wav, seam - 2000, channels), Is.EqualTo((short)Math.Round((12000 + 18000) * Math.Sqrt(0.5))).Within(60));
+            Assert.That(readWavSample(wav, seam - 2000, channels), Is.EqualTo(15000).Within(10));
             Assert.That(readWavSample(wav, seam, channels), Is.EqualTo(12000));
             Assert.That(readWavSample(wav, seam - 4100, channels), Is.EqualTo(18000));
         }

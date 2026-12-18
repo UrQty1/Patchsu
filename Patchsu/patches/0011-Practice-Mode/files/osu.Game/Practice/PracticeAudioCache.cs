@@ -362,7 +362,7 @@ namespace osu.Game.Practice
 
     /// <summary>
     /// Patchsu: zero-copy virtual RIFF/WAV <see cref="MemoryStream"/> subclass that follows the ordered Practice segment list
-    /// with absolute-time frame boundaries and complementary InCubic / adaptive raised-cosine seam crossfades.
+    /// with absolute-time frame boundaries and adaptive, pre-rendered crossfades.
     /// Subclassing <see cref="MemoryStream"/> bypasses osu.Framework's <c>AsyncBufferStream</c> whole-file LOH copy.
     /// </summary>
     public sealed class VirtualLoopedWavStream : MemoryStream
@@ -442,7 +442,7 @@ namespace osu.Game.Practice
             public readonly float[]? PostGainB;
 
             /// <summary>
-            /// Band fades are mixed once into these (interleaved, <see cref="PreFadeFrames"/> / <see cref="PostFadeFrames"/> long) and only copied while reading.
+            /// Adaptive fades are mixed once into these (interleaved, <see cref="PreFadeFrames"/> / <see cref="PostFadeFrames"/> long) and only copied while reading.
             /// </summary>
             public readonly short[]? RenderedPre;
 
@@ -736,7 +736,6 @@ namespace osu.Game.Practice
 
             long preFadeFrames = Math.Min(baseCrossfadeFrames, outgoingSectionFrames / 2);
             long postFadeFrames = 0;
-            bool adaptivePreFade = false;
             bool adaptive = false;
 
             if (baseCrossfadeFrames > 0)
@@ -806,7 +805,6 @@ namespace osu.Game.Practice
                     }
 
                     preFadeFrames = Math.Min(maxPreOverlapFrames, Math.Max(baseCrossfadeFrames * 2, bridge + baseCrossfadeFrames));
-                    adaptivePreFade = true;
                     adaptive = true;
                 }
             }
@@ -818,40 +816,12 @@ namespace osu.Game.Practice
             if (smartSeam && !adaptive && preFadeFrames > 0)
                 return computeSmartSeamFadeSpec(pcm, sourceEndFrame, sourceStartFrame, outgoingSectionFrames, incomingSectionFrames, preFadeFrames, beatMs, fadeStyle);
 
-            float[]? preGainA = null;
-            float[]? preGainB = null;
-            float[]? postGainA = null;
-            float[]? postGainB = null;
-
-            if (preFadeFrames > 0)
-            {
-                int n = (int)preFadeFrames;
-                preGainA = new float[n];
-                preGainB = new float[n];
-
-                if (adaptivePreFade || fadeStyle == ModPractice.PracticeFadeStyle.Smooth)
-                {
-                    for (int k = 0; k < n; k++)
-                        raisedCosineGains((float)(k + 1) / (n + 1), out preGainA[k], out preGainB[k]);
-                }
-                else
-                {
-                    for (int k = 0; k < n; k++)
-                        inCubicCrossfadeGains((float)(k + 1) / (n + 1), out preGainA[k], out preGainB[k]);
-                }
-            }
-
-            if (postFadeFrames > 0)
-            {
-                int n = (int)postFadeFrames;
-                postGainA = new float[n];
-                postGainB = new float[n];
-
-                for (int k = 0; k < n; k++)
-                    raisedCosineGains((float)(k + 1) / (n + 1), out postGainB[k], out postGainA[k]);
-            }
-
-            return new SeamFadeSpec(sourceEndFrame, sourceStartFrame, preFadeFrames, postFadeFrames, preGainA, preGainB, postGainA, postGainB);
+            // An extended overlap bridges silence. Keep the audible side at full gain through the
+            // extension and do the actual handover in the original fade duration.
+            long length = Math.Min(baseCrossfadeFrames, preFadeFrames + postFadeFrames);
+            long start = preFadeFrames > 0 ? -preFadeFrames : postFadeFrames - length;
+            return renderFade(pcm, sourceEndFrame, sourceStartFrame, preFadeFrames, postFadeFrames,
+                new Fade(start, length, Style: adaptive ? null : fadeStyle));
         }
 
         /// <summary>
@@ -902,30 +872,8 @@ namespace osu.Game.Practice
             long preFrames = Math.Max(0, -fadeStart);
             long postFrames = Math.Max(0, shift);
 
-            float[]? preGainA = null;
-            float[]? preGainB = null;
-            float[]? postGainA = null;
-            float[]? postGainB = null;
-
-            if (preFrames > 0)
-            {
-                preGainA = new float[preFrames];
-                preGainB = new float[preFrames];
-
-                for (long k = 0; k < preFrames; k++)
-                    crossfadeGains(fadeStyle, (float)(k - preFrames - fadeStart + 1) / (windowFrames + 1), out preGainA[k], out preGainB[k]);
-            }
-
-            if (postFrames > 0)
-            {
-                postGainA = new float[postFrames];
-                postGainB = new float[postFrames];
-
-                for (long k = 0; k < postFrames; k++)
-                    crossfadeGains(fadeStyle, (float)(k - fadeStart + 1) / (windowFrames + 1), out postGainB[k], out postGainA[k]);
-            }
-
-            return new SeamFadeSpec(sourceEndFrame, sourceStartFrame, preFrames, postFrames, preGainA, preGainB, postGainA, postGainB);
+            return renderFade(pcm, sourceEndFrame, sourceStartFrame, preFrames, postFrames,
+                new Fade(fadeStart, windowFrames, Style: fadeStyle));
         }
 
         /// <summary>
@@ -937,7 +885,7 @@ namespace osu.Game.Practice
         /// Crossfade tail: one band, the Crossfade length with an equal-power curve (no dip in the middle).
         /// N Beat tail: like Crossfade tail, but 1–4 beats long.
         /// Punchy tail: one band, the Punchy length with a flipped cubic (new part loud almost at once, old part drops off).
-        /// Returns null when the two sides aren't about the same volume; the caller then falls back to Punchy.
+        /// Falls back to the matching Beat fade or Punchy when the two sides start at very different levels.
         /// </summary>
         private static SeamFadeSpec? computeTailSeamFadeSpec(
             DecodedPcmAudio pcm,
@@ -950,40 +898,11 @@ namespace osu.Game.Practice
             ModPractice.PracticeFadeStyle fadeStyle)
         {
             int sampleRate = pcm.SampleRate;
-            int channels = pcm.Channels;
             long maxFrames = Math.Min((long)Math.Round(minDurationMs * 0.5 / 1000.0 * sampleRate), incomingSectionFrames / 2);
             long msToFrames(double ms) => Math.Min(Math.Max(1, (long)Math.Round(ms / 1000.0 * sampleRate)), maxFrames);
 
             long swapFrames = msToFrames(Math.Clamp(beatMs / 2, ModPractice.TAIL_CROSSFADE_MIN_MS, ModPractice.TAIL_CROSSFADE_MAX_MS));
             long ringFrames = Math.Max(swapFrames, msToFrames(ModPractice.TAIL_BASS_FADE_MS));
-
-            // Fade lengths per band: incoming bands rise, outgoing bands fall.
-            long inLow = swapFrames, inMid = swapFrames, inHigh = swapFrames;
-            long outLow = swapFrames, outMid = swapFrames, outHigh = swapFrames;
-
-            switch (fadeStyle)
-            {
-                case ModPractice.PracticeFadeStyle.PunchyTail:
-                    inHigh = msToFrames(crossfadeMs);
-                    break;
-
-                case ModPractice.PracticeFadeStyle.BassFirst:
-                    inLow = outLow = msToFrames(ModPractice.TAIL_BASS_SWAP_MS);
-                    outMid = outHigh = ringFrames;
-                    break;
-
-                case ModPractice.PracticeFadeStyle.HighTail:
-                    outHigh = ringFrames;
-                    break;
-
-                case ModPractice.PracticeFadeStyle.VocalTail:
-                    outMid = ringFrames;
-                    break;
-
-                default:
-                    outLow = ringFrames;
-                    break;
-            }
 
             if (maxFrames < 8)
                 return null;
@@ -995,108 +914,35 @@ namespace osu.Game.Practice
                 || outgoingRms < incomingRms * 0.5f || incomingRms < outgoingRms * 0.5f)
                 return null;
 
-            double equalPowerTailMs = fadeStyle switch
+            double? duration = fadeStyle switch
             {
+                ModPractice.PracticeFadeStyle.PunchyTail => crossfadeMs,
                 ModPractice.PracticeFadeStyle.CrossfadeTail => ModPractice.SMOOTH_CROSSFADE_DURATION_MS,
                 ModPractice.PracticeFadeStyle.BeatTail => beatMs,
                 ModPractice.PracticeFadeStyle.TwoBeatTail => beatMs * 2,
                 ModPractice.PracticeFadeStyle.ThreeBeatTail => beatMs * 3,
                 ModPractice.PracticeFadeStyle.FourBeatTail => beatMs * 4,
-                _ => 0,
+                _ => null,
             };
 
-            if (equalPowerTailMs > 0)
+            if (duration.HasValue)
             {
-                long frames = msToFrames(equalPowerTailMs);
-                float[] gainIn = new float[frames];
-                float[] gainOut = new float[frames];
-
-                for (long k = 0; k < frames; k++)
-                    equalPowerGains((float)(k + 1) / (frames + 1), out gainOut[k], out gainIn[k]);
-
-                return new SeamFadeSpec(sourceEndFrame, sourceStartFrame, 0, frames, null, null, gainIn, gainOut);
+                long frames = msToFrames(duration.Value);
+                return renderFade(pcm, sourceEndFrame, sourceStartFrame, 0, frames, new Fade(0, frames, Style: fadeStyle));
             }
 
-            if (fadeStyle == ModPractice.PracticeFadeStyle.PunchyTail)
+            var swap = new Fade(0, swapFrames);
+            var tail = new Fade(0, ringFrames, swapFrames);
+            bool bassFirst = fadeStyle == ModPractice.PracticeFadeStyle.BassFirst;
+            var bass = fadeStyle switch
             {
-                // Flipped Punchy: OutCubic rise for the new part, cubic drop for the old one. Plain gain tables, no pre-mix.
-                float[] gainIn = new float[inHigh];
-                float[] gainOut = new float[inHigh];
-
-                for (long k = 0; k < inHigh; k++)
-                {
-                    float rest = 1f - (float)(k + 1) / (inHigh + 1);
-                    gainOut[k] = rest * rest * rest;
-                    gainIn[k] = 1f - gainOut[k];
-                }
-
-                return new SeamFadeSpec(sourceEndFrame, sourceStartFrame, 0, inHigh, null, null, gainIn, gainOut);
-            }
-
-            long postFrames = Math.Max(Math.Max(Math.Max(inLow, inMid), inHigh), Math.Max(Math.Max(outLow, outMid), outHigh));
-            long padFrames = (long)Math.Round(band_pad_ms / 1000.0 * sampleRate);
-            int n = (int)(postFrames + 2 * padFrames);
-
-            var lowCoefficients = BiquadCoefficients.Lowpass(Math.Min(band_low_hz, sampleRate * 0.2), sampleRate);
-            var highCoefficients = BiquadCoefficients.Lowpass(Math.Min(band_high_hz, sampleRate * 0.4), sampleRate);
-            short[] renderedPost = new short[postFrames * channels];
-
-            var pool = ArrayPool<float>.Shared;
-            float[] outRaw = pool.Rent(n);
-            float[] outLowBand = pool.Rent(n);
-            float[] outBelowHigh = pool.Rent(n);
-            float[] inRaw = pool.Rent(n);
-            float[] inLowBand = pool.Rent(n);
-            float[] inBelowHigh = pool.Rent(n);
-
-            try
-            {
-                short[] src = pcm.Samples;
-                long frameCount = pcm.FrameCount;
-
-                for (int ch = 0; ch < channels; ch++)
-                {
-                    for (int i = 0; i < n; i++)
-                    {
-                        long fo = sourceEndFrame - padFrames + i;
-                        long fi = sourceStartFrame - padFrames + i;
-                        outRaw[i] = fo >= 0 && fo < frameCount ? src[fo * channels + ch] : 0;
-                        inRaw[i] = fi >= 0 && fi < frameCount ? src[fi * channels + ch] : 0;
-                    }
-
-                    zeroPhaseLowpass(outRaw, outLowBand, n, lowCoefficients);
-                    zeroPhaseLowpass(outRaw, outBelowHigh, n, highCoefficients);
-                    zeroPhaseLowpass(inRaw, inLowBand, n, lowCoefficients);
-                    zeroPhaseLowpass(inRaw, inBelowHigh, n, highCoefficients);
-
-                    for (long d = 0; d < postFrames; d++)
-                    {
-                        int i = (int)(d + padFrames);
-
-                        equalPowerGains(Math.Min(1f, (float)(d + 1) / (inLow + 1)), out _, out float gInLow);
-                        equalPowerGains(Math.Min(1f, (float)(d + 1) / (inMid + 1)), out _, out float gInMid);
-                        equalPowerGains(Math.Min(1f, (float)(d + 1) / (inHigh + 1)), out _, out float gInHigh);
-                        equalPowerGains(Math.Min(1f, (float)(d + 1) / (outLow + 1)), out float gOutLow, out _);
-                        equalPowerGains(Math.Min(1f, (float)(d + 1) / (outMid + 1)), out float gOutMid, out _);
-                        equalPowerGains(Math.Min(1f, (float)(d + 1) / (outHigh + 1)), out float gOutHigh, out _);
-
-                        float mixed = gInLow * inLowBand[i] + gInMid * (inBelowHigh[i] - inLowBand[i]) + gInHigh * (inRaw[i] - inBelowHigh[i])
-                                      + gOutLow * outLowBand[i] + gOutMid * (outBelowHigh[i] - outLowBand[i]) + gOutHigh * (outRaw[i] - outBelowHigh[i]);
-                        renderedPost[d * channels + ch] = (short)Math.Clamp((int)Math.Round(mixed), short.MinValue, short.MaxValue);
-                    }
-                }
-            }
-            finally
-            {
-                pool.Return(outRaw);
-                pool.Return(outLowBand);
-                pool.Return(outBelowHigh);
-                pool.Return(inRaw);
-                pool.Return(inLowBand);
-                pool.Return(inBelowHigh);
-            }
-
-            return new SeamFadeSpec(sourceEndFrame, sourceStartFrame, 0, postFrames, null, null, null, null, null, renderedPost);
+                ModPractice.PracticeFadeStyle.BassFirst => new Fade(0, msToFrames(ModPractice.TAIL_BASS_SWAP_MS)),
+                ModPractice.PracticeFadeStyle.Tail => tail,
+                _ => swap,
+            };
+            var mids = bassFirst || fadeStyle == ModPractice.PracticeFadeStyle.VocalTail ? tail : swap;
+            var highs = bassFirst || fadeStyle == ModPractice.PracticeFadeStyle.HighTail ? tail : swap;
+            return renderFade(pcm, sourceEndFrame, sourceStartFrame, 0, ringFrames, bass, mids, highs);
         }
 
         /// <summary>
@@ -1159,154 +1005,266 @@ namespace osu.Game.Practice
             ModPractice.PracticeFadeStyle fadeStyle)
         {
             int sampleRate = pcm.SampleRate;
-            int channels = pcm.Channels;
             bool stagger = fadeStyle == ModPractice.PracticeFadeStyle.Stagger;
-
-            // Vocal first: mids blend over 1.35 beats first, then highs and bass together over the last half beat (nothing after).
-            // Blend: highs over the last 2 beats, mids fade out over the last beat and back in over half a beat after the jump.
             double beatsBefore = stagger ? stagger_mids_beats + stagger_rhythm_beats : 2;
             double beatsAfter = stagger ? 0 : 0.5;
 
-            // Each side may use at most half of its chunk; shorter parts get proportionally shorter fades.
-            double beat = beatMs / 1000.0 * sampleRate;
-            beat = Math.Min(beat, outgoingSectionFrames / 2.0 / beatsBefore);
+            // Each side may use at most half of its chunk.
+            double beat = Math.Min(beatMs / 1000.0 * sampleRate, outgoingSectionFrames / 2.0 / beatsBefore);
             if (beatsAfter > 0)
                 beat = Math.Min(beat, incomingSectionFrames / 2.0 / beatsAfter);
 
             if (beat < 8)
                 return new SeamFadeSpec(sourceEndFrame, sourceStartFrame, 0, 0, null, null, null, null);
 
-            var lengths = new BandFadeLengths(
-                beat: (long)Math.Round(beat),
-                bassSwap: Math.Max(1, Math.Min((long)Math.Round(beat / 4), (long)Math.Round(band_bass_swap_ms / 1000.0 * sampleRate))),
-                post: (long)Math.Round(beat * beatsAfter));
-
-            long preFrames = (long)Math.Round(beat * beatsBefore);
-            long postFrames = lengths.Post;
-            long padFrames = (long)Math.Round(band_pad_ms / 1000.0 * sampleRate);
-            long firstOffset = -preFrames - padFrames;
-            int n = (int)(preFrames + postFrames + 2 * padFrames);
-
-            var lowCoefficients = BiquadCoefficients.Lowpass(Math.Min(band_low_hz, sampleRate * 0.2), sampleRate);
-            var highCoefficients = BiquadCoefficients.Lowpass(Math.Min(band_high_hz, sampleRate * 0.4), sampleRate);
-
-            short[]? renderedPre = preFrames > 0 ? new short[preFrames * channels] : null;
-            short[]? renderedPost = postFrames > 0 ? new short[postFrames * channels] : null;
-
-            var pool = ArrayPool<float>.Shared;
-            float[] outRaw = pool.Rent(n);
-            float[] outLow = pool.Rent(n);
-            float[] outBelowHigh = pool.Rent(n);
-            float[] inRaw = pool.Rent(n);
-            float[] inLow = pool.Rent(n);
-            float[] inBelowHigh = pool.Rent(n);
-
-            try
-            {
-                short[] src = pcm.Samples;
-                long frameCount = pcm.FrameCount;
-
-                for (int ch = 0; ch < channels; ch++)
-                {
-                    for (int i = 0; i < n; i++)
-                    {
-                        long fo = sourceEndFrame + firstOffset + i;
-                        long fi = sourceStartFrame + firstOffset + i;
-                        outRaw[i] = fo >= 0 && fo < frameCount ? src[fo * channels + ch] : 0;
-                        inRaw[i] = fi >= 0 && fi < frameCount ? src[fi * channels + ch] : 0;
-                    }
-
-                    zeroPhaseLowpass(outRaw, outLow, n, lowCoefficients);
-                    zeroPhaseLowpass(outRaw, outBelowHigh, n, highCoefficients);
-                    zeroPhaseLowpass(inRaw, inLow, n, lowCoefficients);
-                    zeroPhaseLowpass(inRaw, inBelowHigh, n, highCoefficients);
-
-                    for (long d = -preFrames; d < postFrames; d++)
-                    {
-                        int i = (int)(d - firstOffset);
-                        bandGains(stagger, d, lengths, out var g);
-
-                        float mixed = g.OutLow * outLow[i] + g.OutMid * (outBelowHigh[i] - outLow[i]) + g.OutHigh * (outRaw[i] - outBelowHigh[i])
-                                      + g.InLow * inLow[i] + g.InMid * (inBelowHigh[i] - inLow[i]) + g.InHigh * (inRaw[i] - inBelowHigh[i]);
-                        short sample = (short)Math.Clamp((int)Math.Round(mixed), short.MinValue, short.MaxValue);
-
-                        if (d < 0)
-                            renderedPre![(d + preFrames) * channels + ch] = sample;
-                        else
-                            renderedPost![d * channels + ch] = sample;
-                    }
-                }
-            }
-            finally
-            {
-                pool.Return(outRaw);
-                pool.Return(outLow);
-                pool.Return(outBelowHigh);
-                pool.Return(inRaw);
-                pool.Return(inLow);
-                pool.Return(inBelowHigh);
-            }
-
-            return new SeamFadeSpec(sourceEndFrame, sourceStartFrame, preFrames, postFrames, null, null, null, null, renderedPre, renderedPost);
-        }
-
-        private struct BandGainSet
-        {
-            public float OutLow, InLow, OutMid, InMid, OutHigh, InHigh;
-        }
-
-        private readonly struct BandFadeLengths
-        {
-            public readonly long Beat;
-            public readonly long BassSwap;
-            public readonly long Post;
-
-            public BandFadeLengths(long beat, long bassSwap, long post)
-            {
-                Beat = beat;
-                BassSwap = bassSwap;
-                Post = post;
-            }
-        }
-
-        /// <summary>
-        /// Per-band gains at <paramref name="d"/> frames from the jump. Everything has switched to the incoming side by the jump.
-        /// Vocal first: mids blend first (from 1.85 beats to half a beat before), then highs and bass together over the last half beat.
-        /// Blend: highs blend over the last 2 beats, mids fade out over the last beat and the new mids fade in over half a beat after the jump,
-        /// bass swaps right at the jump.
-        /// </summary>
-        private static void bandGains(bool stagger, long d, in BandFadeLengths l, out BandGainSet g)
-        {
-            g = default;
+            long pre = (long)Math.Round(beat * beatsBefore);
+            long post = (long)Math.Round(beat * beatsAfter);
 
             if (stagger)
             {
-                long midsLength = (long)Math.Round(stagger_mids_beats * l.Beat);
-                long rhythmLength = (long)Math.Round(stagger_rhythm_beats * l.Beat);
-                equalPowerGains(ramp(d, -midsLength - rhythmLength, midsLength), out g.OutMid, out g.InMid);
-                equalPowerGains(ramp(d, -rhythmLength, rhythmLength), out g.OutHigh, out g.InHigh);
-                raisedCosineGains(ramp(d, -rhythmLength, rhythmLength), out g.OutLow, out g.InLow);
-                return;
+                long rhythm = (long)Math.Round(beat * stagger_rhythm_beats);
+                return renderFade(pcm, sourceEndFrame, sourceStartFrame, pre, post,
+                    new Fade(-rhythm, rhythm, Style: ModPractice.PracticeFadeStyle.Smooth), new Fade(-pre, pre - rhythm), new Fade(-rhythm, rhythm));
             }
 
-            raisedCosineGains(ramp(d, -l.BassSwap, l.BassSwap), out g.OutLow, out g.InLow);
-            equalPowerGains(ramp(d, -2 * l.Beat, 2 * l.Beat), out g.OutHigh, out g.InHigh);
+            // High First: overlap the mids across the jump instead of silencing both sides at once.
+            long bass = Math.Max(1, (long)Math.Round(Math.Min(beat / 4, band_bass_swap_ms * sampleRate / 1000)));
+            long mids = (long)Math.Round(beat);
+            return renderFade(pcm, sourceEndFrame, sourceStartFrame, pre, post,
+                new Fade(-bass, bass, Style: ModPractice.PracticeFadeStyle.Smooth), new Fade(-mids, mids + post), new Fade(-pre, pre));
+        }
 
-            if (d < 0)
-                raisedCosineGains(ramp(d, -l.Beat, l.Beat), out g.OutMid, out _);
-            else
-                g.InMid = MathF.Sin(ramp(d, 0, l.Post) * (MathF.PI / 2));
+        private readonly record struct Fade(long Start, long Length, long Rise = 0, ModPractice.PracticeFadeStyle? Style = null)
+        {
+            public void Gains(long frame, out float outgoing, out float incoming)
+            {
+                float t = (float)(frame - Start + 1) / (Length + 1);
+
+                switch (Style)
+                {
+                    case ModPractice.PracticeFadeStyle.Smooth:
+                        raisedCosineGains(t, out outgoing, out incoming);
+                        break;
+
+                    case ModPractice.PracticeFadeStyle.Punchy:
+                        incoming = t * t * t;
+                        outgoing = 1 - incoming;
+                        break;
+
+                    case ModPractice.PracticeFadeStyle.PunchyTail:
+                        float rest = 1 - t;
+                        outgoing = rest * rest * rest;
+                        incoming = 1 - outgoing;
+                        break;
+
+                    default:
+                        float rise = Rise == 0 ? t : Math.Clamp((float)(frame - Start + 1) / (Rise + 1), 0, 1);
+                        outgoing = MathF.Cos(t * (MathF.PI / 2));
+                        incoming = MathF.Sin(rise * (MathF.PI / 2));
+                        break;
+                }
+            }
+        }
+
+        // Measure both sides together across all channels. A single gain pair preserves the stereo image.
+        private readonly record struct Balance(float Correlation, float Ratio)
+        {
+            public static Balance Measure(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+            {
+                double aa = 0, bb = 0, ab = 0;
+                for (int i = 0; i < a.Length; i++)
+                {
+                    aa += a[i] * a[i];
+                    bb += b[i] * b[i];
+                    ab += a[i] * b[i];
+                }
+
+                // Limit cancellation compensation to 3 dB. Never amplify noise to match a loud passage.
+                float correlation = (float)Math.Clamp(ab / Math.Max(1, Math.Sqrt(aa * bb)), -0.5, 1);
+                float ratio = (float)Math.Sqrt((aa + 1) / (bb + 1));
+                return new Balance(correlation, ratio);
+            }
+
+            // Bias the mix only for a local drop of more than 6 dB. A band that is consistently quiet
+            // (e.g. no vocals on one side) should still enter and leave on its own schedule.
+            public (float Out, float In) Scales(float reference)
+            {
+                float ratio = Ratio / reference;
+                return (Math.Clamp(2 * ratio, 0.15f, 1), Math.Clamp(2 / ratio, 0.15f, 1));
+            }
+        }
+
+        private static void mixFade(ReadOnlySpan<float> outgoing, ReadOnlySpan<float> incoming, Span<float> mix,
+                                    int channels, int sampleRate, long pre, Fade fade)
+        {
+            // Interpolate between overlapping 40 ms windows, including across a shifted jump.
+            int hop = Math.Max(1, sampleRate / 50);
+            int frames = mix.Length / channels;
+            int firstSample = (int)(pre + fade.Start) * channels;
+            int samples = (int)fade.Length * channels;
+            float reference = Balance.Measure(outgoing.Slice(firstSample, samples), incoming.Slice(firstSample, samples)).Ratio;
+            int first = Math.Min(mix.Length, hop * channels);
+            var next = Balance.Measure(outgoing[..first], incoming[..first]);
+
+            for (int start = 0; start < frames; start += hop)
+            {
+                var current = next;
+                int length = Math.Min(frames - start, 2 * hop) * channels;
+                next = Balance.Measure(outgoing.Slice(start * channels, length), incoming.Slice(start * channels, length));
+
+                var from = current.Scales(reference);
+                var to = next.Scales(reference);
+
+                for (int f = start; f < Math.Min(start + hop, frames); f++)
+                {
+                    long frame = f - pre;
+                    if (frame < fade.Start || frame >= fade.Start + fade.Length)
+                    {
+                        var source = frame < fade.Start ? outgoing : incoming;
+                        for (int i = f * channels; i < (f + 1) * channels; i++)
+                            mix[i] += source[i];
+                        continue;
+                    }
+
+                    fade.Gains(frame, out float a, out float b);
+                    float t = (float)(f - start) / hop;
+                    float correlation = float.Lerp(current.Correlation, next.Correlation, t);
+                    a *= float.Lerp(from.Out, to.Out, t);
+                    b *= float.Lerp(from.In, to.In, t);
+
+                    // Equal power for unrelated signals, unity gain for matching audio, with the style's original gain ratio.
+                    float scale = 1 / MathF.Sqrt(a * a + b * b + 2 * correlation * a * b);
+                    a *= scale;
+                    b *= scale;
+
+                    for (int i = f * channels; i < (f + 1) * channels; i++)
+                        mix[i] += outgoing[i] * a + incoming[i] * b;
+                }
+            }
         }
 
         /// <summary>
-        /// Fade progress (0..1) at <paramref name="d"/> for a fade of <paramref name="length"/> frames starting at <paramref name="start"/>.
+        /// Render each distinct overlap once. For band fades subtract successive low passes so the three bands reconstruct the source.
         /// </summary>
-        private static float ramp(long d, long start, long length)
+        private static SeamFadeSpec renderFade(DecodedPcmAudio pcm, long end, long start, long pre, long post, Fade fade, Fade? mids = null, Fade? highs = null)
         {
-            if (length <= 0)
-                return d >= start ? 1f : 0f;
+            int channels = pcm.Channels;
+            int rate = pcm.SampleRate;
+            int pad = mids.HasValue ? (int)Math.Round(band_pad_ms * rate / 1000) : 0;
+            int count = (int)(pre + post) * channels;
+            if (count == 0)
+                return new SeamFadeSpec(end, start, 0, 0, null, null, null, null);
 
-            return Math.Clamp((float)(d - start + 1) / (length + 1), 0f, 1f);
+            int size = count + 2 * pad * channels;
+            var pool = ArrayPool<float>.Shared;
+            float[] outgoing = pool.Rent(size);
+            float[] incoming = pool.Rent(size);
+            float[] mix = pool.Rent(count);
+
+            try
+            {
+                readSource(end, outgoing);
+                readSource(start, incoming);
+                mix.AsSpan(0, count).Clear();
+
+                if (mids.HasValue && highs.HasValue)
+                {
+                    float[] lowA = pool.Rent(size);
+                    float[] lowB = pool.Rent(size);
+                    float[] belowHighA = pool.Rent(size);
+                    float[] belowHighB = pool.Rent(size);
+
+                    try
+                    {
+                        var low = BiquadCoefficients.Lowpass(Math.Min(band_low_hz, rate * 0.2), rate);
+                        var high = BiquadCoefficients.Lowpass(Math.Min(band_high_hz, rate * 0.4), rate);
+                        zeroPhaseLowpass(outgoing, lowA, size, channels, low);
+                        zeroPhaseLowpass(incoming, lowB, size, channels, low);
+                        zeroPhaseLowpass(outgoing, belowHighA, size, channels, high);
+                        zeroPhaseLowpass(incoming, belowHighB, size, channels, high);
+
+                        for (int i = pad * channels; i < pad * channels + count; i++)
+                        {
+                            outgoing[i] -= belowHighA[i];
+                            incoming[i] -= belowHighB[i];
+                            belowHighA[i] -= lowA[i];
+                            belowHighB[i] -= lowB[i];
+                        }
+
+                        addBand(lowA, lowB, fade);
+                        addBand(belowHighA, belowHighB, mids.Value);
+                        addBand(outgoing, incoming, highs.Value);
+                    }
+                    finally
+                    {
+                        pool.Return(lowA);
+                        pool.Return(lowB);
+                        pool.Return(belowHighA);
+                        pool.Return(belowHighB);
+                    }
+                }
+                else
+                    addBand(outgoing, incoming, fade);
+
+                short[]? before = pre > 0 ? new short[pre * channels] : null;
+                short[]? after = post > 0 ? new short[post * channels] : null;
+                int split = (int)pre * channels;
+                for (int i = 0; i < count; i += channels)
+                {
+                    float gain = peakGain(mix.AsSpan(i, channels), pcm.Samples, (end - pre) * channels + i, (start - pre) * channels + i);
+                    var output = i < split ? before! : after!;
+                    int offset = i < split ? i : i - split;
+
+                    for (int ch = 0; ch < channels; ch++)
+                        output[offset + ch] = (short)Math.Clamp((int)Math.Round(mix[i + ch] * gain), short.MinValue, short.MaxValue);
+                }
+
+                return new SeamFadeSpec(end, start, pre, post, null, null, null, null, before, after);
+            }
+            finally
+            {
+                pool.Return(outgoing);
+                pool.Return(incoming);
+                pool.Return(mix);
+            }
+
+            void addBand(float[] a, float[] b, Fade curve)
+                => mixFade(a.AsSpan(pad * channels, count), b.AsSpan(pad * channels, count), mix.AsSpan(0, count), channels, rate, pre, curve);
+
+            void readSource(long origin, float[] buffer)
+            {
+                long first = (origin - pre - pad) * channels;
+                for (int i = 0; i < size; i++)
+                    buffer[i] = first + i >= 0 && first + i < pcm.Samples.Length ? pcm.Samples[first + i] : 0;
+            }
+        }
+
+        // Soft-limit only peaks introduced by the overlap. Link the channels so a loud transient
+        // neither moves the stereo image nor turns down neighbouring frames.
+        private static float peakGain(ReadOnlySpan<float> frame, short[] source, long outgoing, long incoming)
+        {
+            float peak = 0;
+            foreach (float sample in frame)
+                peak = Math.Max(peak, Math.Abs(sample));
+
+            const float ceiling = 32768;
+            float knee = ceiling * 0.94f;
+            if (peak <= knee)
+                return 1;
+
+            for (int ch = 0; ch < frame.Length; ch++)
+            {
+                if (outgoing >= 0 && outgoing + ch < source.Length)
+                    knee = Math.Max(knee, Math.Abs((int)source[outgoing + ch]));
+                if (incoming >= 0 && incoming + ch < source.Length)
+                    knee = Math.Max(knee, Math.Abs((int)source[incoming + ch]));
+            }
+
+            if (peak <= knee)
+                return 1;
+
+            float headroom = ceiling - knee;
+            return (ceiling - headroom * headroom / (headroom + peak - knee)) / peak;
         }
 
         private readonly struct BiquadCoefficients
@@ -1339,11 +1297,17 @@ namespace osu.Game.Practice
         /// <summary>
         /// Low-pass filters forwards and then backwards, which cancels the phase shift (no smearing in time).
         /// </summary>
-        private static void zeroPhaseLowpass(float[] input, float[] output, int n, in BiquadCoefficients c)
+        private static void zeroPhaseLowpass(float[] input, float[] output, int n, int channels, in BiquadCoefficients c)
+        {
+            for (int ch = 0; ch < channels; ch++)
+                filterChannel(input, output, n, ch, channels, c);
+        }
+
+        private static void filterChannel(float[] input, float[] output, int n, int ch, int channels, in BiquadCoefficients c)
         {
             double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
 
-            for (int i = 0; i < n; i++)
+            for (int i = ch; i < n; i += channels)
             {
                 double x = input[i];
                 double y = c.B0 * x + c.B1 * x1 + c.B2 * x2 - c.A1 * y1 - c.A2 * y2;
@@ -1356,7 +1320,7 @@ namespace osu.Game.Practice
 
             x1 = x2 = y1 = y2 = 0;
 
-            for (int i = n - 1; i >= 0; i--)
+            for (int i = n - channels + ch; i >= 0; i -= channels)
             {
                 double x = output[i];
                 double y = c.B0 * x + c.B1 * x1 + c.B2 * x2 - c.A1 * y1 - c.A2 * y2;
@@ -1424,27 +1388,6 @@ namespace osu.Game.Practice
                 beat /= 2;
 
             return beat;
-        }
-
-        private static void crossfadeGains(ModPractice.PracticeFadeStyle fadeStyle, float t, out float gainOut, out float gainIn)
-        {
-            switch (fadeStyle)
-            {
-                case ModPractice.PracticeFadeStyle.Smooth:
-                    raisedCosineGains(t, out gainOut, out gainIn);
-                    break;
-
-                case ModPractice.PracticeFadeStyle.Beat:
-                case ModPractice.PracticeFadeStyle.TwoBeat:
-                case ModPractice.PracticeFadeStyle.ThreeBeat:
-                case ModPractice.PracticeFadeStyle.FourBeat:
-                    equalPowerGains(t, out gainOut, out gainIn);
-                    break;
-
-                default:
-                    inCubicCrossfadeGains(t, out gainOut, out gainIn);
-                    break;
-            }
         }
 
         public override bool CanRead => !disposed;
@@ -1594,7 +1537,7 @@ namespace osu.Game.Practice
 
                 if (rendered != null)
                 {
-                    // Pre-mixed band fade: plain copy.
+                    // Pre-mixed fade: plain copy.
                     int count = (int)framesToProcess;
                     int chunkBytes = count * blockAlign;
                     var renderedSpan = rendered.AsSpan(fadeOffset * channels, count * channels);
@@ -1816,18 +1759,6 @@ namespace osu.Game.Practice
             return sampleCount > 0 ? (float)(Math.Sqrt(sumSq / sampleCount) / 32767.0) : 0f;
         }
 
-        /// <summary>
-        /// Complementary InCubic crossfade at progress <paramref name="t"/> (0..1): outgoing fades out as <c>1 - t³</c>,
-        /// incoming fades in as <c>t³</c>, so <c>gainOut + gainIn = 1</c> (no clipping) with a punchy late transition.
-        /// </summary>
-        private static void inCubicCrossfadeGains(float t, out float gainOut, out float gainIn)
-        {
-            float clamped = Math.Clamp(t, 0f, 1f);
-            float t3 = clamped * clamped * clamped;
-            gainOut = 1f - t3;
-            gainIn = t3;
-        }
-
         private static void raisedCosineGains(float t, out float gainOut, out float gainIn)
         {
             float angle = Math.Clamp(t, 0f, 1f) * (MathF.PI / 2);
@@ -1835,16 +1766,6 @@ namespace osu.Game.Practice
             float sVal = MathF.Sin(angle);
             gainOut = c * c;
             gainIn = sVal * sVal;
-        }
-
-        /// <summary>
-        /// Equal-power crossfade (<c>gainOut² + gainIn² = 1</c>): no volume dip in the middle when the two sides are different music.
-        /// </summary>
-        private static void equalPowerGains(float t, out float gainOut, out float gainIn)
-        {
-            float angle = Math.Clamp(t, 0f, 1f) * (MathF.PI / 2);
-            gainOut = MathF.Cos(angle);
-            gainIn = MathF.Sin(angle);
         }
 
         private float outroFadeGain(long virtualFrame)
