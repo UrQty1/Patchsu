@@ -3910,12 +3910,14 @@ namespace osu.Game.LocalProfiles
                         rows?.Add(row);
                     }
 
-                    // Expanded past the first scores: every best score shows its place in the list, all at once (animated after "show more",
-                    // rows shown and rows just added alike).
+                    // Expanded past the first scores: every best score shows its place in the list (animated on the first "show more"
+                    // for rows 1..50; later expansions spawn directly in place).
                     if (rows != null && currentStep > 0)
                     {
+                        bool animate = from > 0 && currentStep == 1;
+
                         for (int i = 0; i < rows.Count; i++)
-                            rows[i].ShowPlacement(i + 1, animate: from > 0);
+                            rows[i].ShowPlacement(i + 1, animate);
                     }
                 }, a => Schedule(a));
             }
@@ -4074,23 +4076,20 @@ namespace osu.Game.LocalProfiles
 
             private Container rankBadge = null!;
 
-            /// <summary>
-            /// The space the content moves right by to fit the score's place in the list on its left.
-            /// </summary>
-            private const float placement_width = 24;
-
             private const float content_left_padding = 20;
 
             private const double placement_fade_time = 400;
 
             /// <summary>
-            /// How far right of its place the number starts, sliding left into it as it fades in.
+            /// How far right of its resting spot the number starts (behind the pill's left edge), sliding left out from under it.
             /// </summary>
-            private const float placement_slide = 10;
+            private const float placement_slide = 14;
 
-            private const float placement_x = (content_left_padding + placement_width) / 2;
+            /// <summary>
+            /// Aligned with the subsection header's accent bar (10px left of the pill).
+            /// </summary>
+            private const float placement_x = -10;
 
-            private Container rowContent = null!;
             private OsuSpriteText placementText = null!;
             private int? placement;
             private bool animatePlacement;
@@ -4142,195 +4141,200 @@ namespace osu.Game.LocalProfiles
                 bool faded = !counts && FadeNonCounting;
                 bool greyPerformance = !counts && !FadeNonCounting;
 
+                var liveLayer = new LiveLayer();
+
                 // Drawn into a cached framebuffer: the row's many pieces (background, rank, texts, mod icons, PP box) are drawn once and then
                 // shown as one picture every frame, until something in the row changes (hover, a refreshed date). Pixel snapping keeps the
                 // text sharp at any scroll position.
-                Child = new CachedDrawBuffer
+                Children = new Drawable[]
                 {
-                    RelativeSizeAxes = Axes.Both,
-                    Child = new RowBackground
+                    // Drawn behind the pill so it slides out from under the left edge without shifting or redrawing the cached row.
+                    placementText = new OsuSpriteText
                     {
-                        Children = new Drawable[]
+                        Anchor = Anchor.CentreLeft,
+                        Origin = Anchor.CentreRight,
+                        X = placement_x,
+                        Font = OsuFont.GetFont(size: 16, weight: FontWeight.SemiBold),
+                        Colour = colours.Content1,
+                        Alpha = 0,
+                    },
+                    new CachedDrawBuffer
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Child = new RowBackground
                         {
-                            placementText = new OsuSpriteText
+                            Children = new Drawable[]
                             {
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.Centre,
-                                X = placement_x,
-                                Font = OsuFont.GetFont(size: 12, weight: FontWeight.SemiBold),
-                                Colour = colours.Content2,
-                                Alpha = 0,
-                            },
-                            rowContent = new Container
-                            {
-                                RelativeSizeAxes = Axes.Both,
-                                Alpha = faded ? non_counting_content_alpha : 1,
-                                Padding = new MarginPadding { Left = content_left_padding, Right = performance_width },
-                                Children = new Drawable[]
+                                new Container
                                 {
-                                    new FillFlowContainer
+                                    RelativeSizeAxes = Axes.Both,
+                                    Alpha = faded ? non_counting_content_alpha : 1,
+                                    Padding = new MarginPadding { Left = content_left_padding, Right = performance_width },
+                                    Children = new Drawable[]
                                     {
-                                        Anchor = Anchor.CentreLeft,
-                                        Origin = Anchor.CentreLeft,
-                                        AutoSizeAxes = Axes.Both,
-                                        Direction = FillDirection.Horizontal,
-                                        Spacing = new Vector2(10, 0),
-                                        Children = new Drawable[]
+                                        new FillFlowContainer
                                         {
-                                            rankBadge = new Container
+                                            Anchor = Anchor.CentreLeft,
+                                            Origin = Anchor.CentreLeft,
+                                            AutoSizeAxes = Axes.Both,
+                                            Direction = FillDirection.Horizontal,
+                                            Spacing = new Vector2(10, 0),
+                                            Children = new Drawable[]
                                             {
-                                                Anchor = Anchor.CentreLeft,
-                                                Origin = Anchor.CentreLeft,
-                                                Size = new Vector2(50, 20),
-                                            },
-                                            new FillFlowContainer
-                                            {
-                                                Anchor = Anchor.CentreLeft,
-                                                Origin = Anchor.CentreLeft,
-                                                AutoSizeAxes = Axes.Both,
-                                                Direction = FillDirection.Vertical,
-                                                Spacing = new Vector2(0, 2),
-                                                Children = new Drawable[]
+                                                rankBadge = new Container
                                                 {
-                                                    new FillFlowContainer
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    Size = new Vector2(50, 20),
+                                                },
+                                                new FillFlowContainer
+                                                {
+                                                    Anchor = Anchor.CentreLeft,
+                                                    Origin = Anchor.CentreLeft,
+                                                    AutoSizeAxes = Axes.Both,
+                                                    Direction = FillDirection.Vertical,
+                                                    Spacing = new Vector2(0, 2),
+                                                    Children = new Drawable[]
                                                     {
-                                                        AutoSizeAxes = Axes.Both,
-                                                        Direction = FillDirection.Horizontal,
-                                                        Children = beatmap != null
-                                                            ? new Drawable[]
-                                                            {
-                                                                new OsuSpriteText
-                                                                {
-                                                                    Anchor = Anchor.BottomLeft,
-                                                                    Origin = Anchor.BottomLeft,
-                                                                    Text = new RomanisableString(beatmap.Metadata.TitleUnicode, beatmap.Metadata.Title),
-                                                                    Font = OsuFont.GetFont(size: 14, weight: FontWeight.SemiBold, italics: true),
-                                                                },
-                                                                new OsuSpriteText
-                                                                {
-                                                                    Anchor = Anchor.BottomLeft,
-                                                                    Origin = Anchor.BottomLeft,
-                                                                    Text = @" by ",
-                                                                    Font = OsuFont.GetFont(size: 12, italics: true),
-                                                                },
-                                                                new OsuSpriteText
-                                                                {
-                                                                    Anchor = Anchor.BottomLeft,
-                                                                    Origin = Anchor.BottomLeft,
-                                                                    Text = new RomanisableString(beatmap.Metadata.ArtistUnicode, beatmap.Metadata.Artist),
-                                                                    Font = OsuFont.GetFont(size: 12, italics: true),
-                                                                },
-                                                            }
-                                                            : new Drawable[]
-                                                            {
-                                                                new OsuSpriteText
-                                                                {
-                                                                    Text = @"(beatmap not found)",
-                                                                    Font = OsuFont.GetFont(size: 14, weight: FontWeight.SemiBold, italics: true),
-                                                                },
-                                                            },
-                                                    },
-                                                    new FillFlowContainer
-                                                    {
-                                                        AutoSizeAxes = Axes.Both,
-                                                        Direction = FillDirection.Horizontal,
-                                                        Spacing = new Vector2(15, 0),
-                                                        Children = new Drawable[]
+                                                        new FillFlowContainer
                                                         {
-                                                            new OsuSpriteText
+                                                            AutoSizeAxes = Axes.Both,
+                                                            Direction = FillDirection.Horizontal,
+                                                            Children = beatmap != null
+                                                                ? new Drawable[]
+                                                                {
+                                                                    new OsuSpriteText
+                                                                    {
+                                                                        Anchor = Anchor.BottomLeft,
+                                                                        Origin = Anchor.BottomLeft,
+                                                                        Text = new RomanisableString(beatmap.Metadata.TitleUnicode, beatmap.Metadata.Title),
+                                                                        Font = OsuFont.GetFont(size: 14, weight: FontWeight.SemiBold, italics: true),
+                                                                    },
+                                                                    new OsuSpriteText
+                                                                    {
+                                                                        Anchor = Anchor.BottomLeft,
+                                                                        Origin = Anchor.BottomLeft,
+                                                                        Text = @" by ",
+                                                                        Font = OsuFont.GetFont(size: 12, italics: true),
+                                                                    },
+                                                                    new OsuSpriteText
+                                                                    {
+                                                                        Anchor = Anchor.BottomLeft,
+                                                                        Origin = Anchor.BottomLeft,
+                                                                        Text = new RomanisableString(beatmap.Metadata.ArtistUnicode, beatmap.Metadata.Artist),
+                                                                        Font = OsuFont.GetFont(size: 12, italics: true),
+                                                                    },
+                                                                }
+                                                                : new Drawable[]
+                                                                {
+                                                                    new OsuSpriteText
+                                                                    {
+                                                                        Text = @"(beatmap not found)",
+                                                                        Font = OsuFont.GetFont(size: 14, weight: FontWeight.SemiBold, italics: true),
+                                                                    },
+                                                                },
+                                                        },
+                                                        new FillFlowContainer
+                                                        {
+                                                            AutoSizeAxes = Axes.Both,
+                                                            Direction = FillDirection.Horizontal,
+                                                            Spacing = new Vector2(15, 0),
+                                                            Children = new Drawable[]
                                                             {
-                                                                Text = beatmap?.DifficultyName ?? string.Empty,
-                                                                Font = OsuFont.GetFont(size: 12, weight: FontWeight.Regular),
-                                                                Colour = osuColour.Yellow,
-                                                            },
-                                                            new DrawableDate(score.Date, 12)
-                                                            {
-                                                                Colour = colours.Foreground1,
+                                                                new OsuSpriteText
+                                                                {
+                                                                    Text = beatmap?.DifficultyName ?? string.Empty,
+                                                                    Font = OsuFont.GetFont(size: 12, weight: FontWeight.Regular),
+                                                                    Colour = osuColour.Yellow,
+                                                                },
+                                                                new DrawableDate(score.Date, 12)
+                                                                {
+                                                                    Colour = colours.Foreground1,
+                                                                },
                                                             },
                                                         },
                                                     },
                                                 },
                                             },
                                         },
-                                    },
-                                    new FillFlowContainer
-                                    {
-                                        Anchor = Anchor.CentreRight,
-                                        Origin = Anchor.CentreRight,
-                                        AutoSizeAxes = Axes.X,
-                                        RelativeSizeAxes = Axes.Y,
-                                        Direction = FillDirection.Horizontal,
-                                        Spacing = new Vector2(15),
-                                        Children = new Drawable[]
+                                        new FillFlowContainer
                                         {
-                                            new Container
+                                            Anchor = Anchor.CentreRight,
+                                            Origin = Anchor.CentreRight,
+                                            AutoSizeAxes = Axes.X,
+                                            RelativeSizeAxes = Axes.Y,
+                                            Direction = FillDirection.Horizontal,
+                                            Spacing = new Vector2(15),
+                                            Children = new Drawable[]
                                             {
-                                                AutoSizeAxes = Axes.X,
-                                                RelativeSizeAxes = Axes.Y,
-                                                Padding = new MarginPadding { Horizontal = 10, Vertical = 5 },
-                                                Anchor = Anchor.CentreRight,
-                                                Origin = Anchor.CentreRight,
-                                                Child = createRightContent(osuColour),
-                                            },
-                                            new ModsDisplay(score.Mods)
-                                            {
-                                                Anchor = Anchor.CentreRight,
-                                                Origin = Anchor.CentreRight,
+                                                new Container
+                                                {
+                                                    AutoSizeAxes = Axes.X,
+                                                    RelativeSizeAxes = Axes.Y,
+                                                    Padding = new MarginPadding { Horizontal = 10, Vertical = 5 },
+                                                    Anchor = Anchor.CentreRight,
+                                                    Origin = Anchor.CentreRight,
+                                                    Child = createRightContent(osuColour),
+                                                },
+                                                new ModsDisplay(score.Mods)
+                                                {
+                                                    Anchor = Anchor.CentreRight,
+                                                    Origin = Anchor.CentreRight,
+                                                },
                                             },
                                         },
                                     },
                                 },
-                            },
-                            new Container
-                            {
-                                RelativeSizeAxes = Axes.Y,
-                                Width = performance_width,
-                                Anchor = Anchor.CentreRight,
-                                Origin = Anchor.CentreRight,
-                                Children = new Drawable[]
+                                new Container
                                 {
-                                    new Box
+                                    RelativeSizeAxes = Axes.Y,
+                                    Width = performance_width,
+                                    Anchor = Anchor.CentreRight,
+                                    Origin = Anchor.CentreRight,
+                                    Children = new Drawable[]
                                     {
-                                        Anchor = Anchor.TopRight,
-                                        Origin = Anchor.TopRight,
-                                        RelativeSizeAxes = Axes.Both,
-                                        Height = 0.5f,
-                                        Colour = colours.Background3,
-                                        Shear = new Vector2(-performance_background_shear, 0),
-                                        EdgeSmoothness = new Vector2(2, 0),
-                                    },
-                                    new Box
-                                    {
-                                        Anchor = Anchor.TopRight,
-                                        Origin = Anchor.TopRight,
-                                        RelativeSizeAxes = Axes.Both,
-                                        RelativePositionAxes = Axes.Y,
-                                        Height = -0.5f,
-                                        Position = new Vector2(0, 1),
-                                        Colour = colours.Background3,
-                                        Shear = new Vector2(performance_background_shear, 0),
-                                        EdgeSmoothness = new Vector2(2, 0),
-                                    },
-                                    new Container
-                                    {
-                                        RelativeSizeAxes = Axes.Both,
-                                        Padding = new MarginPadding { Vertical = 5, Left = 30, Right = 20 },
-                                        Child = createPerformance(colours, greyPerformance).With(d =>
+                                        new Box
                                         {
-                                            d.Anchor = Anchor.Centre;
-                                            d.Origin = Anchor.Centre;
-                                            d.Alpha = faded ? non_counting_performance_alpha : 1;
-                                        }),
+                                            Anchor = Anchor.TopRight,
+                                            Origin = Anchor.TopRight,
+                                            RelativeSizeAxes = Axes.Both,
+                                            Height = 0.5f,
+                                            Colour = colours.Background3,
+                                            Shear = new Vector2(-performance_background_shear, 0),
+                                            EdgeSmoothness = new Vector2(2, 0),
+                                        },
+                                        new Box
+                                        {
+                                            Anchor = Anchor.TopRight,
+                                            Origin = Anchor.TopRight,
+                                            RelativeSizeAxes = Axes.Both,
+                                            RelativePositionAxes = Axes.Y,
+                                            Height = -0.5f,
+                                            Position = new Vector2(0, 1),
+                                            Colour = colours.Background3,
+                                            Shear = new Vector2(performance_background_shear, 0),
+                                            EdgeSmoothness = new Vector2(2, 0),
+                                        },
+                                        new Container
+                                        {
+                                            RelativeSizeAxes = Axes.Both,
+                                            Padding = new MarginPadding { Vertical = 5, Left = 30, Right = 20 },
+                                            Child = createPerformance(colours, greyPerformance).With(d =>
+                                            {
+                                                d.Anchor = Anchor.Centre;
+                                                d.Origin = Anchor.Centre;
+                                                d.Alpha = faded ? non_counting_performance_alpha : 1;
+                                            }),
+                                        },
                                     },
                                 },
                             },
                         },
                     },
+                    liveLayer,
                 };
 
                 // The rank badge's triangles move all the time: drawn live on top, so the row's picture stays cached.
-                var liveLayer = new LiveLayer();
-                Add(liveLayer);
                 liveLayer.Track(rankBadge, new Container { Child = new DrawableRank(score.Rank) });
             }
 
@@ -4345,7 +4349,7 @@ namespace osu.Game.LocalProfiles
             }
 
             /// <summary>
-            /// Shows the score's place in the list on the left, with the content moving right to make room.
+            /// Shows the score's place in the list outside the left edge of the pill, sliding out from behind it.
             /// </summary>
             public void ShowPlacement(int place, bool animate)
             {
@@ -4363,8 +4367,11 @@ namespace osu.Game.LocalProfiles
             {
                 placementText.Text = placement!.Value.ToString();
                 placementText.FadeIn(duration, Easing.OutQuint);
-                placementText.MoveToX(placement_x + placement_slide).MoveToX(placement_x, duration, Easing.OutQuint);
-                rowContent.TransformTo(nameof(Padding), new MarginPadding { Left = content_left_padding + placement_width, Right = performance_width }, duration, Easing.OutQuint);
+
+                if (duration > 0)
+                    placementText.MoveToX(placement_x + placement_slide).MoveToX(placement_x, duration, Easing.OutQuint);
+                else
+                    placementText.X = placement_x;
             }
 
             /// <summary>

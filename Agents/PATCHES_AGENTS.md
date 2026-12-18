@@ -171,8 +171,10 @@ A fully local profile system with its own profile page, laid out like the websit
   (a 30-second countdown; Settings → Patchsu can extend it to 1 minute). During that last look its Best Performance scores fade
   away one by one: after a 5-second look, lowest PP first (shuffled among near neighbours), then the top 10 one a second over
   the last 10 seconds, #1 last. The countdown shows seconds only (30:00 / 60:00) and makes a sound only in its last 3 seconds.
-- Best Performance "show more": every best score row (the first 5 and the newly added ones, in the same frame) fades in its place in
-  the list (1, 2, 3 …) on the left, sliding 10 px right to left into place, while the rank badge and beatmap info slide 24 px right (`ScoreRow.ShowPlacement`, 400 ms OutQuint padding transform inside the row's cached buffer). Compact
+- Best Performance "show more": on the first expansion (5 → 50), every best score row (1–50) slides its place in
+  the list (1, 2, 3 …; size 16 SemiBold, `Content1`) out from behind the left edge of the pill (`ScoreRow.ShowPlacement`, 400 ms OutQuint
+  fade + 14 px slide right-to-left to `X = -10` right-aligned under the subsection accent bar, outside the row's `CachedDrawBuffer` so
+  nothing inside the pill shifts or redraws); later expansions (51–200) spawn their numbers directly in place without animating. Compact
   view (first 5) has no numbers; pages that open fully expanded (dying profile's last look) show them from the start. Recent Plays never.
 - Profile covers: the pen button in the cover's bottom-right corner (above the cover toggle, like osu!web's; tooltip "Change profile cover")
   opens `CoverPopover`: the last 4 uploaded covers (`LocalProfileStore.MAX_RECENT_COVERS`, shared by every profile, 2-column grid (2 rows), tick on the
