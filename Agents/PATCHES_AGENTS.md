@@ -199,9 +199,13 @@ A fully local profile system with its own profile page, laid out like the websit
 - Failed / quit plays in Recent Plays open their beatmap in song select on click (there are no results or replay to open).
 - Speedrun profiles ("⋮" → New 'Speedrun' profile, "SP Profile N", numbered and reset like SD/PF ones): set one goal in the
   window that opens, a PP value (`1000`) or an estimated global rank (`#10000`). The other half is estimated as you type and
-  shown with the goal, e.g. `#3 • 29,240pp` or `#1,425,098 • 400pp` (osu!). The timer on the page counts the time the profile was active (saved every minute and on switching or
-  quitting), stops when a play (or a deleted score, or anything else that changes PP) reaches the goal, turns blue, and a
-  "DONE!" notification shows the final time. The goal counts the ruleset shown on the profile page when the run starts, and starting it switches the game (carousel) to that ruleset.
+  shown with the goal, e.g. `#3 • 29,240pp` or `#1,425,098 • 400pp` (osu!). The header centres three stacked lines: a smaller **IGT** timer on top
+  (14 px SemiBold, matching the goal line's `Content2` colour while running; counts active profile time, saved every minute and on switching or quitting),
+  the large **RTA** timer in the middle (40 px Bold greenish white `#dcffe2`; ticks continuously from `LocalSpeedrun.Started`, even while switched away or closed,
+  falling back to `profile.Created` for older in-progress runs and `Seconds` for older completed runs without `RtaSeconds`), and the goal underneath.
+  When a play (or a deleted score, or anything else that changes PP) reaches the goal, or when either timer is clicked while active, both timers stop,
+  save final `RtaSeconds` and `Seconds` (IGT), fade together to blue (`#8cb6ff`) or pastel red (`#ffa6a6`), and pop in scale; the "DONE!" / "FAILED..."
+  notification shows the final RTA time. The goal counts the ruleset shown on the profile page when the run starts, and starting it switches the game (carousel) to that ruleset.
 - `LocalSpeedrunCompletedNotification` uses the normal notification overlay's `PopInSampleName` for both outcomes.
   The game embeds the 44.1 kHz stereo PCM exports from `assets/speedrun-sounds/Speedrun Adjusted/notification-speedrun-*.wav` in `osu.Game/Samples/UI/`.
   Use the takes at beats 16 and 20 of the Suhina project with the layers on tracks 1 and 13 disabled there. Both mixes were checked against MONTAGEM BATCHI at equal music and effects levels.
@@ -212,7 +216,7 @@ A fully local profile system with its own profile page, laid out like the websit
   Deleting a profile while its speedrun timer is running also stops the timer and posts FAILED with the elapsed time (without a PP shortfall); paused and completed runs stay quiet.
   Both titles use fixed layout bounds so the time and PP message stay still.
 - Patch 2 defines `PATCHSU_LOCAL_PROFILES` in osu.Game. Patch 3 calls `CountSkippedBreak` only after a solo break skip.
-  The running timer adds the forward gameplay clock jump divided by the playback rate to its saved-time offset.
+  The running IGT timer adds the forward gameplay clock jump divided by the playback rate to its saved-time offset (RTA is unaffected).
   Arming the button, intro/outro skips, ordinary seeks and replay viewing add nothing. No per-frame tracking or extra disk writes.
 - Failed / quit plays show in Recent Plays (rank F).
 - Failed plays saved from the fail screen ("Save replay", `!Passed` or rank F) are handled like Practice plays in `LocalProfileStatistics`:

@@ -1553,16 +1553,18 @@ namespace osu.Game.LocalProfiles
 
             private LocalProfileManager? speedrunManager;
             private LocalSpeedrunTimeDisplay speedrunTimer = null!;
+            private LocalSpeedrunTimeDisplay speedrunIgtTimer = null!;
             private OsuSpriteText speedrunGoal = null!;
+            private Color4 speedrunIgtRunningColour;
             private bool? speedrunWasRunning;
 
             /// <summary>
-            /// The finished run's time: the timer turns this blue.
+            /// The finished run's time: the timers turn this blue.
             /// </summary>
             private static readonly Color4 speedrun_completed_colour = Color4Extensions.FromHex(@"8cb6ff");
 
             /// <summary>
-            /// The running timer: white with a slight green tint.
+            /// The running RTA timer: white with a slight green tint.
             /// </summary>
             private static readonly Color4 speedrun_running_colour = Color4Extensions.FromHex(@"dcffe2");
 
@@ -1572,9 +1574,9 @@ namespace osu.Game.LocalProfiles
             private static readonly Color4 speedrun_failed_colour = Color4Extensions.FromHex(@"ffa6a6");
 
             /// <summary>
-            /// A Speedrun profile's timer sits where a dying profile's countdown does: greenish white, counting up the time the profile was active.
-            /// It stands still while another profile is active, turns blue once the goal is reached, and pastel red when the run is ended by
-            /// clicking it.
+            /// A Speedrun profile's timers sit where a dying profile's countdown does: RTA in the middle (greenish white, ticking
+            /// continuously since the run started) with a smaller IGT above it (matching the goal line's size and colour, counting only
+            /// while this profile is active). Both turn blue once the goal is reached, and pastel red when ended by clicking either timer.
             /// </summary>
             private void updateSpeedrunTimer()
             {
@@ -1589,22 +1591,35 @@ namespace osu.Game.LocalProfiles
                     speedrunWasRunning = running;
                     speedrun = speedrunManager.Store.GetSpeedrun(profile.Id) ?? speedrun;
                     speedrunTimer.Alpha = 1;
+                    speedrunIgtTimer.Alpha = 1;
                     speedrunGoal.Alpha = 1;
 
-                    // Greenish white while the run goes on (red is the dying profiles' countdown), blue once it's done, pastel red if it was
-                    // ended by hand. Only a running timer can be clicked to end the run.
-                    speedrunTimer.Colour = speedrun.Completed == null ? speedrun_running_colour
-                        : speedrun.Failed ? speedrun_failed_colour : speedrun_completed_colour;
-                    speedrunTimer.StopAction = running ? stopSpeedrun : null;
+                    // Greenish white for RTA and the goal line's colour for IGT while the run goes on; both turn blue once done,
+                    // or pastel red if ended by hand. Only an active running run can be clicked to end it.
+                    bool ongoing = speedrun.Completed == null;
+                    Color4 resultColour = speedrun.Failed ? speedrun_failed_colour : speedrun_completed_colour;
+                    speedrunTimer.Colour = ongoing ? speedrun_running_colour : resultColour;
+                    speedrunIgtTimer.Colour = ongoing ? speedrunIgtRunningColour : resultColour;
+
+                    Action? stop = running ? stopSpeedrun : null;
+                    speedrunTimer.StopAction = stop;
+                    speedrunIgtTimer.StopAction = stop;
                 }
 
-                double seconds = running ? speedrunManager.RunningSpeedrunSeconds : speedrun.Seconds;
-                speedrunTimer.SetTime((long)Math.Floor(seconds * 100));
+                double rtaSeconds = running
+                    ? speedrunManager.RunningSpeedrunRtaSeconds
+                    : speedrun.GetRtaSeconds(profile.Created);
+                double igtSeconds = running
+                    ? speedrunManager.RunningSpeedrunSeconds
+                    : speedrun.Seconds;
+
+                speedrunTimer.SetTime((long)Math.Floor(rtaSeconds * 100));
+                speedrunIgtTimer.SetTime((long)Math.Floor(igtSeconds * 100));
             }
 
             private void stopSpeedrun() => speedrunManager?.StopSpeedrun(profile.Id);
 
-            private void onSpeedrunCompleted(Guid id, double seconds, bool failed) => Schedule(() =>
+            private void onSpeedrunCompleted(Guid id, double rtaSeconds, double igtSeconds, bool failed) => Schedule(() =>
             {
                 if (id != profile.Id || speedrun == null)
                     return;
@@ -1612,12 +1627,21 @@ namespace osu.Game.LocalProfiles
                 speedrun = speedrunManager?.Store.GetSpeedrun(profile.Id) ?? speedrun;
                 speedrunWasRunning = false;
                 speedrunTimer.StopAction = null;
-                speedrunTimer.SetTime((long)Math.Floor(seconds * 100));
+                speedrunIgtTimer.StopAction = null;
+                speedrunTimer.SetTime((long)Math.Floor(rtaSeconds * 100));
+                speedrunIgtTimer.SetTime((long)Math.Floor(igtSeconds * 100));
 
-                speedrunTimer.FadeColour(failed ? speedrun_failed_colour : speedrun_completed_colour, 1000, Easing.OutQuint);
+                Color4 resultColour = failed ? speedrun_failed_colour : speedrun_completed_colour;
+
+                speedrunTimer.FadeColour(resultColour, 1000, Easing.OutQuint);
                 speedrunTimer.ScaleTo(1.08f, 80, Easing.OutQuint)
                          .Then()
                          .ScaleTo(1, 600, Easing.OutQuint);
+
+                speedrunIgtTimer.FadeColour(resultColour, 1000, Easing.OutQuint);
+                speedrunIgtTimer.ScaleTo(1.08f, 80, Easing.OutQuint)
+                                .Then()
+                                .ScaleTo(1, 600, Easing.OutQuint);
             });
 
             #endregion
@@ -1685,6 +1709,8 @@ namespace osu.Game.LocalProfiles
             private void load(OverlayColourProvider colours, LocalProfileManager manager, OsuColour osuColour, AudioManager audio)
             {
                 loadCountdownSamples(audio);
+
+                speedrunIgtRunningColour = colours.Content2;
 
                 if (profile.Speedrun != null)
                 {
@@ -1877,21 +1903,30 @@ namespace osu.Game.LocalProfiles
                                                     Colour = osuColour.Red,
                                                     Alpha = 0,
                                                 },
-                                                // A Speedrun profile's timer (only dying profiles' countdowns need to be drawn above the grey fade).
-                                                // Raised with its goal line so the two are centred together in the header (the digits sit low in their text).
-                                                speedrunTimer = new LocalSpeedrunTimeDisplay
+                                                // A Speedrun profile's timers (only dying profiles' countdowns need to be drawn above the grey fade):
+                                                // IGT (smaller, matching the goal line) on top, RTA in the middle, goal underneath — centred together in the header.
+                                                speedrunIgtTimer = new LocalSpeedrunTimeDisplay(14, FontWeight.SemiBold)
                                                 {
+                                                    TimerLabel = @"IGT",
                                                     Anchor = Anchor.Centre,
-                                                    Origin = Anchor.Centre,
-                                                    Y = -speedrun_block_raise,
+                                                    Origin = Anchor.BottomCentre,
+                                                    Y = -17.5f,
                                                     Alpha = 0,
                                                 },
-                                                // A Speedrun profile's goal, under its timer.
+                                                speedrunTimer = new LocalSpeedrunTimeDisplay
+                                                {
+                                                    TimerLabel = @"RTA",
+                                                    Anchor = Anchor.Centre,
+                                                    Origin = Anchor.Centre,
+                                                    Y = -3.5f,
+                                                    Alpha = 0,
+                                                },
+                                                // A Speedrun profile's goal, under its RTA timer.
                                                 speedrunGoal = new OsuSpriteText
                                                 {
                                                     Anchor = Anchor.Centre,
                                                     Origin = Anchor.TopCentre,
-                                                    Y = 20 - speedrun_block_raise,
+                                                    Y = 13.5f,
                                                     Text = speedrun?.DescribeGoal() ?? string.Empty,
                                                     Font = OsuFont.GetFont(size: 14, weight: FontWeight.SemiBold),
                                                     Colour = colours.Content2,
@@ -1962,11 +1997,6 @@ namespace osu.Game.LocalProfiles
 
             private const float header_content_height = 65;
             private const float header_vertical_padding = 10;
-
-            /// <summary>
-            /// How far a Speedrun profile's timer and goal line are raised from the header's middle.
-            /// </summary>
-            private const float speedrun_block_raise = 11;
 
             private Container cover = null!;
             private EditCoverButton editCover = null!;

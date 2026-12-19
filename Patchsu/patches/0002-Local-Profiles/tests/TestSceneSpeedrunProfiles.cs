@@ -31,7 +31,9 @@ namespace osu.Game.Tests.Visual.Navigation
 
         private LocalSpeedrunGoalWindow? window() => overlay.ChildrenOfType<LocalSpeedrunGoalWindow>().SingleOrDefault(w => w.IsPresent);
 
-        private LocalSpeedrunTimeDisplay? timer() => overlay.ChildrenOfType<LocalSpeedrunTimeDisplay>().FirstOrDefault(t => t.Alpha > 0 && t.Text.Length > 0);
+        private LocalSpeedrunTimeDisplay? rtaTimer() => overlay.ChildrenOfType<LocalSpeedrunTimeDisplay>().FirstOrDefault(t => t.TimerLabel == "RTA" && t.Alpha > 0 && t.Text.Length > 0);
+
+        private LocalSpeedrunTimeDisplay? igtTimer() => overlay.ChildrenOfType<LocalSpeedrunTimeDisplay>().FirstOrDefault(t => t.TimerLabel == "IGT" && t.Alpha > 0 && t.Text.Length > 0);
 
         private void checkResultSound(string sampleName)
         {
@@ -130,13 +132,27 @@ namespace osu.Game.Tests.Visual.Navigation
                 () => Is.EqualTo(((double?)1250, (int?)null, "osu")));
             AddAssert("timer running", () => manager.IsSpeedrunRunning(speedrunProfile!.Id));
 
-            AddUntilStep("timer on the page", () => timer() != null);
-            AddAssert("timer is greenish white", () => timer()!.Colour.TopLeft.SRGB.G > 0.95f && timer()!.Colour.TopLeft.SRGB.R is > 0.8f and < 0.9f && timer()!.Colour.TopLeft.SRGB.B is > 0.8f and < 0.95f);
+            AddUntilStep("timers on the page", () => rtaTimer() != null && igtTimer() != null);
+            AddAssert("RTA timer is greenish white", () => rtaTimer()!.Colour.TopLeft.SRGB.G > 0.95f && rtaTimer()!.Colour.TopLeft.SRGB.R is > 0.8f and < 0.9f && rtaTimer()!.Colour.TopLeft.SRGB.B is > 0.8f and < 0.95f);
             AddUntilStep("goal under it, with its estimated rank", () => text($"#{rankFor(1250):N0} • {1250:N0}pp") != null);
-            string? first = null;
-            AddStep("note time", () => first = timer()!.Text);
+            AddAssert("IGT inherits goal colour", () => igtTimer()!.Colour.TopLeft.SRGB == text($"#{rankFor(1250):N0} • {1250:N0}pp")!.Colour.TopLeft.SRGB);
+            AddAssert("IGT above RTA above goal", () =>
+            {
+                float igtY = igtTimer()!.ScreenSpaceDrawQuad.Centre.Y;
+                float rtaY = rtaTimer()!.ScreenSpaceDrawQuad.Centre.Y;
+                float goalY = text($"#{rankFor(1250):N0} • {1250:N0}pp")!.ScreenSpaceDrawQuad.Centre.Y;
+                return igtY < rtaY && rtaY < goalY;
+            });
+            string? firstRta = null;
+            string? firstIgt = null;
+            AddStep("note times", () =>
+            {
+                firstRta = rtaTimer()!.Text;
+                firstIgt = igtTimer()!.Text;
+            });
             AddWaitStep("wait", 5);
-            AddAssert("counts up", () => timer()!.Text, () => Is.Not.EqualTo(first));
+            AddAssert("RTA counts up", () => rtaTimer()!.Text, () => Is.Not.EqualTo(firstRta));
+            AddAssert("IGT counts up", () => igtTimer()!.Text, () => Is.Not.EqualTo(firstIgt));
 
             AddStep("not enough PP", () => manager.CheckSpeedrunGoal(speedrunProfile!.Id, new OsuRuleset().RulesetInfo, 1200));
             AddWaitStep("wait", 2);
@@ -144,18 +160,28 @@ namespace osu.Game.Tests.Visual.Navigation
 
             AddStep("reach the goal", () => manager.CheckSpeedrunGoal(speedrunProfile!.Id, new OsuRuleset().RulesetInfo, 1300));
             AddUntilStep("timer stopped", () => !manager.IsSpeedrunRunning(speedrunProfile!.Id));
-            AddAssert("completed and saved", () => manager.Store.GetSpeedrun(speedrunProfile!.Id)?.Completed, () => Is.Not.Null);
-            AddUntilStep("timer turned blue", () => timer()!.Colour.TopLeft.SRGB.B > 0.9f && timer()!.Colour.TopLeft.SRGB.R < 0.7f);
+            AddAssert("completed and saved", () => manager.Store.GetSpeedrun(speedrunProfile!.Id) is { Completed: not null, RtaSeconds: not null });
+            AddUntilStep("RTA timer turned blue", () => rtaTimer()!.Colour.TopLeft.SRGB.B > 0.9f && rtaTimer()!.Colour.TopLeft.SRGB.R < 0.7f);
+            AddUntilStep("IGT timer turned blue", () => igtTimer()!.Colour.TopLeft.SRGB.B > 0.9f && igtTimer()!.Colour.TopLeft.SRGB.R < 0.7f);
             AddUntilStep("notification posted", () => Game.ChildrenOfType<NotificationOverlay>().Single().ChildrenOfType<LocalSpeedrunCompletedNotification>()
                                                           .Any(n => Regex.IsMatch(n.Text.ToString(), @"^You've completed the run in \d+:\d\d\.\d\d!$")));
             AddAssert("notification uses the classic icon", () => Game.ChildrenOfType<NotificationOverlay>().Single().ChildrenOfType<LocalSpeedrunCompletedNotification>()
                                                                       .First().Icon.Equals(osu.Game.Graphics.OsuIcon.ModClassic));
             checkResultSound("UI/notification-speedrun-done");
-            string? final = null;
-            AddStep("note final time", () => final = timer()!.Text);
+            string? finalRta = null;
+            string? finalIgt = null;
+            AddStep("note final times", () =>
+            {
+                finalRta = rtaTimer()!.Text;
+                finalIgt = igtTimer()!.Text;
+            });
             AddWaitStep("wait", 5);
-            AddAssert("time stands still", () => timer()!.Text, () => Is.EqualTo(final));
-            AddAssert("time saved matches", () => LocalSpeedrun.FormatTime(manager.Store.GetSpeedrun(speedrunProfile!.Id)!.Seconds), () => Is.EqualTo(final));
+            AddAssert("RTA stands still", () => rtaTimer()!.Text, () => Is.EqualTo(finalRta));
+            AddAssert("IGT stands still", () => igtTimer()!.Text, () => Is.EqualTo(finalIgt));
+            AddAssert("saved RTA matches", () => LocalSpeedrun.FormatTime(manager.Store.GetSpeedrun(speedrunProfile!.Id)!.RtaSeconds!.Value), () => Is.EqualTo(finalRta));
+            AddAssert("saved IGT matches", () => LocalSpeedrun.FormatTime(manager.Store.GetSpeedrun(speedrunProfile!.Id)!.Seconds), () => Is.EqualTo(finalIgt));
+            AddAssert("notification shows RTA", () => Game.ChildrenOfType<NotificationOverlay>().Single().ChildrenOfType<LocalSpeedrunCompletedNotification>()
+                                                          .Any(n => n.Text.ToString() == $"You've completed the run in {finalRta}!"));
         }
 
         [Test]
@@ -172,16 +198,17 @@ namespace osu.Game.Tests.Visual.Navigation
             AddUntilStep("running", () => manager.IsSpeedrunRunning(run.Id));
             AddUntilStep("page ready", () => Game.ChildrenOfType<LocalProfileOverlay>().SingleOrDefault()?.IsLoaded == true);
             AddStep("open page", () => overlay.Show());
-            AddUntilStep("timer on the page", () => timer() != null);
+            AddUntilStep("timers on the page", () => rtaTimer() != null && igtTimer() != null);
             AddWaitStep("let the page slide in", 10);
-            AddStep("click the timer", () =>
+            AddStep("click the RTA timer", () =>
             {
-                InputManager.MoveMouseTo(timer()!);
+                InputManager.MoveMouseTo(rtaTimer()!);
                 InputManager.Click(MouseButton.Left);
             });
             AddUntilStep("timer stopped", () => !manager.IsSpeedrunRunning(run.Id));
-            AddAssert("ended as failed", () => manager.Store.GetSpeedrun(run.Id) is { Completed: not null, Failed: true });
-            AddUntilStep("timer turned pastel red", () => timer()!.Colour.TopLeft.SRGB.R > 0.95f && timer()!.Colour.TopLeft.SRGB.G < 0.7f);
+            AddAssert("ended as failed", () => manager.Store.GetSpeedrun(run.Id) is { Completed: not null, Failed: true, RtaSeconds: not null });
+            AddUntilStep("RTA timer turned pastel red", () => rtaTimer()!.Colour.TopLeft.SRGB.R > 0.95f && rtaTimer()!.Colour.TopLeft.SRGB.G < 0.7f);
+            AddUntilStep("IGT timer turned pastel red", () => igtTimer()!.Colour.TopLeft.SRGB.R > 0.95f && igtTimer()!.Colour.TopLeft.SRGB.G < 0.7f);
             AddUntilStep("notification posted", () => Game.ChildrenOfType<NotificationOverlay>().Single().ChildrenOfType<LocalSpeedrunCompletedNotification>()
                                                           .Any(n => Regex.IsMatch(n.Text.ToString(), $@"^You stopped your run after \d+:\d\d\.\d\d, being {1000:N0}pp short of your goal$")));
             checkResultSound("UI/notification-speedrun-failed");
@@ -240,6 +267,7 @@ namespace osu.Game.Tests.Visual.Navigation
             LocalProfile run = null!;
             LocalProfile other = null!;
             double paused = 0;
+            double rtaAtSwitch = 0;
 
             AddStep("create speedrun + other", () =>
             {
@@ -251,16 +279,23 @@ namespace osu.Game.Tests.Visual.Navigation
             AddWaitStep("wait", 10);
             AddStep("switch away", () => manager.Switch(other.Id));
             AddUntilStep("stopped", () => !manager.IsSpeedrunRunning(run.Id));
-            AddStep("note saved time", () => paused = manager.Store.GetSpeedrun(run.Id)!.Seconds);
+            AddStep("note saved time", () =>
+            {
+                var sr = manager.Store.GetSpeedrun(run.Id)!;
+                paused = sr.Seconds;
+                rtaAtSwitch = sr.GetRtaSeconds(run.Created);
+            });
             AddAssert("some time saved", () => paused, () => Is.GreaterThan(0));
             AddWaitStep("wait", 10);
-            AddAssert("no time added while away", () => manager.Store.GetSpeedrun(run.Id)!.Seconds, () => Is.EqualTo(paused));
+            AddAssert("no IGT added while away", () => manager.Store.GetSpeedrun(run.Id)!.Seconds, () => Is.EqualTo(paused));
+            AddAssert("RTA keeps ticking while away", () => manager.Store.GetSpeedrun(run.Id)!.GetRtaSeconds(run.Created), () => Is.GreaterThan(rtaAtSwitch));
             AddStep("goal reached while away does nothing", () => manager.CheckSpeedrunGoal(run.Id, new OsuRuleset().RulesetInfo, 500));
             AddWaitStep("wait", 2);
             AddAssert("not completed", () => manager.Store.GetSpeedrun(run.Id)!.Completed, () => Is.Null);
             AddStep("switch back", () => manager.Switch(run.Id));
             AddUntilStep("running again", () => manager.IsSpeedrunRunning(run.Id));
-            AddUntilStep("continues from the saved time", () => manager.RunningSpeedrunSeconds, () => Is.GreaterThan(paused));
+            AddUntilStep("IGT continues from the saved time", () => manager.RunningSpeedrunSeconds, () => Is.GreaterThan(paused));
+            AddAssert("RTA stays ahead of IGT after time away", () => manager.RunningSpeedrunRtaSeconds, () => Is.GreaterThan(manager.RunningSpeedrunSeconds));
             AddStep("mania PP doesn't count", () => manager.CheckSpeedrunGoal(run.Id, new osu.Game.Rulesets.Mania.ManiaRuleset().RulesetInfo, 500));
             AddWaitStep("wait", 2);
             AddAssert("still running", () => manager.IsSpeedrunRunning(run.Id));
@@ -364,6 +399,11 @@ namespace osu.Game.Tests.Visual.Navigation
             AddAssert("no estimate for other rulesets", () => LocalSpeedrun.DescribeGoal("custom", 400, null), () => Is.EqualTo($"{400:N0}pp"));
             AddAssert("format", () => LocalSpeedrun.FormatTime(3847.329), () => Is.EqualTo("1:04:07.32"));
             AddAssert("format short", () => LocalSpeedrun.FormatTime(247.329), () => Is.EqualTo("4:07.32"));
+            var t0 = new System.DateTimeOffset(2026, 12, 19, 12, 0, 0, System.TimeSpan.Zero);
+            AddAssert("live RTA uses Started", () => new LocalSpeedrun { Started = t0, Seconds = 5 }.GetRtaSeconds(t0.AddMinutes(-1), t0.AddSeconds(42.5)), () => Is.EqualTo(42.5).Within(0.001));
+            AddAssert("live RTA falls back to Created", () => new LocalSpeedrun { Seconds = 5 }.GetRtaSeconds(t0, t0.AddSeconds(18)), () => Is.EqualTo(18).Within(0.001));
+            AddAssert("completed RTA uses saved RtaSeconds", () => new LocalSpeedrun { Started = t0, Seconds = 12, RtaSeconds = 25, Completed = t0.AddSeconds(25) }.GetRtaSeconds(t0, t0.AddMinutes(5)), () => Is.EqualTo(25));
+            AddAssert("legacy completed RTA falls back to Seconds", () => new LocalSpeedrun { Seconds = 12, Completed = t0.AddSeconds(25) }.GetRtaSeconds(t0, t0.AddMinutes(5)), () => Is.EqualTo(12));
         }
 
         private static int rankFor(double pp) => LocalProfilePolicy.EstimateGlobalRank("osu", pp)!.Value;

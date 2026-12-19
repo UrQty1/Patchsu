@@ -44,6 +44,7 @@ namespace osu.Game.Tests.Visual.Gameplay
         {
             LocalProfile run = null!;
             double before = 0;
+            double rtaBefore = 0;
             double expected = 0;
 
             AddStep("start speedrun", () =>
@@ -66,13 +67,15 @@ namespace osu.Game.Tests.Visual.Gameplay
             AddStep("confirm skip", () =>
             {
                 var clock = Player.GameplayClockContainer;
+                rtaBefore = manager.RunningSpeedrunRtaSeconds;
                 expected = manager.RunningSpeedrunSeconds + (20000 - BreakOverlay.BREAK_FADE_DURATION - 3000 - clock.CurrentTime) / (doubleTime ? 1500 : 1000);
                 InputManager.Key(Key.Space);
             });
             AddUntilStep("clock skipped", () => Player.GameplayClockContainer.CurrentTime > 15000);
-            AddAssert("only skipped real seconds added", () => manager.RunningSpeedrunSeconds, () => Is.EqualTo(expected).Within(0.5));
+            AddAssert("only skipped real seconds added to IGT", () => manager.RunningSpeedrunSeconds, () => Is.EqualTo(expected).Within(0.5));
+            AddAssert("RTA unaffected by break skip", () => manager.RunningSpeedrunRtaSeconds - rtaBefore, () => Is.LessThan(2));
             AddStep("switch away", () => manager.Switch(null));
-            AddAssert("jump saved", () => manager.Store.GetSpeedrun(run.Id)!.Seconds, () => Is.EqualTo(expected).Within(1));
+            AddAssert("IGT jump saved", () => manager.Store.GetSpeedrun(run.Id)!.Seconds, () => Is.EqualTo(expected).Within(1));
         }
     }
 }

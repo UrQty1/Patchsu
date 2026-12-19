@@ -49,9 +49,20 @@ namespace osu.Game.LocalProfiles
         public int? TargetRank { get; set; }
 
         /// <summary>
-        /// How long the profile was active so far, in seconds; the final time once <see cref="Completed"/>.
+        /// How long the profile was active so far (IGT), in seconds; the final IGT once <see cref="Completed"/>.
         /// </summary>
         public double Seconds { get; set; }
+
+        /// <summary>
+        /// When the run started (for RTA, which keeps ticking even while another profile is active or the game is closed).
+        /// </summary>
+        public DateTimeOffset? Started { get; set; }
+
+        /// <summary>
+        /// Final RTA time in seconds once <see cref="Completed"/>, or null while running (live RTA comes from <see cref="Started"/>) or for older runs.
+        /// </summary>
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public double? RtaSeconds { get; set; }
 
         /// <summary>
         /// When the run ended (goal reached, or <see cref="Failed"/>), or null while the run goes on.
@@ -65,6 +76,23 @@ namespace osu.Game.LocalProfiles
         public bool Failed { get; set; }
 
         public LocalSpeedrun Clone() => (LocalSpeedrun)MemberwiseClone();
+
+        /// <summary>
+        /// Real time elapsed since the run started, or the saved final RTA once ended.
+        /// Falls back to <paramref name="profileCreated"/> for runs started before <see cref="Started"/> existed,
+        /// and to <see cref="Seconds"/> for older completed runs without <see cref="RtaSeconds"/>.
+        /// </summary>
+        public double GetRtaSeconds(DateTimeOffset? profileCreated = null, DateTimeOffset? now = null)
+        {
+            if (Completed != null)
+                return RtaSeconds ?? Seconds;
+
+            DateTimeOffset? start = Started ?? profileCreated;
+            if (start is not DateTimeOffset s)
+                return Seconds;
+
+            return Math.Max(0, ((now ?? DateTimeOffset.Now) - s).TotalSeconds);
+        }
 
         /// <summary>
         /// Whether a PP total reaches every goal that is set. PP counts as shown on the profile page (whole numbers).
@@ -348,9 +376,9 @@ namespace osu.Game.LocalProfiles
                 },
             };
 
-            description.AddText(@"Set a goal. This profile will have a timer counting every second its ");
+            description.AddText(@"Set a goal. RTA counts continuously until the goal is reached; IGT counts only while this profile is ");
             description.AddText(@"active", t => t.Font = OsuFont.GetFont(size: 12, weight: FontWeight.Bold));
-            description.AddText(@" until goal is reached");
+            description.AddText(@".");
 
             goalBox.OnCommit += (_, _) => tryStart();
             goalBox.Current.BindValueChanged(_ => updateEstimate(), true);
@@ -538,7 +566,14 @@ namespace osu.Game.LocalProfiles
         /// </summary>
         public Action? StopAction;
 
-        public LocalisableString TooltipText => StopAction != null ? @"Click to end the run" : string.Empty;
+        /// <summary>
+        /// Short label shown in the hover tooltip (e.g. "RTA" or "IGT").
+        /// </summary>
+        public string? TimerLabel { get; init; }
+
+        public LocalisableString TooltipText => StopAction != null
+            ? (TimerLabel != null ? $@"{TimerLabel} • Click to end the run" : @"Click to end the run")
+            : (TimerLabel ?? string.Empty);
 
         protected override bool OnClick(ClickEvent e)
         {
@@ -548,11 +583,6 @@ namespace osu.Game.LocalProfiles
             StopAction();
             return true;
         }
-
-        /// <summary>
-        /// Room on each side of a ":".
-        /// </summary>
-        private const float colon_margin = 4;
 
         private readonly OsuSpriteText hours;
         private readonly OsuSpriteText hoursColon;
@@ -568,32 +598,36 @@ namespace osu.Game.LocalProfiles
         /// </summary>
         public string Text => shown < 0 ? string.Empty : LocalSpeedrun.FormatCentiseconds(shown);
 
-        public LocalSpeedrunTimeDisplay()
+        public LocalSpeedrunTimeDisplay(float fontSize = 40, FontWeight weight = FontWeight.Bold)
         {
+            float scale = fontSize / 40f;
+            float spacing = -4f * scale;
+            float colonMargin = 4f * scale;
+
             AutoSizeAxes = Axes.Both;
             Direction = FillDirection.Horizontal;
             // The same spacing as between the characters inside each part, so only the ":" get their extra room.
-            Spacing = new Vector2(-4, 0);
+            Spacing = new Vector2(spacing, 0);
 
             Children = new Drawable[]
             {
-                hours = part(),
-                hoursColon = part(@":", colon_margin),
-                minutes = part(),
-                part(@":", colon_margin),
-                seconds = part(),
-                part(@"."),
-                centiseconds = part(),
+                hours = part(fontSize, weight, spacing),
+                hoursColon = part(fontSize, weight, spacing, @":", colonMargin),
+                minutes = part(fontSize, weight, spacing),
+                part(fontSize, weight, spacing, @":", colonMargin),
+                seconds = part(fontSize, weight, spacing),
+                part(fontSize, weight, spacing, @"."),
+                centiseconds = part(fontSize, weight, spacing),
             };
         }
 
-        private static OsuSpriteText part(string text = @"", float margin = 0) => new OsuSpriteText
+        private static OsuSpriteText part(float fontSize, FontWeight weight, float spacing, string text = @"", float margin = 0) => new OsuSpriteText
         {
             Text = text,
             Margin = new MarginPadding { Horizontal = margin },
-            Font = OsuFont.GetFont(size: 40, weight: FontWeight.Bold, fixedWidth: true),
+            Font = OsuFont.GetFont(size: fontSize, weight: weight, fixedWidth: true),
             // Fixed-width digits (so the numbers don't jiggle), pulled a little closer together.
-            Spacing = new Vector2(-4, 0),
+            Spacing = new Vector2(spacing, 0),
         };
 
         public void SetTime(long totalCentiseconds)
