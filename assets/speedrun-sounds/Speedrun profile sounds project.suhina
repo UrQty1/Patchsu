@@ -23,6 +23,25 @@
               ],
               "offset": 0.0,
               "start": 0.0
+            },
+            {
+              "color": "#FF9A3C",
+              "content": 28,
+              "enabled": false,
+              "fade_in": 0.0,
+              "fade_in_curve": 0.0,
+              "fade_in_shape": "linear",
+              "fade_out": 0.0,
+              "fade_out_curve": 0.0,
+              "fade_out_shape": "linear",
+              "id": 112,
+              "length": 3.0,
+              "loop": [
+                0.0,
+                4.0
+              ],
+              "offset": 0.0,
+              "start": 16.0
             }
           ],
           "id": 1,
@@ -46,6 +65,22 @@
               "loop": null,
               "offset": 0.0,
               "start": 4.0
+            },
+            {
+              "color": "#57C0FF",
+              "content": 31,
+              "enabled": true,
+              "fade_in": 0.0,
+              "fade_in_curve": 0.0,
+              "fade_in_shape": "linear",
+              "fade_out": 0.0,
+              "fade_out_curve": 0.0,
+              "fade_out_shape": "linear",
+              "id": 115,
+              "length": 2.0,
+              "loop": null,
+              "offset": 0.0,
+              "start": 20.0
             }
           ],
           "id": 2,
@@ -84,6 +119,25 @@
               ],
               "offset": 0.0,
               "start": 2.0
+            },
+            {
+              "color": "#FF9A3C",
+              "content": 30,
+              "enabled": true,
+              "fade_in": 0.0,
+              "fade_in_curve": 0.0,
+              "fade_in_shape": "linear",
+              "fade_out": 0.0,
+              "fade_out_curve": 0.0,
+              "fade_out_shape": "linear",
+              "id": 114,
+              "length": 1.0,
+              "loop": [
+                0.0,
+                4.0
+              ],
+              "offset": 0.0,
+              "start": 18.0
             }
           ],
           "id": 19,
@@ -110,6 +164,25 @@
               ],
               "offset": 0.0,
               "start": 4.0
+            },
+            {
+              "color": "#57C0FF",
+              "content": 33,
+              "enabled": false,
+              "fade_in": 0.0,
+              "fade_in_curve": 0.0,
+              "fade_in_shape": "linear",
+              "fade_out": 0.0,
+              "fade_out_curve": 0.0,
+              "fade_out_shape": "linear",
+              "id": 117,
+              "length": 2.0,
+              "loop": [
+                0.0,
+                2.0
+              ],
+              "offset": 0.0,
+              "start": 20.0
             }
           ],
           "id": 42,
@@ -133,6 +206,22 @@
               "loop": null,
               "offset": 0.0,
               "start": 4.0
+            },
+            {
+              "color": "#57C0FF",
+              "content": 32,
+              "enabled": true,
+              "fade_in": 0.0,
+              "fade_in_curve": 0.0,
+              "fade_in_shape": "linear",
+              "fade_out": 0.0,
+              "fade_out_curve": 0.0,
+              "fade_out_shape": "linear",
+              "id": 116,
+              "length": 2.0,
+              "loop": null,
+              "offset": 0.0,
+              "start": 20.0
             }
           ],
           "id": 54,
@@ -171,6 +260,25 @@
               ],
               "offset": 0.0,
               "start": 0.0
+            },
+            {
+              "color": "#FF9A3C",
+              "content": 29,
+              "enabled": true,
+              "fade_in": 0.0,
+              "fade_in_curve": 0.0,
+              "fade_in_shape": "linear",
+              "fade_out": 0.0,
+              "fade_out_curve": 0.0,
+              "fade_out_shape": "linear",
+              "id": 113,
+              "length": 3.0,
+              "loop": [
+                0.0,
+                4.0
+              ],
+              "offset": 0.0,
+              "start": 16.0
             }
           ],
           "id": 78,
@@ -316,6 +424,14 @@
         {
           "beat": 12.0,
           "name": "DONE! adjusted"
+        },
+        {
+          "beat": 16.0,
+          "name": "FAILED but less Roblox"
+        },
+        {
+          "beat": 20.0,
+          "name": "DONE but less Roblox"
         }
       ]
     },
@@ -27111,6 +27227,7 @@
         "lanes": [
           {
             "audio": {
+              "absolute_file": "/home/urqty/Projects/osu!patched/Patchsu-repo/assets/speedrun-sounds/Speedrun Adjusted/notification-speedrun-failed.wav",
               "channels": 2,
               "duration_seconds": 1.8,
               "file": "Speedrun Adjusted/notification-speedrun-failed.wav",
@@ -27128,6 +27245,7 @@
         "lanes": [
           {
             "audio": {
+              "absolute_file": "/home/urqty/Projects/osu!patched/Patchsu-repo/assets/speedrun-sounds/Speedrun Adjusted/notification-speedrun-done.wav",
               "channels": 2,
               "duration_seconds": 1.57,
               "file": "Speedrun Adjusted/notification-speedrun-done.wav",
@@ -27145,6 +27263,7 @@
         "lanes": [
           {
             "audio": {
+              "absolute_file": "/home/urqty/Projects/osu!patched/Patchsu-repo/assets/speedrun-sounds/Speedrun Adjusted/FAILED filtered.wav",
               "channels": 2,
               "duration_seconds": 1.8,
               "file": "Speedrun Adjusted/FAILED filtered.wav",
@@ -27162,6 +27281,7 @@
         "lanes": [
           {
             "audio": {
+              "absolute_file": "/home/urqty/Projects/osu!patched/Patchsu-repo/assets/speedrun-sounds/Speedrun Adjusted/FAILED saturated.wav",
               "channels": 2,
               "duration_seconds": 1.8,
               "file": "Speedrun Adjusted/FAILED saturated.wav",
@@ -27179,6 +27299,7 @@
         "lanes": [
           {
             "audio": {
+              "absolute_file": "/home/urqty/Projects/osu!patched/Patchsu-repo/assets/speedrun-sounds/Speedrun Adjusted/DONE input.wav",
               "channels": 2,
               "duration_seconds": 1.57,
               "file": "Speedrun Adjusted/DONE input.wav",
@@ -27190,6 +27311,326 @@
         ],
         "length": 3.14,
         "name": "DONE input"
+      },
+      {
+        "id": 28,
+        "lanes": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "duration": 0.036972999999999985,
+                "key": 62,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.29194600000000004,
+                "velocity": 0.8818897604942322
+              },
+              {
+                "channel": 0,
+                "duration": 0.03989899999999998,
+                "key": 57,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.375,
+                "velocity": 0.8188976645469666
+              },
+              {
+                "channel": 0,
+                "duration": 0.04204999999999999,
+                "key": 61,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.5009750000000001,
+                "velocity": 0.7322834730148315
+              },
+              {
+                "channel": 0,
+                "duration": 0.04059499999999999,
+                "key": 55,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.597686,
+                "velocity": 0.6692913174629211
+              },
+              {
+                "channel": 0,
+                "duration": 0.046415999999999985,
+                "key": 60,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.714882,
+                "velocity": 0.5826771855354309
+              },
+              {
+                "channel": 0,
+                "duration": 0.04276899999999996,
+                "key": 52,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.836117,
+                "velocity": 0.5039370059967041
+              },
+              {
+                "channel": 0,
+                "duration": 0.04276899999999996,
+                "key": 43,
+                "release_velocity": 0.5039370059967041,
+                "time": 1.291946,
+                "velocity": 0.35433071851730347
+              },
+              {
+                "channel": 0,
+                "duration": 0.04276899999999996,
+                "key": 57,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.9916,
+                "velocity": 0.4488188922405243
+              },
+              {
+                "channel": 0,
+                "duration": 0.036972999999999985,
+                "key": 35,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.29194600000000004,
+                "velocity": 0.8818897604942322
+              },
+              {
+                "channel": 0,
+                "duration": 0.03989899999999998,
+                "key": 30,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.375,
+                "velocity": 0.8188976645469666
+              },
+              {
+                "channel": 0,
+                "duration": 0.04204999999999999,
+                "key": 34,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.5009750000000001,
+                "velocity": 0.7322834730148315
+              },
+              {
+                "channel": 0,
+                "duration": 0.04059499999999999,
+                "key": 28,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.597686,
+                "velocity": 0.6692913174629211
+              },
+              {
+                "channel": 0,
+                "duration": 0.046415999999999985,
+                "key": 33,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.714882,
+                "velocity": 0.5826771855354309
+              },
+              {
+                "channel": 0,
+                "duration": 0.04276899999999996,
+                "key": 25,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.836117,
+                "velocity": 0.5039370059967041
+              },
+              {
+                "channel": 0,
+                "duration": 0.04276899999999996,
+                "key": 16,
+                "release_velocity": 0.5039370059967041,
+                "time": 1.0,
+                "velocity": 0.35433071851730347
+              },
+              {
+                "channel": 0,
+                "duration": 0.04276899999999996,
+                "key": 30,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.9916,
+                "velocity": 0.5039370059967041
+              }
+            ],
+            "target": null
+          }
+        ],
+        "length": 4.0,
+        "name": "Shake",
+        "scale": {
+          "mode": "major",
+          "root": 0
+        }
+      },
+      {
+        "id": 29,
+        "lanes": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "duration": 2.0,
+                "key": 46,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.0,
+                "velocity": 0.787401556968689
+              }
+            ],
+            "target": null
+          }
+        ],
+        "length": 4.0,
+        "name": "Shake",
+        "scale": {
+          "mode": "major",
+          "root": 0
+        }
+      },
+      {
+        "id": 30,
+        "lanes": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "duration": 0.50363,
+                "key": 53,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.0,
+                "velocity": 0.7952755689620972
+              },
+              {
+                "channel": 0,
+                "duration": 0.50363,
+                "key": 43,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.0,
+                "velocity": 0.5433070659637451
+              },
+              {
+                "channel": 0,
+                "duration": 0.50363,
+                "key": 33,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.0,
+                "velocity": 0.7795275449752808
+              },
+              {
+                "channel": 0,
+                "duration": 0.50363,
+                "key": 26,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.0,
+                "velocity": 0.7795275449752808
+              }
+            ],
+            "target": null
+          }
+        ],
+        "length": 4.0,
+        "name": "MIDI clip"
+      },
+      {
+        "id": 31,
+        "lanes": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "duration": 0.378125,
+                "key": 81,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.54545,
+                "velocity": 0.9291338324546814
+              },
+              {
+                "channel": 0,
+                "duration": 0.11875,
+                "key": 88,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.67045,
+                "velocity": 0.4881889820098877
+              },
+              {
+                "channel": 0,
+                "duration": 0.14375,
+                "key": 93,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.808894,
+                "velocity": 0.3385826647281647
+              }
+            ],
+            "target": null
+          }
+        ],
+        "length": 5.0,
+        "name": "MIDI clip"
+      },
+      {
+        "id": 32,
+        "lanes": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "duration": 0.26875,
+                "key": 93,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.953596,
+                "velocity": 0.3385826647281647
+              },
+              {
+                "channel": 0,
+                "duration": 0.26875,
+                "key": 88,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.953596,
+                "velocity": 0.22047244012355804
+              },
+              {
+                "channel": 0,
+                "duration": 0.26875,
+                "key": 81,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.953596,
+                "velocity": 0.09448818862438202
+              }
+            ],
+            "target": null
+          }
+        ],
+        "length": 5.0,
+        "name": "MIDI clip"
+      },
+      {
+        "id": 33,
+        "lanes": [
+          {
+            "notes": [
+              {
+                "channel": 0,
+                "duration": 0.194922,
+                "key": 73,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.125,
+                "velocity": 0.6535432934761047
+              },
+              {
+                "channel": 0,
+                "duration": 0.19227100000000005,
+                "key": 76,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.2697,
+                "velocity": 0.787401556968689
+              },
+              {
+                "channel": 0,
+                "duration": 0.200226,
+                "key": 78,
+                "release_velocity": 0.5039370059967041,
+                "time": 0.3834030000000001,
+                "velocity": 0.9212598204612732
+              }
+            ],
+            "target": null
+          }
+        ],
+        "length": 4.0,
+        "name": "MIDI clip"
       }
     ],
     "lane_layouts": [
@@ -27923,7 +28364,7 @@
         }
       ]
     },
-    "next_id": 112,
+    "next_id": 120,
     "tracks": [
       {
         "audio": false,
@@ -28082,8 +28523,8 @@
     "transport": {
       "loop": {
         "enabled": true,
-        "end": 27.0,
-        "start": 0.0
+        "end": 22.0,
+        "start": 20.0
       },
       "tempo_bpm": 120.0,
       "time_signature": [
