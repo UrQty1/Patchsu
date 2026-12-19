@@ -203,12 +203,12 @@ A fully local profile system with its own profile page, laid out like the websit
   quitting), stops when a play (or a deleted score, or anything else that changes PP) reaches the goal, turns blue, and a
   "DONE!" notification shows the final time. The goal counts the ruleset shown on the profile page when the run starts, and starting it switches the game (carousel) to that ruleset.
 - `LocalSpeedrunCompletedNotification` uses the normal notification overlay's `PopInSampleName` for both outcomes.
-  The two Project 4 renders are embedded from `osu.Game/Samples/UI/notification-speedrun-*.wav` (44.1 kHz stereo PCM).
-  Both renders are mixed for equal music and effects settings. DONE! lifts the later notes. FAILED brings up the shudder and the upper harmonics of the closing chord. All processing is baked into the WAVs.
+  The game embeds the 44.1 kHz stereo PCM exports from `assets/speedrun-sounds/Speedrun Adjusted/notification-speedrun-*.wav` in `osu.Game/Samples/UI/`.
+  Use the takes at beats 16 and 20 of the Suhina project with the layers on tracks 1 and 13 disabled there. Both mixes were checked against MONTAGEM BATCHI at equal music and effects levels.
+  Check the first FAILED note for clicks at 844 and 870 ms after rendering. The export smooths both spikes, filters the decay and fades out before the separately mixed low chord. All processing is baked into the WAVs.
   Patch 2's "Custom speedrun result effects" defaults on (`LocalProfiles.CustomSpeedrunResultEffects`). When off, new results use the generic chime and a static white DONE! or FAILED... title without creating per-letter drawables.
-  The title delay matches the leading silence in each WAV. DONE! starts 70 ms into the slide-in so D peaks at 133 ms. FAILED starts at 200 ms. Timings below are relative to the end of each lead-in.
-  Each DONE! glyph rises for 63 ms, peaks on its note (63, 136, 193, 274 and 337 ms respectively), then eases into the wave over 220 ms. A pastel rainbow flows from D to ! until the toast moves to history.
-  FAILED... :( stays on its baseline and shudders horizontally with the first eight strikes and tips on the low chord at 1000 ms. Keep these timings in sync when replacing the samples.
+  DONE! starts moving 70 ms into the slide-in. The first remaining note lands on D at 133 ms. The five glyphs peak at 63, 136, 193, 274 and 337 ms after the animation starts. Each rises for 63 ms and eases into the wave over 220 ms. A pastel rainbow flows from D to ! until the toast moves to history.
+  FAILED... :( stays still within the notification through the opening note at 200 ms. The title tips and the letters rotate individually over 150 ms on the low chord at 1200 ms (1000 ms after the first note).
   Deleting a profile while its speedrun timer is running also stops the timer and posts FAILED with the elapsed time (without a PP shortfall); paused and completed runs stay quiet.
   Both titles use fixed layout bounds so the time and PP message stay still.
 - Patch 2 defines `PATCHSU_LOCAL_PROFILES` in osu.Game. Patch 3 calls `CountSkippedBreak` only after a solo break skip.

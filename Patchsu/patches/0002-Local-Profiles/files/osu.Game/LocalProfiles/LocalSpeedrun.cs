@@ -741,12 +741,7 @@ namespace osu.Game.LocalProfiles
             {
                 letters.Colour = ColourInfo.GradientVertical(Colour4.FromHex(@"FFD0C4"), Colour4.FromHex(@"FF798C"));
 
-                // Follow the alternating strikes, then let the sign give way on the low chord.
-                letters.MoveToX(-2, 42).Then().MoveToX(2, 63).Then().MoveToX(-1.8f, 48)
-                       .Then().MoveToX(1.6f, 58).Then().MoveToX(-1.4f, 61).Then().MoveToX(1.1f, 78)
-                       .Then().MoveToX(0, 70);
-                letters.Delay(500).MoveToX(-0.8f, 25).Then().MoveToX(0, 65);
-
+                // Tip on the low chord in notification-speedrun-failed.wav.
                 letters.Delay(1000).RotateTo(4, 150, Easing.In).MoveToY(1.5f, 150, Easing.In);
                 foreach (var letter in letters)
                     letter.Delay(1000).RotateTo(Random.Shared.NextSingle() * 14 - 7, 150, Easing.In);
