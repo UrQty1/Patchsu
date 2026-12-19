@@ -370,10 +370,10 @@ index 19f20b1567..bb63a3678a 100644
              state.Value = APIState.Offline;
              flushQueue();
 diff --git a/osu.Game/Online/API/APIRequest.cs b/osu.Game/Online/API/APIRequest.cs
-index df2044d2ab..c6f7890f6d 100644
+index ef2ed22fa9..9892b58a3b 100644
 --- a/osu.Game/Online/API/APIRequest.cs
 +++ b/osu.Game/Online/API/APIRequest.cs
-@@ -97,10 +97,23 @@ public abstract class APIRequest
+@@ -98,10 +98,23 @@ public abstract class APIRequest
              typeof(Requests.DownloadReplayRequest),
          };
  

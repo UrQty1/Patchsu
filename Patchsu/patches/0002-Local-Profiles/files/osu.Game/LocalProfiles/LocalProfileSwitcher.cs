@@ -67,20 +67,16 @@ namespace osu.Game.LocalProfiles
         private readonly IBindable<APIState> apiState = new Bindable<APIState>();
 
         private FillFlowContainer rows = null!;
-        private OsuScrollContainer rowsScroll = null!;
+        private RowsScrollContainer rowsScroll = null!;
 
         private const float row_height = 48;
         private const float row_spacing = 4;
         private const int visible_rows = 10;
 
-        protected override void Update()
-        {
-            base.Update();
-
-            // Grow with the rows up to 10 of them, then scroll.
-            const float max_height = visible_rows * row_height + (visible_rows - 1) * row_spacing;
-            rowsScroll.Height = Math.Min(rows.DrawHeight, max_height);
-        }
+        private Guid? lastActiveProfileId;
+        private bool hasActiveSnapshot;
+        private int? activeRowIndex;
+        private bool ensureActiveOnNextRefresh;
 
         protected override double PopInOutSampleBalance => OsuGameBase.SFX_STEREO_STRENGTH * 0.75f;
 
@@ -130,7 +126,7 @@ namespace osu.Game.LocalProfiles
                                     Margin = new MarginPadding { Bottom = 2 },
                                 },
                                 // Up to 10 rows (online account + 9 profiles) are shown; with more, the list scrolls.
-                                rowsScroll = new OsuScrollContainer
+                                rowsScroll = new RowsScrollContainer
                                 {
                                     RelativeSizeAxes = Axes.X,
                                     Child = rows = new FillFlowContainer
@@ -226,9 +222,17 @@ namespace osu.Game.LocalProfiles
 
         private void refresh()
         {
+            double savedScroll = rowsScroll.CurrentScroll;
+
             rows.Clear();
 
             var active = manager.ActiveProfile.Value;
+            Guid? activeId = active?.Id;
+            bool activeChanged = !hasActiveSnapshot || lastActiveProfileId != activeId;
+            lastActiveProfileId = activeId;
+            hasActiveSnapshot = true;
+
+            int activeIndex = 0;
 
             string onlineName = active == null && api.State.Value != APIState.Offline
                 ? api.LocalUser.Value.Username
@@ -260,6 +264,9 @@ namespace osu.Game.LocalProfiles
                 Guid id = profile.Id;
                 string name = profile.Name;
                 bool isActive = active?.Id == id;
+
+                if (isActive)
+                    activeIndex = position + 1;
 
                 var row = new ProfileRow(profile.ModRules?.HasAnyRule == true ? @"Local profile · mod rules" : @"Local profile", profile.Name, isActive, () =>
                 {
@@ -294,12 +301,121 @@ namespace osu.Game.LocalProfiles
                 rows.Add(row);
                 rows.SetLayoutPosition(row, position++);
             }
+
+            // Grow with the rows up to 10 of them, then scroll.
+            int rowCount = rows.Count;
+            float contentHeight = rowCount > 0 ? rowCount * row_height + (rowCount - 1) * row_spacing : 0;
+            const float max_height = visible_rows * row_height + (visible_rows - 1) * row_spacing;
+            rowsScroll.Height = Math.Min(contentHeight, max_height);
+
+            activeRowIndex = activeIndex;
+            bool ensureActive = ensureActiveOnNextRefresh || activeChanged;
+            ensureActiveOnNextRefresh = false;
+
+            rowsScroll.Restore(savedScroll, ensureActive ? activeIndex : null);
         }
 
         protected override void PopIn()
         {
+            ensureActiveOnNextRefresh = true;
+
+            if (activeRowIndex is int index)
+                rowsScroll.EnsureRowVisible(index);
+
             this.FadeIn(transition_time, Easing.OutQuint);
             FadeEdgeEffectTo(WaveContainer.SHADOW_OPACITY, WaveContainer.APPEAR_DURATION, Easing.Out);
+        }
+
+        private partial class RowsScrollContainer : OsuScrollContainer
+        {
+            private double? pendingScroll;
+            private int? pendingEnsureRow;
+            private float lastAvailableContent = -1;
+            private float lastDisplayableContent = -1;
+
+            public double CurrentScroll => pendingScroll ?? Current;
+
+            public void Restore(double? position, int? ensureRowIndex = null)
+            {
+                pendingScroll = position;
+                pendingEnsureRow = ensureRowIndex;
+                lastAvailableContent = -1;
+                lastDisplayableContent = -1;
+            }
+
+            public void EnsureRowVisible(int rowIndex)
+            {
+                pendingEnsureRow = rowIndex;
+                lastAvailableContent = -1;
+                lastDisplayableContent = -1;
+            }
+
+            protected override void OnUserScroll(double value, bool animated = true, double? distanceDecay = null)
+            {
+                pendingScroll = null;
+                pendingEnsureRow = null;
+                base.OnUserScroll(value, animated, distanceDecay);
+            }
+
+            protected override void UpdateAfterChildren()
+            {
+                base.UpdateAfterChildren();
+
+                if ((!pendingScroll.HasValue && !pendingEnsureRow.HasValue)
+                    || DisplayableContent <= 0 || AvailableContent <= 0)
+                {
+                    return;
+                }
+
+                bool layoutSettled = Math.Abs(AvailableContent - lastAvailableContent) < 0.5f
+                                     && Math.Abs(DisplayableContent - lastDisplayableContent) < 0.5f;
+
+                lastAvailableContent = AvailableContent;
+                lastDisplayableContent = DisplayableContent;
+
+                double extent = ScrollableExtent;
+                double current = Current;
+                bool changed = false;
+
+                if (pendingScroll is double pos)
+                {
+                    double clamped = Math.Clamp(pos, 0, extent);
+
+                    if (Math.Abs(current - clamped) > 0.5)
+                    {
+                        current = clamped;
+                        ScrollTo(current, false);
+                        changed = true;
+                    }
+
+                    if (layoutSettled)
+                        pendingScroll = null;
+                }
+
+                if (pendingEnsureRow is int index)
+                {
+                    double minPos = index * (row_height + row_spacing);
+                    double maxPos = minPos + row_height;
+
+                    if (minPos < current || maxPos > current + DisplayableContent)
+                    {
+                        double centred = minPos + row_height / 2 - DisplayableContent / 2;
+                        double target = Math.Clamp(centred, 0, extent);
+
+                        if (Math.Abs(current - target) > 0.5)
+                        {
+                            ScrollTo(target, false);
+                            changed = true;
+                        }
+                    }
+
+                    if (layoutSettled)
+                        pendingEnsureRow = null;
+                }
+
+                if (changed)
+                    base.UpdateAfterChildren();
+            }
         }
 
         protected override void PopOut()

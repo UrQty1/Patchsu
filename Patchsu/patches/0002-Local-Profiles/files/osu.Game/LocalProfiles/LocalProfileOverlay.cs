@@ -286,6 +286,7 @@ namespace osu.Game.LocalProfiles
                 if (gameRuleset.Value?.IsLegacyRuleset() == true)
                     profileRuleset.Value = gameRuleset.Value;
 
+                ensureActiveChipOnNextPopulate = true;
                 refresh();
             });
         }
@@ -619,7 +620,12 @@ namespace osu.Game.LocalProfiles
             glowProfileId = null;
             glowProgress = 1;
             if (currentTop != null)
+            {
                 currentTop.CountdownEnd = null;
+
+                if (currentTop.ChipsScrollPosition is double pos)
+                    savedChipsScroll = pos;
+            }
 
             // Close an open popover (cover picker, "⋮" menu, ...) so it hides with the page.
             scroll.HidePopover();
@@ -944,6 +950,8 @@ namespace osu.Game.LocalProfiles
 
         private TopSection? currentTop;
         private string? currentTopSignature;
+        private double? savedChipsScroll;
+        private bool ensureActiveChipOnNextPopulate;
 
         /// <summary>
         /// Everything the top part shows, so it is only rebuilt when something in it changed.
@@ -1032,10 +1040,6 @@ namespace osu.Game.LocalProfiles
                 return;
             }
 
-            // Show the profile right away; numbers follow once calculated (the top part with the picture stays, see populate).
-            populate(profile, allProfiles, null, null);
-            loading.Show();
-
             // PP totals already known for this state of the PP inputs (see LocalProfileManager.PerformanceRevision).
             int performanceRevision = manager.PerformanceRevision.Value;
 
@@ -1046,6 +1050,17 @@ namespace osu.Game.LocalProfiles
             }
 
             var known = new Dictionary<(Guid, string), double>(knownPerformance);
+            Dictionary<Guid, double>? knownForMode = null;
+
+            foreach (var p in allProfiles)
+            {
+                if (known.TryGetValue((p.Id, mode.ShortName), out double knownPP))
+                    (knownForMode ??= new Dictionary<Guid, double>())[p.Id] = knownPP;
+            }
+
+            // Show the profile right away; numbers follow once calculated (the top part with the picture stays, see populate).
+            populate(profile, allProfiles, null, knownForMode);
+            loading.Show();
 
             Task.Run(async () =>
             {
@@ -1102,7 +1117,15 @@ namespace osu.Game.LocalProfiles
             if (currentTop != null && currentTop.Parent == headerArea && currentTop.IsLoaded
                 && currentTopSignature == signature && pendingAutoSwitchEditor == null)
             {
-                currentTop.SetPerformance(ppByProfile);
+                if (ppByProfile != null)
+                    currentTop.SetPerformance(ppByProfile);
+
+                if (ensureActiveChipOnNextPopulate)
+                {
+                    ensureActiveChipOnNextPopulate = false;
+                    currentTop.EnsureActiveChipVisible();
+                }
+
                 currentTop.SetLastPlayed(stats?.Plays.LastPlayed);
                 currentTop.CountdownEnd = profile.Id == dyingProfileId ? manager.LastLookEndTime : null;
                 updateLastLookFade(currentTop.CountdownEnd);
@@ -1110,6 +1133,15 @@ namespace osu.Game.LocalProfiles
             }
             else
             {
+                bool profileChanged = currentTop == null || currentTop.ProfileId != profile.Id;
+                bool pendingEnsureFromPrevious = currentTop?.HasPendingEnsureVisible == true;
+
+                if (currentTop?.ChipsScrollPosition is double pos)
+                    savedChipsScroll = pos;
+
+                bool ensureActiveVisible = ensureActiveChipOnNextPopulate || savedChipsScroll == null || profileChanged || pendingEnsureFromPrevious;
+                ensureActiveChipOnNextPopulate = false;
+
                 currentTopSignature = signature;
 
                 // Recolouring while the cover popover is open (its colour slider): the cover, the pen and its popover stay.
@@ -1117,6 +1149,8 @@ namespace osu.Game.LocalProfiles
 
                 headerArea.Child = currentTop = new TopSection(profile, allProfiles, ppByProfile, keptCover)
                     {
+                        InitialChipsScroll = savedChipsScroll,
+                        EnsureActiveChipVisibleOnLoad = ensureActiveVisible,
                         LastPlayed = stats?.Plays.LastPlayed,
                         CountdownEnd = profile.Id == dyingProfileId ? manager.LastLookEndTime : null,
                         // The page is built twice (right away, then with the statistics): open the editor on the final one.
@@ -1652,6 +1686,20 @@ namespace osu.Game.LocalProfiles
             public Action? HideOverlay;
 
             private readonly Dictionary<Guid, (ProfileChip Chip, string Name)> chipsById = new Dictionary<Guid, (ProfileChip, string)>();
+            private FadingHorizontalScroll? chipsScroll;
+            private bool hadIncompletePerformance;
+
+            public double? InitialChipsScroll { get; init; }
+            public bool EnsureActiveChipVisibleOnLoad { get; init; }
+
+            public double? ChipsScrollPosition => chipsScroll?.CurrentScroll ?? InitialChipsScroll;
+            public bool HasPendingEnsureVisible => chipsScroll?.HasPendingEnsureVisible ?? EnsureActiveChipVisibleOnLoad;
+
+            public void EnsureActiveChipVisible()
+            {
+                if (chipsScroll != null && chipsById.TryGetValue(profile.Id, out var entry))
+                    chipsScroll.EnsureVisible(entry.Chip);
+            }
 
             private static string chipText(Guid id, IReadOnlyDictionary<Guid, double>? ppByProfile) =>
                 ppByProfile != null && ppByProfile.TryGetValue(id, out double value) ? $@" · {value:N0}pp" : string.Empty;
@@ -1661,8 +1709,21 @@ namespace osu.Game.LocalProfiles
             /// </summary>
             public void SetPerformance(IReadOnlyDictionary<Guid, double>? ppByProfile)
             {
+                if (ppByProfile == null)
+                    return;
+
                 foreach (var (id, (chip, name)) in chipsById)
                     chip.SetText($@"{name}{chipText(id, ppByProfile)}");
+
+                // Chips built before PP totals finished widen once " · Npp" arrives, which can push a far-right active chip
+                // out of view; bring it back into view unless the user has already scrolled manually.
+                if (hadIncompletePerformance)
+                {
+                    hadIncompletePerformance = false;
+
+                    if (EnsureActiveChipVisibleOnLoad && chipsScroll is { UserScrolled: false })
+                        EnsureActiveChipVisible();
+                }
             }
 
             /// <summary>
@@ -1720,7 +1781,7 @@ namespace osu.Game.LocalProfiles
                 }
 
                 // One row of profiles; with many profiles it scrolls sideways (wheel or drag), fading out towards the edges.
-                var chips = new FillFlowContainer
+                var chips = new UpdatingFillFlowContainer
                 {
                     AutoSizeAxes = Axes.Both,
                     Direction = FillDirection.Horizontal,
@@ -1775,6 +1836,17 @@ namespace osu.Game.LocalProfiles
                     },
                 };
 
+                hadIncompletePerformance = ppByProfile == null || allProfiles.Any(p => !ppByProfile.ContainsKey(p.Id));
+
+                chipsScroll = new FadingHorizontalScroll(chips, colours.Background3) { RelativeSizeAxes = Axes.Both };
+
+                Drawable? activeChip = EnsureActiveChipVisibleOnLoad && chipsById.TryGetValue(profile.Id, out var activeEntry)
+                    ? activeEntry.Chip
+                    : null;
+
+                if (InitialChipsScroll.HasValue || activeChip != null)
+                    chipsScroll.RestoreScroll(InitialChipsScroll, activeChip);
+
                 var chipRow = new GridContainer
                 {
                     RelativeSizeAxes = Axes.X,
@@ -1788,7 +1860,7 @@ namespace osu.Game.LocalProfiles
                     {
                         new Drawable[]
                         {
-                            new FadingHorizontalScroll(chips, colours.Background3) { RelativeSizeAxes = Axes.Both },
+                            chipsScroll,
                             createButtons,
                         },
                     },
@@ -2994,11 +3066,23 @@ namespace osu.Game.LocalProfiles
         private partial class ProfileChip : HoverHighlightButton, IHasContextMenu, IReorderableProfileItem, IHasPopover
         {
             private OsuSpriteText? textSprite;
+            private bool textDirty = true;
+
+            protected override bool RequiresChildrenUpdate => textDirty || base.RequiresChildrenUpdate;
+
+            protected override void UpdateAfterChildren()
+            {
+                base.UpdateAfterChildren();
+                textDirty = false;
+            }
 
             public void SetText(string newText)
             {
-                if (textSprite != null)
-                    textSprite.Text = newText;
+                if (textSprite == null || textSprite.Text.ToString() == newText)
+                    return;
+
+                textSprite.Text = newText;
+                textDirty = true;
             }
 
             /// <summary>
@@ -3036,7 +3120,7 @@ namespace osu.Game.LocalProfiles
             {
                 bool iconOnly = icon != null && text == null;
 
-                var label = new FillFlowContainer
+                var label = new UpdatingFillFlowContainer
                 {
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
@@ -3069,7 +3153,7 @@ namespace osu.Game.LocalProfiles
                     CreateHoverBox(),
                     iconOnly
                         ? label
-                        : new Container
+                        : new UpdatingContainer
                         {
                             AutoSizeAxes = Axes.X,
                             RelativeSizeAxes = Axes.Y,

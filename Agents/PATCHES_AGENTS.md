@@ -148,7 +148,7 @@ A fully local profile system with its own profile page, laid out like the websit
 
 - Right-click your name in the toolbar to switch between the online account and local profiles; left-click opens the profile page
   (stats, PP graph, best / recent scores, play history, most played, editing in place).
-  The page always opens scrolled to the top (`PopIn` → `scroll.ScrollToStart(false)`); switching profiles while open keeps the scroll.
+  The page always opens scrolled to the top (`PopIn` → `scroll.ScrollToStart(false)`); switching profiles while open keeps both the page's vertical scroll and the profile chip row's horizontal scroll (`FadingHorizontalScroll.RestoreScroll`, with known PP passed upfront and one-shot `textDirty` sizing on `ProfileChip` so off-screen chips don't shift row width). Opening the page or switching to an off-screen profile brings its chip into view; the RMB toolbar switcher (`LocalProfileSwitcher`) similarly keeps its scroll position across switches and centres an off-screen active profile on open.
   Next to "New local profile", the switcher always shows the shared "⋮" (`LocalProfileMoreCreateButton`, in a `PopoverContainer` wrapping the switcher)
   with mod-rules (when `ProfilesWithModRules` is on), Sudden Death, Perfect Death, and Speedrun (`LocalSpeedrunGoalWindow.Open` via `IOverlayManager`).
   Its trash button (`LocalProfileDeletion.RequestWithChoice`) respects both `DeleteKeepingScoresWithoutAsking` and `DeleteWithScoresWithoutAsking`
