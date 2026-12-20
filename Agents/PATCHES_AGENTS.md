@@ -527,7 +527,7 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
   without resizing the preview. Escape returns to the section page. Target duration adjusts loop counts across all parts.
   The timeline RMB menu toggles "Transition smoothing" and offers "Remove part" when there are at least two parts.
   The overlay includes a live playfield preview with audio,
-  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz` with streaming Ogg Vorbis `.ogg` encoding via `OggVorbisEncoder` 1.2.2 at VBR quality `0.5` and `BlockSizes[1] / 2` zero-frame prepadding for sample-accurate timing, falling back to `.wav` on unsupported layouts).
+  live star rating, undo/redo, autosave of last 20 beatmap setups in `PatchsuSettings.json`, and "Save as beatmap" (`PracticeBeatmapSaver`, exports `.osz` with streaming Ogg Vorbis `.ogg` encoding via `OggVorbisEncoder` 1.2.2 at VBR quality `0.5` and `BlockSizes[1] / 2` zero-frame prepadding for sample-accurate timing, falling back to `.wav` on unsupported layouts; clicking the created, added, or duplicate notification re-queries Realm by difficulty ID, hides `PracticeSetupOverlay` without seeking the new track, and calls `OsuGame.PresentBeatmap` to select that difficulty).
 - “Reopen practice setup” in the difficulty context menu and F3 options selects the source difficulty and opens the Practice overlay.
   `PracticeBeatmapSaver` keeps the duplicate hash in `patchsu-practice-setup:`. The separate `patchsu-practice-data:` tag holds the immediate
   source MD5, transformation version, intro/gaps/outro flags and every part in `ModPractice.SerializeExtraParts` format. This works independently

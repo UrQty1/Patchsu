@@ -89,8 +89,15 @@ namespace osu.Game.Practice
         [Resolved(canBeNull: true)]
         private AudioManager? audioManager { get; set; }
 
+        [Resolved(canBeNull: true)]
+        private IBindable<WorkingBeatmap>? resolvedBeatmap { get; set; }
+
         [Resolved]
         private OsuConfigManager config { get; set; } = null!;
+
+        private readonly IBindable<WorkingBeatmap> globalBeatmap = new Bindable<WorkingBeatmap>();
+        private bool isDisposed;
+        private bool suppressMusicResumeOnHide;
 
         private WorkingBeatmap? workingBeatmap;
         private IBeatmap? sourceBeatmap;
@@ -831,8 +838,37 @@ namespace osu.Game.Practice
 
             selectedMods.BindValueChanged(onSelectedModsChanged, true);
 
+            if (resolvedBeatmap != null)
+            {
+                globalBeatmap.BindTo(resolvedBeatmap);
+                globalBeatmap.BindValueChanged(onGlobalBeatmapChanged);
+            }
+
             if (workingBeatmap != null && sourceBeatmap != null && State.Value == Visibility.Visible)
                 applyLoadedBeatmap();
+        }
+
+        private void onGlobalBeatmapChanged(ValueChangedEvent<WorkingBeatmap> e)
+        {
+            if (State.Value == Visibility.Visible && e.NewValue != workingBeatmap)
+                hideForBeatmapChange();
+        }
+
+        private void hideForBeatmapChange()
+        {
+            if (isDisposed || State.Value != Visibility.Visible)
+                return;
+
+            suppressMusicResumeOnHide = true;
+
+            try
+            {
+                Hide();
+            }
+            finally
+            {
+                suppressMusicResumeOnHide = false;
+            }
         }
 
         public void ShowForBeatmap(WorkingBeatmap? working, ModPractice? modTemplate, ModPractice? initialSettings = null)
@@ -1121,11 +1157,11 @@ namespace osu.Game.Practice
             timeline.CancelDrag();
             stopPreviewPlayback();
 
-            if (wasOpened && previewStartedInPopup)
+            if (wasOpened && previewStartedInPopup && !suppressMusicResumeOnHide)
                 resumeSongSelectMusicAtPlayhead();
             else
             {
-                // Never played here: leave the song select music exactly as it was.
+                // Never played here (or closing for a beatmap switch): leave the song select music alone.
                 musicStateCaptured = false;
                 musicTouched = false;
             }
@@ -1178,6 +1214,8 @@ namespace osu.Game.Practice
 
         protected override void Dispose(bool isDisposing)
         {
+            isDisposed = true;
+            globalBeatmap.UnbindAll();
             modChangeDebounce?.Cancel();
             modChangeDebounce = null;
             modSettingChangeTracker?.Dispose();

@@ -37,6 +37,9 @@ namespace osu.Game.Practice
         [Resolved(canBeNull: true)]
         private IBeatmapUpdater? beatmapUpdater { get; set; }
 
+        [Resolved(canBeNull: true)]
+        private OsuGame? game { get; set; }
+
         private bool saveInProgress;
 
         internal SaveAsBeatmapButton SaveButton => saveAsBeatmapButton;
@@ -74,13 +77,28 @@ namespace osu.Game.Practice
                 }));
         }
 
-        private void runSave(PracticeBeatmapSaver saver, WorkingBeatmap working, ModPractice mod, string name)
+        internal Task SaveAsBeatmapForTest(string difficultyName, DecodedPcmAudio pcm)
+        {
+            if (saveInProgress || beatmapManager == null || realmAccess == null || workingBeatmap == null)
+                return Task.CompletedTask;
+
+            var mod = createPracticeMod();
+            if (mod == null)
+                return Task.CompletedTask;
+
+            string name = string.IsNullOrWhiteSpace(difficultyName) ? getDefaultDifficultyName() : difficultyName.Trim();
+            var working = workingBeatmap;
+            var saver = new PracticeBeatmapSaver(beatmapManager, realmAccess, beatmapUpdater);
+            return Task.Run(() => runSave(saver, working, mod, name, pcm));
+        }
+
+        private void runSave(PracticeBeatmapSaver saver, WorkingBeatmap working, ModPractice mod, string name, DecodedPcmAudio? predecodedPcm = null)
         {
             ProgressNotification? notification = null;
 
             try
             {
-                var pcm = PracticeAudioCache.GetOrDecode(working) ?? throw new InvalidOperationException(@"the beatmap audio couldn't be decoded");
+                var pcm = predecodedPcm ?? PracticeAudioCache.GetOrDecode(working) ?? throw new InvalidOperationException(@"the beatmap audio couldn't be decoded");
 
                 if (saver.FindDuplicate(working, mod, pcm) is BeatmapInfo existing)
                 {
@@ -106,9 +124,17 @@ namespace osu.Game.Practice
                 }
 
                 string title = result.Beatmap.Metadata.Title;
-                notification.CompletionText = result.Kind == PracticeBeatmapSaver.SaveResultKind.CreatedSet
+                string completionText = result.Kind == PracticeBeatmapSaver.SaveResultKind.CreatedSet
                     ? $@"Created ""{title}"" with ""{result.Beatmap.DifficultyName}""."
                     : $@"Added ""{result.Beatmap.DifficultyName}"" to ""{title}"".";
+
+                if (createPresentBeatmapAction(result.Beatmap.ID) is Func<bool> clickAction)
+                {
+                    completionText += @" Click to view.";
+                    notification.CompletionClickAction = clickAction;
+                }
+
+                notification.CompletionText = completionText;
                 notification.State = ProgressNotificationState.Completed;
             }
             catch (OperationCanceledException) when (notification?.CancellationToken.IsCancellationRequested == true)
@@ -123,10 +149,48 @@ namespace osu.Game.Practice
             }
         }
 
-        private void postDuplicateNotification(BeatmapInfo existing) => notifications?.Post(new SimpleNotification
+        private void postDuplicateNotification(BeatmapInfo existing)
         {
-            Text = $@"""{existing.DifficultyName}"" already exists in ""{existing.Metadata.Title}"".",
-        });
+            string text = $@"""{existing.DifficultyName}"" already exists in ""{existing.Metadata.Title}"".";
+            var clickAction = createPresentBeatmapAction(existing.ID);
+            if (clickAction != null)
+                text += @" Click to view.";
+
+            notifications?.Post(new SimpleNotification
+            {
+                Text = text,
+                Activated = clickAction,
+            });
+        }
+
+        private Func<bool>? createPresentBeatmapAction(Guid beatmapId)
+        {
+            var targetGame = game;
+            var targetRealm = realmAccess;
+            if (targetGame == null || targetRealm == null)
+                return null;
+
+            var overlayRef = new WeakReference<PracticeSetupOverlay>(this);
+
+            return () =>
+            {
+                // Re-query Realm so the set hash is still current even if more difficulties were added afterwards.
+                var beatmapSet = targetRealm.Run(r =>
+                {
+                    var beatmap = r.Find<BeatmapInfo>(beatmapId);
+                    return beatmap?.BeatmapSet is { DeletePending: false } set ? set.Detach() : null;
+                });
+
+                if (beatmapSet == null)
+                    return true;
+
+                if (overlayRef.TryGetTarget(out var overlay))
+                    overlay.hideForBeatmapChange();
+
+                targetGame.PresentBeatmap(beatmapSet, b => b.ID == beatmapId);
+                return true;
+            };
+        }
 
         internal partial class SaveAsBeatmapButton : RoundedButton, IHasPopover
         {
