@@ -318,6 +318,108 @@ namespace osu.Game.Tests.Visual.SongSelect
             });
         }
 
+        [Test]
+        public void TestSavedPracticeDifficultyClipsIntroTo15SecondsWhenPlayIntroOff()
+        {
+            PracticeBeatmapSaver.SaveResult result = default;
+            OsuModPractice mod = null!;
+            IBeatmap expected = null!;
+            IBeatmap saved = null!;
+            WorkingBeatmap savedWorking = null!;
+            double expectedTrimMs = 0;
+
+            AddStep("save late section with PlayIntro off", () =>
+            {
+                var objects = original.Beatmap.HitObjects;
+                int firstIdx = Enumerable.Range(0, objects.Count).First(i => objects[i].StartTime > 45_000);
+                int lastIdx = Math.Min(objects.Count - 1, firstIdx + 30);
+
+                mod = createMod(firstIdx, lastIdx, 2);
+                mod.PlayIntro.Value = false;
+
+                double partStart = mod.GetParts()[0].StartTime;
+                long fullIntroFrames = (long)Math.Round(partStart / 1000.0 * sample_rate);
+                long maxIntroFrames = (long)Math.Round(PracticeBeatmapSaver.INTRO_LEAD_IN_MS / 1000.0 * sample_rate);
+                expectedTrimMs = (fullIntroFrames - maxIntroFrames) * 1000.0 / sample_rate;
+
+                result = save(mod, @"clipped-intro");
+            });
+
+            AddStep("load expected and saved", () =>
+            {
+                var modCopy = (OsuModPractice)mod.DeepClone();
+                PracticeBeatmapSaver.ClampToAudio(modCopy, pcm);
+                expected = original.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, new Mod[] { modCopy });
+
+                savedWorking = beatmaps.GetWorkingBeatmap(result.Beatmap, true);
+                saved = savedWorking.GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            });
+
+            AddAssert("trim amount is positive", () => expectedTrimMs, () => Is.GreaterThan(25_000));
+            AddAssert("object count matches", () => saved.HitObjects.Count, () => Is.EqualTo(expected.HitObjects.Count));
+            AddAssert("object times shifted by trimmed intro", () =>
+                saved.HitObjects.Select(h => h.StartTime).Zip(expected.HitObjects.Select(h => h.StartTime))
+                     .All(p => Math.Abs((p.Second - p.First) - expectedTrimMs) < 0.05));
+            AddAssert("object end times shifted by trimmed intro", () =>
+                saved.HitObjects.Select(h => h.GetEndTime()).Zip(expected.HitObjects.Select(h => h.GetEndTime()))
+                     .All(p => Math.Abs((p.Second - p.First) - expectedTrimMs) < 0.5));
+            AddAssert("preview time shifted to 15s", () => result.Beatmap.Metadata.PreviewTime,
+                () => Is.InRange((int)PracticeBeatmapSaver.INTRO_LEAD_IN_MS - 2, (int)PracticeBeatmapSaver.INTRO_LEAD_IN_MS + 2));
+            AddAssert("saved ogg clipped to 15s intro", () =>
+            {
+                string path = readPracticeSet(set => set.GetPathForFile(result.Beatmap.Metadata.AudioFile))!;
+                using var stream = savedWorking.GetStream(path)!;
+
+                long totalFrames = readOggGranulePosition(stream);
+                double oggMs = totalFrames / (double)sample_rate * 1000;
+                double expectedMs = ModPractice.ComputePlayableDurationMs(pcm.DurationMs, mod.GetParts(), playIntro: true, mod.PlayGaps.Value, mod.ContinueAfterLoop.Value)
+                                    - expectedTrimMs;
+
+                return totalFrames > 0 && Math.Abs(oggMs - expectedMs) < 5;
+            });
+            AddAssert("reopen setup restores original unshifted parts", () =>
+            {
+                var restored = restore(result.Beatmap.Metadata.Tags);
+                return restored != null
+                       && restored.Value.Source.ID == original.BeatmapInfo.ID
+                       && !restored.Value.Settings.PlayIntro.Value
+                       && restored.Value.Settings.GetParts().SequenceEqual(mod.GetParts());
+            });
+        }
+
+        [Test]
+        public void TestSavedPracticeDifficultyKeepsShortIntroWhenPlayIntroOff()
+        {
+            PracticeBeatmapSaver.SaveResult result = default;
+            OsuModPractice mod = null!;
+            IBeatmap expected = null!;
+            IBeatmap saved = null!;
+
+            AddStep("save early section (<15s) with PlayIntro off", () =>
+            {
+                var objects = original.Beatmap.HitObjects;
+                int firstIdx = Enumerable.Range(0, objects.Count).First(i => objects[i].StartTime > 2_000 && objects[i].StartTime < 10_000);
+                int lastIdx = Math.Min(objects.Count - 1, firstIdx + 20);
+
+                mod = createMod(firstIdx, lastIdx, 2);
+                mod.PlayIntro.Value = false;
+                result = save(mod, @"short-intro");
+
+                var modCopy = (OsuModPractice)mod.DeepClone();
+                PracticeBeatmapSaver.ClampToAudio(modCopy, pcm);
+                expected = original.GetPlayableBeatmap(new OsuRuleset().RulesetInfo, new Mod[] { modCopy });
+
+                var savedWorking = beatmaps.GetWorkingBeatmap(result.Beatmap, true);
+                saved = savedWorking.GetPlayableBeatmap(new OsuRuleset().RulesetInfo);
+            });
+
+            AddAssert("object times unchanged", () =>
+                saved.HitObjects.Select(h => h.StartTime).Zip(expected.HitObjects.Select(h => h.StartTime))
+                     .All(p => Math.Abs(p.First - p.Second) < 0.05));
+            AddAssert("preview time unchanged", () => result.Beatmap.Metadata.PreviewTime,
+                () => Is.EqualTo((int)Math.Round(mod.GetParts()[0].StartTime)));
+        }
+
         private static long readOggGranulePosition(Stream stream)
         {
             byte[] header = new byte[27];

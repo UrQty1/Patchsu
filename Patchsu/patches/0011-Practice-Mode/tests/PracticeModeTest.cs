@@ -3495,5 +3495,96 @@ namespace osu.Game.Tests.NonVisual
                 Assert.That(readWavSample(wav, 52_999, channels), Is.EqualTo(level));
             }
         }
+
+        [Test]
+        public void TestVirtualLoopedWavStreamIntroClipAndFadeIn()
+        {
+            const int sr = 1000; // 1 frame = 1 ms
+            const int channels = 2;
+
+            // Distinct non-zero sample per frame region so we can verify the exact source slice kept.
+            static DecodedPcmAudio makeTaggedPcm(int frames)
+            {
+                short[] samples = new short[frames * channels];
+
+                for (int f = 0; f < frames; f++)
+                {
+                    // Encode 1-second bucket into amplitude (1000..25000) so [30s..45s) differs from [0..15s).
+                    short value = (short)(4_000 + (f / 1000) * 300);
+                    samples[f * channels] = value;
+                    samples[f * channels + 1] = value;
+                }
+
+                return new DecodedPcmAudio(samples, sr, channels);
+            }
+
+            // Case A: maxIntroMs = 15s with 45s intro -> trims 30s, keeps [30s..45s) with a 2s fade-in.
+            {
+                var pcm = makeTaggedPcm(60_000);
+                var section = new ModPractice.PracticeSection(45_000, 50_000, 2, playIntro: false, continueAfterLoop: true, 0, 1, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 40, smartSeam: false, maxIntroMs: PracticeBeatmapSaver.INTRO_LEAD_IN_MS);
+
+                // Kept intro (15s) + 2 loops (10s) + outro (10s) = 35s.
+                Assert.That(stream.TrimmedIntroFrames, Is.EqualTo(30_000));
+                Assert.That(stream.TrimmedIntroMs, Is.EqualTo(30_000).Within(0.001));
+                Assert.That(stream.TotalFrames, Is.EqualTo(35_000));
+                Assert.That(stream.IntroFadeLengthFrames, Is.EqualTo(2_000));
+                Assert.That(stream.SeamFrames, Is.EqualTo(new long[] { 20_000 }));
+
+                byte[] bulk = new byte[stream.Length];
+                Assert.That(stream.Read(bulk.AsSpan()), Is.EqualTo(bulk.Length));
+
+                // Unaligned reads must match bulk reads bit-for-bit across the intro fade-in.
+                stream.Position = 0;
+                byte[] chunked = new byte[stream.Length];
+                int offset = 0;
+
+                while (offset < chunked.Length)
+                {
+                    int n = stream.Read(chunked, offset, Math.Min(7, chunked.Length - offset));
+                    Assert.That(n, Is.GreaterThan(0));
+                    offset += n;
+                }
+
+                Assert.That(chunked, Is.EqualTo(bulk));
+
+                // Frame 0 starts silent; midpoint (~1s) is ~half of source frame 31_000; frame 2_000 is untouched source frame 32_000.
+                short src31000 = pcm.Samples[31_000 * channels];
+                short src32000 = pcm.Samples[32_000 * channels];
+                short src45000 = pcm.Samples[45_000 * channels];
+
+                Assert.That(readWavSample(bulk, 0, channels), Is.EqualTo((short)0));
+                Assert.That(readWavSample(bulk, 1_000, channels), Is.InRange((short)(src31000 / 2 - 50), (short)(src31000 / 2 + 50)));
+                Assert.That(readWavSample(bulk, 2_000, channels), Is.EqualTo(src32000));
+                // Part 1 loop 0 starts seamlessly at frame 15_000 from source frame 45_000.
+                Assert.That(readWavSample(bulk, 15_000, channels), Is.EqualTo(src45000));
+            }
+
+            // Case B: maxIntroMs = 15s with 10s intro -> no trimming and no fade-in.
+            {
+                var pcm = makeTaggedPcm(30_000);
+                var section = new ModPractice.PracticeSection(10_000, 15_000, 2, playIntro: false, continueAfterLoop: true, 0, 1, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 40, smartSeam: false, maxIntroMs: PracticeBeatmapSaver.INTRO_LEAD_IN_MS);
+
+                Assert.That(stream.TrimmedIntroFrames, Is.EqualTo(0));
+                Assert.That(stream.IntroFadeLengthFrames, Is.EqualTo(0));
+                Assert.That(stream.TotalFrames, Is.EqualTo(35_000));
+
+                byte[] wav = new byte[stream.Length];
+                Assert.That(stream.Read(wav.AsSpan()), Is.EqualTo(wav.Length));
+                Assert.That(readWavSample(wav, 0, channels), Is.EqualTo(pcm.Samples[0]));
+            }
+
+            // Case C: maxIntroMs = null (live PR mod) -> full 45s intro kept with no trimming or fade-in.
+            {
+                var pcm = makeTaggedPcm(60_000);
+                var section = new ModPractice.PracticeSection(45_000, 50_000, 2, playIntro: false, continueAfterLoop: true, 0, 1, 1, 0);
+                using var stream = new VirtualLoopedWavStream(pcm, section, crossfadeMs: 40, smartSeam: false);
+
+                Assert.That(stream.TrimmedIntroFrames, Is.EqualTo(0));
+                Assert.That(stream.IntroFadeLengthFrames, Is.EqualTo(0));
+                Assert.That(stream.TotalFrames, Is.EqualTo(65_000));
+            }
+        }
     }
 }

@@ -13,9 +13,13 @@ using System.Threading;
 using OggVorbisEncoder;
 using Encoding = System.Text.Encoding;
 using osu.Framework.Extensions;
+using osu.Framework.Lists;
 using osu.Framework.Logging;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Formats;
+using osu.Game.Beatmaps.Legacy;
+using osu.Game.Beatmaps.Timing;
 using osu.Game.Database;
 using osu.Game.Extensions;
 using osu.Game.Models;
@@ -40,6 +44,8 @@ namespace osu.Game.Practice
         public const string SOURCE_TAG_PREFIX = @"patchsu-practice-source:";
         public const string TITLE_SUFFIX = @" [Practice]";
         public const string SYNC_OFFSET_KEY = @"SyncOffsetWithParent";
+        public const double INTRO_LEAD_IN_MS = 15_000.0;
+        public const double INTRO_FADE_IN_MS = 2_000.0;
 
         private const int copy_buffer_size = 256 * 1024;
         private const float ogg_quality = 0.5f;
@@ -316,9 +322,14 @@ namespace osu.Game.Practice
 
             try
             {
-                using (var wav = new VirtualLoopedWavStream(pcm, section, controlPoints: original.Beatmap.ControlPointInfo))
+                double? maxIntroMs = section.PlayIntro ? null : INTRO_LEAD_IN_MS;
+                double trimmedIntroMs;
+
+                using (var wav = new VirtualLoopedWavStream(pcm, section, controlPoints: original.Beatmap.ControlPointInfo, maxIntroMs: maxIntroMs))
                 using (var output = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, copy_buffer_size))
                 {
+                    trimmedIntroMs = wav.TrimmedIntroMs;
+
                     if (vorbisInfo != null)
                     {
                         int serialNumber = int.Parse(setupDigest.AsSpan(0, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
@@ -329,6 +340,9 @@ namespace osu.Game.Practice
                         copyWithProgress(wav, output, p => onProgress?.Invoke(0.05f + p * 0.8f), cancellationToken);
                     }
                 }
+
+                if (trimmedIntroMs > 0)
+                    ShiftBeatmapTimestamps(playable, trimmedIntroMs);
 
                 var info = new BeatmapInfo(rulesetInfo, new BeatmapDifficulty(), new BeatmapMetadata())
                 {
@@ -342,7 +356,7 @@ namespace osu.Game.Practice
                 string sourceTag = findTagWithPrefix(original.Metadata.Tags, SOURCE_TAG_PREFIX) ?? string.Concat(SOURCE_TAG_PREFIX, originalInfo.ID.ToString(@"N"));
 
                 applyMetadata(info.Metadata, original.Metadata, setTag, setupTag, sourceTag, GetDataTag(originalInfo.MD5Hash, mod), audioName,
-                    (int)Math.Round(ModPractice.MapOriginalTimeToPractice(section.Parts[0].StartTime, section)));
+                    (int)Math.Round(Math.Max(0, ModPractice.MapOriginalTimeToPractice(section.Parts[0].StartTime, section) - trimmedIntroMs)));
 
                 playable.Difficulty.CopyTo(info.Difficulty);
                 playable.BeatmapInfo = info;
@@ -442,6 +456,113 @@ namespace osu.Game.Practice
                     // A leftover temp file is harmless.
                 }
             }
+        }
+
+        /// <summary>
+        /// Shifts all timestamps in a saved practice beatmap earlier by <paramref name="deltaMs"/> after clipping leading intro audio.
+        /// Preserves the active timing point's beat and measure phase and retains active effect/difficulty/sample states at the new start.
+        /// </summary>
+        internal static void ShiftBeatmapTimestamps(IBeatmap beatmap, double deltaMs)
+        {
+            if (!double.IsFinite(deltaMs) || deltaMs <= 0)
+                return;
+
+            foreach (var hitObject in beatmap.HitObjects)
+                hitObject.StartTime -= deltaMs;
+
+            beatmap.ControlPointInfo = shiftControlPoints(beatmap.ControlPointInfo, deltaMs);
+
+            var shiftedBreaks = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
+            foreach (var br in beatmap.Breaks)
+                shiftedBreaks.Add(new BreakPeriod(br.StartTime - deltaMs, br.EndTime - deltaMs));
+            beatmap.Breaks = shiftedBreaks;
+
+            beatmap.AudioLeadIn = 0;
+        }
+
+        private static ControlPointInfo shiftControlPoints(ControlPointInfo source, double deltaMs)
+        {
+            bool isLegacy = source is LegacyControlPointInfo;
+            ControlPointInfo result = isLegacy ? new LegacyControlPointInfo() : new ControlPointInfo();
+
+            var timingPoints = source.TimingPoints;
+            int firstTimingAfter = upperBoundControlPoint(timingPoints, deltaMs);
+            double anchorTime = 0;
+
+            if (firstTimingAfter > 0)
+            {
+                var active = (TimingControlPoint)timingPoints[firstTimingAfter - 1].DeepClone();
+                double shifted = active.Time - deltaMs;
+                double step = active.BeatLength * Math.Max(1, active.TimeSignature.Numerator);
+
+                if (shifted < 0 && double.IsFinite(step) && step > 0)
+                {
+                    long measures = (long)Math.Floor(-shifted / step);
+                    shifted += measures * step;
+
+                    if (measures > 0)
+                        active.OmitFirstBarLine = false;
+                }
+                else if (shifted < 0)
+                {
+                    shifted = 0;
+                }
+
+                if (Math.Abs(shifted) < 1e-6)
+                    shifted = 0;
+
+                anchorTime = shifted;
+                result.Add(shifted, active);
+            }
+
+            for (int i = firstTimingAfter; i < timingPoints.Count; i++)
+            {
+                var pt = timingPoints[i];
+                result.Add(pt.Time - deltaMs, (ControlPoint)pt.DeepClone());
+            }
+
+            void addShifted<T>(IReadOnlyList<T> points)
+                where T : ControlPoint
+            {
+                int startIdx = upperBoundControlPoint(points, deltaMs);
+
+                if (startIdx > 0)
+                    result.Add(anchorTime, (ControlPoint)points[startIdx - 1].DeepClone());
+
+                for (int i = startIdx; i < points.Count; i++)
+                {
+                    var pt = points[i];
+                    result.Add(pt.Time - deltaMs, (ControlPoint)pt.DeepClone());
+                }
+            }
+
+            addShifted(source.EffectPoints);
+
+            if (source is LegacyControlPointInfo legacy)
+            {
+                addShifted(legacy.DifficultyPoints);
+                addShifted(legacy.SamplePoints);
+            }
+
+            return result;
+        }
+
+        private static int upperBoundControlPoint<T>(IReadOnlyList<T> points, double time)
+            where T : ControlPoint
+        {
+            int lo = 0;
+            int hi = points.Count;
+
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (points[mid].Time <= time)
+                    lo = mid + 1;
+                else
+                    hi = mid;
+            }
+
+            return lo;
         }
 
         /// <summary>
