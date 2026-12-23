@@ -1,13 +1,18 @@
 //Created for Patchsu. Not affiliated with ppy Pty Ltd
 
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Audio;
 using osu.Framework.Localisation;
 using osu.Game.Beatmaps;
+using osu.Game.Rulesets;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;
+using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
+using osu.Game.Users;
 
 namespace osu.Game.Rulesets.Osu.Difficulty
 {
@@ -20,45 +25,56 @@ namespace osu.Game.Rulesets.Osu.Difficulty
     public class OsuGimmickPerformanceCalculator : OsuPerformanceCalculator
     {
         // Reused while the same play is calculated again (the HUD counter calculates its play after every judgement).
-        private ScoreInfo? lastScore;
+        private IScoreInfo? lastScore;
         private bool lastFlashlight;
-        private ScoreInfo? substitute;
+        private Mod[]? lastMods;
+        private GimmickScoreInfo? substitute;
+        private Mod[]? substituteMods;
         private readonly GimmickClockRate clockRate = new GimmickClockRate();
 
-        protected override PerformanceAttributes CreatePerformanceAttributes(ScoreInfo score, DifficultyAttributes attributes)
+        protected override PerformanceAttributes CreatePerformanceAttributes(IScoreInfo score, Mod[] mods, DifficultyAttributes attributes)
         {
             if (!OsuGimmickDifficultyCalculator.TryGetTiming(attributes, out var timing))
-                return base.CreatePerformanceAttributes(score, attributes);
+                return base.CreatePerformanceAttributes(score, mods, attributes);
 
             bool flashlight = ((OsuDifficultyAttributes)attributes).FlashlightDifficulty != null;
 
-            if (substitute == null || !ReferenceEquals(score, lastScore) || flashlight != lastFlashlight)
+            if (substitute == null || substituteMods == null || !ReferenceEquals(score, lastScore) || flashlight != lastFlashlight || !sameMods(mods, lastMods))
             {
-                substitute = createSubstitute(score, flashlight, clockRate);
+                (substitute, substituteMods) = createSubstitute(score, mods, flashlight, clockRate);
                 lastScore = score;
                 lastFlashlight = flashlight;
+                lastMods = mods;
             }
 
-            substitute.Accuracy = score.Accuracy;
-            substitute.MaxCombo = score.MaxCombo;
-            substitute.Statistics = score.Statistics;
-            substitute.LegacyTotalScore = score.LegacyTotalScore;
-            var difficulty = substitute.BeatmapInfo!.Difficulty;
-            difficulty.OverallDifficulty = (float)timing.OverallDifficulty;
-            difficulty.ApproachRate = (float)timing.ApproachRate;
+            substitute.Difficulty.OverallDifficulty = (float)timing.OverallDifficulty;
+            substitute.Difficulty.ApproachRate = (float)timing.ApproachRate;
             clockRate.Rate = timing.ClockRate;
 
-            return base.CreatePerformanceAttributes(substitute, attributes);
+            return base.CreatePerformanceAttributes(substitute, substituteMods, attributes);
+        }
+
+        private static bool sameMods(Mod[] a, Mod[]? b)
+        {
+            if (b == null || a.Length != b.Length)
+                return false;
+
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (!a[i].Equals(b[i]))
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>
-        /// A copy of <paramref name="score"/> with its speed and difficulty mods replaced by the timing (see <see cref="GimmickClockRate"/>),
+        /// A wrapper of <paramref name="score"/> with its speed and difficulty mods replaced by the timing (see <see cref="GimmickClockRate"/>),
         /// with flashlight added when the map forces it.
         /// </summary>
-        private static ScoreInfo createSubstitute(ScoreInfo score, bool flashlight, GimmickClockRate clockRate)
+        private static (GimmickScoreInfo score, Mod[] mods) createSubstitute(IScoreInfo score, Mod[] mods, bool flashlight, GimmickClockRate clockRate)
         {
-            var mods = score.Mods;
-            var difficulty = new BeatmapDifficulty(score.BeatmapInfo!.Difficulty);
+            var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
 
             foreach (var mod in IApplicableToDifficulty.InApplicationOrder(mods))
                 mod.ApplyToDifficulty(difficulty);
@@ -68,10 +84,42 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             if (flashlight && !substituteMods.Any(m => m is OsuModFlashlight))
                 substituteMods.Add(new OsuModFlashlight());
 
-            return new ScoreInfo(new BeatmapInfo(score.Ruleset, difficulty), score.Ruleset)
+            return (new GimmickScoreInfo(score, difficulty), substituteMods.ToArray());
+        }
+
+        /// <summary>
+        /// Lightweight <see cref="IScoreInfo"/> delegate whose beatmap exposes the section-averaged <see cref="Difficulty"/>.
+        /// </summary>
+        private sealed class GimmickScoreInfo : IScoreInfo
+        {
+            private readonly IScoreInfo inner;
+            private readonly BeatmapInfo beatmap;
+
+            public BeatmapDifficulty Difficulty { get; }
+
+            public GimmickScoreInfo(IScoreInfo inner, BeatmapDifficulty difficulty)
             {
-                Mods = substituteMods.ToArray(),
-            };
+                this.inner = inner;
+                Difficulty = difficulty;
+                beatmap = new BeatmapInfo(inner.Ruleset as RulesetInfo ?? new OsuRuleset().RulesetInfo, difficulty);
+            }
+
+            public long OnlineID => inner.OnlineID;
+            public IUser User => inner.User;
+            public long TotalScore => inner.TotalScore;
+            public int MaxCombo => inner.MaxCombo;
+            public double Accuracy => inner.Accuracy;
+            public long LegacyOnlineID => inner.LegacyOnlineID;
+            public long? LegacyTotalScore => inner.LegacyTotalScore;
+            public DateTimeOffset Date => inner.Date;
+            public double? PP => inner.PP;
+            public IBeatmapInfo Beatmap => beatmap;
+            public IRulesetInfo Ruleset => inner.Ruleset;
+            public ScoreRank Rank => inner.Rank;
+            public IEnumerable<IConfiguredMod> Mods => inner.Mods;
+            public IReadOnlyDictionary<HitResult, int> Statistics => inner.Statistics;
+            public IReadOnlyDictionary<HitResult, int> MaximumStatistics => inner.MaximumStatistics;
+            public bool IsReplayAvailable => inner.IsReplayAvailable;
         }
 
         /// <summary>

@@ -16,8 +16,9 @@ namespace osu.Game.Rulesets.Osu.Mods
 
         void IUpdatableByPlayfield.Update(Playfield playfield)
         {
-            bool active = ActiveAt(playfield.Clock.CurrentTime);
-            SetGimmickActive(active);
+            double time = playfield.Clock.CurrentTime;
+            bool active = ActiveAt(time);
+            SetGimmickActive(active, time);
 
             if (active)
                 Update(playfield);

@@ -207,7 +207,7 @@ namespace osu.Game.Rulesets.Osu.Mods
 
             // drawable / per-frame mods, through subclasses deciding per object or frame.
             "SO" => (_, activeAt, _) => new GimmickSpunOut { ActiveAt = activeAt },
-            "RX" => (_, activeAt, _) => new GimmickRelax { ActiveAt = activeAt },
+            "RX" => (mod, activeAt, _) => withSettings(new GimmickRelax { ActiveAt = activeAt }, mod),
             "AP" => (_, activeAt, _) => new GimmickAutopilot { ActiveAt = activeAt },
             "NF" => (_, activeAt, _) => new GimmickNoFail { ActiveAt = activeAt },
             "EZ" => (_, activeAt, _) => new GimmickEasy { ActiveAt = activeAt },

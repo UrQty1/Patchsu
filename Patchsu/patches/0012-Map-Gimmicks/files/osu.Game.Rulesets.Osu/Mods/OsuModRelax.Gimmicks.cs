@@ -49,8 +49,11 @@ namespace osu.Game.Rulesets.Osu.Mods
         /// <summary>
         /// Gives the player their clicks back outside a forced Relax section, releasing a held key.
         /// </summary>
-        internal void SetGimmickActive(bool active)
+        internal void SetGimmickActive(bool active, double currentTime)
         {
+            if (!active)
+                lastProcessTime = currentTime;
+
             // lazer replays have Relax's presses, osu!stable ones don't (Relax presses for them).
             if (hasReplay && !legacyReplay)
                 return;

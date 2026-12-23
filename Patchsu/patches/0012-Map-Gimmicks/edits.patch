@@ -1,6 +1,6 @@
 Patchsu patch 12 (optional): Map gimmicks.
 
-Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer fbbb469a0f + 0001 + 0001a). Also applies together with every other patch.
 
 Editor sections (osu! ruleset) that force mods on parts of a map (Hidden, hidden approach circles, Traceable, Hard Rock,
 Flashlight with its size, Single Tap, Alternate, speed mods DT/NC/HT/DC/WU/WD with optional multiply mode, plus optional
@@ -166,19 +166,19 @@ index d3ac5ce50c..b8c977d904 100644
                  }
              }
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs b/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
-index 71de3c269b..0fa0e50cff 100644
+index 487899ec50..551e2e235c 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModRelax.cs
-@@ -18,7 +18,7 @@
+@@ -20,7 +20,7 @@
  
  namespace osu.Game.Rulesets.Osu.Mods
  {
 -    public class OsuModRelax : ModRelax, IUpdatableByPlayfield, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToPlayer, IHasNoTimedInputs
 +    public partial class OsuModRelax : ModRelax, IUpdatableByPlayfield, IApplicableToDrawableRuleset<OsuHitObject>, IApplicableToPlayer, IHasNoTimedInputs
      {
-         public override LocalisableString Description => @"You don't need to click. Give your clicking/tapping fingers a break from the heat of things.";
- 
-@@ -87,7 +87,7 @@ public void Update(Playfield playfield)
+         [SettingSource("Perfect timing", "Make things harder by only triggering hits precisely at objects' start times.")]
+         public Bindable<bool> PerfectTiming { get; } = new BindableBool();
+@@ -93,7 +93,7 @@ public void Update(Playfield playfield)
                      break;
  
                  // already hit or beyond the hittable end time.
@@ -187,16 +187,25 @@ index 71de3c269b..0fa0e50cff 100644
                      continue;
  
                  switch (h)
-@@ -127,7 +127,7 @@ void handleHitCircle(DrawableHitCircle circle)
-                     return;
+@@ -136,7 +136,7 @@ void handleHitCircle(DrawableHitCircle circle)
+                 if (PerfectTiming.Value)
+                 {
+                     // Trigger a click only when crossing the start time value.
+-                    requiresHit |= lastProcessTime < circle.HitObject.StartTime && time >= circle.HitObject.StartTime;
++                    requiresHit |= trackRequiredKey(circle, lastProcessTime < circle.HitObject.StartTime && time >= circle.HitObject.StartTime);
+                 }
+                 else
+                 {
+@@ -144,7 +144,7 @@ void handleHitCircle(DrawableHitCircle circle)
+                     if (!circle.HitArea.IsHovered)
+                         return;
  
-                 Debug.Assert(circle.HitObject.HitWindows != null);
--                requiresHit |= circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime);
-+                requiresHit |= trackRequiredKey(circle, circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime));
+-                    requiresHit |= circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime);
++                    requiresHit |= trackRequiredKey(circle, circle.HitObject.HitWindows.CanBeHit(time - circle.HitObject.StartTime));
+                 }
              }
  
-             void changeState(bool down)
-@@ -145,6 +145,7 @@ void changeState(bool down)
+@@ -163,6 +163,7 @@ void changeState(bool down)
  
                  if (down)
                  {
@@ -443,10 +452,10 @@ index fb8d4b0b3a..2f50e69a4f 100644
  
              ComboIndex = index;
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 20fb166dce..0f9914de4a 100644
+index 7476b0882b..520f457ae9 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -57,7 +57,13 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
+@@ -59,7 +59,13 @@ public class OsuRuleset : Ruleset, ILegacyRuleset
  
          public override ScoreProcessor CreateScoreProcessor() => new OsuScoreProcessor();
  
@@ -461,7 +470,7 @@ index 20fb166dce..0f9914de4a 100644
  
          public override IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap) => new OsuBeatmapConverter(beatmap, this);
  
-@@ -266,9 +272,9 @@ public override ScoreMultiplierCalculator CreateScoreMultiplierCalculator(ScoreM
+@@ -268,9 +274,9 @@ public override ScoreMultiplierCalculator CreateScoreMultiplierCalculator(ScoreM
  
          public override Drawable CreateIcon() => new SpriteIcon { Icon = OsuIcon.RulesetOsu };
  
@@ -794,7 +803,7 @@ index 4be8d1fda5..65756e9468 100644
  
          int BeatmapVersion { get; }
 diff --git a/osu.Game/Input/Bindings/GlobalActionContainer.cs b/osu.Game/Input/Bindings/GlobalActionContainer.cs
-index 80e6f9a789..db89b7fd7b 100644
+index deecf5ebf4..88168167f9 100644
 --- a/osu.Game/Input/Bindings/GlobalActionContainer.cs
 +++ b/osu.Game/Input/Bindings/GlobalActionContainer.cs
 @@ -131,6 +131,7 @@ public static IEnumerable<GlobalAction> GetGlobalActionsFor(GlobalActionCategory
@@ -808,7 +817,7 @@ index 80e6f9a789..db89b7fd7b 100644
 @@ -635,6 +636,9 @@ public enum GlobalAction
  
          [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.TakeAndUploadScreenshot))]
-         TakeAndUploadScreeshot,
+         TakeAndUploadScreenshot,
 +
 +        [System.ComponentModel.Description("Gimmicks mode")]
 +        EditorGimmicksMode = 10000,
@@ -1078,10 +1087,10 @@ index 61c6c9f46f..a99d378a93 100644
          private Judgement judgement;
  
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 38ba32fbf3..5d03ef3c1d 100644
+index 2a8b0a25f6..f3c84bc204 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -262,6 +262,11 @@ protected Ruleset()
+@@ -263,6 +263,11 @@ protected Ruleset()
          /// <returns>The health processor.</returns>
          public virtual HealthProcessor CreateHealthProcessor(double drainStartTime) => new DrainingHealthProcessor(drainStartTime);
  
@@ -1397,10 +1406,10 @@ index 7da996c208..1932dbb59e 100644
  
                      // AABB is used here because the drawable can be flipped/rotated arbitrarily,
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 274cdd9e78..89b2804eae 100644
+index 3a7b6010bf..6b1555c23d 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -255,7 +255,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -257,7 +257,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              if (game != null)
                  gameActive.BindTo(game.IsActive);
  
@@ -1409,7 +1418,7 @@ index 274cdd9e78..89b2804eae 100644
              dependencies.CacheAs(DrawableRuleset);
  
              if (DrawableRuleset is IDrawableScrollingRuleset scrollingRuleset)
-@@ -267,7 +267,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -269,7 +269,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
  
              dependencies.CacheAs(ScoreProcessor);
  
@@ -1418,7 +1427,7 @@ index 274cdd9e78..89b2804eae 100644
              HealthProcessor ??= ruleset.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
              HealthProcessor.ApplyBeatmap(playableBeatmap);
  
-@@ -424,13 +424,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -426,13 +426,13 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              // this is required for mods that apply transforms to these processors.
              ScoreProcessor.OnLoadComplete += _ =>
              {
@@ -1434,7 +1443,7 @@ index 274cdd9e78..89b2804eae 100644
                      mod.ApplyToHealthProcessor(HealthProcessor);
              };
  
-@@ -486,7 +486,7 @@ private Drawable createOverlayComponents()
+@@ -490,7 +490,7 @@ private Drawable createOverlayComponents()
                  Children = new[]
                  {
                      DimmableStoryboard.OverlayLayerContainer.CreateProxy(),
@@ -1443,7 +1452,7 @@ index 274cdd9e78..89b2804eae 100644
                      {
                          HoldToQuit =
                          {
-@@ -603,7 +603,7 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
+@@ -607,7 +607,7 @@ private IBeatmap loadPlayableBeatmap(Mod[] gameplayMods, CancellationToken cance
  
                  try
                  {
@@ -1452,7 +1461,7 @@ index 274cdd9e78..89b2804eae 100644
                  }
                  catch (BeatmapInvalidForRulesetException)
                  {
-@@ -1148,6 +1148,7 @@ public override void OnEntering(ScreenTransitionEvent e)
+@@ -1152,6 +1152,7 @@ public override void OnEntering(ScreenTransitionEvent e)
  
              HUDOverlay.IsPlaying.BindTo(localUserPlaying);
              ShowingOverlayComponents.BindTo(HUDOverlay.ShowHud);
@@ -1572,10 +1581,10 @@ index 267ffee3e3..e75d4d93cb 100644
  
              // Dirty hack to make sure we don't take up spacing in parent fill flow when not displaying a rank.
 diff --git a/osu.Game/Skinning/ArgonSkin.cs b/osu.Game/Skinning/ArgonSkin.cs
-index c74410459d..00b280ec70 100644
+index 51fa8f8862..91a6087f17 100644
 --- a/osu.Game/Skinning/ArgonSkin.cs
 +++ b/osu.Game/Skinning/ArgonSkin.cs
-@@ -280,6 +280,7 @@ protected override void SetDefaultConfiguration()
+@@ -281,6 +281,7 @@ protected override void SetDefaultConfiguration()
                                      },
                                      new ArgonSongProgress(),
                                      new ArgonKeyCounterDisplay(),
@@ -1628,7 +1637,7 @@ index 9e1a6da3b9..8ff598e51f 100644
          BPM,
          Source,
 diff --git a/osu.Game/Skinning/LegacySkin.cs b/osu.Game/Skinning/LegacySkin.cs
-index 6a86bebf58..44200b6447 100644
+index 330fcf7f96..e462bbceee 100644
 --- a/osu.Game/Skinning/LegacySkin.cs
 +++ b/osu.Game/Skinning/LegacySkin.cs
 @@ -472,6 +472,7 @@ protected override void ParseConfigurationStream(LegacySkinDecoder decoder, Stre
@@ -1640,10 +1649,10 @@ index 6a86bebf58..44200b6447 100644
                              };
  
 diff --git a/osu.Game/Skinning/TrianglesSkin.cs b/osu.Game/Skinning/TrianglesSkin.cs
-index b722257eb0..b2d1fdd075 100644
+index cdcef9b2a4..807f488afd 100644
 --- a/osu.Game/Skinning/TrianglesSkin.cs
 +++ b/osu.Game/Skinning/TrianglesSkin.cs
-@@ -190,6 +190,7 @@ public TrianglesSkin(SkinInfo skin, IStorageResourceProvider resources)
+@@ -193,6 +193,7 @@ public TrianglesSkin(SkinInfo skin, IStorageResourceProvider resources)
                                      new DefaultSongProgress(),
                                      new DefaultKeyCounterDisplay(),
                                      new TrianglesPerformancePointsCounter(),
