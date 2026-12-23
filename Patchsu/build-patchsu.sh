@@ -160,12 +160,12 @@ else
             fi
             if [ -f "$patch/edits.patch" ] && grep -q '^diff --git ' "$patch/edits.patch"; then
                 if ! git apply --whitespace=nowarn "$patch/edits.patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch/edits.patch"; then
-                    fail "$name/edits.patch does not apply to this osu! version. The patches were made for commit 670af6679e; they need updating for newer code."
+                    fail "$name/edits.patch does not apply to this osu! version. The patches were made for commit fbbb469a0f; they need updating for newer code."
                 fi
             fi
         else
             if ! git apply --whitespace=nowarn "$patch" 2>/dev/null && ! git apply --3way --whitespace=nowarn "$patch"; then
-                fail "$name does not apply to this osu! version. The patches were made for commit 670af6679e; they need updating for newer code."
+                fail "$name does not apply to this osu! version. The patches were made for commit fbbb469a0f; they need updating for newer code."
             fi
         fi
     done

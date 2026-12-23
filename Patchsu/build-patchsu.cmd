@@ -141,7 +141,7 @@ for /f "usebackq delims=" %%P in ("%PATCH_LIST%") do (
             if not errorlevel 1 (
                 git apply --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch" 2>nul || git apply --3way --whitespace=nowarn "%PATCH_DIR%\%%P\edits.patch"
                 if errorlevel 1 (
-                    echo Error: %%P\edits.patch does not apply to this osu! version. The patches were made for commit 670af6679e; they need updating for newer code.
+                    echo Error: %%P\edits.patch does not apply to this osu! version. The patches were made for commit fbbb469a0f; they need updating for newer code.
                     del /q "%PATCH_LIST%" 2>nul
                     popd
                     exit /b 1
@@ -151,7 +151,7 @@ for /f "usebackq delims=" %%P in ("%PATCH_LIST%") do (
     ) else (
         git apply --whitespace=nowarn "%PATCH_DIR%\%%P" 2>nul || git apply --3way --whitespace=nowarn "%PATCH_DIR%\%%P"
         if errorlevel 1 (
-            echo Error: %%P does not apply to this osu! version. The patches were made for commit 670af6679e; they need updating for newer code.
+            echo Error: %%P does not apply to this osu! version. The patches were made for commit fbbb469a0f; they need updating for newer code.
             del /q "%PATCH_LIST%" 2>nul
             popd
             exit /b 1
