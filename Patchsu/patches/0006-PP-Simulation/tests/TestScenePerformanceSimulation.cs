@@ -11,12 +11,15 @@ using osu.Framework.Extensions;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Screens;
 using osu.Framework.Testing;
+using osu.Game.Configuration;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
 using osu.Game.Screens.Ranking.Simulation;
+using osu.Game.Screens.RankingV2;
+using osu.Game.Screens.RankingV2.Argon;
 using osu.Game.Screens.Select;
 using osu.Game.Tests.Resources;
 using osu.Game.Online.API.Requests.Responses;
@@ -396,8 +399,9 @@ namespace osu.Game.Tests.Visual.Navigation
             AddUntilStep("score on leaderboard", () => songSelect.ChildrenOfType<BeatmapLeaderboardScore>().Any());
             AddStep("simulate from menu", () =>
             {
-                var item = ((osu.Framework.Graphics.Cursor.IHasContextMenu)songSelect.ChildrenOfType<BeatmapLeaderboardScore>().First())
-                           .ContextMenuItems.OfType<OsuMenuItem>().Single(i => i.Text.Value.ToString() == "Simulate PP");
+                var item = (((osu.Framework.Graphics.Cursor.IHasContextMenu)songSelect.ChildrenOfType<BeatmapLeaderboardScore>().First())
+                           .ContextMenuItems ?? Array.Empty<osu.Framework.Graphics.UserInterface.MenuItem>())
+                           .OfType<OsuMenuItem>().Single(i => i.Text.Value.ToString() == "Simulate PP");
                 item.Action.Value!.Invoke();
             });
 
@@ -436,6 +440,116 @@ namespace osu.Game.Tests.Visual.Navigation
             AddUntilStep("reset to score off again", () => resetButton("Reset to score")!.Enabled.Value, () => Is.False);
             type(() => stat(6), "0");
             AddAssert("300s took the misses", () => stat(3).EditText(), () => Is.EqualTo((int.Parse(stat(1).SuffixText!()!.TrimStart('/')) >= 0 ? stat(3).EditText() : "")));
+        }
+
+        [Test]
+        public void TestResultsV2EntryTabOrderAndLiveEditing()
+        {
+            enterSongSelect();
+
+            SoloResultsScreenV2 results = null!;
+            ArgonScoreStatisticsGrid grid() => screen.ChildrenOfType<ArgonScoreStatisticsGrid>().Single();
+            ArgonScoreStatisticsGrid.StatisticsCell? focusedCell()
+                => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>()
+                         .FirstOrDefault(c => c.IsSimulationFocused);
+
+            AddStep("enable Results V2", () => Game.LocalConfig.SetValue(OsuSetting.UseResultsV2, true));
+
+            AddStep("push Results V2", () =>
+            {
+                var beatmap = Game.Beatmap.Value.BeatmapInfo;
+                var ruleset = new OsuRuleset();
+                var playable = Game.BeatmapManager.GetWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, Array.Empty<osu.Game.Rulesets.Mods.Mod>());
+                var processor = ruleset.CreateScoreProcessor();
+                processor.ApplyBeatmap(playable);
+                var max = processor.MaximumStatistics;
+                var statistics = max.Where(k => !k.Key.IsBonus()).ToDictionary(k => k.Key, k => k.Value);
+                statistics[HitResult.Great] -= 3;
+                statistics[HitResult.Ok] = 2;
+                statistics[HitResult.Miss] = 1;
+
+                songSelect.Push(results = new SoloResultsScreenV2(new ScoreInfo(beatmap, ruleset.RulesetInfo)
+                {
+                    User = new APIUser { Username = "Tester" },
+                    Statistics = statistics,
+                    MaximumStatistics = new Dictionary<HitResult, int>(max),
+                    MaxCombo = 10,
+                    Accuracy = 0.96,
+                    TotalScore = 500000,
+                    Rank = ScoreRank.A,
+                    Date = DateTimeOffset.Now,
+                }));
+            });
+
+            AddUntilStep("Results V2 ready", () => Game.ScreenStack.CurrentScreen == results && results.IsLoaded);
+            AddUntilStep("Simulate PP footer button shown", () => Game.ChildrenOfType<ShearedButton>().Any(b => b.TooltipText.ToString() == "Simulate PP"));
+            AddStep("click Simulate PP", () => Game.ChildrenOfType<ShearedButton>().First(b => b.TooltipText.ToString() == "Simulate PP").TriggerClick());
+
+            AddUntilStep("simulation screen loaded in V2 mode", () =>
+                Game.ScreenStack.CurrentScreen is PerformanceSimulationScreen s
+                && s.IsLoaded
+                && s.ChildrenOfType<ArgonScoreStatisticsGrid>().Any(g => g.IsLoaded)
+                && s.ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().All(c => c.IsLoaded));
+
+            // Resize & reposition the V2 grid (like a customized skin) to prove Tab order is layout-independent.
+            AddStep("resize and move V2 grid", () =>
+            {
+                var g = grid();
+                g.Width = 480;
+                g.Position = new osuTK.Vector2(40, 20);
+            });
+
+            var expectedOrder = new List<string>();
+            AddStep("determine expected canonical Tab order", () =>
+            {
+                expectedOrder.Clear();
+                var cells = grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>()
+                                  .Where(c => c.CanFocus)
+                                  .ToArray();
+                // Canonical order: Accuracy, Combo, PP, then Great, Ok, Meh, Miss, SliderTick, SliderEnd.
+                Assert.That(cells.Length, Is.EqualTo(9));
+                foreach (var c in cells)
+                    expectedOrder.Add(c.Caption.ToString());
+            });
+
+            var observedForward = new List<string>();
+            AddStep("clear observed", () => observedForward.Clear());
+
+            for (int i = 0; i < 9; i++)
+            {
+                AddStep($"press Tab #{i + 1}", () => InputManager.Key(Key.Tab));
+                AddStep($"record focused #{i + 1}", () => observedForward.Add(focusedCell()?.Caption.ToString() ?? "<none>"));
+            }
+
+            AddAssert("Tab follows concrete canonical order", () => observedForward, () => Is.EqualTo(expectedOrder));
+
+            AddStep("Shift+Tab steps back to previous field", () =>
+            {
+                InputManager.PressKey(Key.ShiftLeft);
+                InputManager.Key(Key.Tab);
+                InputManager.ReleaseKey(Key.ShiftLeft);
+            });
+            AddAssert("Shift+Tab reversed one slot", () => focusedCell()?.Caption.ToString(), () => Is.EqualTo(expectedOrder[^2]));
+
+            // Focus Miss (index 6) via real click, change misses from 1 -> 0, check live update and Enter safety.
+            AddStep("click Miss cell", () =>
+            {
+                var missCell = grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(6);
+                InputManager.MoveMouseTo(missCell);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddAssert("Miss cell focused", () => focusedCell()?.Caption.ToString(), () => Is.EqualTo("Miss"));
+            AddStep("type 0 misses", () => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(6).ChildrenOfType<SimulationNumberBox>().Single().Text = "0");
+            AddUntilStep("misses updated to 0", () => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(6).Value.ToString(), () => Is.EqualTo("0"));
+
+            // Commit and then press Enter while unfocused: GlobalAction.Select must NOT trigger "Reset to SS".
+            AddStep("commit with Enter", () => InputManager.Key(Key.Enter));
+            AddStep("press Enter while unfocused", () => InputManager.Key(Key.Enter));
+            AddAssert("100s still 2 (not reset to SS)", () => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(4).Value.ToString(), () => Is.EqualTo("2"));
+
+            AddStep("exit back to Results V2", () => Game.ScreenStack.CurrentScreen.Exit());
+            AddUntilStep("Results V2 restored", () => Game.ScreenStack.CurrentScreen == results && results.Alpha == 1);
+            AddStep("disable Results V2", () => Game.LocalConfig.SetValue(OsuSetting.UseResultsV2, false));
         }
     }
 }

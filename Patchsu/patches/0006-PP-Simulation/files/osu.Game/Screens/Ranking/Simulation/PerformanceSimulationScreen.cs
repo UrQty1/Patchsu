@@ -15,6 +15,8 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.UserInterface;
+using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
 using osu.Framework.Logging;
@@ -32,14 +34,21 @@ using osu.Game.Online.API;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Mods;
 using osu.Game.Rulesets;
+using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
 using osu.Game.Screens.Footer;
 using osu.Game.Screens.Play;
-using osu.Game.Screens.Select;
+using osu.Game.Screens.Play.HUD;
 using osu.Game.Screens.Ranking.Expanded;
+using osu.Game.Screens.RankingV2;
+using osu.Game.Screens.RankingV2.Argon;
+using osu.Game.Screens.RankingV2.Legacy;
+using osu.Game.Screens.Select;
+using osu.Game.Skinning;
 using osu.Game.Users;
+using osu.Game.Utils;
 using osuTK;
 using osuTK.Graphics;
 using osuTK.Input;
@@ -50,7 +59,7 @@ namespace osu.Game.Screens.Ranking.Simulation
     /// Patchsu: a results screen whose numbers can be typed into, to see what PP a play would give.
     /// Opened from song select's options menu (the selected beatmap and mods, starting at SS) or a leaderboard score's right-click menu (that score).
     /// </summary>
-    public partial class PerformanceSimulationScreen : ScreenWithBeatmapBackground, IKeepsSharedFooterButtons
+    public partial class PerformanceSimulationScreen : ScreenWithBeatmapBackground, IKeepsSharedFooterButtons, IKeyBindingHandler<GlobalAction>
     {
         private const float background_blur = 10;
 
@@ -120,7 +129,15 @@ namespace osu.Game.Screens.Ranking.Simulation
         private ModSettingChangeTracker? modSettingChangeTracker;
         private ScheduledDelegate? modSettingRebuild;
 
-        private Container panelContainer = null!;
+        private Container? panelContainer;
+
+        private bool useResultsV2;
+        private StarDifficulty? currentDifficulty;
+        private SimulationContext? simulationContext;
+        private readonly Bindable<IScoreInfo> simulatedScore = new Bindable<IScoreInfo>();
+        private readonly Bindable<IReadOnlyList<Mod>> localMods = new Bindable<IReadOnlyList<Mod>>(Array.Empty<Mod>());
+        private readonly Bindable<StarDifficulty> starDifficulty = new Bindable<StarDifficulty>();
+        private readonly Bindable<PerformanceBreakdown?> performanceBreakdown = new Bindable<PerformanceBreakdown?>();
 
         private ShearedButton? resetToScoreButton;
         private ShearedButton? fixChokeButton;
@@ -151,22 +168,43 @@ namespace osu.Game.Screens.Ranking.Simulation
         }
 
         [BackgroundDependencyLoader]
-        private void load()
+        private void load(OsuConfigManager config)
         {
+            useResultsV2 = config.Get<bool>(OsuSetting.UseResultsV2);
             rulesetInfo = sourceScore?.Ruleset ?? Ruleset.Value;
             simulatedMods = (sourceScore != null ? sourceMods : Mods.Value.ToArray()).Where(static m => m is not INoPerformanceMod).Select(m => m.DeepClone()).ToArray();
             simulationMods.Value = simulatedMods;
 
             StarDifficulty? difficulty = difficultyCache.GetDifficultyAsync(beatmapInfo, rulesetInfo, simulatedMods).GetResultSafely();
-            simulation = createSimulation(simulatedMods, difficulty);
+            currentDifficulty = difficulty;
+            setActiveSimulation(createSimulation(simulatedMods, difficulty));
 
             LoadComponent(modSelectOverlay = new UserModSelectOverlay { ShowPresets = true });
 
-            InternalChild = new Container
+            if (useResultsV2)
             {
-                RelativeSizeAxes = Axes.Both,
-                Padding = new MarginPadding { Bottom = ScreenFooter.HEIGHT },
-                Child = new OsuScrollContainer
+                simulatedScore.Value = simulation!.Score;
+                localMods.Value = simulatedMods;
+                starDifficulty.Value = difficulty ?? new StarDifficulty(beatmapInfo.StarRating, 0);
+                performanceBreakdown.Value = createPerformanceBreakdown(simulation, difficulty);
+                simulationContext = new SimulationContext(simulation, performanceBreakdown.Value);
+
+                InternalChild = new ScaleRestrainingContainer
+                {
+                    RelativeSizeAxes = Axes.Both,
+                    Child = new SimulationV2DependencyContainer(simulatedScore, localMods, starDifficulty, performanceBreakdown, simulationContext)
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Child = new SkinnableSimulationResultsContainer
+                        {
+                            RelativeSizeAxes = Axes.Both,
+                        },
+                    },
+                };
+            }
+            else
+            {
+                InternalChild = new OsuScrollContainer
                 {
                     RelativeSizeAxes = Axes.Both,
                     ScrollbarVisible = false,
@@ -177,11 +215,38 @@ namespace osu.Game.Screens.Ranking.Simulation
                         Child = panelContainer = new Container
                         {
                             RelativeSizeAxes = Axes.Both,
-                            Child = createPanel(simulation, difficulty, arrivingFrom != null),
+                            Child = createPanel(simulation!, difficulty, arrivingFrom != null),
                         }
                     }
-                }
-            };
+                };
+            }
+        }
+
+        private void setActiveSimulation(PerformanceSimulation next)
+        {
+            if (simulation != null)
+                simulation.Changed -= onSimulationChanged;
+
+            simulation = next;
+            simulation.Changed += onSimulationChanged;
+        }
+
+        private void onSimulationChanged()
+        {
+            if (!useResultsV2 || simulation == null || simulationContext == null)
+                return;
+
+            performanceBreakdown.Value = createPerformanceBreakdown(simulation, currentDifficulty);
+            simulationContext.Update(simulation, performanceBreakdown.Value);
+            simulationContext.NotifyChanged();
+        }
+
+        private static PerformanceBreakdown? createPerformanceBreakdown(PerformanceSimulation sim, StarDifficulty? difficulty)
+        {
+            if (sim.PerformanceAttributes == null || difficulty is not StarDifficulty stars || stars.PerformanceAttributes == null)
+                return null;
+
+            return new PerformanceBreakdown(sim.PerformanceAttributes, stars.PerformanceAttributes);
         }
 
         protected override void LoadComplete()
@@ -190,7 +255,7 @@ namespace osu.Game.Screens.Ranking.Simulation
 
             modSelectOverlayRegistration = overlayManager?.RegisterBlockingOverlay(modSelectOverlay);
 
-            if (arrivingFrom is Quad from && panelContainer.Child is Drawable panel)
+            if (!useResultsV2 && arrivingFrom is Quad from && panelContainer?.Child is Drawable panel)
             {
                 // take over from the results panel: start where it was and slide to this screen's spot (the panels differ in height).
                 ScheduleAfterChildren(() =>
@@ -351,10 +416,24 @@ namespace osu.Game.Screens.Ranking.Simulation
                     if (token.IsCancellationRequested)
                         return;
 
-                    // normally the shown panel just takes the new numbers (they roll to them), without the entrance animation again.
-                    if (panelContainer.Child is SimulationScorePanel shown && shown.TrySetSimulation(newSimulation, difficulty))
+                    if (useResultsV2)
                     {
-                        simulation = newSimulation;
+                        currentDifficulty = difficulty;
+                        setActiveSimulation(newSimulation);
+                        simulatedMods = newMods;
+                        localMods.Value = newMods;
+                        starDifficulty.Value = difficulty ?? new StarDifficulty(beatmapInfo.StarRating, 0);
+                        performanceBreakdown.Value = createPerformanceBreakdown(newSimulation, difficulty);
+                        simulationContext?.Update(newSimulation, performanceBreakdown.Value);
+                        simulatedScore.Value = newSimulation.Score;
+                        return;
+                    }
+
+                    // normally the shown panel just takes the new numbers (they roll to them), without the entrance animation again.
+                    if (panelContainer?.Child is SimulationScorePanel shown && shown.TrySetSimulation(newSimulation, difficulty))
+                    {
+                        currentDifficulty = difficulty;
+                        setActiveSimulation(newSimulation);
                         simulatedMods = newMods;
                         return;
                     }
@@ -364,9 +443,11 @@ namespace osu.Game.Screens.Ranking.Simulation
                         if (token.IsCancellationRequested)
                             return;
 
-                        simulation = newSimulation;
+                        currentDifficulty = difficulty;
+                        setActiveSimulation(newSimulation);
                         simulatedMods = newMods;
-                        panelContainer.Child = loaded;
+                        if (panelContainer != null)
+                            panelContainer.Child = loaded;
                     }, token);
                 });
             }, token).ContinueWith(t =>
@@ -481,8 +562,33 @@ namespace osu.Game.Screens.Ranking.Simulation
             modSelectOverlay.Hide();
         }
 
+        public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
+        {
+            // Swallow unfocused Enter/Space so ScreenFooter never triggers an unintended action on the simulation screen.
+            return !e.Repeat && e.Action == GlobalAction.Select;
+        }
+
+        public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
+        {
+        }
+
+        protected override bool OnKeyDown(KeyDownEvent e)
+        {
+            if (useResultsV2 && e.Key == Key.Tab && !e.Repeat && GetContainingInputManager()?.FocusedDrawable is not TextBox)
+            {
+                simulationContext?.TabNavigator.FocusInitial(e.ShiftPressed, GetContainingFocusManager());
+                return true;
+            }
+
+            return base.OnKeyDown(e);
+        }
+
         protected override void Dispose(bool isDisposing)
         {
+            if (simulation != null)
+                simulation.Changed -= onSimulationChanged;
+
+            simulationContext?.TabNavigator.Clear();
             rebuildCancellation?.Cancel();
             rebuildCancellation?.Dispose();
             rebuildCancellation = null;
@@ -583,6 +689,141 @@ namespace osu.Game.Screens.Ranking.Simulation
             public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => false;
 
             protected override bool OnMouseDown(MouseDownEvent e) => false;
+
+            protected override HoverSounds CreateHoverSounds(HoverSampleSet sampleSet) => new HoverSounds(sampleSet) { Enabled = { Value = false } };
+        }
+
+        private sealed class SimulationContext : IPerformanceSimulationContext
+        {
+            public PerformanceSimulation Simulation { get; private set; }
+            public PerformanceBreakdown? PerformanceBreakdown { get; private set; }
+            public SimulationTabNavigator TabNavigator { get; } = new SimulationTabNavigator();
+
+            public event Action? SimulationChanged;
+
+            public SimulationContext(PerformanceSimulation simulation, PerformanceBreakdown? performanceBreakdown)
+            {
+                Simulation = simulation;
+                PerformanceBreakdown = performanceBreakdown;
+            }
+
+            public void Update(PerformanceSimulation simulation, PerformanceBreakdown? performanceBreakdown)
+            {
+                Simulation = simulation;
+                PerformanceBreakdown = performanceBreakdown;
+            }
+
+            public void NotifyChanged() => SimulationChanged?.Invoke();
+        }
+
+        private partial class SimulationV2DependencyContainer : Container
+        {
+            [Cached]
+            private OverlayColourProvider colourProvider = new OverlayColourProvider(OverlayColourScheme.Blue);
+
+            [Cached(typeof(IBindable<IScoreInfo>))]
+            private readonly IBindable<IScoreInfo> score;
+
+            [Cached]
+            private readonly Bindable<IReadOnlyList<Mod>> localMods;
+
+            [Cached(typeof(IBindable<StarDifficulty>))]
+            private readonly IBindable<StarDifficulty> starDifficulty;
+
+            [Cached(typeof(IBindable<PerformanceBreakdown?>))]
+            private readonly IBindable<PerformanceBreakdown?> performanceBreakdown;
+
+            [Cached(typeof(IPerformanceSimulationContext))]
+            private readonly IPerformanceSimulationContext simulationContext;
+
+            public SimulationV2DependencyContainer(
+                IBindable<IScoreInfo> score,
+                Bindable<IReadOnlyList<Mod>> localMods,
+                IBindable<StarDifficulty> starDifficulty,
+                IBindable<PerformanceBreakdown?> performanceBreakdown,
+                IPerformanceSimulationContext simulationContext)
+            {
+                this.score = score;
+                this.localMods = localMods;
+                this.starDifficulty = starDifficulty;
+                this.performanceBreakdown = performanceBreakdown;
+                this.simulationContext = simulationContext;
+            }
+        }
+
+        /// <summary>
+        /// Hosts the user's Results V2 skin layout for simulation without exposing <see cref="ISerialisableDrawableContainer"/>
+        /// (so opening Skin Editor cannot overwrite the user's real results skin). Falls back to Argon's default layout
+        /// if the active skin has no <see cref="ArgonScoreStatisticsGrid"/> (e.g. Legacy / Retro skins).
+        /// </summary>
+        private partial class SkinnableSimulationResultsContainer : SkinReloadableDrawable
+        {
+            private static readonly GlobalSkinnableContainerLookup lookup = new GlobalSkinnableContainerLookup(GlobalSkinnableContainers.Results);
+
+            [Resolved]
+            private SkinManager skinManager { get; set; } = null!;
+
+            [Resolved]
+            private IPerformanceSimulationContext simulationContext { get; set; } = null!;
+
+            private CancellationTokenSource? loadCancellation;
+
+            protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
+                => new DependencyIsolationContainer(base.CreateChildDependencies(parent))
+                {
+                    BlockedTypes =
+                    [
+                        typeof(Player),
+                        typeof(GameplayState),
+                        typeof(ScoreProcessor),
+                        typeof(HealthProcessor),
+                        typeof(HUDOverlay),
+                        typeof(InputCountController),
+                    ],
+                };
+
+            protected override void SkinChanged(ISkinSource skin)
+            {
+                base.SkinChanged(skin);
+
+                loadCancellation?.Cancel();
+                loadCancellation?.Dispose();
+                loadCancellation = new CancellationTokenSource();
+                var token = loadCancellation.Token;
+
+                simulationContext.TabNavigator.Clear();
+                ClearInternal();
+
+                var container = (skin.GetDrawableComponent(new UserSkinComponentLookup(lookup))
+                                 ?? skin.GetDrawableComponent(lookup)) as Container;
+
+                if (container == null || !container.Children.OfType<ArgonScoreStatisticsGrid>().Any())
+                    container = new ArgonSkin(skinManager).GetDrawableComponent(lookup) as Container;
+
+                if (container == null)
+                    return;
+
+                foreach (var removed in container.Children.Where(isNonSimulationControl).ToArray())
+                    container.Remove(removed, true);
+
+                LoadComponentAsync(container, loaded =>
+                {
+                    if (!token.IsCancellationRequested)
+                        AddInternal(loaded);
+                }, token);
+            }
+
+            private static bool isNonSimulationControl(Drawable d)
+                => d is ArgonResultsFooter or LegacyRankingButton or LegacyOnlineRankingButton;
+
+            protected override void Dispose(bool isDisposing)
+            {
+                loadCancellation?.Cancel();
+                loadCancellation?.Dispose();
+                loadCancellation = null;
+
+                base.Dispose(isDisposing);
+            }
         }
 
         /// <summary>

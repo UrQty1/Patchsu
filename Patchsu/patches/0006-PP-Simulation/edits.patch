@@ -1,6 +1,6 @@
 Patchsu patch 6 (optional): PP simulation.
 
-Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer fbbb469a0f + 0001 + 0001a). Also applies together with every other patch.
 
 A results-screen panel (same layout as the expanded score panel) where every number can be typed into, to see
 what a play would be worth. osu! ruleset only.
@@ -63,10 +63,19 @@ How it works (for later patches):
 
 
 diff --git a/osu.Game/Screens/Footer/ScreenFooter.cs b/osu.Game/Screens/Footer/ScreenFooter.cs
-index 2525db3744..b545c32901 100644
+index 702b321967..3b37ae3eab 100644
 --- a/osu.Game/Screens/Footer/ScreenFooter.cs
 +++ b/osu.Game/Screens/Footer/ScreenFooter.cs
-@@ -213,7 +213,8 @@ protected override void PopOut()
+@@ -88,7 +88,7 @@ public ScreenFooter(InputReceptor? receptor = null)
+             receptor.OnSelectPressed = () =>
+             {
+                 var button = rightButtonsFlow.LastOrDefault();
+-                if (button == null)
++                if (button?.Action == null)
+                     return false;
+ 
+                 button.TriggerClickWithSound();
+@@ -231,7 +231,8 @@ protected override void PopOut()
                  .FadeOut();
          }
  
@@ -76,7 +85,7 @@ index 2525db3744..b545c32901 100644
          {
              overlays.Clear();
  
-@@ -222,18 +223,32 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
+@@ -240,18 +241,32 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
  
              var oldLeftButtons = leftButtonsFlow.ToArray();
  
@@ -111,7 +120,7 @@ index 2525db3744..b545c32901 100644
              }
  
              for (int i = 0; i < leftButtons.Count; i++)
-@@ -249,13 +264,16 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
+@@ -267,13 +282,16 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
                  Debug.Assert(!newButton.IsLoaded);
                  leftButtonsFlow.Add(newButton);
  
@@ -130,7 +139,7 @@ index 2525db3744..b545c32901 100644
                      else
                          makeButtonAppearFromBottom(newButton, index);
                  };
-@@ -296,6 +314,18 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
+@@ -314,6 +332,18 @@ public void SetButtons(IReadOnlyList<ScreenFooterButton> leftButtons, IReadOnlyL
              }
          }
  
@@ -149,8 +158,17 @@ index 2525db3744..b545c32901 100644
          public ShearedOverlayContainer? ActiveOverlay { get; private set; }
  
          private VisibilityContainer? activeOverlayContent;
+@@ -490,7 +520,7 @@ protected override bool OnClick(ClickEvent e)
+             // they may have made a sweeping movement vaguely towards that corner
+             // with the expectation of hitting the button.
+             // even if they did not, correct this for them by forcibly hitting button.
+-            if (lastRightButton != null)
++            if (lastRightButton?.Action != null)
+             {
+                 var mousePosition = e.ScreenSpaceMousePosition;
+                 var topLeftCornerPosition = lastRightButton.ScreenSpaceDrawQuad.TopLeft;
 diff --git a/osu.Game/Screens/Footer/ScreenStackFooter.cs b/osu.Game/Screens/Footer/ScreenStackFooter.cs
-index 6c43b3398f..88363993f5 100644
+index b0e27482c1..318873dbf3 100644
 --- a/osu.Game/Screens/Footer/ScreenStackFooter.cs
 +++ b/osu.Game/Screens/Footer/ScreenStackFooter.cs
 @@ -41,6 +41,11 @@ public partial class ScreenStackFooter : CompositeDrawable
@@ -162,10 +180,10 @@ index 6c43b3398f..88363993f5 100644
 +        /// </summary>
 +        private bool keepSharedButtons;
 +
-         public ScreenStackFooter(ScreenStack screenStack, ScreenFooter.BackReceptor? backReceptor = null)
+         public ScreenStackFooter(ScreenStack screenStack, ScreenFooter.InputReceptor? inputReceptor = null)
          {
              RelativeSizeAxes = Axes.Both;
-@@ -68,6 +73,8 @@ public ScreenStackFooter(ScreenStack screenStack, ScreenFooter.BackReceptor? bac
+@@ -68,6 +73,8 @@ public ScreenStackFooter(ScreenStack screenStack, ScreenFooter.InputReceptor? in
  
          private void onScreenChanged(IScreen lastScreen, IScreen newScreen)
          {
@@ -174,19 +192,30 @@ index 6c43b3398f..88363993f5 100644
              unbindScreen(lastScreen);
              bindScreen(newScreen);
          }
-@@ -96,6 +103,9 @@ private void unbindScreen(IScreen screen)
+@@ -92,6 +99,8 @@ private void unbindScreen(IScreen screen)
+                 return;
+ 
+             footerContent.UnbindFrom(osuScreen.FooterContent);
++            // Patchsu: a suspended screen whose footer was leased (e.g. SoloResultsScreenV2's ArgonResultsFooter) leaves Disabled=true after unbind.
++            ((Bindable<ScreenFooterContent>)footerContent).Disabled = false;
+         }
  
          private void footerContentChanged()
-         {
+@@ -102,6 +111,8 @@ private void footerContentChanged()
+             // This can happen if the content is set first in the constructor, and then
+             // a second time sometime before or during `LoadComplete`.
+             ScreenFooterContent content = footerContent.Value;
 +            bool keepShared = keepSharedButtons;
 +            keepSharedButtons = false;
-+
-             switch (footerContent.Value.Mode)
-             {
-                 case ScreenFooterContent.FooterMode.None:
-@@ -126,22 +136,26 @@ private void footerContentChanged()
+ 
+             // Reset whenever footer content changes else this could get stuck in a disabled state.
+             Footer.BackButton.Enabled.Value = true;
+@@ -135,24 +146,28 @@ private void footerContentChanged()
+                     // however, the buttons cannot be reliably constructed at this time because the screen is possibly not loaded yet,
+                     // and so buttons created at this time may not be hooked up to screen contents properly.
                      // therefore settle for the next best thing. consumers who set the actions to return empty arrays have only themselves to blame.
-                     bool anyNewButtons = footerContent.Value.LeftButtons != null || footerContent.Value.RightButtons != null;
+-                    bool anyNewButtons = content.LeftButtons != null || footerContent.Value.RightButtons != null;
++                    bool anyNewButtons = content.LeftButtons != null || content.RightButtons != null;
  
 -                    var direction = anyOldButtons && anyNewButtons ? Direction.Horizontal : Direction.Vertical;
 +                    var direction = anyOldButtons && anyNewButtons && !keepShared ? Direction.Horizontal : Direction.Vertical;
@@ -214,9 +243,9 @@ index 6c43b3398f..88363993f5 100644
 -            void updateFooterButtons(OsuScreen osuScreen, Direction direction)
 +            void updateFooterButtons(OsuScreen osuScreen, Direction direction, bool keepSharedButtons)
              {
-                 var leftButtons = footerContent.Value.LeftButtons?.Invoke().ToArray() ?? [];
-                 var rightButtons = footerContent.Value.RightButtons?.Invoke().ToArray() ?? [];
-@@ -149,7 +163,7 @@ void updateFooterButtons(OsuScreen osuScreen, Direction direction)
+                 // Bail if bindable value changed since the parent function was called,
+                 // so that no unnecessary button animations are played.
+@@ -167,7 +182,7 @@ void updateFooterButtons(OsuScreen osuScreen, Direction direction)
                  osuScreen.LoadComponentsAgainstScreenDependencies(leftButtons);
                  osuScreen.LoadComponentsAgainstScreenDependencies(rightButtons);
  
@@ -269,8 +298,798 @@ index 1d1bcc44b4..e67551c992 100644
          }
  
          protected override void LoadComplete()
+diff --git a/osu.Game/Screens/RankingV2/Argon/ArgonScoreRankDisplay.cs b/osu.Game/Screens/RankingV2/Argon/ArgonScoreRankDisplay.cs
+index 10c01a5a8d..f833c44098 100644
+--- a/osu.Game/Screens/RankingV2/Argon/ArgonScoreRankDisplay.cs
++++ b/osu.Game/Screens/RankingV2/Argon/ArgonScoreRankDisplay.cs
+@@ -28,6 +28,7 @@
+ using osu.Game.Scoring;
+ using osu.Game.Screens.RankingV2.Legacy;
+ using osu.Game.Skinning;
++using osu.Game.Screens.Ranking.Simulation;
+ using osuTK;
+ 
+ namespace osu.Game.Screens.RankingV2.Argon
+@@ -83,6 +84,13 @@ public bool CanBePlaced(IEnumerable<ISerialisableDrawable> otherComponents)
+         [Resolved]
+         private SkinManager skinManager { get; set; } = null!;
+ 
++        [Resolved]
++        private IPerformanceSimulationContext? simulationContext { get; set; }
++
++        private ScoreRank? lastSimulatedRank;
++        private ScoreProcessor? cachedSimulationProcessor;
++        private ScheduledDelegate? pendingSimulationRankUpdate;
++
+         [BackgroundDependencyLoader]
+         private void load(OverlayColourProvider colourProvider, AudioManager audio)
+         {
+@@ -200,7 +208,48 @@ protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
+-            score.BindValueChanged(_ => updateState(), true);
++            score.BindValueChanged(_ =>
++            {
++                lastSimulatedRank = score.Value.Rank;
++                updateState();
++            }, true);
++
++            if (simulationContext != null)
++            {
++                cachedSimulationProcessor = score.Value.Ruleset.CreateInstance().CreateScoreProcessor();
++                simulationContext.SimulationChanged += onSimulationChanged;
++            }
++        }
++
++        private void onSimulationChanged()
++        {
++            pendingSimulationRankUpdate?.Cancel();
++            pendingSimulationRankUpdate = Scheduler.AddDelayed(applySimulatedRank, 100);
++        }
++
++        private void applySimulatedRank()
++        {
++            pendingSimulationRankUpdate = null;
++
++            if (score.Value.Rank != lastSimulatedRank)
++            {
++                lastSimulatedRank = score.Value.Rank;
++                updateState();
++                return;
++            }
++
++            if (cachedSimulationProcessor != null)
++                gradedCircles.Progress = getTargetAccuracy(cachedSimulationProcessor, animated: false);
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            pendingSimulationRankUpdate?.Cancel();
++
++            if (simulationContext != null)
++                simulationContext.SimulationChanged -= onSimulationChanged;
++
++            base.Dispose(isDisposing);
+         }
+ 
+         private void updateState()
+diff --git a/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs b/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs
+index fd8e4780b3..e7ea29ed39 100644
+--- a/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs
++++ b/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs
+@@ -3,6 +3,7 @@
+ 
+ using System;
+ using System.Collections.Generic;
++using System.Globalization;
+ using System.Linq;
+ using osu.Framework.Allocation;
+ using osu.Framework.Audio;
+@@ -14,6 +15,7 @@
+ using osu.Framework.Graphics.Containers;
+ using osu.Framework.Graphics.Cursor;
+ using osu.Framework.Graphics.Shapes;
++using osu.Framework.Input;
+ using osu.Framework.Input.Events;
+ using osu.Framework.Localisation;
+ using osu.Framework.Testing;
+@@ -32,6 +34,7 @@
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
+ using osu.Game.Screens.Play.HUD;
++using osu.Game.Screens.Ranking.Simulation;
+ using osu.Game.Skinning;
+ using osu.Game.Utils;
+ using osuTK;
+@@ -61,6 +64,11 @@ public partial class ArgonScoreStatisticsGrid : CompositeDrawable, ISerialisable
+         [Resolved]
+         private OsuColour colours { get; set; } = null!;
+ 
++        [Resolved]
++        private IPerformanceSimulationContext? simulationContext { get; set; }
++
++        private readonly Dictionary<HitResult, StatisticsCell> hitResultCells = new Dictionary<HitResult, StatisticsCell>();
++
+         public ArgonScoreStatisticsGrid()
+         {
+             AutoSizeAxes = Axes.Y;
+@@ -140,8 +148,122 @@ protected override void LoadComplete()
+ 
+             score.BindValueChanged(_ => updateScore(), true);
+             performance?.BindValueChanged(_ => setPerformanceValue(score.Value, performance.Value), true);
++
++            if (simulationContext != null)
++                simulationContext.SimulationChanged += onSimulationChanged;
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            if (simulationContext != null)
++                simulationContext.SimulationChanged -= onSimulationChanged;
++
++            base.Dispose(isDisposing);
++        }
++
++        private void bindSimulationCells()
++        {
++            if (simulationContext == null)
++                return;
++
++            accuracyCell.EnableSimulation(
++                simulationContext,
++                SimulationField.Accuracy,
++                allowDecimal: true,
++                editText: () => (simulationContext.Simulation.Score.Accuracy * 100).ToString(@"0.##", CultureInfo.InvariantCulture),
++                onTyped: text =>
++                {
++                    if (tryParseSimulationDouble(text, out double value))
++                    {
++                        double clamped = Math.Clamp(value, 0, 100);
++                        simulationContext.Simulation.SetAccuracy(clamped / 100);
++                        if (clamped != value)
++                            accuracyCell.SetSimulationText(clamped.ToString(@"0.##", CultureInfo.InvariantCulture));
++                    }
++                });
++
++            comboCell.EnableSimulation(
++                simulationContext,
++                SimulationField.MaxCombo,
++                allowDecimal: false,
++                editText: () => simulationContext.Simulation.Score.MaxCombo.ToString(CultureInfo.InvariantCulture),
++                onTyped: text =>
++                {
++                    if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value))
++                    {
++                        int applied = simulationContext.Simulation.SetCombo(value);
++                        if (applied != value)
++                            comboCell.SetSimulationText(applied.ToString(CultureInfo.InvariantCulture));
++                    }
++                });
++
++            ppCell.EnableSimulation(
++                simulationContext,
++                SimulationField.Performance,
++                allowDecimal: true,
++                editText: () => simulationContext.Simulation.Performance is double p ? Math.Round(p, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture) : string.Empty,
++                onTyped: text =>
++                {
++                    if (tryParseSimulationDouble(text, out double value))
++                        simulationContext.Simulation.SetPerformance(value);
++                },
++                canEdit: () => simulationContext.Simulation.CanCalculatePerformance);
++
++            foreach ((HitResult result, StatisticsCell cell) in hitResultCells)
++            {
++                if (result.IsBonus() || SimulationTabNavigator.FieldForHitResult(result) is not SimulationField field)
++                    continue;
++
++                HitResult captured = result;
++                StatisticsCell capturedCell = cell;
++
++                capturedCell.EnableSimulation(
++                    simulationContext,
++                    field,
++                    allowDecimal: false,
++                    editText: () => simulationContext.Simulation.Get(captured).ToString(CultureInfo.InvariantCulture),
++                    onTyped: text =>
++                    {
++                        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value))
++                        {
++                            int applied = simulationContext.Simulation.SetCount(captured, value);
++                            if (applied != value)
++                                capturedCell.SetSimulationText(applied.ToString(CultureInfo.InvariantCulture));
++                        }
++                    });
++            }
++        }
++
++        private void onSimulationChanged()
++        {
++            if (simulationContext == null)
++                return;
++
++            var newScore = score.Value;
++
++            accuracyCell.Value = newScore.Accuracy.FormatAccuracy();
++            accuracyCell.AccentColour = newScore.Accuracy == 1 ? ArgonTotalScorePanel.PERFECT_GRADIENT : null;
++
++            comboCell.Value = newScore.MaxCombo.ToLocalisableString(@"N0");
++            comboCell.MaxValue = LocalisableString.Interpolate($@"{newScore.GetMaximumAchievableCombo():N0}x");
++            comboCell.AccentColour = newScore.IsPerfect() ? ArgonTotalScorePanel.PERFECT_GRADIENT : null;
++
++            setPerformanceValue(newScore, simulationContext.PerformanceBreakdown ?? performance?.Value);
++
++            foreach (var stat in newScore.GetStatisticsForDisplay())
++            {
++                if (hitResultCells.TryGetValue(stat.Result, out var cell))
++                {
++                    cell.Value = stat.Count.ToLocalisableString(@"N0");
++                    if (!stat.Result.IsBasic())
++                        cell.MaxValue = stat.MaxCount?.ToLocalisableString(@"N0");
++                }
++            }
+         }
+ 
++        private static bool tryParseSimulationDouble(string text, out double value)
++            => double.TryParse(text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
++
+         protected override void Update()
+         {
+             base.Update();
+@@ -169,40 +291,65 @@ private void updateScore()
+             var basicHitStatistics = hitStatistics.Where(s => s.Result.IsBasic()).ToArray();
+             var otherHitStatistics = hitStatistics.Where(s => !s.Result.IsBasic()).ToArray();
+ 
++            foreach ((HitResult prevResult, StatisticsCell prevCell) in hitResultCells)
++            {
++                if (simulationContext != null && SimulationTabNavigator.FieldForHitResult(prevResult) is SimulationField prevField)
++                    simulationContext.TabNavigator.Unregister(prevField, prevCell);
++            }
++
++            hitResultCells.Clear();
++
+             basicStatsFirstRow.Content = new[]
+             {
+-                basicHitStatistics.Take(basicHitStatistics.Length > 4 ? basicHitStatistics.Length / 2 : 4).Select(s => new StatisticsCell
++                basicHitStatistics.Take(basicHitStatistics.Length > 4 ? basicHitStatistics.Length / 2 : 4).Select(s =>
+                 {
+-                    Caption = s.DisplayName,
+-                    Value = s.Count.ToLocalisableString(@"N0"),
+-                    ValueFontSize = 32,
+-                    MaxValueFontSize = 20,
+-                    AccentColour = s.Result == HitResult.Miss ? colours.Red1 : colours.ForHitResult(s.Result),
+-                }).ToArray<Drawable>(),
++                    var cell = new StatisticsCell
++                    {
++                        Caption = s.DisplayName,
++                        Value = s.Count.ToLocalisableString(@"N0"),
++                        ValueFontSize = 32,
++                        MaxValueFontSize = 20,
++                        AccentColour = s.Result == HitResult.Miss ? colours.Red1 : colours.ForHitResult(s.Result),
++                    };
++                    hitResultCells[s.Result] = cell;
++                    return (Drawable)cell;
++                }).ToArray(),
+             };
+             basicStatsSecondRow.Content = new[]
+             {
+-                basicHitStatistics.Skip(basicHitStatistics.Length > 4 ? basicHitStatistics.Length / 2 : 4).Where(s => s.Result <= HitResult.Perfect).Select(s => new StatisticsCell
++                basicHitStatistics.Skip(basicHitStatistics.Length > 4 ? basicHitStatistics.Length / 2 : 4).Where(s => s.Result <= HitResult.Perfect).Select(s =>
+                 {
+-                    Caption = s.DisplayName,
+-                    Value = s.Count.ToLocalisableString(@"N0"),
+-                    ValueFontSize = 32,
+-                    MaxValueFontSize = 20,
+-                    AccentColour = colours.ForHitResult(s.Result),
+-                }).ToArray<Drawable>(),
++                    var cell = new StatisticsCell
++                    {
++                        Caption = s.DisplayName,
++                        Value = s.Count.ToLocalisableString(@"N0"),
++                        ValueFontSize = 32,
++                        MaxValueFontSize = 20,
++                        AccentColour = colours.ForHitResult(s.Result),
++                    };
++                    hitResultCells[s.Result] = cell;
++                    return (Drawable)cell;
++                }).ToArray(),
+             };
+             extendedStatsRow.Content = new[]
+             {
+-                otherHitStatistics.Select(s => new StatisticsCell
++                otherHitStatistics.Select(s =>
+                 {
+-                    Caption = s.DisplayName,
+-                    Value = s.Count.ToLocalisableString(@"N0"),
+-                    MaxValue = s.MaxCount?.ToLocalisableString(@"N0"),
+-                    ValueFontSize = 28,
+-                    MaxValueFontSize = 16,
+-                }).ToArray<Drawable>(),
++                    var cell = new StatisticsCell
++                    {
++                        Caption = s.DisplayName,
++                        Value = s.Count.ToLocalisableString(@"N0"),
++                        MaxValue = s.MaxCount?.ToLocalisableString(@"N0"),
++                        ValueFontSize = 28,
++                        MaxValueFontSize = 16,
++                    };
++                    hitResultCells[s.Result] = cell;
++                    return (Drawable)cell;
++                }).ToArray(),
+             };
+ 
++            bindSimulationCells();
++
+             modCell.Alpha = mods.Length > 0 ? 1 : 0;
+             modCell.ModDisplay.Current.Value = mods;
+         }
+@@ -311,7 +458,7 @@ public void FinishAnimating()
+ 
+         #endregion
+ 
+-        public partial class StatisticsCell : CompositeDrawable, IHasTooltip
++        public partial class StatisticsCell : CompositeDrawable, IHasTooltip, ISimulationEditableField
+         {
+             public required LocalisableString Caption { get; init; }
+ 
+@@ -362,12 +509,23 @@ public ColourInfo? AccentColour
+ 
+             private Box backgroundBox = null!;
+             private OsuSpriteText captionText = null!;
++            private Container valueContainer = null!;
+             private OsuSpriteText valueText = null!;
+             private OsuSpriteText maxValueText = null!;
+             private Container content = null!;
+             private HoverLayer hoverLayer = null!;
+             private Container border = null!;
+ 
++            private IPerformanceSimulationContext? simulationContext;
++            private SimulationField simulationField;
++            private bool simulationAllowDecimal;
++            private Func<string>? simulationEditText;
++            private Action<string>? simulationOnTyped;
++            private Func<bool>? simulationCanEdit;
++            private SimulationNumberBox? simulationBox;
++            private bool updatingSimulationText;
++            private bool simulationFocused;
++
+             private const float padding = 5;
+ 
+             private DrawableSample? cellAppearSample;
+@@ -428,30 +586,35 @@ private void load(AudioManager audio)
+                                     Blending = BlendingParameters.Additive,
+                                     Font = OsuFont.Default.With(size: ValueFontSize - 12, weight: FontWeight.Bold),
+                                 },
+-                                new FillFlowContainer
++                                valueContainer = new Container
+                                 {
+                                     RelativeSizeAxes = Axes.X,
+                                     AutoSizeAxes = Axes.Y,
+-                                    Direction = FillDirection.Horizontal,
+-                                    Spacing = new Vector2(3),
+-                                    Children =
+-                                    [
+-                                        valueText = new OsuSpriteText
+-                                        {
+-                                            Anchor = Anchor.BottomLeft,
+-                                            Origin = Anchor.BottomLeft,
+-                                            Blending = BlendingParameters.Additive,
+-                                            Font = OsuFont.Default.With(size: ValueFontSize),
+-                                        },
+-                                        maxValueText = new OsuSpriteText
+-                                        {
+-                                            Anchor = Anchor.BottomLeft,
+-                                            Origin = Anchor.BottomLeft,
+-                                            Font = OsuFont.Default.With(size: MaxValueFontSize),
+-                                            Blending = BlendingParameters.Additive,
+-                                            Margin = new MarginPadding { Bottom = 2 },
+-                                        },
+-                                    ],
++                                    Child = new FillFlowContainer
++                                    {
++                                        RelativeSizeAxes = Axes.X,
++                                        AutoSizeAxes = Axes.Y,
++                                        Direction = FillDirection.Horizontal,
++                                        Spacing = new Vector2(3),
++                                        Children =
++                                        [
++                                            valueText = new OsuSpriteText
++                                            {
++                                                Anchor = Anchor.BottomLeft,
++                                                Origin = Anchor.BottomLeft,
++                                                Blending = BlendingParameters.Additive,
++                                                Font = OsuFont.Default.With(size: ValueFontSize),
++                                            },
++                                            maxValueText = new OsuSpriteText
++                                            {
++                                                Anchor = Anchor.BottomLeft,
++                                                Origin = Anchor.BottomLeft,
++                                                Font = OsuFont.Default.With(size: MaxValueFontSize),
++                                                Blending = BlendingParameters.Additive,
++                                                Margin = new MarginPadding { Bottom = 2 },
++                                            },
++                                        ],
++                                    },
+                                 },
+                             ],
+                         },
+@@ -469,9 +632,172 @@ protected override void LoadComplete()
+             {
+                 base.LoadComplete();
+ 
++                if (simulationContext != null)
++                    ensureSimulationBox();
++
++                updateState();
++            }
++
++            public bool CanFocus => simulationBox != null && !simulationBox.Current.Disabled && (simulationCanEdit?.Invoke() ?? true);
++
++            public bool IsSimulationFocused => simulationFocused;
++
++            public void Focus(IFocusManager? focusManager)
++            {
++                if (simulationBox == null || !CanFocus)
++                    return;
++
++                focusManager?.ChangeFocus(simulationBox);
++            }
++
++            public void EnableSimulation(
++                IPerformanceSimulationContext context,
++                SimulationField field,
++                bool allowDecimal,
++                Func<string> editText,
++                Action<string> onTyped,
++                Func<bool>? canEdit = null)
++            {
++                if (simulationContext != null)
++                    simulationContext.TabNavigator.Unregister(simulationField, this);
++
++                simulationContext = context;
++                simulationField = field;
++                simulationAllowDecimal = allowDecimal;
++                simulationEditText = editText;
++                simulationOnTyped = onTyped;
++                simulationCanEdit = canEdit;
++
++                context.TabNavigator.Register(field, this);
++
++                if (IsLoaded)
++                {
++                    ensureSimulationBox();
++                    updateSimulationEditableState();
++                }
++            }
++
++            public void SetSimulationText(string text)
++            {
++                if (simulationBox == null || simulationBox.Text == text)
++                    return;
++
++                updatingSimulationText = true;
++                simulationBox.Text = text;
++                updatingSimulationText = false;
++            }
++
++            private void ensureSimulationBox()
++            {
++                if (simulationBox != null)
++                    return;
++
++                // Keep the value slot height stable while valueText is hidden during editing.
++                valueText.AlwaysPresent = true;
++
++                simulationBox = new SimulationNumberBox(simulationAllowDecimal, ValueFontSize)
++                {
++                    Anchor = Anchor.TopLeft,
++                    Origin = Anchor.TopLeft,
++                    BypassAutoSizeAxes = Axes.Both,
++                    Alpha = 0,
++                    AlwaysPresent = true,
++                    Focused = onSimulationFocused,
++                    FocusLost = onSimulationFocusLost,
++                    TabPressed = (_, dir) => simulationContext?.TabNavigator.FocusNext(simulationField, dir, GetContainingFocusManager()),
++                };
++
++                simulationBox.Current.BindValueChanged(t =>
++                {
++                    if (!updatingSimulationText && simulationFocused)
++                        simulationOnTyped?.Invoke(t.NewValue);
++                });
++
++                valueContainer.Add(simulationBox);
++                updateSimulationEditableState();
++            }
++
++            private void updateSimulationEditableState()
++            {
++                if (simulationBox == null)
++                    return;
++
++                bool disabled = !(simulationCanEdit?.Invoke() ?? true);
++
++                if (simulationBox.Current.Disabled != disabled)
++                {
++                    simulationBox.Current.Disabled = disabled;
++                    if (!simulationFocused)
++                        simulationBox.Alpha = 0;
++                }
++            }
++
++            private void onSimulationFocused()
++            {
++                if (simulationBox == null)
++                    return;
++
++                simulationFocused = true;
++                SetSimulationText(simulationEditText?.Invoke() ?? string.Empty);
++                valueText.Alpha = 0;
++                simulationBox.Alpha = 1;
++                updateState();
++            }
++
++            private void onSimulationFocusLost()
++            {
++                if (simulationBox == null)
++                    return;
++
++                simulationFocused = false;
++                simulationBox.Alpha = 0;
++                valueText.Alpha = 1;
++                maxValueText.Margin = new MarginPadding { Bottom = 2 };
+                 updateState();
+             }
+ 
++            protected override bool OnClick(ClickEvent e)
++            {
++                if (simulationBox != null && CanFocus)
++                {
++                    GetContainingFocusManager()?.ChangeFocus(simulationBox);
++                    return true;
++                }
++
++                return base.OnClick(e);
++            }
++
++            protected override void Update()
++            {
++                base.Update();
++
++                if (simulationBox == null)
++                    return;
++
++                updateSimulationEditableState();
++
++                if (!simulationFocused)
++                    return;
++
++                float maxBoxWidth = Math.Max(20, valueContainer.DrawWidth - 4);
++                simulationBox.MaxWidth = maxBoxWidth;
++
++                var valueTopLeft = valueText.ToSpaceOfOtherDrawable(Vector2.Zero, simulationBox.Parent!);
++                simulationBox.X = valueTopLeft.X - simulationBox.TextLeft;
++                simulationBox.Y = valueTopLeft.Y - simulationBox.TextTop;
++
++                float extra = Math.Max(0, simulationBox.TextWidth - valueText.DrawWidth);
++                maxValueText.Margin = new MarginPadding { Left = extra, Bottom = 2 };
++            }
++
++            protected override void Dispose(bool isDisposing)
++            {
++                if (simulationContext != null)
++                    simulationContext.TabNavigator.Unregister(simulationField, this);
++
++                base.Dispose(isDisposing);
++            }
++
+             private void updateState()
+             {
+                 valueText.Text = value;
+@@ -482,15 +808,17 @@ private void updateState()
+                     hoverLayer.Colour = AccentColour.Value.MultiplyAlpha(0.2f);
+ 
+                     backgroundBox.Colour = Interpolation.ValueAt(0.01, (ColourInfo)colourProvider.Background5, AccentColour.Value, 0, 1);
+-                    border.BorderThickness = 2;
+-                    border.BorderColour = AccentColour.Value;
++                    border.BorderThickness = simulationFocused ? 3 : 2;
++                    border.BorderColour = simulationFocused ? Colour4.White : AccentColour.Value;
+                     captionText.Colour = valueText.Colour = maxValueText.Colour = ColourInfo.GradientVertical(AccentColour.Value.TopLeft, AccentColour.Value.BottomRight);
+                 }
+                 else
+                 {
+                     hoverLayer.Colour = new Color4(255, 255, 255, 40);
+                     backgroundBox.Colour = colourProvider.Background5;
+-                    border.BorderThickness = 0;
++                    border.BorderThickness = simulationFocused ? 2 : 0;
++                    if (simulationFocused)
++                        border.BorderColour = colourProvider.Light1;
+                     captionText.Colour = colourProvider.Content1;
+                     valueText.Colour = maxValueText.Colour = ArgonTotalScorePanel.TEXT_GRADIENT;
+                 }
+diff --git a/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs b/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs
+index 2a2cd6a137..879af521bd 100644
+--- a/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs
++++ b/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs
+@@ -31,6 +31,7 @@
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
+ using osu.Game.Scoring.Legacy;
++using osu.Game.Screens.Ranking.Simulation;
+ using osu.Game.Skinning;
+ using osuTK;
+ using Realms;
+@@ -67,6 +68,9 @@ public partial class ArgonTotalScorePanel : CompositeDrawable, ISerialisableDraw
+         [Resolved]
+         private IAPIProvider api { get; set; } = null!;
+ 
++        [Resolved]
++        private IPerformanceSimulationContext? simulationContext { get; set; }
++
+         private Bindable<ScoringMode> scoringMode { get; } = new Bindable<ScoringMode>();
+ 
+         private DrawableSample? popInSample;
+@@ -195,6 +199,27 @@ protected override void LoadComplete()
+             scoringMode.BindValueChanged(_ => updateState(), true);
+ 
+             AnimateOnHighScore.BindValueChanged(animate => totalScoreText.PlayAnimation = animate.NewValue, true);
++
++            if (simulationContext != null)
++                simulationContext.SimulationChanged += onSimulationChanged;
++        }
++
++        private void onSimulationChanged()
++        {
++            long displayScore = score.Value.GetDisplayScore(scoringMode.Value);
++            int scoreDigits = displayScore > 0 ? (int)Math.Ceiling(Math.Log10(displayScore)) : 1;
++            totalScoreText.Current.Value = displayScore;
++            totalScoreText.Scale = new Vector2(7f / Math.Max(7, scoreDigits));
++
++            perfectIndicator.Alpha = score.Value.IsPerfect() ? 1 : 0;
++        }
++
++        protected override void Dispose(bool isDisposing)
++        {
++            if (simulationContext != null)
++                simulationContext.SimulationChanged -= onSimulationChanged;
++
++            base.Dispose(isDisposing);
+         }
+ 
+         private void updateState()
+@@ -212,6 +237,9 @@ private void updateState()
+ 
+         private bool isScorePersonalBest(IScoreInfo newScore)
+         {
++            if (simulationContext != null)
++                return false;
++
+             if (newScore.Beatmap == null)
+                 return false;
+ 
+diff --git a/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs b/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
+index 262c988666..45a0480c9f 100644
+--- a/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
++++ b/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
+@@ -13,6 +13,7 @@
+ using osu.Framework.Graphics;
+ using osu.Framework.Graphics.Containers;
+ using osu.Framework.Graphics.Shapes;
++using osu.Framework.Graphics.Sprites;
+ using osu.Framework.Logging;
+ using osu.Framework.Screens;
+ using osu.Framework.Threading;
+@@ -34,6 +35,7 @@
+ using osu.Game.Screens.Footer;
+ using osu.Game.Screens.Play;
+ using osu.Game.Screens.Play.Leaderboards;
++using osu.Game.Screens.Ranking.Simulation;
+ using osu.Game.Screens.RankingV2.Extended;
+ using osu.Game.Skinning;
+ using osu.Game.Utils;
+@@ -87,6 +89,11 @@ public partial class SoloResultsScreenV2 : ScreenWithBeatmapBackground, IResults
+         [Resolved]
+         private Player? player { get; set; }
+ 
++        [Resolved]
++        private RulesetStore rulesets { get; set; } = null!;
++
++        private bool performanceSimulationOpen;
++
+         private readonly Bindable<ExtendedResultsView?> activeExtendedView = new Bindable<ExtendedResultsView?>();
+ 
+         private UserTrackingScrollContainer scroll = null!;
+@@ -343,6 +350,17 @@ public override void OnEntering(ScreenTransitionEvent e)
+             base.OnEntering(e);
+         }
+ 
++        public override void OnResuming(ScreenTransitionEvent e)
++        {
++            base.OnResuming(e);
++
++            if (performanceSimulationOpen)
++            {
++                performanceSimulationOpen = false;
++                this.FadeIn(100);
++            }
++        }
++
+         public override bool OnExiting(ScreenExitEvent e)
+         {
+             this.FadeOut(300, Easing.OutQuint);
+@@ -369,6 +387,31 @@ public void WatchReplay()
+             replayHandler?.WatchReplay(automaticallyWatchAfterDownload: true);
+         }
+ 
++        private BeatmapInfo? getSimulationBeatmapInfo()
++            => (score.Value.Beatmap as BeatmapInfo) ?? (!Beatmap.IsDefault ? Beatmap.Value.BeatmapInfo : null);
++
++        private bool canSimulatePerformance()
++            => PerformanceSimulationScreen.IsSupported(score.Value.Ruleset)
++               && !NoPerformanceMods.IsNoPerformanceScore(score.Value)
++               && getSimulationBeatmapInfo() != null;
++
++        private void openPerformanceSimulation()
++        {
++            if (!this.IsCurrentScreen() || !canSimulatePerformance())
++                return;
++
++            var beatmapInfo = getSimulationBeatmapInfo();
++            if (beatmapInfo == null)
++                return;
++
++            ScoreInfo? scoreInfo = score.Value as ScoreInfo
++                                   ?? (score.Value as Online.API.Requests.Responses.SoloScoreInfo)?.ToScoreInfo(rulesets, beatmapInfo);
++
++            performanceSimulationOpen = true;
++            this.FadeOut();
++            this.Push(new PerformanceSimulationScreen(beatmapInfo, scoreInfo));
++        }
++
+         #endregion
+ 
+         #region Footer management
+@@ -406,6 +449,10 @@ public static IEnumerable<ScreenFooterButton> CreateLeftButtons(OsuColour colour
+ 
+         private IEnumerable<ShearedButton> createRightButtons()
+         {
++            // Patchsu: placed before Watch Replay / Play Again so GlobalAction.Select still activates the primary action.
++            if (canSimulatePerformance())
++                yield return new FooterButtonSimulatePerformance(openPerformanceSimulation, colours);
++
+             // button widths mostly arbitrary, but chosen to ensure no overflows at 4:3 aspect ratio
+             if (AllowWatchingReplay)
+                 yield return new FooterButtonWatchReplay();
+@@ -424,6 +471,26 @@ private IEnumerable<ShearedButton> createRightButtons()
+             }
+         }
+ 
++        private partial class FooterButtonSimulatePerformance : ShearedButton
++        {
++            public FooterButtonSimulatePerformance(Action action, OsuColour colours)
++            {
++                Width = 50;
++                TooltipText = @"Simulate PP";
++                DarkerColour = colours.Purple1;
++                LighterColour = colours.Purple0;
++                Action = action;
++
++                ButtonContent.Child = new SpriteIcon
++                {
++                    Anchor = Anchor.Centre,
++                    Origin = Anchor.Centre,
++                    Size = new osuTK.Vector2(18),
++                    Icon = FontAwesome.Solid.Calculator,
++                };
++            }
++        }
++
+         private partial class FooterButtonWatchReplay : ShearedButtonWithIcon
+         {
+             [Resolved]
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-index ff34c9ef38..cab5f37969 100644
+index 7abab3a4bf..07a97360d4 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 @@ -16,6 +16,7 @@
@@ -281,7 +1100,7 @@ index ff34c9ef38..cab5f37969 100644
  using osu.Game.Configuration;
  using osu.Game.Extensions;
  using osu.Game.Graphics;
-@@ -626,6 +627,16 @@ MenuItem[] IHasContextMenu.ContextMenuItems
+@@ -625,6 +626,16 @@ MenuItem[] IHasContextMenu.ContextMenuItems
                  if (Score.OnlineID > 0)
                      items.Add(new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => game?.CopyToClipboard($@"{api.Endpoints.WebsiteUrl}/scores/{Score.OnlineID}")));
  
@@ -299,7 +1118,7 @@ index ff34c9ef38..cab5f37969 100644
  
                  if (items.Count > 0)
 diff --git a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
-index c755c14bf4..840b959538 100644
+index 09ac9e8e1c..d494b9e390 100644
 --- a/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 +++ b/osu.Game/Screens/Select/FooterButtonOptions.Popover.cs
 @@ -11,6 +11,7 @@
@@ -327,3 +1146,47 @@ index c755c14bf4..840b959538 100644
              }
  
              protected override void LoadComplete()
+diff --git a/osu.Game/Skinning/Components/ScoreAttributeText.cs b/osu.Game/Skinning/Components/ScoreAttributeText.cs
+index 437412f6d6..1c22069636 100644
+--- a/osu.Game/Skinning/Components/ScoreAttributeText.cs
++++ b/osu.Game/Skinning/Components/ScoreAttributeText.cs
+@@ -22,6 +22,7 @@
+ using osu.Game.Rulesets.Scoring;
+ using osu.Game.Scoring;
+ using osu.Game.Scoring.Legacy;
++using osu.Game.Screens.Ranking.Simulation;
+ using osu.Game.Utils;
+ 
+ namespace osu.Game.Skinning.Components
+@@ -43,6 +44,9 @@ public partial class ScoreAttributeText : FontAdjustableSkinComponent
+         [Resolved]
+         private IBindable<PerformanceBreakdown?>? performanceBreakdown { get; set; }
+ 
++        [Resolved]
++        private IPerformanceSimulationContext? simulationContext { get; set; }
++
+         private readonly Bindable<ScoringMode> scoringMode = new Bindable<ScoringMode>();
+         private readonly Bindable<bool> prefer24HourTime = new BindableBool();
+         private readonly OsuSpriteText text;
+@@ -79,9 +83,21 @@ protected override void LoadComplete()
+             scoringMode.BindValueChanged(_ => updateText());
+             prefer24HourTime.BindValueChanged(_ => updateText());
+             performanceBreakdown?.BindValueChanged(_ => updateText());
++
++            if (simulationContext != null)
++                simulationContext.SimulationChanged += updateText;
++
+             updateText();
+         }
+ 
++        protected override void Dispose(bool isDisposing)
++        {
++            if (simulationContext != null)
++                simulationContext.SimulationChanged -= updateText;
++
++            base.Dispose(isDisposing);
++        }
++
+         private void updateText()
+         {
+             var ruleset = score.Value.Ruleset.CreateInstance();

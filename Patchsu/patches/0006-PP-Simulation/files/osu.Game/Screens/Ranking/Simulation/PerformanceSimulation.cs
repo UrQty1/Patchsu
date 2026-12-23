@@ -71,6 +71,11 @@ namespace osu.Game.Screens.Ranking.Simulation
         /// </summary>
         public double? Performance { get; private set; }
 
+        /// <summary>
+        /// The full calculated performance attributes for the current simulated state, or <see langword="null"/> if unavailable.
+        /// </summary>
+        public PerformanceAttributes? PerformanceAttributes { get; private set; }
+
         public bool CanCalculatePerformance => performanceCalculator != null && attributes != null;
 
         private readonly ScoreProcessor processor;
@@ -509,7 +514,8 @@ namespace osu.Game.Screens.Ranking.Simulation
             Score.LegacyTotalScore = IsModified ? null : initialLegacyTotalScore;
             Score.TotalScore = IsModified || initialTotalScore <= 0 ? estimateTotalScore() : initialTotalScore;
 
-            Performance = computePerformance();
+            PerformanceAttributes = computePerformanceAttributes();
+            Performance = PerformanceAttributes != null && double.IsFinite(PerformanceAttributes.Total) ? PerformanceAttributes.Total : null;
             Score.PP = Performance;
 
             if (notify)
@@ -534,15 +540,15 @@ namespace osu.Game.Screens.Ranking.Simulation
 
         private double computeAccuracy() => StandardisedScoreMigrationTools.ComputeAccuracy(Score.Statistics, Maximum, processor);
 
-        private double? computePerformance()
+        private PerformanceAttributes? computePerformanceAttributes()
         {
             if (performanceCalculator == null || attributes == null)
                 return null;
 
             try
             {
-                double pp = performanceCalculator.Calculate(Score, attributes).Total;
-                return double.IsFinite(pp) ? pp : null;
+                var calculated = performanceCalculator.Calculate(Score, attributes);
+                return double.IsFinite(calculated.Total) ? calculated : null;
             }
             catch (Exception e)
             {
@@ -550,6 +556,8 @@ namespace osu.Game.Screens.Ranking.Simulation
                 return null;
             }
         }
+
+        private double? computePerformance() => computePerformanceAttributes()?.Total;
 
         private double bonusPortion() => Score.Statistics.Where(kvp => kvp.Key.IsBonus()).Sum(kvp => (double)kvp.Value * processor.GetBaseScoreForResult(kvp.Key));
 

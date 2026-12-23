@@ -289,9 +289,13 @@ namespace osu.Game.Screens.Ranking.Simulation
     /// </summary>
     public partial class SimulationNumberBox : OsuTextBox
     {
-        private const float font_size = 20;
-
         private readonly bool allowDecimal;
+        private readonly float fontSize;
+
+        /// <summary>
+        /// Optional maximum width to keep the box inside resized Results V2 cells.
+        /// </summary>
+        public float? MaxWidth { get; set; }
 
         /// <summary>
         /// Called when Tab (or Shift+Tab) is pressed, with +1 or -1.
@@ -319,14 +323,16 @@ namespace osu.Game.Screens.Ranking.Simulation
 
         private OsuSpriteText measure = null!;
         private float lastMeasureWidth = -1;
+        private float? lastMaxWidth;
 
-        public SimulationNumberBox(bool allowDecimal = false)
+        public SimulationNumberBox(bool allowDecimal = false, float fontSize = 20)
         {
             this.allowDecimal = allowDecimal;
+            this.fontSize = fontSize;
 
             DrawBorder = false;
-            Height = font_size + 2;
-            TextContainer.Height = font_size / (font_size + 2);
+            Height = fontSize + 2;
+            TextContainer.Height = fontSize / (fontSize + 2);
             CornerRadius = 4;
             LengthLimit = 9;
             SelectAllOnFocus = true;
@@ -338,7 +344,7 @@ namespace osu.Game.Screens.Ranking.Simulation
 
         protected override float LeftRightPadding => 4;
 
-        protected override FontUsage Font => OsuFont.Torus.With(size: font_size, fixedWidth: true);
+        protected override FontUsage Font => OsuFont.Torus.With(size: fontSize, fixedWidth: true);
 
         protected override bool CanAddCharacter(char character) => char.IsAsciiDigit(character) || (allowDecimal && (character == '.' || character == ','));
 
@@ -368,11 +374,14 @@ namespace osu.Game.Screens.Ranking.Simulation
             base.Update();
 
             float measureWidth = measure.DrawWidth;
+            float? maxWidth = MaxWidth;
 
-            if (measureWidth != lastMeasureWidth)
+            if (measureWidth != lastMeasureWidth || maxWidth != lastMaxWidth)
             {
                 lastMeasureWidth = measureWidth;
-                Width = measureWidth + LeftRightPadding * 2;
+                lastMaxWidth = maxWidth;
+                float targetWidth = measureWidth + LeftRightPadding * 2;
+                Width = maxWidth.HasValue ? Math.Min(targetWidth, Math.Max(20, maxWidth.Value)) : targetWidth;
             }
         }
 
