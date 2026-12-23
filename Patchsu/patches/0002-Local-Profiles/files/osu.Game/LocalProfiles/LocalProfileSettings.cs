@@ -296,7 +296,10 @@ namespace osu.Game.LocalProfiles
                     Caption = @"Gray out scores that don't go towards PP instead of hiding",
                     HintText = @"Still won't count towards your profile PP, but will show them on their respective place bumping other scores down. Purely visual.",
                     Current = manager.ShowNonCountingScores,
-                }),
+                })
+                {
+                    Keywords = new[] { @"hide", @"performance", @"best", @"counting" },
+                },
                 new LocalOnlineLookupSettings(),
                 new DangerousSettingsButtonV2
                 {
