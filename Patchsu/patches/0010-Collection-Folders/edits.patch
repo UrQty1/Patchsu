@@ -1,6 +1,6 @@
 Patchsu patch 10 (optional): collection folders.
 
-Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer fbbb469a0f + 0001 + 0001a). Also applies together with every other patch.
 
 A collection named "Parent/Child" is a sub-collection of "Parent". Nothing else is stored, so vanilla osu! and
 collection exports keep seeing ordinary collections with longer names, and removing the patch loses nothing.
@@ -724,10 +724,10 @@ index 87a85cf85d..57bcd2d74d 100644
                  if (manageCollectionsDialog != null)
                      collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, manageCollectionsDialog.Show));
 diff --git a/osu.Game/Screens/Select/SongSelect.cs b/osu.Game/Screens/Select/SongSelect.cs
-index bc01c31758..96618eb001 100644
+index 7979ad8314..0ed9eeafb0 100644
 --- a/osu.Game/Screens/Select/SongSelect.cs
 +++ b/osu.Game/Screens/Select/SongSelect.cs
-@@ -1252,10 +1252,10 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+@@ -1269,10 +1269,10 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
  
          protected IEnumerable<OsuMenuItem> CreateCollectionMenuActions(BeatmapInfo beatmap)
          {

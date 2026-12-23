@@ -1,6 +1,6 @@
 Patchsu patch 2b (optional, very early test): P2P multiplayer lobby, LAN only for now.
 
-Needs 0002 (applies to osu!lazer 670af6679e + 0001 + 0001a + 0002).
+Needs 0002 (applies to osu!lazer fbbb469a0f + 0001 + 0001a + 0002).
 
 - Main menu -> Play -> "multi" opens Multiplayer · P2P (0001 removed the online multiplayer buttons).
 - Entering the screen opens a lobby on this machine (TCP port 13381). "Create Code" shows its 8 symbol code
@@ -32,10 +32,10 @@ index 3f299228b1..a0107ed844 100644
  
              buttonsMulti.Add(new MainMenuButton(ButtonSystemStrings.Lounge, @"button-default-select", FontAwesome.Solid.Couch, new Color4(94, 63, 186, 255), onMultiplayer, Key.L, Key.M)
 diff --git a/osu.Game/Screens/Menu/MainMenu.cs b/osu.Game/Screens/Menu/MainMenu.cs
-index 24d3d71292..d0c9885320 100644
+index 51fa5a266e..edf07152f4 100644
 --- a/osu.Game/Screens/Menu/MainMenu.cs
 +++ b/osu.Game/Screens/Menu/MainMenu.cs
-@@ -160,6 +160,7 @@ private void load(BeatmapListingOverlay beatmapListing, SettingsOverlay settings
+@@ -162,6 +162,7 @@ private void load(BeatmapListingOverlay beatmapListing, SettingsOverlay settings
                              },
                              OnSolo = loadSongSelect,
                              OnMultiplayer = () => this.Push(new Multiplayer()),

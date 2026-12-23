@@ -85,10 +85,10 @@ How it works:
 - Leak fix: a non-pooled drawable hit object's SyntheticHitObjectEntry stops following its hit object when the drawable is
   disposed (HitObjectLifetimeEntry.StopFollowingHitObject); before, the hit object kept every such drawable alive.
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-index c0d2124a3b..10724afd2f 100644
+index 72da73b54e..6ee93d9e4b 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-@@ -48,6 +48,11 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
+@@ -54,6 +54,11 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
              double speedDifficultStrainCount = speed.CountTopWeightedObjectDifficulties(speedDifficultyValue);
              double readingDifficultNoteCount = reading.CountTopWeightedObjectDifficulties(readingDifficultyValue);
  
@@ -123,10 +123,10 @@ index 79dd8709f6..8c3265377b 100644
              using (piece.BeginDelayedSequence(InitialLifetimeOffset - OsuHitWindows.MISS_WINDOW))
                  piece.FadeColour(Color4.White, 100);
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 20fb166dce..4eeff5422b 100644
+index 7476b0882b..91a6327e51 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -422,6 +422,10 @@ public override BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo diff
+@@ -477,6 +477,10 @@ public override BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo diff
              preempt /= rate;
              adjustedDifficulty.ApproachRate = (float)IBeatmapDifficultyInfo.InverseDifficultyRange(preempt, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN);
  
@@ -137,7 +137,7 @@ index 20fb166dce..4eeff5422b 100644
              double greatHitWindow = IBeatmapDifficultyInfo.DifficultyRange(adjustedDifficulty.OverallDifficulty, OsuHitWindows.GREAT_WINDOW_RANGE);
              greatHitWindow /= rate;
              adjustedDifficulty.OverallDifficulty = (float)IBeatmapDifficultyInfo.InverseDifficultyRange(greatHitWindow, OsuHitWindows.GREAT_WINDOW_RANGE);
-@@ -454,10 +458,16 @@ public override IEnumerable<RulesetBeatmapAttribute> GetBeatmapAttributesForDisp
+@@ -509,10 +513,16 @@ public override IEnumerable<RulesetBeatmapAttribute> GetBeatmapAttributesForDisp
              yield return new RulesetBeatmapAttribute(SongSelectStrings.ApproachRate, @"AR", originalDifficulty.ApproachRate, effectiveDifficulty.ApproachRate, 10)
              {
                  Description = OsuRulesetStrings.ApproachRateDescription,
@@ -346,7 +346,7 @@ index c04c84f678..ef762ad0d0 100644
          {
              Label = label;
 diff --git a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
-index a012c34e26..bb96803616 100644
+index 09d9080c54..3b804dc488 100644
 --- a/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
 +++ b/osu.Game/Rulesets/Objects/Drawables/DrawableHitObject.cs
 @@ -365,6 +365,10 @@ protected sealed override void OnFree(HitObjectLifetimeEntry entry)

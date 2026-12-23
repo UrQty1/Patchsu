@@ -1,6 +1,6 @@
 Patchsu patch 5 (optional, standalone): switch mod effects off while watching a replay.
 
-Applies on its own to plain osu!lazer (commit 670af6679e), and also together with any other patch.
+Applies on its own to plain osu!lazer (commit fbbb469a0f), and also together with any other patch.
 0500 (Ritsu mods: One Eye, Decoy Circles, Metronome, Hit Sounder, Pitch Adjust) carries its
 own toggles behind PATCHSU_REPLAY_MOD_TOGGLES, which this patch defines in Directory.Build.props, so they switch on
 whenever this patch is applied with it (they used to be the separate patches 0007b and 0007c, old numbering).
@@ -36,7 +36,7 @@ How it works (for later patches):
   Directory.Build.props), so they still build when this patch is left out.
 
 diff --git a/Directory.Build.props b/Directory.Build.props
-index 1e2f52d415..1af9aa11fa 100644
+index 1e2f52d415..6b92111354 100644
 --- a/Directory.Build.props
 +++ b/Directory.Build.props
 @@ -10,6 +10,10 @@
@@ -77,7 +77,7 @@ index 09097e8758..62ff6f9bb9 100644
          {
              healthProcessor.Health.ValueChanged += health => { blinds.AnimateClosedness((float)health.NewValue); };
 diff --git a/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs b/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs
-index 688e22810a..bd71ddcbfe 100644
+index 688e22810a..f1c2bbaf63 100644
 --- a/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs
 +++ b/osu.Game.Rulesets.Osu/Mods/OsuModBloom.cs
 @@ -19,7 +19,7 @@
@@ -588,10 +588,10 @@ index c9db6009d0..4a225b66c1 100644
              speedAdjustmentsApplied = false;
          }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 084401c5dd..a7335fd024 100644
+index 3a7b6010bf..5117d68e8d 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -1154,7 +1154,7 @@ public override void OnEntering(ScreenTransitionEvent e)
+@@ -1164,7 +1164,7 @@ public override void OnEntering(ScreenTransitionEvent e)
                  mod.ApplyToHUD(HUDOverlay);
  
              foreach (var mod in GameplayState.Mods.OfType<IApplicableToTrack>())
@@ -600,7 +600,7 @@ index 084401c5dd..a7335fd024 100644
  
              updateGameplayState();
  
-@@ -1164,6 +1164,15 @@ public override void OnEntering(ScreenTransitionEvent e)
+@@ -1174,6 +1174,15 @@ public override void OnEntering(ScreenTransitionEvent e)
              OnGameplayStarted?.Invoke();
          }
  
@@ -617,7 +617,7 @@ index 084401c5dd..a7335fd024 100644
          /// Called to trigger the starting of the gameplay clock and underlying gameplay.
          /// This will be called on entering the player screen once. A derived class may block the first call to this to delay the start of gameplay.
 diff --git a/osu.Game/Screens/Play/ReplayPlayer.cs b/osu.Game/Screens/Play/ReplayPlayer.cs
-index b2c4dc02a7..77736b0af8 100644
+index f6efd64e53..9bd30bdaae 100644
 --- a/osu.Game/Screens/Play/ReplayPlayer.cs
 +++ b/osu.Game/Screens/Play/ReplayPlayer.cs
 @@ -6,6 +6,8 @@
@@ -637,7 +637,7 @@ index b2c4dc02a7..77736b0af8 100644
  using osu.Game.Scoring;
  using osu.Game.Screens.Play.HUD;
  using osu.Game.Screens.Play.Leaderboards;
-@@ -28,7 +31,8 @@
+@@ -29,7 +32,8 @@
  namespace osu.Game.Screens.Play
  {
      [Cached]
@@ -647,7 +647,7 @@ index b2c4dc02a7..77736b0af8 100644
      {
          public const double BASE_SEEK_AMOUNT = 1000;
  
-@@ -52,6 +56,21 @@ public partial class ReplayPlayer : Player, IKeyBindingHandler<GlobalAction>
+@@ -53,6 +57,21 @@ public partial class ReplayPlayer : Player, IKeyBindingHandler<GlobalAction>
  
          public ReplayOverlay ReplayOverlay { get; private set; } = null!;
  
@@ -669,7 +669,7 @@ index b2c4dc02a7..77736b0af8 100644
          protected override bool CheckModsAllowFailure()
          {
              // autoplay should be able to fail if the beatmap is not humanly beatable
-@@ -108,6 +127,8 @@ private void load(OsuConfigManager config)
+@@ -109,6 +128,8 @@ private void load(OsuConfigManager config)
  
              ReplayOverlay.Settings.AddAtStart(playbackSettings);
  
@@ -678,7 +678,7 @@ index b2c4dc02a7..77736b0af8 100644
              OsuTextFlowContainer message = new OsuTextFlowContainer(cp => cp.Font = OsuFont.Style.Body) { AutoSizeAxes = Axes.Both };
              message.AddText("Watching ");
              message.AddText(Score.ScoreInfo.User.Username, s => s.Font = s.Font.With(weight: FontWeight.SemiBold));
-@@ -146,6 +167,117 @@ private void load(OsuConfigManager config)
+@@ -150,6 +171,117 @@ private void load(OsuConfigManager config)
              config.BindWith(OsuSetting.BeatmapHitsounds, rulesetSkinProvider.BeatmapHitsounds);
          }
  

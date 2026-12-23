@@ -1,7 +1,7 @@
 Patchsu patch 3b (optional): search adjustments. Find beatmaps by the mods, dates and players of local plays
 ("scorewithmod", "playdate" and "playdoneby" search keywords).
 
-Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer fbbb469a0f + 0001 + 0001a). Also applies together with every other patch.
 
 Shows only beatmaps that have a local score of yours (in the selected ruleset) set with the given mods:
 

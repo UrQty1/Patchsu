@@ -1,6 +1,6 @@
 Patchsu patch 7 (optional): perfect-play PP in song select (forked from Ritsu).
 
-Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer fbbb469a0f + 0001 + 0001a). Also applies together with every other patch.
 
 Ported from Ritsu's "sort and group beatmaps by perfect-play PP" (Ritsu contributors, MIT), with its later fixes.
 
@@ -377,10 +377,10 @@ index 1c70132850..6debfcc5b3 100644
  
                  default:
 diff --git a/osu.Game/Screens/Select/SongSelect.cs b/osu.Game/Screens/Select/SongSelect.cs
-index bc01c31758..fe8a55ca15 100644
+index 7979ad8314..41d50abec6 100644
 --- a/osu.Game/Screens/Select/SongSelect.cs
 +++ b/osu.Game/Screens/Select/SongSelect.cs
-@@ -397,6 +397,7 @@ protected override void LoadComplete()
+@@ -403,6 +403,7 @@ protected override void LoadComplete()
              inputManager = GetContainingInputManager()!;
  
              FilterControl.CriteriaChanged += criteriaChanged;
@@ -388,15 +388,15 @@ index bc01c31758..fe8a55ca15 100644
  
              modSelectOverlay.State.BindValueChanged(v =>
              {
-@@ -727,6 +728,7 @@ private void onArrivingAtScreen()
-             modSelectOverlay.SelectedMods.BindTo(Mods);
+@@ -736,6 +737,7 @@ private void onArrivingAtScreen()
+             modSelectOverlay.SelectedMods.BindTo(mods);
  
              carousel.VisuallyFocusSelected = false;
 +            carousel.ResumePerformanceCalculations();
  
              if (ControlGlobalMusic)
              {
-@@ -764,6 +766,7 @@ private void updateVariousState(ValueChangedEvent<WorkingBeatmap> e)
+@@ -773,6 +775,7 @@ private void updateVariousState(ValueChangedEvent<WorkingBeatmap> e)
  
          private void onLeavingScreen()
          {
@@ -404,7 +404,7 @@ index bc01c31758..fe8a55ca15 100644
              restoreBackground();
  
              Beatmap.ValueChanged -= updateVariousState;
-@@ -898,6 +901,12 @@ private void criteriaChanged(FilterCriteria criteria)
+@@ -909,6 +912,12 @@ private void criteriaChanged(FilterCriteria criteria)
              filterDebounce = Scheduler.AddDelayed(() => carousel.Filter(criteria, !isSelectionValid), isFirstFilter || !isSelectionValid ? 0 : filter_delay);
          }
  
@@ -417,7 +417,7 @@ index bc01c31758..fe8a55ca15 100644
          private void newItemsPresented(IEnumerable<CarouselItem> carouselItems)
          {
              if (carousel.Criteria == null)
-@@ -907,7 +916,7 @@ private void newItemsPresented(IEnumerable<CarouselItem> carouselItems)
+@@ -918,7 +927,7 @@ private void newItemsPresented(IEnumerable<CarouselItem> carouselItems)
  
              updateNoResultsPlaceholder();
  
