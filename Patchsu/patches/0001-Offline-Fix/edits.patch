@@ -1,4 +1,4 @@
-Patchsu patch 1: online restrictions and Patchsu branding (made against osu! commit 670af6679e).
+Patchsu patch 1: online restrictions and Patchsu branding (made against osu! commit fbbb469a0f).
 
 - Only read-only requests reach osu! servers (allow-list inside APIRequest): logging in, beatmaps (lookup / search / download),
   beatmap tags, comments, leaderboards, player profiles and replay downloads. Everything else fails before touching the network.
@@ -108,10 +108,10 @@ index 38b0ec7b89..ef2ed22fa9 100644
  
              if (isFailing) return;
 diff --git a/osu.Game/Online/PersistentEndpointClientConnector.cs b/osu.Game/Online/PersistentEndpointClientConnector.cs
-index 7064906be4..45a09fc7a0 100644
+index 027790c4eb..0fac49ef5b 100644
 --- a/osu.Game/Online/PersistentEndpointClientConnector.cs
 +++ b/osu.Game/Online/PersistentEndpointClientConnector.cs
-@@ -56,12 +56,24 @@ public void Start()
+@@ -58,12 +58,24 @@ public void Start()
              if (started)
                  return;
  
@@ -137,7 +137,7 @@ index 7064906be4..45a09fc7a0 100644
              return Task.Run(connectIfPossible);
          }
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 6119640b2c..a5e1f93176 100644
+index b098661614..4dca9303e1 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -79,9 +79,9 @@ namespace osu.Game
@@ -153,10 +153,10 @@ index 6119640b2c..a5e1f93176 100644
  
          public const string OSU_PROTOCOL = "osu://";
 diff --git a/osu.Game/Overlays/Toolbar/Toolbar.cs b/osu.Game/Overlays/Toolbar/Toolbar.cs
-index 52fad2ba3b..169331c353 100644
+index 04a742dabf..b8ec3cc6cb 100644
 --- a/osu.Game/Overlays/Toolbar/Toolbar.cs
 +++ b/osu.Game/Overlays/Toolbar/Toolbar.cs
-@@ -162,13 +162,8 @@ private void load(OsuGame osuGame)
+@@ -161,13 +161,8 @@ private void load(OsuGame osuGame)
                                          AutoSizeAxes = Axes.X,
                                          Children = new Drawable[]
                                          {
@@ -167,7 +167,7 @@ index 52fad2ba3b..169331c353 100644
 +                                            // Patched: news, changelog, wiki, rankings, chat and social are stripped.
                                              new ToolbarBeatmapListingButton(),
 -                                            new ToolbarChatButton(),
--                                            new ToolbarSocialButton(),
+-                                            new ToolbarDashboardButton(),
                                              new ToolbarMusicButton(),
                                              //new ToolbarButton
                                              //{
@@ -250,7 +250,7 @@ index 9b8252a4b7..c8ed56438c 100644
  
              private partial class RulesetFlow : FillFlowContainer
 diff --git a/osu.Game/Screens/Menu/OsuLogo.cs b/osu.Game/Screens/Menu/OsuLogo.cs
-index ecd52f95b4..813be520d5 100644
+index 4954402e15..d618799fd0 100644
 --- a/osu.Game/Screens/Menu/OsuLogo.cs
 +++ b/osu.Game/Screens/Menu/OsuLogo.cs
 @@ -13,10 +13,12 @@
@@ -298,8 +298,8 @@ index ecd52f95b4..813be520d5 100644
 +
              sampleClick = audio.Samples.Get(@"Menu/osu-logo-select");
  
-             SampleBeat = audio.Samples.Get(@"Menu/osu-logo-heartbeat");
-             SampleDownbeat = audio.Samples.Get(@"Menu/osu-logo-downbeat");
+             sampleBeat = audio.Samples.Get(@"Menu/osu-logo-heartbeat");
+             sampleDownbeat = audio.Samples.Get(@"Menu/osu-logo-downbeat");
  
 -            logo.Texture = textures.Get(@"Menu/logo");
 -            ripple.Texture = textures.Get(@"Menu/logo");
@@ -315,10 +315,10 @@ index ecd52f95b4..813be520d5 100644
  
          private int lastBeatIndex;
 diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
-index 72c6b8e39f..1330620555 100644
+index 5320d0ce29..eff7f4a315 100644
 --- a/osu.Game/Screens/Play/SubmittingPlayer.cs
 +++ b/osu.Game/Screens/Play/SubmittingPlayer.cs
-@@ -40,6 +40,8 @@ public abstract partial class SubmittingPlayer : Player
+@@ -39,6 +39,8 @@ public abstract partial class SubmittingPlayer : Player
          /// </summary>
          private long? token;
  
@@ -327,7 +327,7 @@ index 72c6b8e39f..1330620555 100644
          [Resolved]
          private IAPIProvider api { get; set; }
  
-@@ -102,6 +104,14 @@ private bool handleTokenRetrieval()
+@@ -101,6 +103,14 @@ private bool handleTokenRetrieval()
              // Token request construction should happen post-load to allow derived classes to potentially prepare DI backings that are used to create the request.
              var tcs = new TaskCompletionSource<bool>();
  
@@ -342,11 +342,44 @@ index 72c6b8e39f..1330620555 100644
              if (Mods.Value.Any(m => !m.UserPlayable))
              {
                  handleTokenFailure(new InvalidOperationException("Non-user playable mod selected."));
+diff --git a/osu.Game/Screens/RankingV2/Catalogue/RateBeatmapPanel.cs b/osu.Game/Screens/RankingV2/Catalogue/RateBeatmapPanel.cs
+index f88762ba35..1b71f2beee 100644
+--- a/osu.Game/Screens/RankingV2/Catalogue/RateBeatmapPanel.cs
++++ b/osu.Game/Screens/RankingV2/Catalogue/RateBeatmapPanel.cs
+@@ -114,17 +114,17 @@ private void scoreChanged()
+             likeButton.Active.Disabled = dislikeButton.Active.Disabled = favouriteButton.Active.Disabled = false;
+ 
+             int? beatmapSetId = score.Value.Beatmap?.BeatmapSet?.OnlineID;
++            var req = beatmapSetId > 0 ? new GetBeatmapSetRatingRequest(beatmapSetId.Value) : null;
+ 
+-            if (beatmapSetId > 0)
++            if (req?.IsAllowedOnline == true && api.IsLoggedIn)
+             {
+                 loadingLayer.Show();
+ 
+-                favouriteButton.Active.Value = api.LocalUserState.FavouriteBeatmapSets.Contains(beatmapSetId.Value);
++                favouriteButton.Active.Value = api.LocalUserState.FavouriteBeatmapSets.Contains(beatmapSetId.GetValueOrDefault());
+ 
+                 // TODO: probably also check if user has local scores that indicate they can rate
+                 // (similar treatment as tagging the beatmap)
+ 
+-                var req = new GetBeatmapSetRatingRequest(beatmapSetId.Value);
+                 req.Success += response =>
+                 {
+                     if (!string.IsNullOrEmpty(response.DisallowRatingReason))
+@@ -146,6 +146,7 @@ private void scoreChanged()
+             }
+             else
+             {
++                loadingLayer.Hide();
+                 likeButton.Active.Value = dislikeButton.Active.Value = favouriteButton.Active.Value = false;
+                 likeButton.Active.Disabled = dislikeButton.Active.Disabled = favouriteButton.Active.Disabled = true;
+                 likeButton.TooltipText = dislikeButton.TooltipText = favouriteButton.TooltipText = ResultsScreenStrings.RateBeatmapPanelCannotRateOffline;
 diff --git a/osu.Game/Utils/SentryLogger.cs b/osu.Game/Utils/SentryLogger.cs
-index 3797fc734f..2c25e07107 100644
+index a1cee547e2..ac63cb51df 100644
 --- a/osu.Game/Utils/SentryLogger.cs
 +++ b/osu.Game/Utils/SentryLogger.cs
-@@ -43,10 +43,16 @@ public class SentryLogger : IDisposable
+@@ -44,10 +44,16 @@ public class SentryLogger : IDisposable
  
          private readonly OsuGame game;
  
