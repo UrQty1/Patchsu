@@ -1,6 +1,6 @@
 # Patches
 
-Every patch is made against osu!lazer `2026.1215.0-lazer` at commit [`670af6679e`](https://github.com/ppy/osu/commit/670af6679e8effa40d08fde85ab6344343d09f19)
+Every patch is made against osu!lazer `2026.1223.1-lazer` at commit [`fbbb469a0f`](https://github.com/ppy/osu/commit/fbbb469a0f91864804a1bd2b1f39a03b020a8add)
 (the `Patchsu/osu-lazer` submodule) and is applied in file-name order. Every patch is a folder in
 [`Patchsu/patches/`](Patchsu/patches/) (since v1.5, 2026-12-09):
 
@@ -58,7 +58,7 @@ one section per patch, only values that differ from the default. Nothing goes in
 Cuts online access and applies Patchsu branding.
 
 - Only read-only requests reach osu! servers (an allow-list inside `APIRequest`): logging in, beatmaps (lookup / search /
-  download), beatmap tags, comments, leaderboards, player profiles and replay downloads. Everything else fails before it touches the network.
+  download), beatmap tags, comments, leaderboards, player profiles and replay downloads. Everything else fails before it touches the network. Results V2 `RateBeatmapPanel` routes blocked rating requests through the offline-disabled state so its loading layer never spins indefinitely.
 - No score submission, no chat / notifications / spectator / multiplayer / presence connections, no crash reports, no update
   checks, no account creation.
 - News, changelog, wiki, rankings, chat and social buttons and multiplayer / playlists / daily challenge are removed from the menus.
@@ -78,13 +78,13 @@ Shared hooks, settings storage, colours and mod plumbing that the feature and mo
   bindables, written 250 ms after a change and on exit), `Get` / `Set` for whole objects. Loaded in `OsuGameBase.SetHost`
   before game.ini; on the first start it renames `osu-local/` to `patchsu-osu/` and remembers game.ini's lines so settings
   that used to be there are taken over (osu! drops the unknown lines from game.ini on its next save).
-  Sections: `PatchsuHooks` (0001a's `RevertSeasonalIntro`), `LocalProfiles` (0002 + 0004's pause penalty inside its options), `Interface` (0003's reversed sorts),
+  Sections: `LocalProfiles` (0002 + 0004's pause penalty inside its options), `Interface` (0003's reversed sorts),
   `PPAwareCarousel` (0007), `ModCompatibility` (0008), `NoFail` (0009).
-- Seasonal intro (`IntroChristmas`, `Loader`, `Patchsu/PatchsuHooksSettings.cs`): `IntroChristmas` shows `"welcome to patchsu!"`, `"happy practicing!"`, `"you are here forever!"`, `"merry osumas!"` and uses `Textures/Patchsu/intro-logo.png` in `IntroChristmas.LazerLogo` (behind the red/green triangles). `Patch 1a. Patchsu Hooks` (`PatchSettingsSubsection.PatchNumberLabel => "1a"`) adds `"Revert seasonal Intro"` (`PatchsuHooks.RevertSeasonalIntro`, hint `"Works on next launch"`), which skips `IntroChristmas` in `Loader.getIntroSequence()` so the user's configured intro plays instead.
+- Seasonal intro (`IntroChristmas`): `IntroChristmas` shows `"welcome to patchsu!"`, `"happy practicing!"`, `"you are here forever!"`, `"merry osumas!"` and uses `Textures/Patchsu/intro-logo.png` in `IntroChristmas.LazerLogo` (behind the red/green triangles). `RevertSeasonalIntro` / `PatchsuHooksSettings` was dropped in the `2026.1223.1-lazer` port because upstream added its own festive-theming toggle (`#39387`).
 - Settings footer (`SettingsFooter`): reads `patchsu-build.json` (written by Patchsu-CLI next to the game binary,
   `AppContext.BaseDirectory`) once when settings load. With it: "Patchsu V<cliVersion>" and "osu! <osuBase> · <osuCommit[..10]>"
   (LMB opens `osuTree` on GitHub, RMB copies the line). Without it (`build-patchsu.sh`, dev builds): vanilla name + version line.
-  `osuBase` in `patches.meta.json` is the release number (`2026.1215.0` for `2026.1215.0-lazer`). Append `+N` only for commits after the tag.
+  `osuBase` in `patches.meta.json` is the release number (`2026.1223.1` for `2026.1223.1-lazer`). Append `+N` only for commits after the tag.
   **Update it whenever `osuCommit` changes.**
 - Shared menu colour: `MenuItemType.Positive` → `OsuColour.Green1` in `DrawableOsuMenuItem`, for items that undo a destructive one (0002's
   "Include ... in PP again"). 0003's `External` is added after it, so 0003's hunks have `Positive` as context.
@@ -444,7 +444,9 @@ statistics and spinner spins stay exactly as recorded; only what you see and hea
 A results-screen panel where every number can be typed into, to see what a play would be worth (osu! ruleset).
 
 - Open it from song select → Options (F3) → "Simulate PP" (starts at SS), a leaderboard score's right-click → "Simulate PP",
-  or the calculator button on a results screen.
+  or the calculator button on either legacy `ResultsScreen` or Results V2 (`SoloResultsScreenV2`, placed before Watch Replay / Play Again so `GlobalAction.Select` keeps triggering the primary action).
+- When `OsuSetting.UseResultsV2` is enabled, `PerformanceSimulationScreen` renders inside `ScaleRestrainingContainer` using the active Results V2 skin layout (`SkinnableSimulationResultsContainer`, falling back to `ArgonSkin` when the skin lacks `ArgonScoreStatisticsGrid`, and stripping `ArgonResultsFooter`/legacy buttons). Tab / Shift+Tab follows a fixed canonical order (`SimulationField`: Accuracy, Max Combo, Performance, Great, OK, Meh, Miss, Slider Tick, Small Tick, Slider End) via `SimulationTabNavigator` regardless of skin resizing/reordering.
+- `ScreenFooter` ignores `GlobalAction.Select` and bottom-right corner clicks for buttons without an `Action` (such as `HintButton`), `PerformanceSimulationScreen` swallows unfocused `GlobalAction.Select`, and `ScreenStackFooter` resets `footerContent.Disabled = false` on unbind so pushing from a leased `SoloResultsScreenV2` footer works cleanly.
 - Typing accuracy or PP turns 300s into a mix of 100s and 50s (fewest 50s) and keeps misses and combo, unless the value
   can't be reached with those misses: then the fewest misses that reach it become 300s.
 - "Fix choke": left click turns misses into 100s, right click into 300s. Hits every slider tick; slider ends stay.
@@ -608,7 +610,7 @@ In-game section practice for osu!std (needs `0001a`; applies cleanly alone or wi
 - When `ContinueAfterLoop` is off, `VirtualLoopedWavStream` keeps up to `ModPractice.OUTRO_TAIL_MS` (30 s) of trailing audio after the last loop (clamped to the original track end, accounted for in `ClampPartsToWavCap`), with a raised-cosine `OUTRO_FADE_OUT_MS` (2 s) fade-out only when truncated before the song's natural end.
 - When saving a standalone practice difficulty (`PracticeBeatmapSaver.Save`, not live `ModPractice` gameplay) with `PlayIntro` off, `VirtualLoopedWavStream` clips leading intro audio before part 1 to at most `PracticeBeatmapSaver.INTRO_LEAD_IN_MS` (15 s) with a raised-cosine `INTRO_FADE_IN_MS` (2 s) fade-in when truncated, and `PracticeBeatmapSaver.ShiftBeatmapTimestamps` shifts hit objects (and nested objects), breaks, preview time, and control points by `-TrimmedIntroMs` (preserving the active timing point's beat/measure phase and active effect/difficulty/sample states, zeroing `AudioLeadIn`, and keeping `patchsu-practice-data:` / `patchsu-practice-setup:` on the original coordinates for reopen and duplicate checks).
 - Scores are saved with a variant beatmap hash (`practice:<originalHash>:<settingsDigest>`) so vanilla osu!lazer sharing the Realm
-  never lists them. Shown after normal scores in the local leaderboard with mint-teal `P` + sub-rank badges (`PracticeRankBadge`),
+  never lists them. Shown after normal scores in the local leaderboard with mint-teal `P` + sub-rank badges (`PracticeRankBadge`, leaderboard and tooltip only; results screens show the normal grade),
   toggleable via right-click on the Selected Mods filter ("Show practice scores"), with "Use this practice" context menu action, and
   excluded from PP totals, local profiles (`0002`), PP simulation (`0006`), and PP carousel sorting (`0007`).
 - Skin `BeatmapAttributeText` loop counters (`BeatmapAttributeText.PracticeLoops.cs`, enum values fixed at 1002–1005, inserted after `StarRating`

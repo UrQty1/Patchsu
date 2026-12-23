@@ -16,7 +16,7 @@ vanilla lazer might already be suggested for official lazer build via 'Discussio
 
 ## Writing a patch
 
-A patch is a folder `Patchsu/patches/<id>-<Name>/` made against the upstream commit in `Patchsu/osu-lazer` (`670af6679e`) plus whatever it needs:
+A patch is a folder `Patchsu/patches/<id>-<Name>/` made against the upstream commit in `Patchsu/osu-lazer` (`fbbb469a0f`) plus whatever it needs:
 
 - `files/`: new files (C#, assets) as plain files, copied over the source tree as-is. Most Patchsu code lives here.
 - `edits.patch`: `git diff --binary` of existing upstream (or earlier-patch) files only, with the plain-text header above the first `diff --git`.
@@ -65,7 +65,7 @@ sometimes). `Agents/tools/merge_sections.py` is only for old single-file `.patch
   `0002+0004+0009` and the full stack to fresh clones with plain `git apply` (no 3-way) and builds `osu.Desktop` Release with
   `-p:TreatWarningsAsErrors=true` (**0 warnings**). Also check your own patch with only its `needs` (`patchdev.py apply <clone> --patches <id>`).
 - Run the tests: `python3 Patchsu/tools/patchdev.py test <id>` (or `opt`, `all`; `--dir <patched clone>` to reuse one, `--filter` to narrow).
-  Test files live in `Patchsu/patches/<id>-<Name>/tests/` and `Patchsu/tests/opt-tests/` (internal server tests in `Patchsu/tests/p1000-tests/`).
+  Test files live in `Patchsu/patches/<id>-<Name>/tests/` and `Patchsu/tests/opt-tests/`.
   `test` copies them into osu!'s test projects by namespace and runs `dotnet test`. Add tests for what you change.
 - Play it. Check it in the real game, not only in tests, and against light and dark backgrounds if it draws something.
 - Mods that change beatmaps (`IBeatmapVariant`) must keep **byte-identical** output, or old replays break.
