@@ -110,7 +110,7 @@ index 159ebe52cb..7a464131f5 100644
          public bool TryLookup(BeatmapInfo beatmapInfo, out OnlineBeatmapMetadata? onlineMetadata)
          {
 diff --git a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
-index 4753556d10..0ad4f32fc2 100644
+index d5edc067b8..6e284f8353 100644
 --- a/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
 +++ b/osu.Game/Beatmaps/LocalCachedBeatmapMetadataSource.cs
 @@ -12,6 +12,7 @@
@@ -121,7 +121,7 @@ index 4753556d10..0ad4f32fc2 100644
  using SharpCompress.Compressors;
  using SharpCompress.Compressors.BZip2;
  using SQLitePCL;
-@@ -175,6 +176,10 @@ public Task FetchCache()
+@@ -176,6 +177,10 @@ public Task FetchCache()
              if (DebugUtils.IsNUnitRunning)
                  return Task.CompletedTask;
  
@@ -129,9 +129,9 @@ index 4753556d10..0ad4f32fc2 100644
 +            if (!LocalProfilePolicy.AllowOnlineResources)
 +                return Task.CompletedTask;
 +
-             bool isRefetch = storage.Exists(cache_database_name);
+             if (ongoingFetchTask != null && !ongoingFetchTask.IsCompleted)
+                 return ongoingFetchTask;
  
-             string cacheFilePath = storage.GetFullPath(cache_database_name);
 diff --git a/osu.Game/Online/API/APIAccess.cs b/osu.Game/Online/API/APIAccess.cs
 index 19f20b1567..bb63a3678a 100644
 --- a/osu.Game/Online/API/APIAccess.cs
@@ -503,7 +503,7 @@ index 2b47f159e6..d194184922 100644
              {
                  Logger.Log($@"Blocking resource lookup from external website: {url}", LoggingTarget.Network, LogLevel.Important);
 diff --git a/osu.Game/OsuGame.cs b/osu.Game/OsuGame.cs
-index 08b4b8a100..aef0fb0d80 100644
+index 9bef35b0ae..d955f430ae 100644
 --- a/osu.Game/OsuGame.cs
 +++ b/osu.Game/OsuGame.cs
 @@ -47,6 +47,7 @@
@@ -514,7 +514,7 @@ index 08b4b8a100..aef0fb0d80 100644
  using osu.Game.Localisation;
  using osu.Game.Online;
  using osu.Game.Online.API;
-@@ -160,6 +161,10 @@ public partial class OsuGame : OsuGameBase, IKeyBindingHandler<GlobalAction>, IL
+@@ -167,6 +168,10 @@ public partial class OsuGame : OsuGameBase, IKeyBindingHandler<GlobalAction>, IL
  
          private Container topMostOverlayContent;
  
@@ -522,10 +522,10 @@ index 08b4b8a100..aef0fb0d80 100644
 +
 +        private LocalProfileOverlay localProfileOverlay;
 +
-         private Container footerBasedOverlayContent;
+         private Container footerOverlayContent;
  
          protected ScalingContainer ScreenContainer { get; private set; }
-@@ -601,7 +606,40 @@ public void ShowChannel(string channel) => waitForReady(() => channelManager, _
+@@ -607,7 +612,40 @@ public void ShowChannel(string channel) => waitForReady(() => channelManager, _
          /// Show a user's profile as an overlay.
          /// </summary>
          /// <param name="user">The user to display.</param>
@@ -567,7 +567,7 @@ index 08b4b8a100..aef0fb0d80 100644
  
          /// <summary>
          /// Show a beatmap's set as an overlay, displaying the given beatmap.
-@@ -1252,6 +1290,45 @@ protected override void LoadComplete()
+@@ -1269,6 +1307,45 @@ protected override void LoadComplete()
                  Origin = Anchor.TopRight,
              }, rightFloatingOverlayContent.Add, true);
  
@@ -613,7 +613,7 @@ index 08b4b8a100..aef0fb0d80 100644
              loadComponentSingleFile(new AccountCreationOverlay(), topMostOverlayContent.Add, true);
              loadComponentSingleFile<IDialogOverlay>(dialogOverlay = new DialogOverlay(), topMostOverlayContent.Add, true);
              loadComponentSingleFile(new MedalOverlay(), topMostOverlayContent.Add);
-@@ -1266,7 +1343,7 @@ protected override void LoadComplete()
+@@ -1283,7 +1360,7 @@ protected override void LoadComplete()
              Add(new FriendPresenceNotifier());
  
              // side overlays which cancel each other.
@@ -623,7 +623,7 @@ index 08b4b8a100..aef0fb0d80 100644
              foreach (var overlay in singleDisplaySideOverlays)
              {
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index 04c4259e88..6fbc31fa84 100644
+index 43b184a810..433c572788 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
 @@ -47,6 +47,7 @@
@@ -634,16 +634,16 @@ index 04c4259e88..6fbc31fa84 100644
  using osu.Game.Localisation;
  using osu.Game.Online;
  using osu.Game.Online.API;
-@@ -208,6 +209,8 @@ public virtual string Version
- 
+@@ -209,6 +210,8 @@ public virtual string Version
          private BeatmapDifficultyCache difficultyCache;
  
-+        private LocalProfileManager localProfileManager;
+         private LocalCachedBeatmapMetadataSource localMetadataCache;
 +
++        private LocalProfileManager localProfileManager;
          private IBeatmapUpdater beatmapUpdater;
          private OnlineAssetCachingStore onlineAssetStore;
  
-@@ -325,6 +328,14 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -326,6 +329,14 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
  
              CurrentLanguage.BindValueChanged(val => frameworkLocale.Value = val.NewValue.ToCultureCode());
  
@@ -658,7 +658,7 @@ index 04c4259e88..6fbc31fa84 100644
              dependencies.CacheAs(API ??= new APIAccess(this, LocalConfig, endpoints, VersionHash));
  
              var defaultBeatmap = new DummyWorkingBeatmap(Audio, Textures);
-@@ -395,6 +406,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -397,6 +408,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
              if (API is APIAccess apiAccess)
                  base.Content.Add(apiAccess);
  
@@ -855,7 +855,7 @@ index 633c13bf54..7a0d990b0c 100644
                  customisationPanel.Enabled.Value = true;
  
 diff --git a/osu.Game/Overlays/OverlayColourProvider.cs b/osu.Game/Overlays/OverlayColourProvider.cs
-index 9f5583cf73..e42dee6438 100644
+index e7c1d81518..b519ae3288 100644
 --- a/osu.Game/Overlays/OverlayColourProvider.cs
 +++ b/osu.Game/Overlays/OverlayColourProvider.cs
 @@ -1,6 +1,7 @@
@@ -866,7 +866,7 @@ index 9f5583cf73..e42dee6438 100644
  using osuTK.Graphics;
  
  namespace osu.Game.Overlays
-@@ -65,8 +66,23 @@ public OverlayColourProvider(int hue)
+@@ -66,8 +67,23 @@ public OverlayColourProvider(int hue)
          /// Note that this does not trigger any kind of signal to any drawable that received colours from here, all drawables need to be updated manually.
          /// </summary>
          /// <param name="hue">The proposed hue degree.</param>
@@ -1166,7 +1166,7 @@ index c94a438512..815563565f 100644
  
              var request = new GetMenuContentRequest();
 diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
-index 1330620555..c8b6068595 100644
+index eff7f4a315..b3f128f370 100644
 --- a/osu.Game/Screens/Play/SubmittingPlayer.cs
 +++ b/osu.Game/Screens/Play/SubmittingPlayer.cs
 @@ -10,12 +10,14 @@
@@ -1184,19 +1184,18 @@ index 1330620555..c8b6068595 100644
  using osu.Game.Localisation;
  using osu.Game.Online;
  using osu.Game.Online.API;
-@@ -24,9 +26,11 @@
+@@ -24,8 +26,10 @@
  using osu.Game.Online.Spectator;
  using osu.Game.Overlays;
  using osu.Game.Overlays.Notifications;
 +using osu.Game.Rulesets.Mods;
  using osu.Game.Rulesets.Scoring;
  using osu.Game.Scoring;
- using osu.Game.Screens.Ranking;
 +using osu.Game.Utils;
  
  namespace osu.Game.Screens.Play
  {
-@@ -42,6 +46,16 @@ public abstract partial class SubmittingPlayer : Player
+@@ -41,6 +45,16 @@ public abstract partial class SubmittingPlayer : Player
  
          private static readonly bool score_submission_stripped = true;
  
@@ -1213,7 +1212,7 @@ index 1330620555..c8b6068595 100644
          [Resolved]
          private IAPIProvider api { get; set; }
  
-@@ -208,6 +222,8 @@ protected override async Task PrepareScoreForResultsAsync(Score score)
+@@ -207,6 +221,8 @@ protected override async Task PrepareScoreForResultsAsync(Score score)
  
              score.ScoreInfo.Date = DateTimeOffset.Now;
  
@@ -1222,7 +1221,7 @@ index 1330620555..c8b6068595 100644
              await submitScore(score).ConfigureAwait(false);
              spectatorClient.EndPlaying(token, GameplayState);
              userStatisticsWatcher?.RegisterForStatisticsUpdateAfter(score.ScoreInfo);
-@@ -229,6 +245,21 @@ protected override void StartGameplay()
+@@ -228,6 +244,21 @@ protected override void StartGameplay()
              });
  
              spectatorClient.BeginPlaying(token, GameplayState, Score);
@@ -1244,7 +1243,7 @@ index 1330620555..c8b6068595 100644
          }
  
          public override bool Pause()
-@@ -243,15 +274,39 @@ public override bool Pause()
+@@ -242,15 +273,39 @@ public override bool Pause()
              return paused;
          }
  
@@ -1284,7 +1283,7 @@ index 1330620555..c8b6068595 100644
              submitFromFailOrQuit(Score);
              statics.SetValue(Static.LastLocalUserScore, Score?.ScoreInfo.DeepClone());
              return exiting;
-@@ -272,6 +327,62 @@ private void submitFromFailOrQuit(Score score)
+@@ -271,6 +326,62 @@ private void submitFromFailOrQuit(Score score)
              }
          }
  
@@ -1378,6 +1377,149 @@ index 1c0ad8c88e..bcf5aa317f 100644
          }
  
          public override void Appear()
+diff --git a/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs b/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs
+index fd8e4780b3..63fc0d33c3 100644
+--- a/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs
++++ b/osu.Game/Screens/RankingV2/Argon/ArgonScoreStatisticsGrid.cs
+@@ -23,6 +23,7 @@
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Sprites;
+ using osu.Game.Graphics.UserInterface;
++using osu.Game.LocalProfiles;
+ using osu.Game.Localisation;
+ using osu.Game.Localisation.SkinComponents;
+ using osu.Game.Overlays;
+@@ -230,7 +231,7 @@ private void setPerformanceValue(IScoreInfo score, PerformanceBreakdown? perform
+                     ppCell.MaxValue = null;
+                 }
+ 
+-                if (score.Beatmap?.Status.GrantsPerformancePoints() != true)
++                if (score.Beatmap is not { } beatmap || !LocalProfilePolicy.GrantsPerformance(beatmap.Status))
+                 {
+                     ppCell.Alpha = 0.5f;
+                     ppCell.TooltipText = ResultsScreenStrings.NoPPForUnrankedBeatmaps;
+@@ -266,7 +267,7 @@ private static bool hasUnrankedMods(IEnumerable<Mod> modsToCheck, bool isLegacyS
+             if (isLegacyScore)
+                 modsToCheck = modsToCheck.Where(m => m is not ModClassic);
+ 
+-            return modsToCheck.Any(m => !m.Ranked);
++            return modsToCheck.Any(m => !LocalProfilePolicy.IsModRanked(m));
+         }
+ 
+         #region ISerialisableDrawable
+diff --git a/osu.Game/Screens/RankingV2/Extended/GlobalStatisticsUpdatePanel.cs b/osu.Game/Screens/RankingV2/Extended/GlobalStatisticsUpdatePanel.cs
+index aa293f984d..45b0e66212 100644
+--- a/osu.Game/Screens/RankingV2/Extended/GlobalStatisticsUpdatePanel.cs
++++ b/osu.Game/Screens/RankingV2/Extended/GlobalStatisticsUpdatePanel.cs
+@@ -10,6 +10,7 @@
+ using osu.Framework.Localisation;
+ using osu.Game.Graphics.UserInterface;
+ using osu.Game.Localisation;
++using osu.Game.LocalProfiles;
+ using osu.Game.Online;
+ using osu.Game.Resources.Localisation.Web;
+ using osu.Game.Utils;
+@@ -177,6 +178,14 @@ private void updateState()
+                 pp.Difference = default;
+             }
+ 
++            if (statisticsUpdate.Value.Score.UserID <= LocalProfilePolicy.LOCAL_PROFILE_ID_CEILING)
++            {
++                // Patchsu: local profile statistics updates only track PP and estimated global rank.
++                maxCombo.Value = rankedScore.Value = accuracy.Value = totalScore.Value = @"-";
++                maxCombo.Difference = rankedScore.Difference = accuracy.Difference = totalScore.Difference = default;
++                return;
++            }
++
+             maxCombo.Value = LocalisableString.Interpolate($"{statisticsUpdate.Value.After.MaxCombo:N0}x");
+ 
+             int maxComboDelta = statisticsUpdate.Value.After.MaxCombo - statisticsUpdate.Value.Before.MaxCombo;
+diff --git a/osu.Game/Screens/RankingV2/Extended/ScoreInfoPanel.cs b/osu.Game/Screens/RankingV2/Extended/ScoreInfoPanel.cs
+index 8ba73928b6..56847790c3 100644
+--- a/osu.Game/Screens/RankingV2/Extended/ScoreInfoPanel.cs
++++ b/osu.Game/Screens/RankingV2/Extended/ScoreInfoPanel.cs
+@@ -18,7 +18,9 @@
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Sprites;
+ using osu.Game.Graphics.UserInterface;
++using osu.Game.LocalProfiles;
+ using osu.Game.Localisation;
++using osu.Game.Online;
+ using osu.Game.Online.Leaderboards;
+ using osu.Game.Overlays;
+ using osu.Game.Resources.Localisation.Web;
+@@ -60,6 +62,9 @@ public partial class ScoreInfoPanel : CompositeDrawable
+         [Resolved]
+         private IBindable<IScoreInfo> score { get; set; } = null!;
+ 
++        [Resolved]
++        private IBindable<ScoreBasedUserStatisticsUpdate?>? statisticsUpdate { get; set; }
++
+         [Resolved]
+         private SkinManager skins { get; set; } = null!;
+ 
+@@ -290,7 +295,15 @@ protected override void LoadComplete()
+ 
+             scoringMode.BindValueChanged(_ => updateTotalScore());
+             score.BindValueChanged(_ => updateScore(), true);
+-            ShowGlobalStatistics.BindValueChanged(val => globalStatistics.Alpha = val.NewValue ? 1 : 0, true);
++            ShowGlobalStatistics.BindValueChanged(_ => updateGlobalStatisticsVisibility());
++            statisticsUpdate?.BindValueChanged(_ => updateGlobalStatisticsVisibility());
++            updateGlobalStatisticsVisibility();
++        }
++
++        private void updateGlobalStatisticsVisibility()
++        {
++            bool isLocalProfileScore = score.Value is ScoreInfo localScore && localScore.UserID <= LocalProfilePolicy.LOCAL_PROFILE_ID_CEILING;
++            globalStatistics.Alpha = ShowGlobalStatistics.Value && (!isLocalProfileScore || statisticsUpdate?.Value != null) ? 1 : 0;
+         }
+ 
+         private void updateScore()
+diff --git a/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs b/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
+index 262c988666..de815db9c1 100644
+--- a/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
++++ b/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
+@@ -22,6 +22,7 @@
+ using osu.Game.Graphics;
+ using osu.Game.Graphics.Containers;
+ using osu.Game.Graphics.UserInterface;
++using osu.Game.LocalProfiles;
+ using osu.Game.Localisation;
+ using osu.Game.Online;
+ using osu.Game.Overlays;
+@@ -111,7 +112,7 @@ public SoloResultsScreenV2(IScoreInfo score)
+         }
+ 
+         [BackgroundDependencyLoader]
+-        private void load(UserStatisticsWatcher? userStatisticsWatcher)
++        private void load(UserStatisticsWatcher? userStatisticsWatcher, LocalProfileManager? localProfiles)
+         {
+             InternalChildren =
+             [
+@@ -164,7 +165,9 @@ private void load(UserStatisticsWatcher? userStatisticsWatcher)
+                 },
+             ];
+ 
+-            if (userStatisticsWatcher != null)
++            if (localProfiles != null && IsLocalPlay && score.Value is ScoreInfo localScore && localScore.UserID <= LocalProfilePolicy.LOCAL_PROFILE_ID_CEILING)
++                latestStatisticsUpdate.BindTo(localProfiles.LatestStatisticsUpdate);
++            else if (userStatisticsWatcher != null)
+                 latestStatisticsUpdate.BindTo(userStatisticsWatcher.LatestUpdate);
+ 
+             if (AllowWatchingReplay)
+@@ -255,8 +258,10 @@ void updateExtended()
+ 
+             latestStatisticsUpdate.BindValueChanged(update =>
+             {
+-                if (update.NewValue?.Score.MatchesOnlineID(score.Value) == true)
+-                    displayedStatisticsUpdate.Value = update.NewValue;
++                if (update.NewValue is { } value &&
++                    (value.Score.MatchesOnlineID(score.Value) ||
++                     (score.Value is ScoreInfo local && local.ID != Guid.Empty && value.Score.ID == local.ID)))
++                    displayedStatisticsUpdate.Value = value;
+             }, true);
+         }
+ 
 diff --git a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs b/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
 index 5011166bb1..c898613f92 100644
 --- a/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs
@@ -1435,7 +1577,7 @@ index 5011166bb1..c898613f92 100644
  
                          match &= anyTagMatched;
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
-index e1fe77f386..84570ea0d6 100644
+index 96141c8b38..6bfab28d13 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 @@ -18,6 +18,7 @@
@@ -1466,10 +1608,10 @@ index e1fe77f386..84570ea0d6 100644
              }
  
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-index ff34c9ef38..22399a7e23 100644
+index 7abab3a4bf..b321c8f490 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-@@ -81,6 +81,12 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
+@@ -86,6 +86,12 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
          [Resolved]
          private IAPIProvider api { get; set; } = null!;
  
@@ -1482,7 +1624,7 @@ index ff34c9ef38..22399a7e23 100644
          private const float expanded_right_content_width = 200;
          private const float grade_width = 35;
          private const float username_min_width = 120;
-@@ -612,6 +618,32 @@ private DisplayMode getCurrentDisplayMode()
+@@ -611,6 +617,32 @@ private DisplayMode getCurrentDisplayMode()
          ScoreInfo IHasCustomTooltip<ScoreInfo>.TooltipContent => Score;
  
          MenuItem[] IHasContextMenu.ContextMenuItems
@@ -1515,7 +1657,7 @@ index ff34c9ef38..22399a7e23 100644
          {
              get
              {
-@@ -634,6 +666,15 @@ MenuItem[] IHasContextMenu.ContextMenuItems
+@@ -633,6 +665,15 @@ MenuItem[] IHasContextMenu.ContextMenuItems
                  if (ShowReplay != null)
                      items.Add(new OsuMenuItem(SongSelectStrings.WatchReplay, MenuItemType.Standard, () => ShowReplay.Invoke(Score)));
                  items.Add(new OsuMenuItem(CommonStrings.Export, MenuItemType.Standard, () => scoreManager.Export(Score)));
@@ -1709,10 +1851,10 @@ index 137f376124..e674617fb1 100644
              var tcs = new TaskCompletionSource<APIBeatmapSet?>();
  
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
-index 623b78b8bf..e0c1dc231d 100644
+index 9abd536d45..22cf041f99 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs
 +++ b/osu.Game/Screens/Select/SoloSongSelect.cs
-@@ -46,6 +46,9 @@ public partial class SoloSongSelect : SongSelect
+@@ -44,6 +44,9 @@ public partial class SoloSongSelect : SongSelect
          [Resolved]
          private INotificationOverlay? notifications { get; set; }
  
@@ -1722,7 +1864,7 @@ index 623b78b8bf..e0c1dc231d 100644
          [Resolved]
          private IDialogOverlay? dialogOverlay { get; set; }
  
-@@ -92,6 +95,10 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+@@ -90,6 +93,10 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
                  Icon = FontAwesome.Solid.Eraser
              };
  
@@ -1733,7 +1875,7 @@ index 623b78b8bf..e0c1dc231d 100644
              if (beatmaps.CanHide(beatmap))
                  yield return new OsuMenuItem(WebCommonStrings.ButtonsHide.ToSentence(), MenuItemType.Standard, () => beatmaps.Hide(beatmap));
          }
-@@ -100,6 +107,10 @@ protected override void OnStart()
+@@ -98,6 +105,10 @@ protected override void OnStart()
          {
              if (playerLoader != null) return;
  
@@ -1813,7 +1955,7 @@ index 137bff6af2..ac09b9bffd 100644
                  // TODO: The fallback here should not need to exist. Users should be looked up and populated via UserLookupCache or otherwise
                  // in remaining cases where this is required (chat tabs, local leaderboard), at which point this should be removed.
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 1fe740f51c..a58a6d5657 100644
+index 8a43bb3313..e2693bfbb8 100644
 --- a/osu.Game/osu.Game.csproj
 +++ b/osu.Game/osu.Game.csproj
 @@ -3,6 +3,7 @@

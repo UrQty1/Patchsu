@@ -3408,7 +3408,7 @@ namespace osu.Game.LocalProfiles
 
             private static Drawable bigValue(string title, string content, string? tooltip = null)
             {
-                var display = new ProfileValueDisplay(true)
+                var display = new ProfileValueDisplay(ProfileValueDisplay.ValueSize.Large)
                 {
                     Title = title,
                 };
