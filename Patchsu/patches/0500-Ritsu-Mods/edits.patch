@@ -47,10 +47,10 @@ Pitch Adjust / pitch-changing DT-HT deselection.
 Modosu-derived files are GPL-3.0 (Modosu by Azuuryy, MOsu by p-720); see LICENCE-Modosu.txt.
 
 diff --git a/osu.Game.Rulesets.Catch/CatchRuleset.cs b/osu.Game.Rulesets.Catch/CatchRuleset.cs
-index 7ac18f1d4d..186e21616d 100644
+index f67bdc94f1..a6822168d8 100644
 --- a/osu.Game.Rulesets.Catch/CatchRuleset.cs
 +++ b/osu.Game.Rulesets.Catch/CatchRuleset.cs
-@@ -174,6 +174,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+@@ -177,6 +177,7 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
                          new CatchModNoScope(),
                          new CatchModMovingFast(),
                          new CatchModSynesthesia(),
@@ -59,10 +59,10 @@ index 7ac18f1d4d..186e21616d 100644
  
                  case ModType.System:
 diff --git a/osu.Game.Rulesets.Mania/ManiaRuleset.cs b/osu.Game.Rulesets.Mania/ManiaRuleset.cs
-index 79c3150fce..ccdd42b5e1 100644
+index 9eeb66aa0e..e2d86afa21 100644
 --- a/osu.Game.Rulesets.Mania/ManiaRuleset.cs
 +++ b/osu.Game.Rulesets.Mania/ManiaRuleset.cs
-@@ -296,7 +296,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+@@ -298,7 +298,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
                      {
                          new MultiMod(new ModWindUp(), new ModWindDown()),
                          new ManiaModMuted(),
@@ -102,10 +102,10 @@ index 9437a4ac5f..a334844f47 100644
          /// Describes how much of <see cref="AimDifficulty"/> is contributed to by hitcircles or sliders.
          /// A value closer to 1.0 indicates most of <see cref="AimDifficulty"/> is contributed by hitcircles.
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-index 5cb08112c9..14bb235bd6 100644
+index 72da73b54e..56fcdbd28e 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-@@ -60,11 +60,38 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
+@@ -66,11 +66,38 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
  
              double difficultSliders = aim.GetDifficultSliders();
  
@@ -148,7 +148,7 @@ index 5cb08112c9..14bb235bd6 100644
  
              double aimRating = calculateAimDifficultyRating(aimDifficultyValue);
              double aimNoSlidersRating = calculateAimDifficultyRating(aimNoSlidersDifficultyValue);
-@@ -99,11 +126,12 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
+@@ -105,11 +132,12 @@ protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beat
  
              double basePerformance = DiffUtils.Norm(OsuPerformanceCalculator.PERFORMANCE_NORM_EXPONENT, baseAimPerformance, baseSpeedPerformance, baseCognitionPerformance);
  
@@ -163,26 +163,26 @@ index 5cb08112c9..14bb235bd6 100644
                  AimDifficulty = aimRating,
                  AimDifficultSliderCount = difficultSliders,
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs
-index 12fa68ca85..93aec9928c 100644
+index fcb81e0c5a..bc5633fec6 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/OsuPerformanceCalculator.cs
-@@ -91,7 +91,7 @@ protected override PerformanceAttributes CreatePerformanceAttributes(ScoreInfo s
+@@ -91,7 +91,7 @@ protected override PerformanceAttributes CreatePerformanceAttributes(IScoreInfo
  
-             var difficulty = score.BeatmapInfo!.Difficulty.Clone();
+             var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
  
--            score.Mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
-+            IApplicableToDifficulty.InApplicationOrder(score.Mods).ForEach(m => m.ApplyToDifficulty(difficulty));
+-            mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
++            IApplicableToDifficulty.InApplicationOrder(mods).ForEach(m => m.ApplyToDifficulty(difficulty));
  
-             clockRate = ModUtils.CalculateRateWithMods(score.Mods);
+             clockRate = ModUtils.CalculateRateWithMods(mods);
  
-@@ -132,7 +132,7 @@ protected override PerformanceAttributes CreatePerformanceAttributes(ScoreInfo s
+@@ -132,7 +132,7 @@ protected override PerformanceAttributes CreatePerformanceAttributes(IScoreInfo
                  speedEstimatedSliderBreaks = calculateEstimatedSliderBreaks(osuAttributes.SpeedTopWeightedSliderFactor, osuAttributes);
              }
  
 -            double multiplier = PERFORMANCE_BASE_MULTIPLIER;
 +            double multiplier = PERFORMANCE_BASE_MULTIPLIER * (1 + osuAttributes.DecoyPerformanceBonus);
  
-             if (score.Mods.Any(m => m is OsuModNoFail))
+             if (mods.Any(m => m is OsuModNoFail))
                  multiplier *= Math.Max(0.90, 1.0 - 0.02 * effectiveMissCount);
 diff --git a/osu.Game.Rulesets.Osu/HUD/AimErrorMeter.cs b/osu.Game.Rulesets.Osu/HUD/AimErrorMeter.cs
 index 46593a56bb..ad4ef7af10 100644
@@ -302,10 +302,10 @@ index e379c44314..b598826dcd 100644
              // handle edge cases where a beatmap has a slider with many repeats.
              int maxRepeatsOnOneSlider = 0;
 diff --git a/osu.Game.Rulesets.Taiko/TaikoRuleset.cs b/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
-index bc9f1c5f25..f9d62c3c5a 100644
+index fffa1f54aa..2fbb8303c4 100644
 --- a/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
 +++ b/osu.Game.Rulesets.Taiko/TaikoRuleset.cs
-@@ -194,7 +194,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
+@@ -196,7 +196,8 @@ public override IEnumerable<Mod> GetModsFor(ModType type)
                      {
                          new MultiMod(new ModWindUp(), new ModWindDown()),
                          new TaikoModMuted(),
@@ -349,10 +349,10 @@ index df72692f48..e639296caa 100644
          {
              modState.PendingConfiguration = Mod.RequiresConfiguration;
 diff --git a/osu.Game/Scoring/IConfiguredMod.cs b/osu.Game/Scoring/IConfiguredMod.cs
-index c49bf360e6..90cd5f63b9 100644
+index 0fa10c5a2c..b23a94042f 100644
 --- a/osu.Game/Scoring/IConfiguredMod.cs
 +++ b/osu.Game/Scoring/IConfiguredMod.cs
-@@ -43,10 +43,38 @@ public static Mod ToMod(this IConfiguredMod configuredMod, Ruleset ruleset)
+@@ -44,10 +44,38 @@ public static Mod ToMod(this IConfiguredMod configuredMod, Ruleset ruleset)
  
              Mod? resultMod = ruleset.CreateModFromAcronym(configuredMod.Acronym);
  
