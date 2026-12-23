@@ -23,8 +23,6 @@ namespace osu.Game.Practice
     /// </summary>
     internal static class PracticeRankBadge
     {
-        private const float results_sub_rank_font_size = 16;
-
         /// <summary>
         /// Badge text content (<c>P</c> + coloured sub-rank) inside <see cref="Online.Leaderboards.DrawableRank"/>.
         /// </summary>
@@ -70,70 +68,6 @@ namespace osu.Game.Practice
                 },
             };
         }
-
-        /// <summary>
-        /// Glowing <c>P</c> + sub-rank display inside the results screen <see cref="Screens.Ranking.Expanded.Accuracy.RankText"/>.
-        /// </summary>
-        public static Drawable CreateResultsRankDisplay(ScoreRank rank) => new Container
-        {
-            Anchor = Anchor.Centre,
-            Origin = Anchor.Centre,
-            AutoSizeAxes = Axes.Both,
-            Children = new Drawable[]
-            {
-                new GlowingSpriteText
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    GlowColour = OsuColour.ForRank(rank),
-                    Text = @"P",
-                    Font = OsuFont.Numeric.With(size: 76),
-                    UseFullGlyphHeight = false,
-                },
-                new GlowingSpriteText
-                {
-                    Anchor = Anchor.BottomCentre,
-                    Origin = Anchor.BottomCentre,
-                    BypassAutoSizeAxes = Axes.Both,
-                    GlowColour = OsuColour.ForRank(rank),
-                    Text = PracticeScoreHelper.GetSubRankLetter(rank),
-                    Font = OsuFont.Numeric.With(size: results_sub_rank_font_size),
-                    UseFullGlyphHeight = false,
-                },
-            },
-        };
-
-        /// <summary>
-        /// Flash overlay content matching <see cref="CreateResultsRankDisplay"/> for the results rank animation.
-        /// </summary>
-        public static Drawable CreateResultsRankFlash(ScoreRank rank) => new Container
-        {
-            Anchor = Anchor.Centre,
-            Origin = Anchor.Centre,
-            AutoSizeAxes = Axes.Both,
-            Children = new Drawable[]
-            {
-                new OsuSpriteText
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    Text = @"P",
-                    Font = OsuFont.Numeric.With(size: 76),
-                    UseFullGlyphHeight = false,
-                    Shadow = false,
-                },
-                new OsuSpriteText
-                {
-                    Anchor = Anchor.BottomCentre,
-                    Origin = Anchor.BottomCentre,
-                    BypassAutoSizeAxes = Axes.Both,
-                    Text = PracticeScoreHelper.GetSubRankLetter(rank),
-                    Font = OsuFont.Numeric.With(size: results_sub_rank_font_size),
-                    UseFullGlyphHeight = false,
-                    Shadow = false,
-                },
-            },
-        };
 
         /// <summary>
         /// Compact <c>P</c> + sub-rank grade text for song select <see cref="BeatmapLeaderboardScore"/> rows.

@@ -1252,7 +1252,7 @@ namespace osu.Game.Tests.Visual.SongSelect
         [Test]
         public void TestPracticeRankLayoutBuildsWithoutErrors()
         {
-            AddStep("create RankText and DrawableRank for all practice ranks", () =>
+            AddStep("create DrawableRank for all practice ranks", () =>
             {
                 var ranks = new[] { ScoreRank.XH, ScoreRank.X, ScoreRank.SH, ScoreRank.S, ScoreRank.A, ScoreRank.B, ScoreRank.C, ScoreRank.D };
 
@@ -1267,11 +1267,6 @@ namespace osu.Game.Tests.Visual.SongSelect
                 {
                     flow.Add(new Container
                     {
-                        Size = new Vector2(150),
-                        Child = new RankText(rank, isPractice: true),
-                    });
-                    flow.Add(new Container
-                    {
                         Size = new Vector2(64, 32),
                         Child = new DrawableRank(rank, isPractice: true),
                     });
@@ -1280,73 +1275,25 @@ namespace osu.Game.Tests.Visual.SongSelect
                 Child = flow;
             });
 
-            AddUntilStep("all RankText instances loaded", () =>
-                this.ChildrenOfType<RankText>().Count() == 8 && this.ChildrenOfType<RankText>().All(r => r.IsLoaded));
+            AddUntilStep("all DrawableRank instances loaded", () =>
+                this.ChildrenOfType<DrawableRank>().Count() == 8 && this.ChildrenOfType<DrawableRank>().All(r => r.IsLoaded));
 
-            AddStep("appear all RankText instances", () =>
-            {
-                foreach (var rt in this.ChildrenOfType<RankText>())
-                    rt.Appear();
-            });
-
-            AddAssert("every practice RankText centres P and sub-rank horizontally (±1px), aligns baseline, uses equal font size for SS and single letters, and colours badges", () =>
+            AddAssert("every practice DrawableRank badge keeps dark-teal P and rank-coloured sub-rank", () =>
             {
                 var ranks = new[] { ScoreRank.XH, ScoreRank.X, ScoreRank.SH, ScoreRank.S, ScoreRank.A, ScoreRank.B, ScoreRank.C, ScoreRank.D };
-                var rankTexts = this.ChildrenOfType<RankText>().ToList();
                 var badges = this.ChildrenOfType<DrawableRank>().ToList();
 
-                if (rankTexts.Count != ranks.Length || badges.Count != ranks.Length)
+                if (badges.Count != ranks.Length)
                     return false;
-
-                float? expectedSubFontSize = null;
 
                 for (int i = 0; i < ranks.Length; i++)
                 {
-                    var rt = rankTexts[i];
                     var rank = ranks[i];
-                    var texts = rt.ChildrenOfType<GlowingSpriteText>().ToList();
-                    if (texts.Count != 2)
-                        return false;
-
-                    var p = texts[0];
-                    var sub = texts[1];
-
-                    if (p.Text.ToString() != "P" || string.IsNullOrEmpty(sub.Text.ToString()))
-                        return false;
-
-                    // Sub-rank is horizontally centred on P's rendered centre, below the bowl, bottom-aligned with P's baseline.
-                    var pBox = p.ScreenSpaceDrawQuad.AABBFloat;
-                    var subBox = sub.ScreenSpaceDrawQuad.AABBFloat;
-
-                    if (subBox.Centre.Y <= pBox.Centre.Y)
-                        return false;
-
-                    if (Math.Abs(subBox.Centre.X - pBox.Centre.X) > 1f)
-                        return false;
-
-                    if (Math.Abs(subBox.Bottom - pBox.Bottom) > 4f)
-                        return false;
-
-                    if (subBox.Height >= pBox.Height * 0.5f)
-                        return false;
-
-                    // SS and single-letter sub-ranks must use the exact same font size and zero negative spacing.
-                    expectedSubFontSize ??= sub.Font.Size;
-                    if (Math.Abs(sub.Font.Size - expectedSubFontSize.Value) > 0.01f)
-                        return false;
-
-                    if (sub.Spacing != Vector2.Zero)
-                        return false;
-
-                    if (!p.GlowColour.Equals((osu.Framework.Graphics.Colour.ColourInfo)OsuColour.ForRank(rank)))
-                        return false;
-
-                    if (!sub.GlowColour.Equals((osu.Framework.Graphics.Colour.ColourInfo)OsuColour.ForRank(rank)))
-                        return false;
-
-                    // Badge keeps dark-teal P and rank-coloured sub-rank.
                     var badgeTexts = badges[i].ChildrenOfType<OsuSpriteText>().ToList();
                     if (badgeTexts.Count != 2)
+                        return false;
+
+                    if (badgeTexts[0].Text.ToString() != "P" || string.IsNullOrEmpty(badgeTexts[1].Text.ToString()))
                         return false;
 
                     if (!badgeTexts[0].Colour.Equals((osu.Framework.Graphics.Colour.ColourInfo)PracticeScoreHelper.PRACTICE_BADGE_TEXT_COLOUR))

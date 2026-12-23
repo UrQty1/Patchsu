@@ -1,6 +1,6 @@
 Patchsu patch 11 (optional): Practice mode.
 
-Needs 0001a (applies to osu!lazer 670af6679e + 0001 + 0001a). Also applies together with every other patch.
+Needs 0001a (applies to osu!lazer fbbb469a0f + 0001 + 0001a). Also applies together with every other patch.
 
 Adds an in-game Practice mode (osu!std) accessed from Song Select's beatmap options / context menu ("Practice"):
 - Interactive Practice setup overlay with strain/difficulty timeline, multi-part section selection (up to 8 parts),
@@ -178,10 +178,10 @@ index 1f4d370d13..42190ed16a 100644
  
          IBeatmapMetadataInfo IBeatmapInfo.Metadata => Metadata;
 diff --git a/osu.Game/Database/BackgroundDataStoreProcessor.cs b/osu.Game/Database/BackgroundDataStoreProcessor.cs
-index d01f01d32b..c58606ae14 100644
+index 849578cc20..a7166b633d 100644
 --- a/osu.Game/Database/BackgroundDataStoreProcessor.cs
 +++ b/osu.Game/Database/BackgroundDataStoreProcessor.cs
-@@ -434,7 +434,7 @@ private void upgradeModMultipliers()
+@@ -429,7 +429,7 @@ private void upgradeModMultipliers()
                   .AsEnumerable()
                   // must be done after materialisation, as realm doesn't want to support
                   // nested property predicates
@@ -190,7 +190,7 @@ index d01f01d32b..c58606ae14 100644
                   .Select(s => s.ID)));
  
              Logger.Log($"Found {scoreIds.Count} scores which require mod multiplier upgrade.");
-@@ -500,7 +500,7 @@ private void convertLegacyTotalScoreToStandardised()
+@@ -495,7 +495,7 @@ private void convertLegacyTotalScoreToStandardised()
                   .AsEnumerable()
                   // must be done after materialisation, as realm doesn't want to support
                   // nested property predicates
@@ -492,7 +492,7 @@ index c9db6009d0..276d9d74fd 100644
          {
              // here we are trying to find the time to start playback from the "zero" point.
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 9dae08aa0a..b233f6cfb1 100644
+index 3a7b6010bf..2f8eef3077 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
 @@ -11,6 +11,7 @@
@@ -511,15 +511,15 @@ index 9dae08aa0a..b233f6cfb1 100644
  using osu.Game.Rulesets;
  using osu.Game.Rulesets.Mods;
  using osu.Game.Rulesets.Scoring;
-@@ -36,6 +38,7 @@
+@@ -35,6 +37,7 @@
+ using osu.Game.Scoring;
  using osu.Game.Scoring.Legacy;
- using osu.Game.Screens.Ranking;
  using osu.Game.Skinning;
 +using osu.Game.Storyboards;
  using osu.Game.Users;
  using osu.Game.Utils;
  using osuTK.Graphics;
-@@ -226,7 +229,7 @@ protected virtual void PrepareReplay()
+@@ -228,7 +231,7 @@ protected virtual void PrepareReplay()
          }
  
          [BackgroundDependencyLoader(true)]
@@ -528,7 +528,7 @@ index 9dae08aa0a..b233f6cfb1 100644
          {
              var gameplayMods = Mods.Value.Select(m => m.DeepClone()).ToArray();
  
-@@ -241,6 +244,9 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -243,6 +246,9 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              if (Beatmap.Value is DummyWorkingBeatmap)
                  return;
  
@@ -538,7 +538,7 @@ index 9dae08aa0a..b233f6cfb1 100644
              IBeatmap playableBeatmap = loadPlayableBeatmap(gameplayMods, cancellationToken);
  
              if (playableBeatmap == null)
-@@ -273,10 +279,25 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -275,10 +281,25 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
  
              dependencies.CacheAs(HealthProcessor);
  
@@ -568,7 +568,7 @@ index 9dae08aa0a..b233f6cfb1 100644
  
              AddInternal(screenSuspension = new ScreenSuspensionHandler(GameplayClockContainer));
  
-@@ -284,11 +305,14 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -286,11 +307,14 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
  
              // ensure the score is in a consistent state with the current player.
              Score.ScoreInfo.BeatmapInfo = Beatmap.Value.BeatmapInfo;
@@ -585,7 +585,7 @@ index 9dae08aa0a..b233f6cfb1 100644
  
              var rulesetSkinProvider = new RulesetSkinProvidingContainer(ruleset, playableBeatmap, Beatmap.Value.Skin);
              config.BindWith(OsuSetting.BeatmapSkins, rulesetSkinProvider.BeatmapSkins);
-@@ -300,7 +324,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -302,7 +326,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
              // needs to exist in frame stable content, but is used by underlay layers so make sure assigned early.
              breakTracker = new BreakTracker(DrawableRuleset.GameplayStartTime, ScoreProcessor)
              {
@@ -594,8 +594,8 @@ index 9dae08aa0a..b233f6cfb1 100644
              };
  
              // load the skinning hierarchy first.
-@@ -438,7 +462,12 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
-             IsBreakTime.BindValueChanged(onBreakTimeChanged, true);
+@@ -442,7 +466,12 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+             config.BindWith(OsuSetting.UseResultsV2, useResultsV2);
          }
  
 -        protected virtual GameplayClockContainer CreateGameplayClockContainer(WorkingBeatmap beatmap, double gameplayStart) => new MasterGameplayClockContainer(beatmap, gameplayStart);
@@ -608,7 +608,7 @@ index 9dae08aa0a..b233f6cfb1 100644
  
          private Drawable createUnderlayComponents(WorkingBeatmap working)
          {
-@@ -512,9 +541,9 @@ private Drawable createOverlayComponents()
+@@ -516,9 +545,9 @@ private Drawable createOverlayComponents()
                      },
                      // display the cursor above some HUD elements.
                      DrawableRuleset.Cursor?.CreateProxy() ?? new Container(),
@@ -620,7 +620,7 @@ index 9dae08aa0a..b233f6cfb1 100644
                      }),
                      skipOutroOverlay = new SkipOverlay(GameplayState.Storyboard.LatestEventTime ?? 0)
                      {
-@@ -1195,6 +1224,8 @@ public override void OnSuspending(ScreenTransitionEvent e)
+@@ -1199,6 +1228,8 @@ public override void OnSuspending(ScreenTransitionEvent e)
              retryOverlay?.RemoveAndDisposeImmediately();
              exitOverlay?.RemoveAndDisposeImmediately();
  
@@ -629,7 +629,7 @@ index 9dae08aa0a..b233f6cfb1 100644
              fadeOut();
              base.OnSuspending(e);
          }
-@@ -1221,7 +1252,10 @@ public override bool OnExiting(ScreenExitEvent e)
+@@ -1225,7 +1256,10 @@ public override bool OnExiting(ScreenExitEvent e)
  
              // GameplayClockContainer performs seeks / start / stop operations on the beatmap's track.
              // as we are no longer the current screen, we cannot guarantee the track is still usable.
@@ -641,7 +641,7 @@ index 9dae08aa0a..b233f6cfb1 100644
  
              musicController.ResetTrackAdjustments();
  
-@@ -1230,6 +1264,8 @@ public override bool OnExiting(ScreenExitEvent e)
+@@ -1234,6 +1268,8 @@ public override bool OnExiting(ScreenExitEvent e)
              return base.OnExiting(e);
          }
  
@@ -687,10 +687,10 @@ index 769a84dce4..7925f3f8c7 100644
              RoundedButton goToResultsButton;
  
 diff --git a/osu.Game/Screens/Play/ReplayPlayer.cs b/osu.Game/Screens/Play/ReplayPlayer.cs
-index b2c4dc02a7..2c5999d902 100644
+index f6efd64e53..3c0a865348 100644
 --- a/osu.Game/Screens/Play/ReplayPlayer.cs
 +++ b/osu.Game/Screens/Play/ReplayPlayer.cs
-@@ -222,7 +222,9 @@ public void StepFrame(int direction)
+@@ -241,7 +241,9 @@ public void StepFrame(int direction)
  
          public void SeekInDirection(float amount)
          {
@@ -702,10 +702,10 @@ index b2c4dc02a7..2c5999d902 100644
              Seek(target);
          }
 diff --git a/osu.Game/Screens/Play/SubmittingPlayer.cs b/osu.Game/Screens/Play/SubmittingPlayer.cs
-index 1330620555..aa495b1124 100644
+index eff7f4a315..143ef2b8b6 100644
 --- a/osu.Game/Screens/Play/SubmittingPlayer.cs
 +++ b/osu.Game/Screens/Play/SubmittingPlayer.cs
-@@ -88,10 +88,8 @@ private void load()
+@@ -87,10 +87,8 @@ private void load()
              });
          }
  
@@ -718,151 +718,6 @@ index 1330620555..aa495b1124 100644
  
          protected override void LoadAsyncComplete()
          {
-diff --git a/osu.Game/Screens/Ranking/Contracted/ContractedPanelMiddleContent.cs b/osu.Game/Screens/Ranking/Contracted/ContractedPanelMiddleContent.cs
-index ef66945afe..35f9bd603f 100644
---- a/osu.Game/Screens/Ranking/Contracted/ContractedPanelMiddleContent.cs
-+++ b/osu.Game/Screens/Ranking/Contracted/ContractedPanelMiddleContent.cs
-@@ -192,7 +192,7 @@ private void load()
-                                     {
-                                         RelativeSizeAxes = Axes.Both,
-                                         Padding = new MarginPadding { Top = 2 },
--                                        Child = new DrawableRank(score.Rank)
-+                                        Child = new DrawableRank(score.Rank, Practice.PracticeScoreHelper.ShouldDisplayPracticeRank(score))
-                                         {
-                                             Anchor = Anchor.Centre,
-                                             Origin = Anchor.Centre,
-diff --git a/osu.Game/Screens/Ranking/Expanded/Accuracy/AccuracyCircle.cs b/osu.Game/Screens/Ranking/Expanded/Accuracy/AccuracyCircle.cs
-index f6cf71d8a6..af57466592 100644
---- a/osu.Game/Screens/Ranking/Expanded/Accuracy/AccuracyCircle.cs
-+++ b/osu.Game/Screens/Ranking/Expanded/Accuracy/AccuracyCircle.cs
-@@ -117,6 +117,7 @@ public partial class AccuracyCircle : CompositeDrawable
-         private readonly double accuracyD;
-         private readonly bool withFlair;
- 
-+        private readonly bool isPracticePassed;
-         private readonly bool isFailedSDueToMisses;
-         private RankText failedSRankText = null!;
- 
-@@ -134,7 +135,8 @@ public AccuracyCircle(ScoreInfo score, bool withFlair = false)
-             accuracyC = scoreProcessor.AccuracyCutoffFromRank(ScoreRank.C);
-             accuracyD = scoreProcessor.AccuracyCutoffFromRank(ScoreRank.D);
- 
--            isFailedSDueToMisses = score.Accuracy >= accuracyS && score.Rank == ScoreRank.A;
-+            isPracticePassed = Practice.PracticeScoreHelper.ShouldDisplayPracticeRank(score);
-+            isFailedSDueToMisses = !isPracticePassed && score.Accuracy >= accuracyS && score.Rank == ScoreRank.A;
-         }
- 
-         [BackgroundDependencyLoader]
-@@ -190,7 +192,7 @@ private void load()
-                         new RankBadge(accuracyX, accuracyX, getRank(ScoreRank.X)),
-                     }
-                 },
--                rankText = new RankText(score.Rank)
-+                rankText = new RankText(score.Rank, isPracticePassed)
-             };
- 
-             if (isFailedSDueToMisses)
-diff --git a/osu.Game/Screens/Ranking/Expanded/Accuracy/RankText.cs b/osu.Game/Screens/Ranking/Expanded/Accuracy/RankText.cs
-index ce8bd941c2..af3c7ad247 100644
---- a/osu.Game/Screens/Ranking/Expanded/Accuracy/RankText.cs
-+++ b/osu.Game/Screens/Ranking/Expanded/Accuracy/RankText.cs
-@@ -8,6 +8,7 @@
- using osu.Game.Graphics;
- using osu.Game.Graphics.Sprites;
- using osu.Game.Online.Leaderboards;
-+using osu.Game.Practice;
- using osu.Game.Scoring;
- using osuTK;
- using osuTK.Graphics;
-@@ -20,14 +21,16 @@ namespace osu.Game.Screens.Ranking.Expanded.Accuracy
-     public partial class RankText : CompositeDrawable
-     {
-         private readonly ScoreRank rank;
-+        private readonly bool isPractice;
- 
-         private BufferedContainer flash = null!;
-         private BufferedContainer superFlash = null!;
--        private GlowingSpriteText rankText = null!;
-+        private Drawable rankDisplay = null!;
- 
--        public RankText(ScoreRank rank)
-+        public RankText(ScoreRank rank, bool isPractice = false)
-         {
-             this.rank = rank;
-+            this.isPractice = isPractice && rank != ScoreRank.F;
- 
-             Anchor = Anchor.Centre;
-             Origin = Anchor.Centre;
-@@ -41,16 +44,18 @@ private void load()
-         {
-             InternalChildren = new Drawable[]
-             {
--                rankText = new GlowingSpriteText
--                {
--                    Anchor = Anchor.Centre,
--                    Origin = Anchor.Centre,
--                    GlowColour = OsuColour.ForRank(rank),
--                    Spacing = new Vector2(-15, 0),
--                    Text = DrawableRank.GetRankLetter(rank),
--                    Font = OsuFont.Numeric.With(size: 76),
--                    UseFullGlyphHeight = false
--                },
-+                rankDisplay = isPractice
-+                    ? PracticeRankBadge.CreateResultsRankDisplay(rank)
-+                    : new GlowingSpriteText
-+                    {
-+                        Anchor = Anchor.Centre,
-+                        Origin = Anchor.Centre,
-+                        GlowColour = OsuColour.ForRank(rank),
-+                        Spacing = new Vector2(-15, 0),
-+                        Text = DrawableRank.GetRankLetter(rank),
-+                        Font = OsuFont.Numeric.With(size: 76),
-+                        UseFullGlyphHeight = false
-+                    },
-                 superFlash = new BufferedContainer(cachedFrameBuffer: true)
-                 {
-                     Anchor = Anchor.Centre,
-@@ -80,9 +85,9 @@ private void load()
-                     Blending = BlendingParameters.Additive,
-                     Alpha = 0,
-                     Scale = new Vector2(1.8f),
--                    Children = new[]
--                    {
--                        new OsuSpriteText
-+                    Child = isPractice
-+                        ? PracticeRankBadge.CreateResultsRankFlash(rank)
-+                        : new OsuSpriteText
-                         {
-                             Anchor = Anchor.Centre,
-                             Origin = Anchor.Centre,
-@@ -92,7 +97,6 @@ private void load()
-                             UseFullGlyphHeight = false,
-                             Shadow = false
-                         },
--                    },
-                 },
-             };
-         }
-@@ -101,7 +105,7 @@ public void Appear()
-         {
-             this.FadeIn();
- 
--            if (rank < ScoreRank.A)
-+            if (!isPractice && rank < ScoreRank.A)
-             {
-                 this
-                     .MoveToOffset(new Vector2(0, -20))
-@@ -120,8 +124,8 @@ public void Appear()
- 
-             flash.Colour = OsuColour.ForRank(rank);
- 
--            if (rank >= ScoreRank.S)
--                rankText.ScaleTo(1.05f).ScaleTo(1, 3000, Easing.OutQuint);
-+            if (rank >= ScoreRank.S || isPractice)
-+                rankDisplay.ScaleTo(1.05f).ScaleTo(1, 3000, Easing.OutQuint);
- 
-             if (rank >= ScoreRank.X)
-             {
 diff --git a/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs b/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
 index b0741b58e2..7ec60b2394 100644
 --- a/osu.Game/Screens/Select/BeatmapDetailsArea.Header.cs
@@ -931,7 +786,7 @@ index f83fd1539d..07d771a9af 100644
 +                        ShowPracticeScores = { BindTarget = header.ShowPracticeScores },
                      };
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
-index e1fe77f386..71f349b45b 100644
+index 96141c8b38..db4c6ac3ea 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 @@ -404,10 +404,13 @@ public ScoreInfo Score
@@ -952,10 +807,10 @@ index e1fe77f386..71f349b45b 100644
                      }
                  }
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-index ff34c9ef38..c26f22d6c4 100644
+index 7abab3a4bf..a8dc795f78 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-@@ -59,6 +59,7 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
+@@ -64,6 +64,7 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
          public int? Rank { get; init; }
          public HighlightType? Highlight { get; init; }
          public Action<ScoreInfo>? ShowReplay { get; init; }
@@ -963,7 +818,7 @@ index ff34c9ef38..c26f22d6c4 100644
  
          [Resolved]
          private OverlayColourProvider colourProvider { get; set; } = null!;
-@@ -146,6 +147,12 @@ private void load()
+@@ -145,6 +146,12 @@ private void load()
              backgroundColour = colourProvider.Background3;
              totalScoreBackgroundGradient = ColourInfo.GradientHorizontal(backgroundColour.Opacity(0), backgroundColour);
  
@@ -976,7 +831,7 @@ index ff34c9ef38..c26f22d6c4 100644
              Child = new Container
              {
                  Masking = true,
-@@ -173,7 +180,7 @@ private void load()
+@@ -172,7 +179,7 @@ private void load()
                                  Colour = getHighlightColour(Highlight),
                                  Child = new Box { RelativeSizeAxes = Axes.Both },
                              },
@@ -985,7 +840,7 @@ index ff34c9ef38..c26f22d6c4 100644
                              {
                                  RelativeSizeAxes = Axes.Both,
                              }
-@@ -248,7 +255,7 @@ private void load()
+@@ -247,7 +254,7 @@ private void load()
                                                                  RelativeSizeAxes = Axes.Both,
                                                                  Colour = Colour4.Black.Opacity(0.5f),
                                                              },
@@ -994,7 +849,7 @@ index ff34c9ef38..c26f22d6c4 100644
                                                              {
                                                                  AutoSizeAxes = Axes.Both,
                                                                  Anchor = Anchor.Centre,
-@@ -358,7 +365,7 @@ private void load()
+@@ -357,7 +364,7 @@ private void load()
                                      Child = new Box
                                      {
                                          RelativeSizeAxes = Axes.Both,
@@ -1003,7 +858,7 @@ index ff34c9ef38..c26f22d6c4 100644
                                      },
                                  },
                                  new Box
-@@ -367,7 +374,7 @@ private void load()
+@@ -366,7 +373,7 @@ private void load()
                                      Width = grade_width,
                                      Anchor = Anchor.TopRight,
                                      Origin = Anchor.TopRight,
@@ -1012,7 +867,7 @@ index ff34c9ef38..c26f22d6c4 100644
                                  },
                                  new TrianglesV2
                                  {
-@@ -377,7 +384,7 @@ private void load()
+@@ -376,7 +383,7 @@ private void load()
                                      Origin = Anchor.TopRight,
                                      SpawnRatio = 2,
                                      Velocity = 0.7f,
@@ -1021,7 +876,7 @@ index ff34c9ef38..c26f22d6c4 100644
                                  },
                                  new Container
                                  {
-@@ -386,19 +393,21 @@ private void load()
+@@ -385,19 +392,21 @@ private void load()
                                      Origin = Anchor.CentreRight,
                                      RelativeSizeAxes = Axes.Y,
                                      Width = grade_width,
@@ -1056,7 +911,7 @@ index ff34c9ef38..c26f22d6c4 100644
                                  },
                                  new Container
                                  {
-@@ -421,7 +430,7 @@ private void load()
+@@ -420,7 +429,7 @@ private void load()
                                              new Box
                                              {
                                                  RelativeSizeAxes = Axes.Both,
@@ -1065,7 +920,7 @@ index ff34c9ef38..c26f22d6c4 100644
                                              },
                                              new FillFlowContainer
                                              {
-@@ -623,6 +632,10 @@ MenuItem[] IHasContextMenu.ContextMenuItems
+@@ -622,6 +631,10 @@ MenuItem[] IHasContextMenu.ContextMenuItems
                  if (copyableMods.Length > 0)
                      items.Add(new OsuMenuItem(SongSelectStrings.UseTheseMods, MenuItemType.Highlighted, () => SelectedMods.Value = copyableMods));
  
@@ -1076,7 +931,7 @@ index ff34c9ef38..c26f22d6c4 100644
                  if (Score.OnlineID > 0)
                      items.Add(new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => game?.CopyToClipboard($@"{api.Endpoints.WebsiteUrl}/scores/{Score.OnlineID}")));
  
-@@ -713,7 +726,7 @@ private partial class RankLabel : Container, IHasTooltip
+@@ -714,7 +727,7 @@ public partial class RankLabel : Container, IHasTooltip
              private readonly bool darkText;
              private readonly OsuSpriteText text;
  
@@ -1085,7 +940,7 @@ index ff34c9ef38..c26f22d6c4 100644
              {
                  this.darkText = darkText;
                  if (rank >= 1000)
-@@ -725,7 +738,7 @@ public RankLabel(int? rank, bool sheared, bool darkText)
+@@ -726,7 +739,7 @@ public RankLabel(int? rank, bool sheared, bool darkText)
                      Anchor = Anchor.Centre,
                      Origin = Anchor.Centre,
                      Font = OsuFont.Style.Heading2,
@@ -1138,10 +993,18 @@ index 09ac9e8e1c..a8b5ca1377 100644
 +                        item.Icon.Equals(OsuIcon.PracticeMenu) ? 1.3f : 1);
                  }
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
-index 623b78b8bf..c6e34dc9d3 100644
+index 9abd536d45..d7f7bc54f7 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs
 +++ b/osu.Game/Screens/Select/SoloSongSelect.cs
-@@ -17,6 +17,8 @@
+@@ -1,6 +1,7 @@
+ // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+ // See the LICENCE file in the repository root for full licence text.
+ 
++using System;
+ using System.Collections.Generic;
+ using System.Linq;
+ using osu.Framework.Allocation;
+@@ -16,6 +17,8 @@
  using osu.Game.Online.API;
  using osu.Game.Overlays;
  using osu.Game.Overlays.Notifications;
@@ -1149,8 +1012,8 @@ index 623b78b8bf..c6e34dc9d3 100644
 +using osu.Game.Rulesets;
  using osu.Game.Rulesets.Mods;
  using osu.Game.Screens.Edit;
- using osu.Game.Screens.Footer;
-@@ -66,6 +68,23 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+ using osu.Game.Screens.Play;
+@@ -64,6 +67,23 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
          {
              yield return new OsuMenuItem(ButtonSystemStrings.Play.ToSentence(), MenuItemType.Highlighted, () => SelectAndRun(beatmap, OnStart)) { Icon = FontAwesome.Solid.Check };
              yield return new OsuMenuItem(ButtonSystemStrings.Edit.ToSentence(), MenuItemType.Standard, () => Edit(beatmap)) { Icon = FontAwesome.Solid.PencilAlt };
@@ -1174,7 +1037,7 @@ index 623b78b8bf..c6e34dc9d3 100644
  
              yield return new OsuMenuItemSpacer();
  
-@@ -155,17 +174,135 @@ public void Edit(BeatmapInfo beatmap)
+@@ -153,17 +173,135 @@ public void Edit(BeatmapInfo beatmap)
              SelectAndRun(beatmap, () => this.Push(new EditorLoader()));
          }
  
@@ -1364,7 +1227,7 @@ index 9e1a6da3b9..7fd923024a 100644
          DifficultyName,
          Creator,
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 1fe740f51c..238d75cb06 100644
+index 8a43bb3313..806371d089 100644
 --- a/osu.Game/osu.Game.csproj
 +++ b/osu.Game/osu.Game.csproj
 @@ -49,5 +49,6 @@
