@@ -21,10 +21,10 @@ Patchsu patch 1a: shared Patchsu hooks, settings, colours and mod plumbing (appl
   (quick retries within 10 s of the first hit object, if the mod asks) hand the previous play's rolled mod state to the next Player.
 
 diff --git a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-index c0d2124a3b..5cb08112c9 100644
+index 9f33b1a0ca..72da73b54e 100644
 --- a/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
 +++ b/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs
-@@ -158,9 +158,16 @@ protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(I
+@@ -164,9 +164,16 @@ protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(I
  
              // The first jump is formed by the first two hitobjects of the map.
              // If the map has less than two OsuHitObjects, the enumerator will not return anything.
@@ -60,10 +60,10 @@ index f40060af5c..fb8d4b0b3a 100644
  
          public Bindable<Vector2> PositionBindable => position.Bindable;
 diff --git a/osu.Game.Rulesets.Osu/OsuRuleset.cs b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-index 5b37417499..20fb166dce 100644
+index 1d78583605..7476b0882b 100644
 --- a/osu.Game.Rulesets.Osu/OsuRuleset.cs
 +++ b/osu.Game.Rulesets.Osu/OsuRuleset.cs
-@@ -30,6 +30,7 @@
+@@ -31,6 +31,7 @@
  using osu.Game.Rulesets.Osu.Edit.Setup;
  using osu.Game.Rulesets.Osu.Mods;
  using osu.Game.Rulesets.Osu.Objects;
@@ -71,7 +71,7 @@ index 5b37417499..20fb166dce 100644
  using osu.Game.Rulesets.Osu.Replays;
  using osu.Game.Rulesets.Osu.Scoring;
  using osu.Game.Rulesets.Osu.Skinning.Argon;
-@@ -176,7 +177,9 @@ public override LegacyMods ConvertToLegacyMods(Mod[] mods)
+@@ -178,7 +179,9 @@ public override LegacyMods ConvertToLegacyMods(Mod[] mods)
              return value;
          }
  
@@ -409,7 +409,7 @@ index ca544aa332..c1160a2abe 100644
  
                  if (attr.SettingControlType != null)
 diff --git a/osu.Game/Graphics/OsuIcon.cs b/osu.Game/Graphics/OsuIcon.cs
-index 1135b21114..6608c2d1b3 100644
+index 7dfc03ad82..60da0bac9d 100644
 --- a/osu.Game/Graphics/OsuIcon.cs
 +++ b/osu.Game/Graphics/OsuIcon.cs
 @@ -2,6 +2,7 @@
@@ -457,7 +457,7 @@ index 1135b21114..6608c2d1b3 100644
  
          // ruleset icons
          public static IconUsage RulesetOsu => get(OsuIconMapping.RulesetOsu);
-@@ -769,6 +796,12 @@ public OsuIconStore(TextureStore textures)
+@@ -781,6 +808,12 @@ public OsuIconStore(TextureStore textures)
                  if (fontName == FONT_NAME)
                      return new Glyph(textures.Get($@"{fontName}/{((OsuIconMapping)character).GetDescription()}"));
  
@@ -541,10 +541,10 @@ index d4a258a307..39cfde3bf2 100644
 +    public partial record LeaderboardCriteria(
          BeatmapInfo? Beatmap,
 diff --git a/osu.Game/OsuGameBase.cs b/osu.Game/OsuGameBase.cs
-index a5e1f93176..04c4259e88 100644
+index 4dca9303e1..43b184a810 100644
 --- a/osu.Game/OsuGameBase.cs
 +++ b/osu.Game/OsuGameBase.cs
-@@ -282,6 +282,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -283,6 +283,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
              }
  
              Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
@@ -553,7 +553,7 @@ index a5e1f93176..04c4259e88 100644
  
              dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
  
-@@ -373,6 +375,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -375,6 +377,9 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
              RegisterImportHandler(ScoreManager);
              RegisterImportHandler(SkinManager);
  
@@ -563,7 +563,7 @@ index a5e1f93176..04c4259e88 100644
              // drop track volume game-wide to leave some head-room for UI effects / samples.
              // this means that for the time being, gameplay sample playback is louder relative to the audio track, compared to stable.
              // we may want to revisit this if users notice or complain about the difference (consider this a bit of a trial).
-@@ -449,6 +454,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
+@@ -451,6 +456,8 @@ private void load(ReadableKeyCombinationProvider keyCombinationProvider, Framewo
              // if this becomes a more common thing, tracked settings should be reconsidered to allow local DI.
              LocalConfig.LookupSkinName = id => SkinManager.Query(s => s.ID == id)?.ToString() ?? "Unknown";
              LocalConfig.LookupKeyBindings = l => KeyBindingStore.GetBindingsStringFor(l);
@@ -572,7 +572,7 @@ index a5e1f93176..04c4259e88 100644
          }
  
          private void updateLanguage() => CurrentLanguage.Value = LanguageExtensions.GetLanguageFor(frameworkLocale.Value, localisationParameters.Value);
-@@ -479,6 +486,72 @@ private void addFilesWarning()
+@@ -481,6 +488,72 @@ private void addFilesWarning()
  
          private void onTrackChanged(WorkingBeatmap beatmap, TrackChangeDirection direction) => beatmapClock.ChangeSource(beatmap.Track);
  
@@ -645,7 +645,7 @@ index a5e1f93176..04c4259e88 100644
          protected virtual void InitialiseFonts()
          {
              AddFont(Resources, @"Fonts/Torus/Torus-Regular");
-@@ -551,6 +624,9 @@ public override void SetHost(GameHost host)
+@@ -556,6 +629,9 @@ public override void SetHost(GameHost host)
              // may be non-null for certain tests
              Storage ??= host.Storage;
  
@@ -655,7 +655,7 @@ index a5e1f93176..04c4259e88 100644
              LocalConfig ??= UseDevelopmentServer
                  ? new DevelopmentOsuConfigManager(Storage)
                  : new OsuConfigManager(Storage);
-@@ -740,6 +816,8 @@ private void onRulesetChanged(ValueChangedEvent<RulesetInfo> r)
+@@ -745,6 +821,8 @@ private void onRulesetChanged(ValueChangedEvent<RulesetInfo> r)
                                           // ReSharper disable once ConditionIsAlwaysTrueOrFalse
                                           .Where(mod => mod != null)
                                           .ToList();
@@ -664,7 +664,7 @@ index a5e1f93176..04c4259e88 100644
                  }
              }
              catch (Exception e)
-@@ -793,10 +871,20 @@ private bool onExceptionThrown(Exception ex)
+@@ -798,10 +876,20 @@ private bool onExceptionThrown(Exception ex)
  
          protected override void Dispose(bool isDisposing)
          {
@@ -928,7 +928,7 @@ index d512595479..3bb76aa1b4 100644
  
          private void attemptAddComponent(Type type)
 diff --git a/osu.Game/Overlays/SkinEditor/SkinEditor.cs b/osu.Game/Overlays/SkinEditor/SkinEditor.cs
-index be0b21ad7a..e0089f4389 100644
+index c7d00ae07d..f06eb9a08a 100644
 --- a/osu.Game/Overlays/SkinEditor/SkinEditor.cs
 +++ b/osu.Game/Overlays/SkinEditor/SkinEditor.cs
 @@ -431,6 +431,8 @@ private void targetChanged(ValueChangedEvent<GlobalSkinnableContainerLookup?> ta
@@ -1008,10 +1008,10 @@ index a012c34e26..09d9080c54 100644
                  throw new InvalidOperationException(
                      $"{GetType().ReadableName()} applied an invalid hit result (was: {Result.Type}, expected: [{Result.Judgement.MinResult} ... {Result.Judgement.MaxResult}]).");
 diff --git a/osu.Game/Rulesets/Ruleset.cs b/osu.Game/Rulesets/Ruleset.cs
-index 3ff18386ef..38ba32fbf3 100644
+index db6316942f..2a8b0a25f6 100644
 --- a/osu.Game/Rulesets/Ruleset.cs
 +++ b/osu.Game/Rulesets/Ruleset.cs
-@@ -431,7 +431,7 @@ public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatm
+@@ -435,7 +435,7 @@ public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatm
          {
              BeatmapDifficulty adjustedDifficulty = new BeatmapDifficulty(beatmapInfo.Difficulty);
  
@@ -1144,27 +1144,6 @@ index 4d7685aec9..9c60178e3b 100644
          {
              switch (leaderboardSortMode)
              {
-diff --git a/osu.Game/Screens/Loader.cs b/osu.Game/Screens/Loader.cs
-index bc6b85805e..0198623d3c 100644
---- a/osu.Game/Screens/Loader.cs
-+++ b/osu.Game/Screens/Loader.cs
-@@ -16,6 +16,7 @@
- using osu.Framework.Threading;
- using osu.Game.Configuration;
- using osu.Game.Graphics.UserInterface;
-+using osu.Game.Patchsu;
- using osu.Game.Seasonal;
- using IntroSequence = osu.Game.Configuration.IntroSequence;
- 
-@@ -41,7 +42,7 @@ private IntroScreen getIntroSequence()
-         {
-             // Headless tests run too fast to load non-circles intros correctly.
-             // They will hit the "audio can't play" notification and cause random test failures.
--            if (SeasonalUIConfig.ENABLED && !DebugUtils.IsNUnitRunning)
-+            if (SeasonalUIConfig.ENABLED && !DebugUtils.IsNUnitRunning && !PatchsuHooksSettings.GetRevertSeasonalIntro().Value)
-                 return new IntroChristmas(createMainMenu);
- 
-             if (introSequence == IntroSequence.Random)
 diff --git a/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs b/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs
 index fedeadcb35..ebd11ff3ad 100644
 --- a/osu.Game/Screens/Play/BeatmapMetadataDisplay.cs
@@ -1291,10 +1270,10 @@ index 62d1220c50..ff15dea75e 100644
                  }
              }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 084401c5dd..9dae08aa0a 100644
+index 2490bcdd1a..3a7b6010bf 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -230,6 +230,8 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -232,6 +232,8 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
          {
              var gameplayMods = Mods.Value.Select(m => m.DeepClone()).ToArray();
  
@@ -1303,7 +1282,7 @@ index 084401c5dd..9dae08aa0a 100644
              if (gameplayMods.Any(m => m is UnknownMod))
              {
                  Logger.Log("Gameplay was started with an unknown mod applied.", level: LogLevel.Important);
-@@ -324,6 +326,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
+@@ -326,6 +328,7 @@ private void load(OsuConfigManager config, OsuGameBase game, CancellationToken c
                  {
                      SaveReplay = Configuration.AllowUserInteraction ? async () => await prepareAndImportScoreAsync(true).ConfigureAwait(false) : null,
                      OnRetry = Configuration.AllowUserInteraction ? () => Restart() : null,
@@ -1311,7 +1290,7 @@ index 084401c5dd..9dae08aa0a 100644
                      OnQuit = () => PerformExitWithConfirmation(),
                  },
              });
-@@ -524,6 +527,7 @@ private Drawable createOverlayComponents()
+@@ -528,6 +531,7 @@ private Drawable createOverlayComponents()
                          OnResume = Resume,
                          Retries = RestartCount,
                          OnRetry = () => Restart(),
@@ -1319,7 +1298,7 @@ index 084401c5dd..9dae08aa0a 100644
                          OnQuit = () => PerformExitWithConfirmation(),
                      },
                  },
-@@ -773,6 +777,8 @@ public bool Restart(bool quickRestart = false)
+@@ -777,6 +781,8 @@ public bool Restart(bool quickRestart = false)
              if (!Configuration.AllowRestart)
                  return false;
  
@@ -1345,10 +1324,10 @@ index 00a5653970..dc4d4a3951 100644
      }
  }
 diff --git a/osu.Game/Screens/Play/PlayerLoader.cs b/osu.Game/Screens/Play/PlayerLoader.cs
-index 4a1a08ba92..8783a253ec 100644
+index 119101da0e..d70872fb07 100644
 --- a/osu.Game/Screens/Play/PlayerLoader.cs
 +++ b/osu.Game/Screens/Play/PlayerLoader.cs
-@@ -209,6 +209,7 @@ private void load(SessionStatics sessionStatics, OsuConfigManager config, IAPIPr
+@@ -211,6 +211,7 @@ private void load(SessionStatics sessionStatics, OsuConfigManager config, IAPIPr
  
              InternalChildren = new Drawable[]
              {
@@ -1356,7 +1335,7 @@ index 4a1a08ba92..8783a253ec 100644
                  new ScrollAdjustsVolume(),
                  (content = new LogoTrackingContainer
                  {
-@@ -399,9 +400,11 @@ public override void OnResuming(ScreenTransitionEvent e)
+@@ -397,9 +398,11 @@ public override void OnResuming(ScreenTransitionEvent e)
              endHighPerformance();
  
              // prepare for a retry.
@@ -1368,7 +1347,7 @@ index 4a1a08ba92..8783a253ec 100644
  
              sampleRestart.Play();
  
-@@ -424,11 +427,13 @@ public override void OnSuspending(ScreenTransitionEvent e)
+@@ -422,11 +425,13 @@ public override void OnSuspending(ScreenTransitionEvent e)
  
              lowPassFilter?.RemoveAndDisposeImmediately();
              highPassFilter?.RemoveAndDisposeImmediately();
@@ -1382,7 +1361,7 @@ index 4a1a08ba92..8783a253ec 100644
              ContentOut();
  
              quickRestartBlackLayer?.FadeOut(100, Easing.OutQuint).Expire();
-@@ -509,6 +514,8 @@ protected override void Update()
+@@ -507,6 +512,8 @@ protected override void Update()
              if (!this.IsCurrentScreen())
                  return;
  
@@ -1391,7 +1370,7 @@ index 4a1a08ba92..8783a253ec 100644
              MetadataInfo.UserBlocked = !ReadyForGameplay && CurrentPlayer?.LoadState == LoadState.Ready;
  
              // We need to perform this check here rather than in OnHover as any number of children of VisualSettings
-@@ -551,16 +558,15 @@ private void prepareNewPlayer()
+@@ -549,16 +556,15 @@ private void prepareNewPlayer()
              if (!this.IsCurrentScreen())
                  return;
  
@@ -1412,7 +1391,7 @@ index 4a1a08ba92..8783a253ec 100644
          }
  
          protected virtual void OnPlayerLoaded()
-@@ -680,6 +686,8 @@ private void pushWhenLoaded()
+@@ -678,6 +684,8 @@ private void pushWhenLoaded()
                  !playerConsumed
                  // don't push unless the player is completely loaded
                  && CurrentPlayer?.LoadState == LoadState.Ready
@@ -1421,7 +1400,7 @@ index 4a1a08ba92..8783a253ec 100644
                  // don't push unless the player is ready to start gameplay
                  && ReadyForGameplay;
  
-@@ -757,6 +765,8 @@ protected override void Dispose(bool isDisposing)
+@@ -755,6 +763,8 @@ protected override void Dispose(bool isDisposing)
  
              if (isDisposing)
              {
@@ -1679,7 +1658,7 @@ index e20938f910..9e1a6da3b9 100644
              }
          }
 diff --git a/osu.Game/Utils/ModUtils.cs b/osu.Game/Utils/ModUtils.cs
-index 8c45ba0666..e04e9b7f66 100644
+index f7cad42784..003075abe7 100644
 --- a/osu.Game/Utils/ModUtils.cs
 +++ b/osu.Game/Utils/ModUtils.cs
 @@ -18,7 +18,7 @@ namespace osu.Game.Utils
@@ -1708,7 +1687,7 @@ index 8c45ba0666..e04e9b7f66 100644
                  }
              }
 diff --git a/osu.Game/osu.Game.csproj b/osu.Game/osu.Game.csproj
-index 91a13c3859..1fe740f51c 100644
+index 8b25000884..8a43bb3313 100644
 --- a/osu.Game/osu.Game.csproj
 +++ b/osu.Game/osu.Game.csproj
 @@ -17,6 +17,9 @@

@@ -102,11 +102,21 @@ namespace osu.Game.Screens.Play
         {
             float heightScale = 1f;
 
+            // PlayerLoader can be shrunk vertically by toolbar/footer padding on its parent ScreenStack
+            // (e.g. ScreenTestScene) or on OsuGame's ScreenOffsetContainer above ScalingContainer.
+            // Player enters with toolbar and footer hidden, so compensate both to match gameplay dimensions.
+            if (Parent is CompositeDrawable stackContainer
+                && stackContainer.Padding.TotalVertical > 0
+                && stackContainer.ChildSize.Y > 0)
+            {
+                heightScale *= stackContainer.DrawHeight / stackContainer.ChildSize.Y;
+            }
+
             if (this.FindClosestParent<ScalingContainer>()?.Parent is Container offsetContainer
                 && offsetContainer.Padding.TotalVertical > 0
                 && offsetContainer.ChildSize.Y > 0)
             {
-                heightScale = offsetContainer.DrawHeight / offsetContainer.ChildSize.Y;
+                heightScale *= offsetContainer.DrawHeight / offsetContainer.ChildSize.Y;
             }
 
             preparationContainer.Height = heightScale;
