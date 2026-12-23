@@ -287,29 +287,6 @@ index 417474cba3..588cc01f4e 100644
          }
      }
  }
-diff --git a/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs b/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs
-index 0730cd3bea..e36590c012 100644
---- a/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs
-+++ b/osu.Game/Graphics/UserInterfaceV2/FormDropdown.cs
-@@ -292,9 +292,16 @@ private partial class FormDropdownMenu : OsuDropdownMenu
-             [BackgroundDependencyLoader]
-             private void load(OverlayColourProvider colourProvider)
-             {
--                ItemsContainer.Padding = new MarginPadding(9);
-+                const float border = FormControlBackground.BORDER_THICKNESS;
- 
--                MaskingContainer.BorderThickness = FormControlBackground.BORDER_THICKNESS;
-+                // Patchsu: scrolled items are clipped inside the border instead of drawing over it.
-+                ItemsContainer.Padding = new MarginPadding(9 - border);
-+                ContentContainer.Margin = new MarginPadding(border);
-+                ContentContainer.Masking = true;
-+                ContentContainer.CornerRadius = Math.Max(0, MaskingContainer.CornerRadius - border);
-+                ContentContainer.CornerExponent = FormControlBackground.CORNER_EXPONENT;
-+
-+                MaskingContainer.BorderThickness = border;
-                 MaskingContainer.CornerExponent = FormControlBackground.CORNER_EXPONENT;
-                 MaskingContainer.BorderColour = colourProvider.Highlight1;
-             }
 diff --git a/osu.Game/Online/Leaderboards/LeaderboardManager.cs b/osu.Game/Online/Leaderboards/LeaderboardManager.cs
 index 39cfde3bf2..09d3d1e2b7 100644
 --- a/osu.Game/Online/Leaderboards/LeaderboardManager.cs
@@ -545,7 +522,7 @@ index 2f2418763d..50ae51be00 100644
          Accuracy,
  
 diff --git a/osu.Game/Overlays/MusicController.cs b/osu.Game/Overlays/MusicController.cs
-index 00c24e6589..c2328c9f2a 100644
+index 9c67122920..6a0a007365 100644
 --- a/osu.Game/Overlays/MusicController.cs
 +++ b/osu.Game/Overlays/MusicController.cs
 @@ -7,6 +7,7 @@
@@ -556,7 +533,7 @@ index 00c24e6589..c2328c9f2a 100644
  using osu.Framework.Audio.Track;
  using osu.Framework.Bindables;
  using osu.Framework.Development;
-@@ -75,13 +76,20 @@ public partial class MusicController : CompositeDrawable
+@@ -75,6 +76,13 @@ public partial class MusicController : CompositeDrawable
  
          private AudioFilter audioDuckFilter = null!;
  
@@ -568,8 +545,9 @@ index 00c24e6589..c2328c9f2a 100644
 +        private bool usingPreviewMixer;
 +
          private readonly Bindable<RandomSelectAlgorithm> randomSelectAlgorithm = new Bindable<RandomSelectAlgorithm>();
+         private readonly Bindable<bool> festiveTheming = new Bindable<bool>();
  
-         private readonly LinkedList<Live<BeatmapSetInfo>> randomHistory = new LinkedList<Live<BeatmapSetInfo>>();
+@@ -82,7 +90,7 @@ public partial class MusicController : CompositeDrawable
          private LinkedListNode<Live<BeatmapSetInfo>>? currentRandomHistoryPosition;
  
          [BackgroundDependencyLoader]
@@ -578,7 +556,7 @@ index 00c24e6589..c2328c9f2a 100644
          {
              AddInternal(audioDuckFilter = new AudioFilter(audio.TrackMixer));
              audio.Tracks.AddAdjustment(AdjustableProperty.Volume, audioDuckVolume);
-@@ -306,7 +314,13 @@ public IDisposable Duck(DuckParameters? parameters = null)
+@@ -308,7 +316,13 @@ public IDisposable Duck(DuckParameters? parameters = null)
              DuckParameters volumeOperation = duckOperations.MinBy(p => p.DuckVolumeTo)!;
              DuckParameters lowPassOperation = duckOperations.MinBy(p => p.DuckCutoffTo)!;
  
@@ -593,7 +571,7 @@ index 00c24e6589..c2328c9f2a 100644
              this.TransformBindableTo(audioDuckVolume, volumeOperation.DuckVolumeTo, volumeOperation.DuckDuration, volumeOperation.DuckEasing);
  
              return new InvokeOnDisposal(restoreDucking);
-@@ -320,11 +334,53 @@ void restoreDucking() => Schedule(() =>
+@@ -322,11 +336,53 @@ void restoreDucking() => Schedule(() =>
                  DuckParameters? restoreLowPassOperation = duckOperations.MinBy(p => p.DuckCutoffTo);
  
                  // If another duck operation is in the list, restore ducking to its level, else reset back to defaults.
@@ -648,7 +626,7 @@ index 00c24e6589..c2328c9f2a 100644
          /// <summary>
          /// A convenience method that ducks the currently playing track, then after a delay, restores automatically.
          /// </summary>
-@@ -536,7 +592,18 @@ private DrawableTrack getQueuedTrack()
+@@ -538,7 +594,18 @@ private DrawableTrack getQueuedTrack()
          {
              // Important to keep this in its own method to avoid inadvertently capturing unnecessary variables in the callback.
              // Can lead to leaks.
@@ -668,7 +646,7 @@ index 00c24e6589..c2328c9f2a 100644
              queuedTrack.Completed += onTrackCompleted;
              return queuedTrack;
          }
-@@ -593,6 +660,8 @@ public void ResetTrackAdjustments()
+@@ -595,6 +662,8 @@ public void ResetTrackAdjustments()
  
      public class DuckParameters
      {
@@ -1075,10 +1053,10 @@ index be855e203b..28f778a90f 100644
      }
  }
 diff --git a/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs b/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
-index 25c1387220..8a52ca5faf 100644
+index e6a8a435fd..9fa15b4e3a 100644
 --- a/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
 +++ b/osu.Game/Screens/Play/HUD/PerformancePointsCounter.cs
-@@ -5,25 +5,19 @@
+@@ -3,24 +3,18 @@
  
  using System;
  using System.Collections.Generic;
@@ -1086,7 +1064,6 @@ index 25c1387220..8a52ca5faf 100644
  using System.Linq;
 -using System.Threading;
  using System.Threading.Tasks;
- using JetBrains.Annotations;
  using osu.Framework.Allocation;
 -using osu.Framework.Audio.Track;
  using osu.Framework.Extensions;
@@ -1104,16 +1081,16 @@ index 25c1387220..8a52ca5faf 100644
  
  namespace osu.Game.Screens.Play.HUD
  {
-@@ -40,8 +34,6 @@ public abstract partial class PerformancePointsCounter : RollingCounter<int>
-         [CanBeNull]
-         private List<TimedDifficultyAttributes> timedAttributes;
+@@ -36,8 +30,6 @@ public abstract partial class PerformancePointsCounter : RollingCounter<int>
+ 
+         private List<TimedDifficultyAttributes>? timedAttributes;
  
 -        private readonly CancellationTokenSource loadCancellationSource = new CancellationTokenSource();
 -
-         private JudgementResult lastJudgement;
-         private PerformanceCalculator performanceCalculator;
-         private ScoreInfo scoreInfo;
-@@ -58,17 +50,20 @@ private void load(BeatmapDifficultyCache difficultyCache)
+         private JudgementResult? lastJudgement;
+         private PerformanceCalculator? performanceCalculator;
+         private ScoreInfo? scoreInfo;
+@@ -54,17 +46,20 @@ private void load(BeatmapDifficultyCache difficultyCache)
  
                  scoreInfo = new ScoreInfo(gameplayState.Score.ScoreInfo.BeatmapInfo, gameplayState.Score.ScoreInfo.Ruleset) { Mods = clonedMods };
  
@@ -1143,10 +1120,10 @@ index 25c1387220..8a52ca5faf 100644
              }
          }
  
-@@ -107,16 +102,8 @@ private void onJudgementChanged(JudgementResult judgement)
+@@ -102,16 +97,8 @@ private void onJudgementChanged(JudgementResult judgement)
+         }
  
-         [CanBeNull]
-         private DifficultyAttributes getAttributeAtTime(JudgementResult judgement)
+         private DifficultyAttributes? getAttributeAtTime(JudgementResult judgement)
 -        {
 -            if (timedAttributes == null || timedAttributes.Count == 0)
 -                return null;
@@ -1162,12 +1139,12 @@ index 25c1387220..8a52ca5faf 100644
  
          protected override void Dispose(bool isDisposing)
          {
-@@ -127,33 +114,6 @@ protected override void Dispose(bool isDisposing)
+@@ -122,33 +109,6 @@ protected override void Dispose(bool isDisposing)
                  scoreProcessor.NewJudgement -= onJudgementChanged;
                  scoreProcessor.JudgementReverted -= onJudgementChanged;
              }
 -
--            loadCancellationSource?.Cancel();
+-            loadCancellationSource.Cancel();
 -        }
 -
 -        // TODO: This class shouldn't exist, but requires breaking changes to allow DifficultyCalculator to receive an IBeatmap.
@@ -1197,10 +1174,10 @@ index 25c1387220..8a52ca5faf 100644
      }
  }
 diff --git a/osu.Game/Screens/Play/Player.cs b/osu.Game/Screens/Play/Player.cs
-index 9dae08aa0a..cb02e86042 100644
+index 3a7b6010bf..a8f6b4b5d7 100644
 --- a/osu.Game/Screens/Play/Player.cs
 +++ b/osu.Game/Screens/Play/Player.cs
-@@ -157,6 +157,9 @@ public override bool RequiresPortraitOrientation
+@@ -159,6 +159,9 @@ public override bool RequiresPortraitOrientation
          protected SkipOverlay SkipIntroOverlay { get; private set; }
          private SkipOverlay skipOutroOverlay;
  
@@ -1210,7 +1187,7 @@ index 9dae08aa0a..cb02e86042 100644
          protected ScoreProcessor ScoreProcessor { get; private set; }
  
          protected HealthProcessor HealthProcessor { get; private set; }
-@@ -521,6 +524,7 @@ private Drawable createOverlayComponents()
+@@ -525,6 +528,7 @@ private Drawable createOverlayComponents()
                          RequestSkip = () => progressToResults(false),
                          Alpha = 0
                      },
@@ -1218,7 +1195,7 @@ index 9dae08aa0a..cb02e86042 100644
                      DrawableRuleset.ResumeOverlay?.CreateProxy() ?? new Container(),
                      PauseOverlay = new PauseOverlay
                      {
-@@ -538,12 +542,61 @@ private Drawable createOverlayComponents()
+@@ -542,12 +546,61 @@ private Drawable createOverlayComponents()
                  SkipIntroOverlay.Expire();
                  skipOutroOverlay.Expire();
              }
@@ -1280,7 +1257,7 @@ index 9dae08aa0a..cb02e86042 100644
          private void onBreakTimeChanged(ValueChangedEvent<bool> isBreakTime)
          {
              updateGameplayState();
-@@ -1325,5 +1378,13 @@ private void fadeOut()
+@@ -1328,5 +1381,13 @@ private void fadeOut()
          IBindable<bool> ISamplePlaybackDisabler.SamplePlaybackDisabled => samplePlaybackDisabled;
  
          public IBindable<LocalUserPlayingState> PlayingState => playingState;
@@ -1579,7 +1556,7 @@ index f83fd1539d..d955d2b25a 100644
                      };
  
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
-index e1fe77f386..20d71b1c9f 100644
+index 96141c8b38..2515ca5e83 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.Tooltip.cs
 @@ -79,7 +79,8 @@ private void load()
@@ -1593,10 +1570,10 @@ index e1fe77f386..20d71b1c9f 100644
  
                  dateAndStatistics.Score = content;
 diff --git a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-index ff34c9ef38..2dac8bef8b 100644
+index 7abab3a4bf..8c16d5e0b0 100644
 --- a/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
 +++ b/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs
-@@ -117,6 +117,19 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
+@@ -116,6 +116,19 @@ public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHa
          private Container rankLabelStandalone = null!;
          private Container rankLabelOverlay = null!;
  
@@ -1616,8 +1593,8 @@ index ff34c9ef38..2dac8bef8b 100644
          private readonly bool sheared;
  
          public override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
-@@ -268,7 +281,7 @@ private void load()
-                                                 Padding = new MarginPadding { Horizontal = corner_radius },
+@@ -267,7 +280,7 @@ private void load()
+                                                 Padding = new MarginPadding { Horizontal = CORNER_RADIUS },
                                                  Children = new Drawable[]
                                                  {
 -                                                    new FillFlowContainer
@@ -1625,7 +1602,7 @@ index ff34c9ef38..2dac8bef8b 100644
                                                      {
                                                          Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
                                                          Direction = FillDirection.Horizontal,
-@@ -324,7 +337,7 @@ private void load()
+@@ -323,7 +336,7 @@ private void load()
                                                      Direction = FillDirection.Horizontal,
                                                      Children = new Drawable[]
                                                      {
@@ -1634,7 +1611,7 @@ index ff34c9ef38..2dac8bef8b 100644
                                                              Score.IsPerfect(), 60),
                                                          new ScoreComponentLabel(BeatmapsetsStrings.ShowScoreboardHeadersAccuracy.ToUpper(), Score.DisplayAccuracy, Score.Accuracy == 1,
                                                              55),
-@@ -335,6 +348,17 @@ private void load()
+@@ -334,6 +347,17 @@ private void load()
                                          }
                                      }
                                  },
@@ -1652,7 +1629,7 @@ index ff34c9ef38..2dac8bef8b 100644
                              },
                          },
                      },
-@@ -484,6 +508,8 @@ protected override void LoadComplete()
+@@ -483,6 +507,8 @@ protected override void LoadComplete()
          {
              base.LoadComplete();
  
@@ -1661,7 +1638,7 @@ index ff34c9ef38..2dac8bef8b 100644
              scoringMode = config.GetBindable<ScoringMode>(OsuSetting.ScoreDisplayMode);
              scoringMode.BindValueChanged(s =>
              {
-@@ -565,6 +591,63 @@ protected override void Update()
+@@ -564,6 +590,63 @@ protected override void Update()
                  Left = rankLabelStandalone.DrawWidth,
                  Right = rightContent.DrawWidth,
              };
@@ -1698,7 +1675,7 @@ index ff34c9ef38..2dac8bef8b 100644
 +            float statisticsLeft = statisticsContainer.X - statisticsContainer.DrawWidth * statisticsContainer.Scale.X;
 +            float starRatingWidth = starRating.DrawWidth * starRating.Scale.X + star_rating_spacing;
 +            // avatar, then the name column's padding and the date row.
-+            float freeWidth = centreContent.DrawWidth - centreContent.Padding.TotalHorizontal - HEIGHT - corner_radius * 2 + statisticsLeft;
++            float freeWidth = centreContent.DrawWidth - centreContent.Padding.TotalHorizontal - HEIGHT - CORNER_RADIUS * 2 + statisticsLeft;
 +            bool show = starRatingKnown
 +                        && currentMode != DisplayMode.Minimal
 +                        && dateFlow.DrawWidth + starRatingWidth <= freeWidth;
@@ -1715,7 +1692,7 @@ index ff34c9ef38..2dac8bef8b 100644
 +                return;
 +
 +            starRatingShown = show;
-+            starRating.FadeTo(show ? 1 : 0, transition_duration, Easing.OutQuint);
++            starRating.FadeTo(show ? 1 : 0, TRANSITION_DURATION, Easing.OutQuint);
 +        }
 +
 +        protected override void Dispose(bool isDisposing)
@@ -1725,9 +1702,9 @@ index ff34c9ef38..2dac8bef8b 100644
          }
  
          private void updateDisplayMode(DisplayMode mode)
-@@ -669,6 +752,11 @@ private partial class ScoreComponentLabel : Container
-             private FillFlowContainer content = null!;
-             public override bool Contains(Vector2 screenSpacePos) => content.Contains(screenSpacePos);
+@@ -670,6 +753,11 @@ public partial class ScoreComponentLabel : Container
+ 
+             public Color4? PerfectColour { get; init; }
  
 +            /// <summary>
 +            /// Patchsu: the label's caption ("MAX COMBO"), which the star rating lines up with.
@@ -1737,7 +1714,7 @@ index ff34c9ef38..2dac8bef8b 100644
              public ScoreComponentLabel(LocalisableString name, LocalisableString value, bool perfect, float minWidth)
              {
                  this.name = name;
-@@ -687,7 +775,7 @@ private void load(OsuColour colours, OverlayColourProvider colourProvider)
+@@ -688,7 +776,7 @@ private void load(OsuColour colours, OverlayColourProvider colourProvider)
                      Direction = FillDirection.Vertical,
                      Children = new[]
                      {
@@ -2029,10 +2006,10 @@ index 539aebe93b..62b3e32df8 100644
              }
              else
 diff --git a/osu.Game/Screens/Select/SoloSongSelect.cs b/osu.Game/Screens/Select/SoloSongSelect.cs
-index 623b78b8bf..b685364b79 100644
+index 9abd536d45..6240f44e64 100644
 --- a/osu.Game/Screens/Select/SoloSongSelect.cs
 +++ b/osu.Game/Screens/Select/SoloSongSelect.cs
-@@ -76,6 +76,8 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+@@ -74,6 +74,8 @@ public override IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
                  if (beatmap.GetOnlineURL(api, Ruleset.Value) is string url)
                      yield return new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => game?.CopyToClipboard(url));
  
@@ -2042,7 +2019,7 @@ index 623b78b8bf..b685364b79 100644
              }
  
 diff --git a/osu.Game/Screens/Select/SongSelect.cs b/osu.Game/Screens/Select/SongSelect.cs
-index bc01c31758..f837bf7a21 100644
+index 7979ad8314..99f93c18f6 100644
 --- a/osu.Game/Screens/Select/SongSelect.cs
 +++ b/osu.Game/Screens/Select/SongSelect.cs
 @@ -42,8 +42,10 @@
@@ -2056,7 +2033,7 @@ index bc01c31758..f837bf7a21 100644
  using osu.Game.Overlays.Volume;
  using osu.Game.Rulesets;
  using osu.Game.Rulesets.Mods;
-@@ -161,6 +163,9 @@ public abstract partial class SongSelect : ScreenWithBeatmapBackground, IKeyBind
+@@ -162,6 +164,9 @@ public abstract partial class SongSelect : ScreenWithBeatmapBackground, IKeyBind
          [Resolved]
          private IOverlayManager? overlayManager { get; set; }
  
@@ -2065,8 +2042,8 @@ index bc01c31758..f837bf7a21 100644
 +
          private InputManager inputManager = null!;
  
-         private readonly RealmPopulatingOnlineLookupSource onlineLookupSource = new RealmPopulatingOnlineLookupSource();
-@@ -1242,6 +1247,8 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+         private readonly Bindable<IReadOnlyList<Mod>> mods = new Bindable<IReadOnlyList<Mod>>();
+@@ -1259,6 +1264,8 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
  
                  if (beatmap.GetOnlineURL(api, Ruleset.Value) is string url)
                      yield return new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => (game as OsuGame)?.CopyToClipboard(url));
@@ -2075,7 +2052,7 @@ index bc01c31758..f837bf7a21 100644
              }
  
              yield return new OsuMenuItemSpacer();
-@@ -1250,6 +1257,28 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
+@@ -1267,6 +1274,28 @@ public virtual IEnumerable<OsuMenuItem> GetForwardActions(BeatmapInfo beatmap)
                  yield return i;
          }
  
