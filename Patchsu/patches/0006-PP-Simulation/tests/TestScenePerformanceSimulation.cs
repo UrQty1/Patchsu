@@ -7,20 +7,26 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using osu.Framework.Allocation;
 using osu.Framework.Extensions;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Screens;
 using osu.Framework.Testing;
 using osu.Game.Configuration;
+using osu.Game.Database;
+using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
+using osu.Game.Screens.Footer;
 using osu.Game.Screens.Ranking.Simulation;
 using osu.Game.Screens.RankingV2;
 using osu.Game.Screens.RankingV2.Argon;
+using osu.Game.Screens.RankingV2.Extended;
 using osu.Game.Screens.Select;
+using osu.Game.Skinning;
 using osu.Game.Tests.Resources;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Tests.Beatmaps.IO;
@@ -78,10 +84,17 @@ namespace osu.Game.Tests.Visual.Navigation
             AddAssert("one mods button", () => Game.ChildrenOfType<FooterButtonMods>().Count(), () => Is.EqualTo(1));
             AddAssert("reset to SS shown, off", () => resetButton("Reset to SS")?.Enabled.Value, () => Is.False);
             AddAssert("no reset to score", () => resetButton("Reset to score"), () => Is.Null);
-            AddAssert("hint shown", () => Game.ChildrenOfType<ShearedButton>().Any(b => b.Text.ToString() == "Tab moves to the next one"));
+            AddAssert("hint shown on left footer", () => Game.ChildrenOfType<ScreenFooterButton>().Any(b => b.Text.ToString() == "Tab moves to the next one" && b.Parent?.Name == "Left footer buttons"));
+            AddAssert("Reset to SS is rightmost button", () =>
+            {
+                var last = Game.ChildrenOfType<ShearedButton>().Where(b => b.Parent?.Name == "Right footer buttons").LastOrDefault();
+                return ((last as ShearedButtonWithIcon)?.Text ?? last?.Text ?? default).ToString();
+            }, () => Is.EqualTo("Reset to SS"));
             AddUntilStep("accuracy counter shows 100.00%", () => stat(0).ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == "100.00%"));
 
             AddStep("tab with nothing focused", () => InputManager.Key(Key.Tab));
+            AddAssert("total score focused first", () => screen.ChildrenOfType<SimulationNumberBox>().First().HasFocus);
+            AddStep("tab to accuracy", () => InputManager.Key(Key.Tab));
             AddAssert("accuracy focused", () => stat(0).Box.HasFocus);
             AddAssert("box shows the accuracy", () => stat(0).Box.Text, () => Is.EqualTo("100.00"));
             commit();
@@ -448,10 +461,16 @@ namespace osu.Game.Tests.Visual.Navigation
             enterSongSelect();
 
             SoloResultsScreenV2 results = null!;
-            ArgonScoreStatisticsGrid grid() => screen.ChildrenOfType<ArgonScoreStatisticsGrid>().Single();
-            ArgonScoreStatisticsGrid.StatisticsCell? focusedCell()
-                => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>()
-                         .FirstOrDefault(c => c.IsSimulationFocused);
+            ArgonScoreStatisticsGrid grid() => results.ChildrenOfType<ArgonScoreStatisticsGrid>().Single();
+            ArgonTotalScorePanel totalScorePanel() => results.ChildrenOfType<ArgonTotalScorePanel>().Single();
+            string focusedFieldName()
+            {
+                if (totalScorePanel().IsSimulationFocused)
+                    return "TotalScore";
+
+                return grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>()
+                             .FirstOrDefault(c => c.IsSimulationFocused)?.Caption.ToString() ?? "<none>";
+            }
 
             AddStep("enable Results V2", () => Game.LocalConfig.SetValue(OsuSetting.UseResultsV2, true));
 
@@ -481,15 +500,41 @@ namespace osu.Game.Tests.Visual.Navigation
                 }));
             });
 
-            AddUntilStep("Results V2 ready", () => Game.ScreenStack.CurrentScreen == results && results.IsLoaded);
+            AddUntilStep("Results V2 ready", () => Game.ScreenStack.CurrentScreen == results && results.IsLoaded && results.Alpha == 1
+                && results.ChildrenOfType<ArgonScoreStatisticsGrid>().Any(g => g.IsLoaded)
+                && results.ChildrenOfType<ArgonPlayerInfoPanel>().Any(p => p.IsLoaded));
             AddUntilStep("Simulate PP footer button shown", () => Game.ChildrenOfType<ShearedButton>().Any(b => b.TooltipText.ToString() == "Simulate PP"));
-            AddStep("click Simulate PP", () => Game.ChildrenOfType<ShearedButton>().First(b => b.TooltipText.ToString() == "Simulate PP").TriggerClick());
 
-            AddUntilStep("simulation screen loaded in V2 mode", () =>
-                Game.ScreenStack.CurrentScreen is PerformanceSimulationScreen s
-                && s.IsLoaded
-                && s.ChildrenOfType<ArgonScoreStatisticsGrid>().Any(g => g.IsLoaded)
-                && s.ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().All(c => c.IsLoaded));
+            ArgonPlayerInfoPanel playerPanelBefore = null!;
+            ArgonScoreStatisticsGrid gridBefore = null!;
+            ArgonTotalScorePanel totalBefore = null!;
+            GradedCirclesV2 circlesBefore = null!;
+            AddStep("remember Results V2 panels", () =>
+            {
+                playerPanelBefore = results.ChildrenOfType<ArgonPlayerInfoPanel>().Single();
+                gridBefore = grid();
+                totalBefore = totalScorePanel();
+                circlesBefore = results.ChildrenOfType<GradedCirclesV2>().Single();
+            });
+
+            AddStep("click Simulate PP (in-place)", () => Game.ChildrenOfType<ShearedButton>().First(b => b.TooltipText.ToString() == "Simulate PP").TriggerClick());
+
+            AddUntilStep("in-place simulation active with simulation footer", () =>
+                Game.ScreenStack.CurrentScreen == results
+                && results.IsSimulationActive
+                && resetButton("Reset to SS") != null);
+
+            AddAssert("same panels kept in place (no rebuild / no PFP reload)", () =>
+                ReferenceEquals(playerPanelBefore, results.ChildrenOfType<ArgonPlayerInfoPanel>().Single())
+                && ReferenceEquals(gridBefore, grid())
+                && ReferenceEquals(totalBefore, totalScorePanel())
+                && ReferenceEquals(circlesBefore, results.ChildrenOfType<GradedCirclesV2>().Single()));
+
+            AddAssert("V2 background stays unblurred and undimmed", () =>
+            {
+                var bg = Game.ChildrenOfType<osu.Game.Screens.Backgrounds.BackgroundScreenBeatmap>().Last();
+                return bg.BlurAmount.Value == 0 && bg.Colour.Equals((osu.Framework.Graphics.Colour.ColourInfo)osuTK.Graphics.Color4.White);
+            });
 
             // Resize & reposition the V2 grid (like a customized skin) to prove Tab order is layout-independent.
             AddStep("resize and move V2 grid", () =>
@@ -503,10 +548,11 @@ namespace osu.Game.Tests.Visual.Navigation
             AddStep("determine expected canonical Tab order", () =>
             {
                 expectedOrder.Clear();
+                expectedOrder.Add("TotalScore");
                 var cells = grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>()
                                   .Where(c => c.CanFocus)
                                   .ToArray();
-                // Canonical order: Accuracy, Combo, PP, then Great, Ok, Meh, Miss, SliderTick, SliderEnd.
+                // Canonical order: TotalScore, Accuracy, Combo, PP, then Great, Ok, Meh, Miss, SliderTick, SliderEnd.
                 Assert.That(cells.Length, Is.EqualTo(9));
                 foreach (var c in cells)
                     expectedOrder.Add(c.Caption.ToString());
@@ -515,10 +561,10 @@ namespace osu.Game.Tests.Visual.Navigation
             var observedForward = new List<string>();
             AddStep("clear observed", () => observedForward.Clear());
 
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < 10; i++)
             {
                 AddStep($"press Tab #{i + 1}", () => InputManager.Key(Key.Tab));
-                AddStep($"record focused #{i + 1}", () => observedForward.Add(focusedCell()?.Caption.ToString() ?? "<none>"));
+                AddStep($"record focused #{i + 1}", () => observedForward.Add(focusedFieldName()));
             }
 
             AddAssert("Tab follows concrete canonical order", () => observedForward, () => Is.EqualTo(expectedOrder));
@@ -529,7 +575,27 @@ namespace osu.Game.Tests.Visual.Navigation
                 InputManager.Key(Key.Tab);
                 InputManager.ReleaseKey(Key.ShiftLeft);
             });
-            AddAssert("Shift+Tab reversed one slot", () => focusedCell()?.Caption.ToString(), () => Is.EqualTo(expectedOrder[^2]));
+            AddAssert("Shift+Tab reversed one slot", () => focusedFieldName(), () => Is.EqualTo(expectedOrder[^2]));
+
+            // Verify smooth GradedCirclesV2 progress animation (kept in place, never recreated) when editing Total Score.
+            double progressBefore = 0;
+            AddStep("remember GradedCirclesV2 progress", () => progressBefore = circlesBefore.Progress);
+
+            AddStep("click TotalScore panel", () =>
+            {
+                var panel = totalScorePanel();
+                InputManager.MoveMouseTo(panel);
+                InputManager.Click(MouseButton.Left);
+            });
+            AddAssert("TotalScore focused", () => focusedFieldName(), () => Is.EqualTo("TotalScore"));
+            AddStep("type lower total score", () => totalScorePanel().ChildrenOfType<SimulationNumberBox>().Single().Text = "350000");
+            AddAssert("GradedCirclesV2 kept in place and animating smoothly", () =>
+            {
+                var circlesAfter = results.ChildrenOfType<GradedCirclesV2>().Single();
+                return ReferenceEquals(circlesBefore, circlesAfter) && circlesAfter.Transforms.Any();
+            });
+            AddUntilStep("GradedCirclesV2 progress animated lower", () => circlesBefore.Progress, () => Is.LessThan(progressBefore));
+            AddStep("commit score", () => InputManager.Key(Key.Enter));
 
             // Focus Miss (index 6) via real click, change misses from 1 -> 0, check live update and Enter safety.
             AddStep("click Miss cell", () =>
@@ -538,18 +604,119 @@ namespace osu.Game.Tests.Visual.Navigation
                 InputManager.MoveMouseTo(missCell);
                 InputManager.Click(MouseButton.Left);
             });
-            AddAssert("Miss cell focused", () => focusedCell()?.Caption.ToString(), () => Is.EqualTo("Miss"));
+            AddAssert("Miss cell focused", () => focusedFieldName(), () => Is.EqualTo("Miss"));
             AddStep("type 0 misses", () => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(6).ChildrenOfType<SimulationNumberBox>().Single().Text = "0");
             AddUntilStep("misses updated to 0", () => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(6).Value.ToString(), () => Is.EqualTo("0"));
 
             // Commit and then press Enter while unfocused: GlobalAction.Select must NOT trigger "Reset to SS".
             AddStep("commit with Enter", () => InputManager.Key(Key.Enter));
             AddStep("press Enter while unfocused", () => InputManager.Key(Key.Enter));
-            AddAssert("100s still 2 (not reset to SS)", () => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(4).Value.ToString(), () => Is.EqualTo("2"));
+            AddAssert("still not reset to SS", () => resetButton("Reset to SS")!.Enabled.Value, () => Is.True);
 
-            AddStep("exit back to Results V2", () => Game.ScreenStack.CurrentScreen.Exit());
-            AddUntilStep("Results V2 restored", () => Game.ScreenStack.CurrentScreen == results && results.Alpha == 1);
+            AddStep("press Back to exit in-place simulation", () => results.OnBackButton());
+            AddUntilStep("Results V2 restored in place", () =>
+                Game.ScreenStack.CurrentScreen == results
+                && !results.IsSimulationActive
+                && results.Alpha == 1
+                && Game.ChildrenOfType<ShearedButton>().Any(b => b.TooltipText.ToString() == "Simulate PP"));
+            AddAssert("original misses restored on exit", () => grid().ChildrenOfType<ArgonScoreStatisticsGrid.StatisticsCell>().ElementAt(6).Value.ToString(), () => Is.EqualTo("1"));
+
+            // Stress-test repeated toggling between Results V2 and in-place simulation (both via footer Back button and rapid toggles).
+            for (int cycle = 0; cycle < 5; cycle++)
+            {
+                int n = cycle + 1;
+                AddStep($"cycle {n}: click Simulate PP", () => Game.ChildrenOfType<ShearedButton>().First(b => b.TooltipText.ToString() == "Simulate PP" && b.Parent?.Name == "Right footer buttons").TriggerClick());
+                AddUntilStep($"cycle {n}: simulation active", () => results.IsSimulationActive && resetButton("Reset to SS") != null);
+                AddStep($"cycle {n}: Tab and edit", () =>
+                {
+                    InputManager.Key(Key.Tab);
+                    totalScorePanel().ChildrenOfType<SimulationNumberBox>().Single().Text = "400000";
+                });
+                AddStep($"cycle {n}: click footer Back", () => Game.ChildrenOfType<ScreenBackButton>().Single().TriggerClick());
+                AddUntilStep($"cycle {n}: results restored", () => !results.IsSimulationActive && Game.ChildrenOfType<ShearedButton>().Any(b => b.TooltipText.ToString() == "Simulate PP" && b.Parent?.Name == "Right footer buttons"));
+            }
+
+            // Entering simulation from More Statistics should smoothly scroll back up instead of snapping.
+            UserTrackingScrollContainer resultsScroll() => results.ChildrenOfType<UserTrackingScrollContainer>().First();
+            AddStep("scroll down to More Statistics", () => results.SetExtendedView(ExtendedResultsView.MoreStatistics));
+            AddUntilStep("scrolled down to More Statistics", () => resultsScroll().Current > 100);
+            AddStep("click Simulate PP from More Statistics", () => Game.ChildrenOfType<ShearedButton>().First(b => b.TooltipText.ToString() == "Simulate PP" && b.Parent?.Name == "Right footer buttons").TriggerClick());
+            AddStep("check smooth scroll started", () =>
+            {
+                Assert.That(results.IsSimulationActive, Is.True, "simulation should be active");
+                Assert.That(resultsScroll().Current, Is.GreaterThan(1), $"should still be scrolling up smoothly (Current={resultsScroll().Current}, Target={resultsScroll().Target}, Extent={resultsScroll().ScrollableExtent})");
+                Assert.That(resultsScroll().Target, Is.LessThanOrEqualTo(0.01), $"target should be 0 (Current={resultsScroll().Current}, Target={resultsScroll().Target})");
+            });
+            AddUntilStep("finished scrolling up and hid extended view", () => resultsScroll().Current <= 1 && resultsScroll().ScrollableExtent == 0);
+            AddStep("exit simulation back to Results V2", () => results.OnBackButton());
+            AddUntilStep("extended view restored on exit", () => !results.IsSimulationActive && resultsScroll().ScrollableExtent > 0);
+
             AddStep("disable Results V2", () => Game.LocalConfig.SetValue(OsuSetting.UseResultsV2, false));
+        }
+
+        [Test]
+        public void TestLegacySkinResultsV2AndArgonFallback()
+        {
+            enterSongSelect();
+
+            SoloResultsScreenV2 results = null!;
+            Live<SkinInfo> originalSkin = null!;
+
+            AddStep("enable Results V2 and switch to Default Classic (Legacy) skin", () =>
+            {
+                Game.LocalConfig.SetValue(OsuSetting.UseResultsV2, true);
+                var skins = Game.Dependencies.Get<SkinManager>();
+                originalSkin = skins.CurrentSkinInfo.Value;
+                skins.CurrentSkinInfo.Value = skins.DefaultClassicSkin.SkinInfo;
+            });
+
+            AddStep("push Results V2 on Legacy skin", () =>
+            {
+                var beatmap = Game.Beatmap.Value.BeatmapInfo;
+                var ruleset = new OsuRuleset();
+                var playable = Game.BeatmapManager.GetWorkingBeatmap(beatmap).GetPlayableBeatmap(ruleset.RulesetInfo, Array.Empty<osu.Game.Rulesets.Mods.Mod>());
+                var processor = ruleset.CreateScoreProcessor();
+                processor.ApplyBeatmap(playable);
+                var max = processor.MaximumStatistics;
+                var statistics = max.Where(k => !k.Key.IsBonus()).ToDictionary(k => k.Key, k => k.Value);
+                statistics[HitResult.Great] -= 1;
+                statistics[HitResult.Miss] = 1;
+
+                songSelect.Push(results = new SoloResultsScreenV2(new ScoreInfo(beatmap, ruleset.RulesetInfo)
+                {
+                    User = new APIUser { Username = "Tester" },
+                    Statistics = statistics,
+                    MaximumStatistics = new Dictionary<HitResult, int>(max),
+                    MaxCombo = 10,
+                    Accuracy = 0.98,
+                    TotalScore = 600000,
+                    Rank = ScoreRank.A,
+                    Date = DateTimeOffset.Now,
+                }));
+            });
+
+            AddUntilStep("Results V2 ready on Legacy skin", () => Game.ScreenStack.CurrentScreen == results && results.IsLoaded);
+            AddUntilStep("online ranking button loaded", () => results.ChildrenOfType<osu.Game.Screens.RankingV2.Legacy.LegacyOnlineRankingButton>().Any(b => b.IsLoaded));
+            AddAssert("no floating Simulate PP button on legacy main screen", () => !results.ChildrenOfType<ShearedButton>().Any(b => b.TooltipText.ToString() == "Simulate PP"));
+            AddStep("open extended view via online ranking handle", () => results.SetExtendedView(ExtendedResultsView.MoreStatistics));
+            AddUntilStep("Argon footer Simulate PP button shown", () => Game.ChildrenOfType<ShearedButton>().Any(b => b.TooltipText.ToString() == "Simulate PP" && b.Parent?.Name == "Right footer buttons"));
+            AddStep("click Simulate PP in swapped Argon footer", () => Game.ChildrenOfType<ShearedButton>().First(b => b.TooltipText.ToString() == "Simulate PP" && b.Parent?.Name == "Right footer buttons").TriggerClick());
+
+            AddUntilStep("simulation loads Argon V2 fallback cleanly", () =>
+                Game.ScreenStack.CurrentScreen is PerformanceSimulationScreen s
+                && s.IsLoaded
+                && s.ChildrenOfType<ArgonScoreStatisticsGrid>().Any(g => g.IsLoaded)
+                && s.ChildrenOfType<ArgonTotalScorePanel>().Any(p => p.IsLoaded));
+
+            AddStep("press Tab to focus TotalScore on fallback", () => InputManager.Key(Key.Tab));
+            AddAssert("TotalScore focused on fallback", () => screen.ChildrenOfType<ArgonTotalScorePanel>().Single().IsSimulationFocused);
+
+            AddStep("exit and restore skin", () =>
+            {
+                Game.ScreenStack.CurrentScreen.Exit();
+                Game.Dependencies.Get<SkinManager>().CurrentSkinInfo.Value = originalSkin;
+                Game.LocalConfig.SetValue(OsuSetting.UseResultsV2, false);
+            });
         }
     }
 }

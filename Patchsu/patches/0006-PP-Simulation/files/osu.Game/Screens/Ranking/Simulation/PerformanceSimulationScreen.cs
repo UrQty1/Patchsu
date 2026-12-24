@@ -133,7 +133,7 @@ namespace osu.Game.Screens.Ranking.Simulation
 
         private bool useResultsV2;
         private StarDifficulty? currentDifficulty;
-        private SimulationContext? simulationContext;
+        private PerformanceSimulationContext? simulationContext;
         private readonly Bindable<IScoreInfo> simulatedScore = new Bindable<IScoreInfo>();
         private readonly Bindable<IReadOnlyList<Mod>> localMods = new Bindable<IReadOnlyList<Mod>>(Array.Empty<Mod>());
         private readonly Bindable<StarDifficulty> starDifficulty = new Bindable<StarDifficulty>();
@@ -186,8 +186,9 @@ namespace osu.Game.Screens.Ranking.Simulation
                 simulatedScore.Value = simulation!.Score;
                 localMods.Value = simulatedMods;
                 starDifficulty.Value = difficulty ?? new StarDifficulty(beatmapInfo.StarRating, 0);
-                performanceBreakdown.Value = createPerformanceBreakdown(simulation, difficulty);
-                simulationContext = new SimulationContext(simulation, performanceBreakdown.Value);
+                performanceBreakdown.Value = CreatePerformanceBreakdown(simulation, difficulty);
+                simulationContext = new PerformanceSimulationContext();
+                simulationContext.SetActive(true, simulation, performanceBreakdown.Value);
 
                 InternalChild = new ScaleRestrainingContainer
                 {
@@ -236,12 +237,12 @@ namespace osu.Game.Screens.Ranking.Simulation
             if (!useResultsV2 || simulation == null || simulationContext == null)
                 return;
 
-            performanceBreakdown.Value = createPerformanceBreakdown(simulation, currentDifficulty);
+            performanceBreakdown.Value = CreatePerformanceBreakdown(simulation, currentDifficulty);
             simulationContext.Update(simulation, performanceBreakdown.Value);
             simulationContext.NotifyChanged();
         }
 
-        private static PerformanceBreakdown? createPerformanceBreakdown(PerformanceSimulation sim, StarDifficulty? difficulty)
+        internal static PerformanceBreakdown? CreatePerformanceBreakdown(PerformanceSimulation sim, StarDifficulty? difficulty)
         {
             if (sim.PerformanceAttributes == null || difficulty is not StarDifficulty stars || stars.PerformanceAttributes == null)
                 return null;
@@ -298,6 +299,7 @@ namespace osu.Game.Screens.Ranking.Simulation
                         simulationMods.Value = Array.Empty<Mod>();
                 }
             },
+            new FooterHintButton("Tab moves to the next one"),
         ];
 
         private IEnumerable<ShearedButton> createRightButtons()
@@ -321,15 +323,13 @@ namespace osu.Game.Screens.Ranking.Simulation
                 FixChoke = missesBecomeGreat => simulation?.FixChoke(missesBecomeGreat),
             };
 
-            yield return resetToPerfectButton = new ShearedButtonWithIcon
+            yield return resetToPerfectButton = new ResetToPerfectButton
             {
                 Width = 160,
                 Text = "Reset to SS",
                 Icon = FontAwesome.Solid.Star,
                 Action = () => simulation?.SetPerfect(),
             };
-
-            yield return new HintButton("Tab moves to the next one");
         }
 
         protected override void Update()
@@ -423,7 +423,7 @@ namespace osu.Game.Screens.Ranking.Simulation
                         simulatedMods = newMods;
                         localMods.Value = newMods;
                         starDifficulty.Value = difficulty ?? new StarDifficulty(beatmapInfo.StarRating, 0);
-                        performanceBreakdown.Value = createPerformanceBreakdown(newSimulation, difficulty);
+                        performanceBreakdown.Value = CreatePerformanceBreakdown(newSimulation, difficulty);
                         simulationContext?.Update(newSimulation, performanceBreakdown.Value);
                         simulatedScore.Value = newSimulation.Score;
                         return;
@@ -458,12 +458,24 @@ namespace osu.Game.Screens.Ranking.Simulation
         }
 
         private PerformanceSimulation createSimulation(Mod[] mods, StarDifficulty? difficulty)
+            => CreateSimulation(beatmaps, scoreManager, api, beatmapInfo, rulesetInfo, sourceScore, sourceMods, mods, difficulty);
+
+        internal static PerformanceSimulation CreateSimulation(
+            BeatmapManager beatmaps,
+            ScoreManager scoreManager,
+            IAPIProvider api,
+            BeatmapInfo beatmapInfo,
+            RulesetInfo rulesetInfo,
+            ScoreInfo? sourceScore,
+            Mod[] sourceMods,
+            Mod[] mods,
+            StarDifficulty? difficulty)
         {
             ScoreInfo template;
             Dictionary<HitResult, int> maximum;
 
             bool fromScore = sourceScore != null;
-            bool scoreMods = sourceScore != null && sameModsAndSettings(mods, sourceMods);
+            bool scoreMods = sourceScore != null && SameModsAndSettings(mods, sourceMods);
 
             try
             {
@@ -488,7 +500,7 @@ namespace osu.Game.Screens.Ranking.Simulation
                 else
                 {
                     maximum = getPerfectStatistics(beatmaps.GetWorkingBeatmap(beatmapInfo), rulesetInfo, mods);
-                    template = createPerfectScore(rulesetInfo, mods, maximum, api.LocalUser.Value);
+                    template = createPerfectScore(beatmapInfo, rulesetInfo, mods, maximum, api.LocalUser.Value);
                 }
             }
             catch (Exception e)
@@ -507,18 +519,30 @@ namespace osu.Game.Screens.Ranking.Simulation
             Origin = Anchor.Centre,
         };
 
-        private static bool sameModsAndSettings(IReadOnlyList<Mod> a, IReadOnlyList<Mod> b)
+        private static bool sameModsAndSettings(IReadOnlyList<Mod> a, IReadOnlyList<Mod> b) => SameModsAndSettings(a, b);
+
+        internal static bool SameModsAndSettings(IReadOnlyList<Mod> a, IReadOnlyList<Mod> b)
             => a.Count == b.Count && a.All(m => b.Any(o => o.Equals(m)));
 
         public override void OnEntering(ScreenTransitionEvent e)
         {
             base.OnEntering(e);
 
-            ApplyToBackground(b =>
+            if (useResultsV2)
             {
-                b.BlurAmount.Value = background_blur;
-                b.FadeColour(OsuColour.Gray(0.5f), 250);
-            });
+                // Hide the underlying Results V2 screen only on the exact frame simulation enters (after load completes),
+                // preventing blank frames while loading asynchronously.
+                if (e.Last is SoloResultsScreenV2 resultsV2)
+                    resultsV2.Hide();
+            }
+            else
+            {
+                ApplyToBackground(b =>
+                {
+                    b.BlurAmount.Value = background_blur;
+                    b.FadeColour(OsuColour.Gray(0.5f), 250);
+                });
+            }
 
             onArriving();
         }
@@ -541,15 +565,20 @@ namespace osu.Game.Screens.Ranking.Simulation
                 return true;
 
             onLeaving();
-            this.FadeOut(100);
+            if (useResultsV2 && e.Next is IResultsScreenV2)
+                this.Hide();
+            else
+                this.FadeOut(100);
             return false;
         }
 
         private void onArriving()
         {
-            modSelectOverlay.Beatmap.BindTo(Beatmap);
-            modSelectOverlay.Ruleset.BindTo(Ruleset);
             // required due to https://github.com/ppy/osu-framework/issues/3218
+            modSelectOverlay.Beatmap.Disabled = false;
+            modSelectOverlay.Beatmap.BindTo(Beatmap);
+            modSelectOverlay.Ruleset.Disabled = false;
+            modSelectOverlay.Ruleset.BindTo(Ruleset);
             modSelectOverlay.SelectedMods.Disabled = false;
             modSelectOverlay.SelectedMods.BindTo(simulationMods);
         }
@@ -613,7 +642,7 @@ namespace osu.Game.Screens.Ranking.Simulation
             return processor.MaximumStatistics;
         }
 
-        private ScoreInfo createPerfectScore(RulesetInfo rulesetInfo, Mod[] mods, Dictionary<HitResult, int> maximum, Online.API.Requests.Responses.APIUser user)
+        private static ScoreInfo createPerfectScore(BeatmapInfo beatmapInfo, RulesetInfo rulesetInfo, Mod[] mods, Dictionary<HitResult, int> maximum, Online.API.Requests.Responses.APIUser user)
         {
             var statistics = new Dictionary<HitResult, int>();
 
@@ -642,7 +671,7 @@ namespace osu.Game.Screens.Ranking.Simulation
         /// <summary>
         /// Left click turns the misses into 100s, right click into 300s.
         /// </summary>
-        private partial class FixChokeButton : ShearedButtonWithIcon
+        internal partial class FixChokeButton : ShearedButtonWithIcon
         {
             public Action<bool>? FixChoke;
 
@@ -667,23 +696,41 @@ namespace osu.Game.Screens.Ranking.Simulation
             }
         }
 
-        private partial class HintButton : ShearedButton
+        internal partial class ResetToPerfectButton : ShearedButtonWithIcon, INoFooterCornerClick
         {
-            public HintButton(LocalisableString text)
-            {
-                Text = text;
+        }
 
-                // the footer lifts its right buttons off the bottom edge; the text is centred on the bar instead.
-                ButtonContent.Y = OsuGame.SCREEN_EDGE_MARGIN + DEFAULT_HEIGHT / 2 - ScreenFooter.HEIGHT / 2f;
-                DarkerColour = Colour4.Transparent;
-                LighterColour = Colour4.Transparent;
-                TextColour = Colour4.White;
+        internal partial class FooterHintButton : ScreenFooterButton
+        {
+            private readonly OsuSpriteText label;
+
+            public FooterHintButton(LocalisableString text)
+            {
+                // Keep Text populated for tests/inspection while hiding the standard button chrome.
+                Text = text;
+                Width = 220;
+
+                foreach (var child in Children)
+                    child.Alpha = 0;
+
+                // Left footer buttons sit at Y = ScreenFooterButton.CORNER_RADIUS (10) with BottomLeft anchor,
+                // so Y = -(ScreenFooter.HEIGHT / 2 + CORNER_RADIUS) centres vertically on the 50 px footer bar.
+                Add(label = new OsuSpriteText
+                {
+                    Anchor = Anchor.BottomLeft,
+                    Origin = Anchor.CentreLeft,
+                    X = 12,
+                    Y = -(ScreenFooter.HEIGHT / 2f + CORNER_RADIUS),
+                    Font = OsuFont.Torus.With(size: 16, weight: FontWeight.SemiBold),
+                    Colour = Colour4.White.Opacity(0.8f),
+                    Text = text,
+                });
             }
 
             protected override void Update()
             {
                 base.Update();
-                Width = ButtonContent.DrawWidth;
+                Width = label.DrawWidth + 24;
             }
 
             public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => false;
@@ -691,29 +738,6 @@ namespace osu.Game.Screens.Ranking.Simulation
             protected override bool OnMouseDown(MouseDownEvent e) => false;
 
             protected override HoverSounds CreateHoverSounds(HoverSampleSet sampleSet) => new HoverSounds(sampleSet) { Enabled = { Value = false } };
-        }
-
-        private sealed class SimulationContext : IPerformanceSimulationContext
-        {
-            public PerformanceSimulation Simulation { get; private set; }
-            public PerformanceBreakdown? PerformanceBreakdown { get; private set; }
-            public SimulationTabNavigator TabNavigator { get; } = new SimulationTabNavigator();
-
-            public event Action? SimulationChanged;
-
-            public SimulationContext(PerformanceSimulation simulation, PerformanceBreakdown? performanceBreakdown)
-            {
-                Simulation = simulation;
-                PerformanceBreakdown = performanceBreakdown;
-            }
-
-            public void Update(PerformanceSimulation simulation, PerformanceBreakdown? performanceBreakdown)
-            {
-                Simulation = simulation;
-                PerformanceBreakdown = performanceBreakdown;
-            }
-
-            public void NotifyChanged() => SimulationChanged?.Invoke();
         }
 
         private partial class SimulationV2DependencyContainer : Container
@@ -761,9 +785,6 @@ namespace osu.Game.Screens.Ranking.Simulation
             private static readonly GlobalSkinnableContainerLookup lookup = new GlobalSkinnableContainerLookup(GlobalSkinnableContainers.Results);
 
             [Resolved]
-            private SkinManager skinManager { get; set; } = null!;
-
-            [Resolved]
             private IPerformanceSimulationContext simulationContext { get; set; } = null!;
 
             private CancellationTokenSource? loadCancellation;
@@ -798,13 +819,22 @@ namespace osu.Game.Screens.Ranking.Simulation
                                  ?? skin.GetDrawableComponent(lookup)) as Container;
 
                 if (container == null || !container.Children.OfType<ArgonScoreStatisticsGrid>().Any())
-                    container = new ArgonSkin(skinManager).GetDrawableComponent(lookup) as Container;
-
-                if (container == null)
-                    return;
+                {
+                    container?.Dispose();
+                    container = createArgonFallbackContainer();
+                }
 
                 foreach (var removed in container.Children.Where(isNonSimulationControl).ToArray())
                     container.Remove(removed, true);
+
+                // During initial screen load (LoadAsyncComplete on the background thread), load synchronously
+                // so the simulation screen enters the stack with every V2 widget ready and zero blank frames.
+                if (LoadState < LoadState.Loaded)
+                {
+                    LoadComponent(container);
+                    AddInternal(container);
+                    return;
+                }
 
                 LoadComponentAsync(container, loaded =>
                 {
@@ -812,6 +842,41 @@ namespace osu.Game.Screens.Ranking.Simulation
                         AddInternal(loaded);
                 }, token);
             }
+
+            /// <summary>
+            /// Builds the default Argon Results V2 layout directly without instantiating a new <see cref="ArgonSkin"/>
+            /// (which would access Realm on a background BDL thread and leak skin resource stores).
+            /// </summary>
+            private static Container createArgonFallbackContainer() => new DefaultSkinComponentsContainer(container =>
+            {
+                var beatmapInfoWedge = container.OfType<ArgonBeatmapInfoPanel>().FirstOrDefault();
+                var userInfoWedge = container.OfType<ArgonPlayerInfoPanel>().FirstOrDefault();
+                var totalScoreWedge = container.OfType<ArgonTotalScorePanel>().FirstOrDefault();
+                var statisticsGrid = container.OfType<ArgonScoreStatisticsGrid>().FirstOrDefault();
+                var scoreRankDisplay = container.OfType<ArgonScoreRankDisplay>().FirstOrDefault();
+
+                var leftWedgeBasePosition = new Vector2(-ShearedButton.CORNER_RADIUS);
+                static Vector2 leftWedgeOffset(float y) => new Vector2(-y * OsuGame.SHEAR.X, y);
+
+                beatmapInfoWedge?.Position = leftWedgeBasePosition;
+                userInfoWedge?.Position = leftWedgeBasePosition + leftWedgeOffset(161);
+                totalScoreWedge?.Position = leftWedgeBasePosition + leftWedgeOffset(233);
+                statisticsGrid?.Position = new Vector2(20, 354);
+
+                scoreRankDisplay?.Anchor = Anchor.CentreRight;
+                scoreRankDisplay?.Origin = Anchor.CentreRight;
+                scoreRankDisplay?.Position = new Vector2(0, -ScreenFooter.HEIGHT / 2f);
+
+                foreach (var d in container.OfType<ISerialisableDrawable>())
+                    d.UsesFixedAnchor = true;
+            })
+            {
+                new ArgonScoreRankDisplay(),
+                new ArgonBeatmapInfoPanel(),
+                new ArgonPlayerInfoPanel(),
+                new ArgonTotalScorePanel(),
+                new ArgonScoreStatisticsGrid(),
+            };
 
             private static bool isNonSimulationControl(Drawable d)
                 => d is ArgonResultsFooter or LegacyRankingButton or LegacyOnlineRankingButton;

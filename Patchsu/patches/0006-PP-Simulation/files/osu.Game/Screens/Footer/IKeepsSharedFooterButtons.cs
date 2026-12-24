@@ -9,4 +9,12 @@ namespace osu.Game.Screens.Footer
     public interface IKeepsSharedFooterButtons
     {
     }
+
+    /// <summary>
+    /// Patchsu: opts a rightmost footer button out of <see cref="ScreenFooter"/>'s bottom-right corner click shortcut
+    /// (so clicking empty space in the corner does not accidentally trigger destructive actions like "Reset to SS").
+    /// </summary>
+    public interface INoFooterCornerClick
+    {
+    }
 }

@@ -9,6 +9,7 @@ using osu.Game.Rulesets;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
+using osu.Game.Scoring.Legacy;
 
 namespace osu.Game.Screens.Ranking.Simulation
 {
@@ -227,6 +228,19 @@ namespace osu.Game.Screens.Ranking.Simulation
                 return;
 
             distribute(() => computePerformance() ?? 0, Math.Max(0, performance));
+        }
+
+        /// <summary>
+        /// Moves 300s / 100s / 50s (and removes misses if needed) until the displayed score in <paramref name="scoringMode"/>
+        /// is as close as possible to <paramref name="displayScore"/>.
+        /// </summary>
+        public void SetTotalScore(long displayScore, ScoringMode scoringMode)
+        {
+            distribute(() =>
+            {
+                Score.TotalScore = estimateTotalScore();
+                return Score.GetDisplayScore(scoringMode);
+            }, Math.Max(0, displayScore));
         }
 
         /// <summary>

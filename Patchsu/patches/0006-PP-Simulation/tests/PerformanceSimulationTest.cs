@@ -3,6 +3,7 @@
 // Patchsu local test (not part of the patch). Copy into osu.Game.Rulesets.Osu.Tests and run:
 //   dotnet test osu.Game.Rulesets.Osu.Tests --filter PerformanceSimulationTest
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
@@ -11,6 +12,7 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
+using osu.Game.Scoring.Legacy;
 using osu.Game.Screens.Ranking.Simulation;
 using osu.Game.Tests.Beatmaps;
 
@@ -216,6 +218,30 @@ namespace osu.Game.Rulesets.Osu.Tests
             // reachable with the misses: they stay.
             sim.SetPerformance(sim.Performance!.Value * 0.8);
             Assert.That(sim.Get(HitResult.Miss), Is.EqualTo(misses + 1));
+        }
+
+        [TestCase(ScoringMode.Standardised)]
+        [TestCase(ScoringMode.Classic)]
+        public void TestTotalScoreTarget(ScoringMode mode)
+        {
+            long ssScore = sim.Score.GetDisplayScore(mode);
+            sim.SetCount(HitResult.Miss, 1);
+            int combo = sim.Combo;
+            long withMissScore = sim.Score.GetDisplayScore(mode);
+            long target = (long)(withMissScore * 0.8);
+
+            sim.SetTotalScore(target, mode);
+            long actual = sim.Score.GetDisplayScore(mode);
+            Assert.That(actual, Is.EqualTo(target).Within((long)Math.Max(5000d, target * 0.05)));
+            Assert.That(sim.Get(HitResult.Miss), Is.EqualTo(1));
+            Assert.That(sim.Combo, Is.EqualTo(combo));
+
+            // Out of reach with misses: misses are removed to reach SS score.
+            sim.SetTotalScore(ssScore * 2, mode);
+            Assert.That(sim.Get(HitResult.Miss), Is.EqualTo(0));
+            Assert.That(sim.Get(HitResult.Ok), Is.EqualTo(0));
+            Assert.That(sim.Combo, Is.EqualTo(sim.MaximumCombo));
+            Assert.That(sim.Score.GetDisplayScore(mode), Is.EqualTo(ssScore));
         }
 
         [Test]

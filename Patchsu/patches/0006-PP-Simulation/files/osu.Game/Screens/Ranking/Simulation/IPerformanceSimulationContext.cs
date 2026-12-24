@@ -13,16 +13,17 @@ namespace osu.Game.Screens.Ranking.Simulation
     /// </summary>
     public enum SimulationField
     {
-        Accuracy = 0,
-        MaxCombo = 1,
-        Performance = 2,
-        Great = 3,
-        Ok = 4,
-        Meh = 5,
-        Miss = 6,
-        SliderTick = 7,
-        SmallTick = 8,
-        SliderEnd = 9,
+        TotalScore = 0,
+        Accuracy = 1,
+        MaxCombo = 2,
+        Performance = 3,
+        Great = 4,
+        Ok = 5,
+        Meh = 6,
+        Miss = 7,
+        SliderTick = 8,
+        SmallTick = 9,
+        SliderEnd = 10,
     }
 
     public interface ISimulationEditableField
@@ -123,12 +124,55 @@ namespace osu.Game.Screens.Ranking.Simulation
     /// </summary>
     public interface IPerformanceSimulationContext
     {
-        PerformanceSimulation Simulation { get; }
+        bool IsSimulationActive { get; }
+
+        PerformanceSimulation? Simulation { get; }
 
         PerformanceBreakdown? PerformanceBreakdown { get; }
 
         SimulationTabNavigator TabNavigator { get; }
 
         event Action? SimulationChanged;
+
+        event Action? SimulationModeChanged;
+    }
+
+    /// <summary>
+    /// Patchsu: shared <see cref="IPerformanceSimulationContext"/> backing both <see cref="PerformanceSimulationScreen"/>
+    /// and in-place simulation on <see cref="RankingV2.SoloResultsScreenV2"/>.
+    /// </summary>
+    internal sealed class PerformanceSimulationContext : IPerformanceSimulationContext
+    {
+        public bool IsSimulationActive { get; private set; }
+
+        public PerformanceSimulation? Simulation { get; private set; }
+
+        public PerformanceBreakdown? PerformanceBreakdown { get; private set; }
+
+        public SimulationTabNavigator TabNavigator { get; } = new SimulationTabNavigator();
+
+        public event Action? SimulationChanged;
+
+        public event Action? SimulationModeChanged;
+
+        public void SetActive(bool active, PerformanceSimulation? simulation, PerformanceBreakdown? performanceBreakdown)
+        {
+            IsSimulationActive = active;
+            Simulation = simulation;
+            PerformanceBreakdown = performanceBreakdown;
+
+            if (!active)
+                TabNavigator.Clear();
+
+            SimulationModeChanged?.Invoke();
+        }
+
+        public void Update(PerformanceSimulation simulation, PerformanceBreakdown? performanceBreakdown)
+        {
+            Simulation = simulation;
+            PerformanceBreakdown = performanceBreakdown;
+        }
+
+        public void NotifyChanged() => SimulationChanged?.Invoke();
     }
 }

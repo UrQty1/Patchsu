@@ -62,6 +62,8 @@ namespace osu.Game.Screens.Ranking.Simulation
 
         private Container accuracyCircleContainer = null!;
         private RollingCounter<long> scoreCounter = null!;
+        private SimulationNumberBox scoreBox = null!;
+        private bool updatingScoreText;
         private Drawable perfectText = null!;
 
         private readonly Bindable<ScoringMode> scoringMode = new Bindable<ScoringMode>();
@@ -195,12 +197,35 @@ namespace osu.Game.Screens.Ranking.Simulation
                                 RelativeSizeAxes = Axes.X,
                                 Height = 230,
                             },
-                            scoreCounter = new TotalScoreCounter
+                            new ClickableScoreContainer(() =>
                             {
+                                if (scoreAppeared && !scoreBox.HasFocus && !scoreBox.Current.Disabled)
+                                    GetContainingFocusManager()?.ChangeFocus(scoreBox);
+                            })
+                            {
+                                Anchor = Anchor.TopCentre,
+                                Origin = Anchor.TopCentre,
+                                AutoSizeAxes = Axes.Both,
                                 Margin = new MarginPadding { Top = 0, Bottom = 5 },
-                                Current = { Value = 0 },
-                                Alpha = 0,
-                                AlwaysPresent = true
+                                Children = new Drawable[]
+                                {
+                                    scoreCounter = new TotalScoreCounter
+                                    {
+                                        Current = { Value = 0 },
+                                        Alpha = 0,
+                                        AlwaysPresent = true
+                                    },
+                                    scoreBox = new SimulationNumberBox(allowDecimal: false, fontSize: 38)
+                                    {
+                                        Anchor = Anchor.Centre,
+                                        Origin = Anchor.Centre,
+                                        BypassAutoSizeAxes = Axes.Both,
+                                        LengthLimit = 12,
+                                        MaxWidth = ScorePanel.EXPANDED_WIDTH - padding * 4,
+                                        Alpha = 0,
+                                        AlwaysPresent = true,
+                                    },
+                                },
                             },
                             new FillFlowContainer
                             {
@@ -285,16 +310,45 @@ namespace osu.Game.Screens.Ranking.Simulation
             statisticDisplays.AddRange(topStatistics);
             statisticDisplays.AddRange(bottomStatistics);
 
-            // Tab / Shift+Tab walk through the boxes in reading order.
-            foreach (var stat in editableStatistics)
+            // Tab / Shift+Tab walk through the boxes in top-to-bottom reading order (score first, then statistics).
+            var tabOrder = new List<SimulationNumberBox>(editableStatistics.Count + 1) { scoreBox };
+            tabOrder.AddRange(editableStatistics.Select(s => s.Box));
+
+            foreach (var box in tabOrder)
             {
-                stat.Box.TabPressed = (box, direction) =>
+                box.TabPressed = (current, direction) =>
                 {
-                    int index = editableStatistics.FindIndex(s => s.Box == box);
-                    var next = editableStatistics[(index + direction + editableStatistics.Count) % editableStatistics.Count];
-                    GetContainingFocusManager()?.ChangeFocus(next.Box);
+                    int index = tabOrder.IndexOf(current);
+                    var next = tabOrder[(index + direction + tabOrder.Count) % tabOrder.Count];
+                    GetContainingFocusManager()?.ChangeFocus(next);
                 };
             }
+
+            scoreBox.Current.BindValueChanged(text =>
+            {
+                if (updatingScoreText || !scoreBox.HasFocus)
+                    return;
+
+                if (long.TryParse(text.NewValue, NumberStyles.None, CultureInfo.InvariantCulture, out long value))
+                    simulation.SetTotalScore(value, scoringMode.Value);
+            });
+
+            scoreBox.Focused = () =>
+            {
+                updatingScoreText = true;
+                scoreBox.Text = simulation.Score.GetDisplayScore(scoringMode.Value).ToString(CultureInfo.InvariantCulture);
+                updatingScoreText = false;
+                scoreBox.Alpha = 1;
+                scoreCounter.Alpha = 0;
+            };
+
+            scoreBox.FocusLost = () =>
+            {
+                scoreBox.Alpha = 0;
+                if (scoreAppeared)
+                    scoreCounter.Alpha = 1;
+                updateScore();
+            };
 
             if (!simulation.CanCalculatePerformance)
                 performance.Box.Current.Disabled = true;
@@ -365,12 +419,12 @@ namespace osu.Game.Screens.Ranking.Simulation
 
         protected override bool OnKeyDown(KeyDownEvent e)
         {
-            // Tab with nothing being edited starts at the accuracy (Shift+Tab at the last number).
+            // Tab with nothing being edited starts at total score (Shift+Tab at the last number).
             if (e.Key == Key.Tab && !e.ControlPressed && !e.AltPressed && editableStatistics.Count > 0
                 && GetContainingInputManager()?.FocusedDrawable is not TextBox)
             {
-                var target = e.ShiftPressed ? editableStatistics[^1] : editableStatistics[0];
-                GetContainingFocusManager()?.ChangeFocus(target.Box);
+                var target = e.ShiftPressed ? editableStatistics[^1].Box : scoreBox;
+                GetContainingFocusManager()?.ChangeFocus(target);
                 return true;
             }
 
@@ -528,6 +582,22 @@ namespace osu.Game.Screens.Ranking.Simulation
         {
             simulation.Changed -= onChanged;
             base.Dispose(isDisposing);
+        }
+
+        private partial class ClickableScoreContainer : Container
+        {
+            private readonly Action clicked;
+
+            public ClickableScoreContainer(Action clicked)
+            {
+                this.clicked = clicked;
+            }
+
+            protected override bool OnClick(ClickEvent e)
+            {
+                clicked();
+                return true;
+            }
         }
     }
 }
