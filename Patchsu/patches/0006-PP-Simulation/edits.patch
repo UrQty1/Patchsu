@@ -1121,7 +1121,7 @@ index fd8e4780b3..e0bc82c6d5 100644
                      valueText.Colour = maxValueText.Colour = ArgonTotalScorePanel.TEXT_GRADIENT;
                  }
 diff --git a/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs b/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs
-index 2a2cd6a137..a018d7dfa2 100644
+index 2a2cd6a137..c8fa29b8f1 100644
 --- a/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs
 +++ b/osu.Game/Screens/RankingV2/Argon/ArgonTotalScorePanel.cs
 @@ -2,6 +2,7 @@
@@ -1173,7 +1173,14 @@ index 2a2cd6a137..a018d7dfa2 100644
          private Bindable<ScoringMode> scoringMode { get; } = new Bindable<ScoringMode>();
  
          private DrawableSample? popInSample;
-@@ -195,6 +208,170 @@ protected override void LoadComplete()
+@@ -191,10 +204,180 @@ protected override void LoadComplete()
+         {
+             base.LoadComplete();
+ 
++            if (simulationContext?.IsSimulationActive == true)
++                totalScoreText.SimulationMode = true;
++
+             score.BindValueChanged(_ => updateState());
              scoringMode.BindValueChanged(_ => updateState(), true);
  
              AnimateOnHighScore.BindValueChanged(animate => totalScoreText.PlayAnimation = animate.NewValue, true);
@@ -1213,6 +1220,7 @@ index 2a2cd6a137..a018d7dfa2 100644
 +            if (simulationContext == null)
 +                return;
 +
++            totalScoreText.SimulationMode = true;
 +            setupSimulationBox();
 +            simulationContext.TabNavigator.Register(SimulationField.TotalScore, this);
 +            personalBestIndicator.Alpha = 0;
@@ -1234,6 +1242,8 @@ index 2a2cd6a137..a018d7dfa2 100644
 +            long displayScore = displayedScore.GetDisplayScore(scoringMode.Value);
 +            int scoreDigits = displayScore > 0 ? (int)Math.Ceiling(Math.Log10(displayScore)) : 1;
 +            totalScoreText.Current.Value = displayScore;
++            totalScoreText.SilenceCurrentRoll();
++            totalScoreText.SimulationMode = false;
 +            totalScoreText.Scale = new Vector2(7f / Math.Max(7, scoreDigits));
 +            perfectIndicator.Alpha = displayedScore.IsPerfect() ? 1 : 0;
 +            personalBestIndicator.Alpha = isScorePersonalBest(displayedScore) ? 1 : 0;
@@ -1344,7 +1354,7 @@ index 2a2cd6a137..a018d7dfa2 100644
          }
  
          private void updateState()
-@@ -212,6 +389,9 @@ private void updateState()
+@@ -212,6 +395,9 @@ private void updateState()
  
          private bool isScorePersonalBest(IScoreInfo newScore)
          {
@@ -1353,6 +1363,44 @@ index 2a2cd6a137..a018d7dfa2 100644
 +
              if (newScore.Beatmap == null)
                  return false;
+ 
+@@ -399,10 +585,17 @@ public partial class TotalScoreCounter : RollingCounter<long>
+         {
+             public bool PlayAnimation { get; set; } = true;
+ 
++            internal bool SimulationMode { get; set; }
++
++            private double silentUntilTime;
++
++            internal void SilenceCurrentRoll() => silentUntilTime = Math.Max(silentUntilTime, LatestTransformEndTime + 50);
++
+             public const double ROLLING_DURATION = 3000;
++            public const double SIMULATION_ROLLING_DURATION = 250;
+             public const Easing ROLLING_EASING = Easing.OutPow10;
+ 
+-            protected override double RollingDuration => ROLLING_DURATION;
++            protected override double RollingDuration => SimulationMode ? SIMULATION_ROLLING_DURATION : ROLLING_DURATION;
+ 
+             protected override Easing RollingEasing => ROLLING_EASING;
+ 
+@@ -438,7 +631,7 @@ protected override void Update()
+ 
+                 // Arbitrary cutoff. Maybe should be grade based? But I think this is fine.
+                 // It's nice to have different flair be specific to the stat it's attached to.
+-                jumpingText.Jumping = PlayAnimation && Current.Value == DisplayedCount && Current.Value > 800_000;
++                jumpingText.Jumping = PlayAnimation && !SimulationMode && Current.Value == DisplayedCount && Current.Value > 800_000;
+             }
+ 
+             protected override LocalisableString FormatCount(long count) => count.ToLocalisableString(@"N0");
+@@ -447,6 +640,9 @@ protected override void UpdateDisplay()
+             {
+                 base.UpdateDisplay();
+ 
++                if (SimulationMode || Time.Current <= silentUntilTime)
++                    return;
++
+                 if (Time.Current - sampleLastPlaybackTime <= 30)
+                     return;
  
 diff --git a/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs b/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
 index 262c988666..98a459f7dd 100644
