@@ -24,7 +24,7 @@ Features that make sense for vanilla lazer might already be suggested for offici
 
 ## Writing a patch
 
-Since v1.5 a patch is a folder, `Patchsu/patches/<id>-<Name>/`, made against the upstream commit in `Patchsu/osu-lazer` (`670af6679e`) plus whatever it needs:
+Since v1.5 a patch is a folder, `Patchsu/patches/<id>-<Name>/`, made against the upstream commit in `Patchsu/osu-lazer` (`fbbb469a0f`) plus whatever it needs:
 
 - `files/` - new files (C#, images, etc.) as plain files, copied into osu! as they are. Most of the code lives here, so people can read it on GitHub without digging through a diff.
 - `edits.patch` - a small `git diff` of the existing osu!lazer (or earlier patch) files you had to change, with a plain-text header on top.

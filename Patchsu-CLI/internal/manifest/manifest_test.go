@@ -237,3 +237,20 @@ func TestServerValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCheckCLICalVer(t *testing.T) {
+	m := &Manifest{Release: "2026.1223.1.45", MinCLI: "1.5"}
+	if err := m.CheckCLI("2026.1223.1.45"); err != nil {
+		t.Fatalf("expected calver CLI to satisfy 1.5, got %v", err)
+	}
+	m.MinCLI = "2026.1223.1.45"
+	if err := m.CheckCLI("2026.1223.1.45"); err != nil {
+		t.Fatalf("expected equal calver CLI to pass, got %v", err)
+	}
+	if err := m.CheckCLI("2026.1223.1.44"); err == nil {
+		t.Fatal("expected older calver CLI to fail")
+	}
+	if err := m.CheckCLI("1.6.1"); err == nil {
+		t.Fatal("expected legacy 1.6.1 CLI to fail calver MinCLI")
+	}
+}

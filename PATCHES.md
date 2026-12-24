@@ -10,6 +10,7 @@ This disables any submission activity from this client, you can only retrieve SO
 ## Feature
 - Disable online thingies duh
 - Beatmap downloading/updating works*
+- Beatmap comments work*
 - Leaderboards works*
 - Downloading replays works*
 
@@ -34,8 +35,8 @@ This is a massive one. Literally, insane amount of features.
     - Sync your database scores with local profile name^
     - Auto switch between profiles on almost any trigger possible (BPM / Star Rating / Mapper / Map Tags, including local ones / Length / Title / Artist / Difficulty Names)
     - Sudden Death / Perfect mod dependent profiles that will 'self-destruct' if you miss / get anything lower than 100
-    - Speedrun profile with in-game timer that tracks whenever this profile is active, showing PP / Rank you need to reach (click the timer to end the run early)
-    - Local maps / Unranked maps / Unranked mod combinations / Relax and Autopilot can all count towards PP with each being separate setting
+    - Speedrun profile with in-game timer (IGT + RTA, counting break skips) that tracks whenever this profile is active, showing PP / Rank you need to reach (click the timer to end the run early)
+    - Local maps / Unranked maps / Unranked mod combinations / Relax and Autopilot can all count towards PP with each being separate setting (works on Results V2 as well)
     - Recent Plays expire after 24 hours (matching osu!web); LOCAL map and Practice plays still show up in Recent Plays with greyed-out PP even when they don't count towards profile PP
     - Your actual Bancho profile top play downloading and import to local profile (with auto map and replay downloads, if Bancho has them)^^
     - Export your top 50 / All replays from local profile into folder
@@ -43,7 +44,8 @@ This is a massive one. Literally, insane amount of features.
     - Remove scores that can't be calculated (also from database)
     - Delete scores from local profile (with option to delete them from database as well)
     - Mod rules allows you to Block certain mods; Only allow selected mods; Allow selected mods with exact setting; Auto switch to profile whenever rule mod preset is activated
-    - Show score placement whenever you open more than 5 scores. Would love to see this as lazer feature, but it is not yet sadly
+    - RMB profile switcher remembers your scroll position and includes a 3-dot create / instant-delete menu
+    - Show score placement whenever you open more than 5 scores (slides outside score pills). Would love to see this as lazer feature, but it is not yet sadly
 
 ^ - if you have scores under same name in database (locally) as your local profile, game will suggest you to sync every single one of them to your profile. Changing your name/pfp/flag will reflect on local leaderboards as well if you sync them. Deleting your profile WITH scores that were synced WOULD NOT delete scores from database. They are kept as a separate connection and Patchsu gives them back to the player ID they belonged to before
 
@@ -113,19 +115,19 @@ All mod ports from different clients has this baked in. This is for vanilla laze
     - No Scope / Bloom
 
 # Patch 0006. In-game PP simulation
-Reuses result screen and allow to edit every field present on it. I'll try to update it as fast as possible when new UI interface releases, but I can't guarantee it
+Reuses result screen (both legacy and Results V2) and lets you edit every field present on it, including Total Score.
 
 ## Features:
 - Adds 'Simulate PP' button in F3 (Options on the bottom bar) menu
 - Adds 'Simulate PP' button in RMB menu on scores
-- Adds 'Simulate PP' button as a button with calculator at the bottom of result screen when clicking on scores
+- Adds 'Simulate PP' calculator button on both legacy Results and Results V2 (edits in place on Argon/Triangles/custom V2 skins with smooth scroll-up from More Statistics, and falls back to Argon V2 layout on Legacy skins)
 - Freely change mods in simulation (reuses mod selection menu)
-- Will math out any combination you need to do for desired PP/Acc
+- Will math out any combination you need to do for desired PP/Acc/Score
 - Buttons that:
     - Reset to score that was originally
     - Fix Choke, removes all misses and missed slider ticks replacing them with 100s on Left click and 300s on Right click, keeps missed slider ends though
     - Reset to SS
-- Tab for quick input navigation, which makes it possible to not use mouse completely
+- Tab / Shift+Tab for quick input navigation in a fixed canonical order regardless of skin layout, making it possible to not use mouse completely
 
 # Patch 0007. PP Aware beatmap carousel
 Ported from Ritsu, thanks Azury <3
@@ -159,7 +161,7 @@ Remember osu!stable collection view? Think this but inside your lazer collection
 
 ## Features:
 - Adds support for sub-collections that are generated via / in the name of actual collection
-- Show folders in beatmap carousel, sorted by folder names
+- Show folders in beatmap carousel (default group boxes for top-level collections, mini group folders for child collections), sorted by folder names
 - Folders can be switched through if you hold SHIFT
 - Merge sub-collections, send all beatmaps from folder back to Parent (Initial collection thats before / )
 - Updated F3 collection menu to allow for subfolder
@@ -177,16 +179,16 @@ osu!std only for now. Its a massive patch featuring almost Davinci Resolve/Audac
 - Strain graph on timeline to show exactly where is the hardest part (if KIAI doesn't exists)
 - Crossfaded audio between loops with different fade styles (including beat-based and Tail variants to cover 99.9% of properly mapped cases)
 - Live preview of the actual playfield with audio while you set things up (yes, if you mix cuts it will show how it actually plays in-game)
-- "Play intro", "Play gaps between parts" and "Continue after loops" toggles
+- "Play intro", "Play gaps between parts", "Continue after loops" toggles, and mirror modes
 - Up to 8 different segments creation 
 - Smoothing system that will try and adjust looped / transition between sections by incoming flow or angle for nearby objects (beta-test, but works surprisingly alright)
 - Target length to auto-distribute loops between sections
 - Argon/Legacy "Loop counter" skin elements in the skin editor, as well as BeatmapAttributeText support to not ruin your skin on default lazer
 - Your setup is saved to .json file (for the last 20 beatmaps)
-- "Save as beatmap" exports your practice setup as a separate beatmap set with `[Practice]` appended to it
-- Ogg Vorbis rendered audio (for smaller file size instead of WAV) with crossfades baked in
+- "Save as beatmap" exports your practice setup as a separate beatmap set with `[Practice]` appended to it (clips intro audio to 15s and fades outro tail to 30s; clicking the notification jumps straight to it, and you can reopen setups from saved practice difficulties)
+- Ogg Vorbis rendered audio (for smaller file size instead of WAV) with adaptive crossfades baked in
 - Offset that you set on [Practice] maps will carry over to parent (togglable in settings)^
-- Practice scores have their own score system and mint P rank badge with subranks. They are saved separately from normal scores, never count towards PP, grades, max combo, PP simulation or PP sorting (they still show in LP Recent Plays with greyed-out PP)
+- Practice scores have their own score system and mint P rank badge on leaderboards. They are saved separately from normal scores, never count towards PP, grades, max combo, PP simulation or PP sorting (they still show in LP Recent Plays with greyed-out PP)
 - RMB on Selected Mods filter in leaderboard > "Show practice scores".
 - "Use this practice" on a score loads that setup again
 

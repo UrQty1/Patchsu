@@ -48,8 +48,8 @@ If user system is Linux
 
 ## Repository layout (what's tracked, what's local)
 
-- Tracked: `Patchsu/patches/` (patch folders with their `tests/`, + `patches.meta.json`), the build scripts in `Patchsu/`, `Patchsu/tools/patchdev.py`, `Patchsu/tests/` (`opt-tests/` for cross-patch / performance tests, `p1000-tests/` for internal server tests), `Patchsu/packaging/` + `.github/workflows/release.yml` (release builds), `.gitattributes`, `Patchsu-CLI/`, `Agents/`, and the root docs (README, PATCHES, GUIDE, CONTRIBUTING, CHANGELOG).
-- `Patchsu/osu-lazer` is a git submodule (ppy/osu `2026.1215.0-lazer` at `670af6679e`). **Never edit or update it**; work in clones.
+- Tracked: `Patchsu/patches/` (patch folders with their `tests/`, + `patches.meta.json`), the build scripts in `Patchsu/`, `Patchsu/tools/patchdev.py`, `Patchsu/tests/` (`opt-tests/` for cross-patch / performance tests), `Patchsu/packaging/` + `.github/workflows/release.yml` (release builds), `.gitattributes`, `Patchsu-CLI/`, `Agents/`, and the root docs (README, PATCHES, GUIDE, CONTRIBUTING, CHANGELOG).
+- `Patchsu/osu-lazer` is a git submodule (ppy/osu `2026.1223.1-lazer` at `fbbb469a0f`). **Never edit or update it**; work in clones.
 - Local only (gitignored): `Patchsu/work/*` clones and builds (`patchdev.py open` puts them in `Patchsu/work/p<id>`), `/Patchsu/patches/1NNN-*/` server patches, `work/old-patches/` backups, `Patchsu/versions/`, `Patchsu/archive/` and **`Ritsu/`**. `Ritsu/` exists on the maintainer's machine only, to port Patchsu features over to Ritsu and vice versa. It is never part of this repository; don't reference it from patches, docs or scripts that are committed.
 - When `patches/` changes, update `patches.meta.json`, `PATCHES_AGENTS.md` for new changes.
 
