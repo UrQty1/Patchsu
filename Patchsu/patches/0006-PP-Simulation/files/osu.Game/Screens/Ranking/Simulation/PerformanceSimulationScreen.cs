@@ -524,16 +524,30 @@ namespace osu.Game.Screens.Ranking.Simulation
         internal static bool SameModsAndSettings(IReadOnlyList<Mod> a, IReadOnlyList<Mod> b)
             => a.Count == b.Count && a.All(m => b.Any(o => o.Equals(m)));
 
+        private const double results_v2_slide_duration = 400;
+        private bool slidFromResultsV2;
+
         public override void OnEntering(ScreenTransitionEvent e)
         {
             base.OnEntering(e);
 
             if (useResultsV2)
             {
-                // Hide the underlying Results V2 screen only on the exact frame simulation enters (after load completes),
-                // preventing blank frames while loading asynchronously.
+                // Hide or slide out the underlying Results V2 screen only on the exact frame simulation enters
+                // (after load completes), preventing blank frames while loading asynchronously.
                 if (e.Last is SoloResultsScreenV2 resultsV2)
-                    resultsV2.Hide();
+                {
+                    if (resultsV2.IsScrolledDown)
+                    {
+                        float slideHeight = resultsV2.DrawHeight > 0 ? resultsV2.DrawHeight : DrawHeight;
+                        slidFromResultsV2 = true;
+                        this.MoveToY(-slideHeight).MoveToY(0, results_v2_slide_duration, Easing.OutQuint);
+                    }
+                    else
+                    {
+                        resultsV2.Hide();
+                    }
+                }
             }
             else
             {
@@ -566,7 +580,12 @@ namespace osu.Game.Screens.Ranking.Simulation
 
             onLeaving();
             if (useResultsV2 && e.Next is IResultsScreenV2)
-                this.Hide();
+            {
+                if (slidFromResultsV2)
+                    this.MoveToY(-DrawHeight, results_v2_slide_duration, Easing.OutQuint);
+                else
+                    this.Hide();
+            }
             else
                 this.FadeOut(100);
             return false;

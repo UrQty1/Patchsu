@@ -62,6 +62,25 @@ namespace osu.Game.Screens.RankingV2
 
         public bool IsSimulationActive => simulationContext.IsSimulationActive;
 
+        internal bool IsScrolledDown => activeExtendedView.Value != null || scroll.Current > 1;
+
+        internal void SlideOutForSimulation(double duration)
+        {
+            this.ClearTransforms(false, nameof(Y));
+            this.ClearTransforms(false, nameof(Alpha));
+            this.MoveToY(DrawHeight, duration, Easing.OutQuint).Then().FadeOut(1);
+        }
+
+        internal void RestoreFromSimulation(double duration)
+        {
+            this.ClearTransforms(false, nameof(Y));
+            this.ClearTransforms(false, nameof(Alpha));
+            this.Show();
+
+            if (Y > 0)
+                this.MoveToY(0, duration, Easing.OutQuint);
+        }
+
         private readonly Bindable<IReadOnlyList<Mod>> simMods = new Bindable<IReadOnlyList<Mod>>(Array.Empty<Mod>());
 
         private BeatmapInfo? simBeatmapInfo;

@@ -707,13 +707,16 @@ namespace osu.Game.Tests.Visual.Navigation
                 && s.IsLoaded
                 && s.ChildrenOfType<ArgonScoreStatisticsGrid>().Any(g => g.IsLoaded)
                 && s.ChildrenOfType<ArgonTotalScorePanel>().Any(p => p.IsLoaded));
+            AddUntilStep("legacy slide transition finished", () => Math.Abs(screen.Y) < 0.5f && !results.IsAlive);
 
             AddStep("press Tab to focus TotalScore on fallback", () => InputManager.Key(Key.Tab));
             AddAssert("TotalScore focused on fallback", () => screen.ChildrenOfType<ArgonTotalScorePanel>().Single().IsSimulationFocused);
 
-            AddStep("exit and restore skin", () =>
+            AddStep("exit simulation back to legacy Results V2", () => Game.ScreenStack.CurrentScreen.Exit());
+            AddUntilStep("legacy Results V2 slid back into view", () => Game.ScreenStack.CurrentScreen == results && results.Alpha == 1 && Math.Abs(results.Y) < 0.5f);
+
+            AddStep("restore skin", () =>
             {
-                Game.ScreenStack.CurrentScreen.Exit();
                 Game.Dependencies.Get<SkinManager>().CurrentSkinInfo.Value = originalSkin;
                 Game.LocalConfig.SetValue(OsuSetting.UseResultsV2, false);
             });

@@ -1355,7 +1355,7 @@ index 2a2cd6a137..a018d7dfa2 100644
                  return false;
  
 diff --git a/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs b/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
-index 262c988666..f10b32d43a 100644
+index 262c988666..98a459f7dd 100644
 --- a/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
 +++ b/osu.Game/Screens/RankingV2/SoloResultsScreenV2.cs
 @@ -13,6 +13,7 @@
@@ -1426,10 +1426,18 @@ index 262c988666..f10b32d43a 100644
              if (Time.Current <= animationEndTime)
              {
                  FinishAnimating();
-@@ -343,6 +360,17 @@ public override void OnEntering(ScreenTransitionEvent e)
+@@ -343,6 +360,25 @@ public override void OnEntering(ScreenTransitionEvent e)
              base.OnEntering(e);
          }
  
++        public override void OnSuspending(ScreenTransitionEvent e)
++        {
++            base.OnSuspending(e);
++
++            if (performanceSimulationOpen && e.Next is PerformanceSimulationScreen && IsScrolledDown)
++                SlideOutForSimulation(400);
++        }
++
 +        public override void OnResuming(ScreenTransitionEvent e)
 +        {
 +            base.OnResuming(e);
@@ -1437,14 +1445,14 @@ index 262c988666..f10b32d43a 100644
 +            if (performanceSimulationOpen)
 +            {
 +                performanceSimulationOpen = false;
-+                this.Show();
++                RestoreFromSimulation(400);
 +            }
 +        }
 +
          public override bool OnExiting(ScreenExitEvent e)
          {
              this.FadeOut(300, Easing.OutQuint);
-@@ -369,6 +397,38 @@ public void WatchReplay()
+@@ -369,6 +405,38 @@ public void WatchReplay()
              replayHandler?.WatchReplay(automaticallyWatchAfterDownload: true);
          }
  
@@ -1483,7 +1491,7 @@ index 262c988666..f10b32d43a 100644
          #endregion
  
          #region Footer management
-@@ -377,6 +437,9 @@ public void WatchReplay()
+@@ -377,6 +445,9 @@ public void WatchReplay()
  
          public ScreenFooterContent CreateFooterContent()
          {
@@ -1493,7 +1501,7 @@ index 262c988666..f10b32d43a 100644
              return ScreenFooterContent.Argon(
                  leftButtons: () => CreateLeftButtons(colours),
                  rightButtons: createRightButtons);
-@@ -406,6 +469,10 @@ public static IEnumerable<ScreenFooterButton> CreateLeftButtons(OsuColour colour
+@@ -406,6 +477,10 @@ public static IEnumerable<ScreenFooterButton> CreateLeftButtons(OsuColour colour
  
          private IEnumerable<ShearedButton> createRightButtons()
          {
@@ -1504,7 +1512,7 @@ index 262c988666..f10b32d43a 100644
              // button widths mostly arbitrary, but chosen to ensure no overflows at 4:3 aspect ratio
              if (AllowWatchingReplay)
                  yield return new FooterButtonWatchReplay();
-@@ -424,6 +491,26 @@ private IEnumerable<ShearedButton> createRightButtons()
+@@ -424,6 +499,26 @@ private IEnumerable<ShearedButton> createRightButtons()
              }
          }
  
@@ -1531,7 +1539,7 @@ index 262c988666..f10b32d43a 100644
          private partial class FooterButtonWatchReplay : ShearedButtonWithIcon
          {
              [Resolved]
-@@ -470,6 +557,9 @@ protected override void LoadComplete()
+@@ -470,6 +565,9 @@ protected override void LoadComplete()
  
          public void SetExtendedView(ExtendedResultsView? newView)
          {
@@ -1541,7 +1549,7 @@ index 262c988666..f10b32d43a 100644
              lastView = activeExtendedView.Value ?? lastView;
  
              if (newView == null)
-@@ -501,7 +591,7 @@ private void updateFooterContent(Drawable? _ = null)
+@@ -501,7 +599,7 @@ private void updateFooterContent(Drawable? _ = null)
              if (FooterContent.Disabled)
                  return;
  
@@ -1550,7 +1558,7 @@ index 262c988666..f10b32d43a 100644
                  ? ScreenFooterContent.Legacy(showBackButton: true)
                  : CreateFooterContent();
          }
-@@ -519,10 +609,11 @@ private void updateFooterContent(Drawable? _ = null)
+@@ -519,10 +617,11 @@ private void updateFooterContent(Drawable? _ = null)
  
          protected override void Dispose(bool isDisposing)
          {
