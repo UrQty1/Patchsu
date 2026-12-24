@@ -244,13 +244,15 @@ namespace osu.Game.Overlays.Mods
 
     /// <summary>
     /// Shared osu!lazer-styled visual tooltip for mod settings.
-    /// Matches <see cref="Rulesets.UI.ModTooltip"/> surface, shadow, and <see cref="OverlayColourProvider"/> hierarchy,
+    /// Matches <see cref="Graphics.Cursor.OsuTooltipContainer.OsuTooltip"/> surface, corner radius, shadow, and typography
+    /// (keeping an opaque background so rich diagrams stay legible over mod settings),
     /// supporting both static structured diagrams and smoothly animated circle transitions.
     /// </summary>
     public partial class ModPreviewTooltip : VisibilityContainer, ITooltip<ModPreviewContent>
     {
         private const double transition_duration = 200;
         private const float animated_line_alpha = 0.35f;
+        private const float header_height = 18f;
 
         private readonly OverlayColourProvider? explicitColourProvider;
 
@@ -287,18 +289,19 @@ namespace osu.Game.Overlays.Mods
         private void load()
         {
             AutoSizeAxes = Axes.Both;
+            AutoSizeEasing = Easing.OutPow10;
             Masking = true;
-            CornerRadius = 7;
+            CornerRadius = 5;
 
             EdgeEffect = new EdgeEffectParameters
             {
                 Type = EdgeEffectType.Shadow,
-                Colour = Color4.Black.Opacity(0.20f),
-                Radius = 10f,
-                Roundness = 7f,
+                Colour = Color4.Black.Opacity(0.15f),
+                Radius = 5f,
+                Roundness = 5f,
             };
 
-            Color4 cardBg = colours.Gray3;
+            Color4 cardBg = colours.Gray2;
             Color4 content1 = effectiveColourProvider?.Content1 ?? Color4.White;
             Color4 content2 = effectiveColourProvider?.Content2 ?? colours.GrayD;
 
@@ -308,7 +311,6 @@ namespace osu.Game.Overlays.Mods
                 {
                     RelativeSizeAxes = Axes.Both,
                     Colour = cardBg,
-                    Alpha = 0.9f,
                 },
                 new FillFlowContainer
                 {
@@ -321,14 +323,14 @@ namespace osu.Game.Overlays.Mods
                         headerContainer = new Container
                         {
                             Width = ModPreviewContent.STANDARD_CONTENT_WIDTH,
-                            Height = 20f,
+                            Height = header_height,
                             Children = new Drawable[]
                             {
                                 headerTitle = new OsuSpriteText
                                 {
                                     Anchor = Anchor.BottomLeft,
                                     Origin = Anchor.BottomLeft,
-                                    Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.SemiBold),
+                                    Font = OsuFont.Style.Caption1.With(weight: FontWeight.SemiBold),
                                     Colour = content1,
                                     UseFullGlyphHeight = true,
                                 },
@@ -337,7 +339,7 @@ namespace osu.Game.Overlays.Mods
                                     Anchor = Anchor.BottomRight,
                                     Origin = Anchor.BottomRight,
                                     Y = -0.5f,
-                                    Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.SemiBold),
+                                    Font = OsuFont.Style.Caption1.With(weight: FontWeight.SemiBold),
                                     Colour = content2,
                                     UseFullGlyphHeight = true,
                                 }
@@ -345,11 +347,12 @@ namespace osu.Game.Overlays.Mods
                         },
                         description = new OsuTextFlowContainer(f =>
                         {
-                            f.Font = OsuFont.Torus.With(size: 16f, weight: FontWeight.Regular);
+                            f.Font = OsuFont.Style.Caption1;
                             f.Colour = content2;
                         })
                         {
                             Width = ModPreviewContent.STANDARD_CONTENT_WIDTH,
+                            ParagraphSpacing = -0.1f,
                             AutoSizeAxes = Axes.Y,
                         },
                         stage = new Container
@@ -369,7 +372,7 @@ namespace osu.Game.Overlays.Mods
 
             bool hasHeader = !string.IsNullOrEmpty(content.HeaderTitle) || !string.IsNullOrEmpty(content.HeaderValue);
             headerContainer.Alpha = hasHeader ? 1 : 0;
-            headerContainer.Height = hasHeader ? 20f : 0f;
+            headerContainer.Height = hasHeader ? header_height : 0f;
             headerContainer.BypassAutoSizeAxes = hasHeader ? Axes.None : Axes.Y;
 
             headerTitle.Text = content.HeaderTitle;
